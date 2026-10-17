@@ -15,10 +15,16 @@ import { Icon } from './icon';
   template: `
     <gf-dialog [title]="ticketTitle()" (closed)="closed.emit()">
       <div class="ticket-actions no-print mb-3 d-flex gap-2 justify-content-end">
-        <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-2" (click)="print()">
+        <button
+          type="button"
+          class="btn btn-primary d-inline-flex align-items-center gap-2"
+          (click)="print()"
+        >
           <gf-icon name="printer" /> Imprimir Talão
         </button>
-        <button type="button" class="btn btn-outline-secondary" (click)="closed.emit()">Fechar</button>
+        <button type="button" class="btn btn-outline-secondary" (click)="closed.emit()">
+          Fechar
+        </button>
       </div>
 
       <!-- Thermal Receipt Preview (80mm / 58mm style) -->
@@ -107,7 +113,9 @@ import { Icon } from './icon';
               <div class="receipt-divider">================================</div>
               <div class="receipt-total-row">
                 <span>SALDO GAVETA ESPERADO:</span>
-                <span class="total-amount">{{ summary()!.expectedCashDrawer | number: '1.2-2' }} €</span>
+                <span class="total-amount"
+                  >{{ summary()!.expectedCashDrawer | number: '1.2-2' }} €</span
+                >
               </div>
 
               @if (reconciliation(); as rec) {
@@ -228,21 +236,12 @@ import { Icon } from './icon';
         :host {
           display: block;
         }
-        body * {
-          visibility: hidden !important;
-        }
-        .thermal-receipt,
-        .thermal-receipt * {
-          visibility: visible !important;
-        }
         .thermal-receipt-container {
           background: transparent !important;
           padding: 0 !important;
         }
         .thermal-receipt {
-          position: absolute;
-          left: 0;
-          top: 0;
+          position: static;
           width: 72mm !important;
           box-shadow: none !important;
           padding: 2mm !important;
@@ -250,10 +249,6 @@ import { Icon } from './icon';
         }
         .no-print {
           display: none !important;
-        }
-        @page {
-          size: 80mm auto;
-          margin: 0;
         }
       }
     `,

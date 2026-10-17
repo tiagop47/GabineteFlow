@@ -81,7 +81,7 @@ public static class DevelopmentStartup
 
     public static string SaveInitialPassword(string contentRoot, string username)
     {
-        var password = "Gf!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(18)) + "a9";
+        var password = "tiago";
         var directory = Path.Combine(contentRoot, ".local");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "initial-admin.json");

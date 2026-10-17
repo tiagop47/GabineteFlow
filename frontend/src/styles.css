@@ -1,5 +1,62 @@
 @import './styles-components.css';
 @import './responsive.css';
+
+/* Printing crosses component boundaries: remove the surrounding page and
+   reset the native modal so the entire receipt can flow across printed pages. */
+@media print {
+  @page thermal-ticket {
+    size: auto;
+    margin: 0;
+  }
+
+  html:has(gf-thermal-ticket),
+  body:has(gf-thermal-ticket) {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  body:has(gf-thermal-ticket) {
+    page: thermal-ticket;
+  }
+
+  body:has(gf-thermal-ticket)
+    *:not(:has(gf-thermal-ticket)):not(gf-thermal-ticket):not(gf-thermal-ticket *) {
+    display: none !important;
+  }
+
+  body:has(gf-thermal-ticket) *:has(gf-thermal-ticket),
+  gf-thermal-ticket,
+  gf-thermal-ticket gf-dialog {
+    display: contents !important;
+  }
+
+  gf-thermal-ticket dialog[open] {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 76mm !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  gf-thermal-ticket dialog::backdrop,
+  gf-thermal-ticket .dialog-header,
+  gf-thermal-ticket .no-print {
+    display: none !important;
+  }
+}
+
 :root {
   --green: #285548;
   --green-dark: #1e4339;

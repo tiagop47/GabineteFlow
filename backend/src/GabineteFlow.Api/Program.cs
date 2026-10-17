@@ -49,7 +49,8 @@ if (!tenancyEnabled && clinicId == Guid.Empty)
 builder.Services.AddInfrastructureServices(builder.Configuration);
 if (tenancyEnabled)
 {
-    var entitlementsConnection = builder.Configuration.GetConnectionString("Entitlements");
+    var entitlementsConnection = builder.Configuration.GetConnectionString("Entitlements")
+        ?? (builder.Environment.IsDevelopment() ? builder.Configuration.GetConnectionString("Clinic") : null);
     if (string.IsNullOrWhiteSpace(entitlementsConnection))
         builder.Services.AddScoped<ITenantEntitlementService, UnavailableTenantEntitlementService>();
     else
@@ -64,7 +65,18 @@ if (tenancyEnabled)
 builder
     .Services.AddIdentity<AppUser, IdentityRole>(o =>
     {
-        o.Password.RequiredLength = 12;
+        if (builder.Environment.IsDevelopment())
+        {
+            o.Password.RequireDigit = false;
+            o.Password.RequireLowercase = false;
+            o.Password.RequireUppercase = false;
+            o.Password.RequireNonAlphanumeric = false;
+            o.Password.RequiredLength = 4;
+        }
+        else
+        {
+            o.Password.RequiredLength = 12;
+        }
         o.Lockout.MaxFailedAccessAttempts = 5;
         o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     })

@@ -30,17 +30,45 @@ var connectionString = builder.Configuration.GetConnectionString("Admin")
     ?? builder.Configuration.GetConnectionString("DefaultConnection")
     ?? builder.Configuration["Postgres:ConnectionString"];
 
+if (string.IsNullOrWhiteSpace(connectionString) && builder.Environment.IsDevelopment())
+{
+    var root = new DirectoryInfo(builder.Environment.ContentRootPath);
+    while (root is not null && !File.Exists(Path.Combine(root.FullName, "compose.yaml")))
+        root = root.Parent;
+    var envFile = root is null ? null : Path.Combine(root.FullName, ".env");
+    var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD");
+    if (string.IsNullOrWhiteSpace(password) && envFile is not null && File.Exists(envFile))
+    {
+        password = File.ReadLines(envFile)
+            .Select(line => line.Trim())
+            .FirstOrDefault(line => line.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal))
+            ?["POSTGRES_PASSWORD=".Length..]
+            ?.Trim()
+            .Trim('"', '\'');
+    }
+    password = string.IsNullOrWhiteSpace(password) ? "password123" : password;
+    connectionString = new Npgsql.NpgsqlConnectionStringBuilder
+    {
+        Host = "localhost",
+        Port = 55432,
+        Database = "gabineteflow",
+        Username = "gabineteflow",
+        Password = password,
+    }.ConnectionString;
+}
+
 if (string.IsNullOrWhiteSpace(connectionString) && !builder.Environment.IsDevelopment())
 {
     throw new InvalidOperationException("Configure a connection string 'Admin', 'DefaultConnection' ou 'Postgres:ConnectionString' para a administração central.");
 }
 
 // Fallback only permitted in local development if nothing configured
-connectionString ??= "Host=localhost;Port=5432;Database=gabineteflow;Username=postgres";
+connectionString ??= "Host=localhost;Port=55432;Database=gabineteflow;Username=gabineteflow;Password=password123";
 
 builder.Services.AddDbContext<AdminDbContext>(options =>
 {
     options.UseNpgsql(connectionString);
+    options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
 });
 
 // Domain & Application Services
@@ -174,6 +202,13 @@ app.MapGet("/", () => Results.Redirect("/admin/organizations"));
 app.MapGet("/admin", () => Results.Redirect("/admin/organizations"));
 app.MapControllers();
 app.MapRazorPages();
+
+if (args.Contains("--migrate") || app.Environment.IsDevelopment())
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var adminDb = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+    await adminDb.Database.MigrateAsync();
+}
 
 app.Run();
 
