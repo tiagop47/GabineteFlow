@@ -1,0 +1,218 @@
+<div class="page-header">
+  <div>
+    <span class="eyebrow">{{ isToday ? 'UM DIA DE CADA VEZ' : 'ESPAÇO PARA CADA PESSOA' }}</span>
+    <h1>{{ isToday ? 'O seu dia, organizado.' : 'A sua agenda' }}</h1>
+    <p class="subtle">
+      {{ isToday ? dateLabel(date()) : 'Marque, acompanhe e prepare as próximas consultas.' }}
+    </p>
+  </div>
+  <button class="primary" (click)="openSlot(date(), 9)">
+    <gf-icon name="plus" />Nova marcação
+  </button>
+</div>
+@if (notice()) {
+<div class="success" role="status">{{ notice() }}</div>
+}
+<div class="stats">
+  <div class="stat">
+    <span>Consultas {{ mode() === 'week' ? 'da semana' : 'do dia' }}</span
+    ><strong>{{ loading() ? '—' : counts().total }}</strong><gf-icon name="calendar" />
+  </div>
+  <div class="stat">
+    <span>Concluídas</span><strong>{{ loading() ? '—' : counts().completed }}</strong
+    ><gf-icon name="check" />
+  </div>
+  <div class="stat">
+    <span>Cancelamentos</span><strong>{{ loading() ? '—' : counts().cancelled }}</strong
+    ><gf-icon name="close" />
+  </div>
+  <div class="stat">
+    <span>Faltas</span><strong>{{ loading() ? '—' : counts().noShow }}</strong
+    ><gf-icon name="people" />
+  </div>
+</div>
+<div class="agenda-layout" [class.single]="mode() === 'week'">
+  <section class="calendar-panel" aria-label="Agenda de consultas">
+    <div class="calendar-toolbar">
+      <div class="date-nav">
+        @if (!isToday) {
+        <button class="icon-button previous" aria-label="Período anterior" (click)="move(-1)">
+          <gf-icon name="chevron" />
+        </button>
+        }<strong
+          >{{ dateLabel(start(), true) }}@if (mode() === 'week') {
+          <span> — {{ dateLabel(days()[6], true) }}</span> }</strong
+        >@if (!isToday) {
+        <button class="icon-button" aria-label="Período seguinte" (click)="move(1)">
+          <gf-icon name="chevron" />
+        </button>
+        }
+      </div>
+      <div class="view-toggle" role="group" aria-label="Vista da agenda">
+        <button
+          [attr.aria-pressed]="mode() === 'day'"
+          [class.selected]="mode() === 'day'"
+          (click)="mode.set('day')"
+        >
+          Dia</button
+        ><button
+          [attr.aria-pressed]="mode() === 'week'"
+          [class.selected]="mode() === 'week'"
+          (click)="mode.set('week')"
+        >
+          Semana
+        </button>
+      </div>
+    </div>
+    <div class="calendar-filters">
+      @if (!isToday) {
+      <label
+        ><span class="sr-only">Data da agenda</span
+        ><input
+          #dateInput
+          type="date"
+          [value]="date()"
+          (change)="setDate(dateInput.value)"
+          min="2000-01-01"
+          max="2100-12-31" /></label
+      ><button class="text-button" (click)="goToday()">Hoje</button> }<label
+        ><span class="sr-only">Filtrar por profissional</span
+        ><select
+          #professional
+          [value]="practitioner()"
+          (change)="practitioner.set(professional.value)"
+        >
+          <option value="">Todos os profissionais</option>
+          @for (person of practitioners(); track person.id) {
+          <option [value]="person.id">{{ person.name }}</option>
+          }
+        </select></label
+      ><span class="help">Horário do gabinete</span>
+    </div>
+    @if (error()) {
+    <div class="calendar-message">
+      <p class="alert" role="alert">{{ error() }}</p>
+      <button class="secondary" (click)="reload()">Tentar novamente</button>
+    </div>
+    } @else if (loading()) {
+    <p class="loading" role="status">A carregar a agenda…</p>
+    } @else { @if (!filtered().length) {
+    <div class="empty-calendar">
+      <gf-icon name="sun" /><span>Este período está livre. Clique num horário para marcar.</span>
+    </div>
+    }
+    <div class="calendar-scroll">
+      <div class="calendar" [class.week]="mode() === 'week'" [style.--days]="days().length">
+        <div class="time-heading">HORA</div>
+        @for (day of days(); track day) {
+        <div class="day-heading">
+          {{ dateLabel(day, true) }}@for (a of previousDayAppointments(day); track a.id) {
+          <button class="appointment" (click)="detail.set(a.id)">
+            <strong>{{ a.patientName }}</strong
+            ><small>Continua até {{ timeLabel(a.endsAt, session.timeZone()) }}</small>
+          </button>
+          }
+        </div>
+        }@for (row of rows(); track row.hour) {
+        <div class="time-label">{{ row.hour.toString().padStart(2, '0') }}:00</div>
+        @for (cell of row.cells; track cell.day) {
+        <div class="calendar-cell">
+          <button
+            class="slot-button"
+            [attr.aria-label]="'Marcar em ' + cell.day + ' às ' + row.hour + ':00'"
+            (click)="openSlot(cell.day, row.hour)"
+          >
+            <span aria-hidden="true">+</span></button
+          >@for (appointment of cell.appointments; track appointment.id) {
+          <button
+            class="appointment"
+            [attr.data-status]="appointment.status"
+            (click)="detail.set(appointment.id)"
+          >
+            <div class="appointment-heading">
+              <strong>{{ appointment.patientName }}</strong
+              ><gf-status [status]="appointment.status" />
+            </div>
+            <span>{{ appointment.serviceName }}</span
+            ><small
+              >{{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{
+              timeLabel(appointment.endsAt, session.timeZone()) }}
+              <span class="appointment-professional"
+                >· {{ appointment.practitionerName }}</span
+              ></small
+            >
+          </button>
+          }
+        </div>
+        } }
+      </div>
+    </div>
+    } @if (!loading() && !error()) {
+    <div class="mobile-agenda">
+      @for (group of mobileDays(); track group.date) {
+      <section>
+        <h3>{{ dateLabel(group.date, true) }}</h3>
+        @for (a of group.appointments; track a.id) {
+        <button class="mobile-appointment" (click)="detail.set(a.id)">
+          <span class="mobile-time"
+            >{{ timeLabel(a.startsAt, session.timeZone()) }}<small
+              >{{ timeLabel(a.endsAt, session.timeZone()) }}</small
+            ></span
+          ><span class="mobile-patient"
+            ><strong>{{ a.patientName }}</strong><span>{{ a.serviceName }}</span
+            ><gf-status [status]="a.status" /></span
+          ><gf-icon name="chevron" />
+        </button>
+        }@empty {
+        <p class="help">Sem consultas neste dia.</p>
+        }<button class="text-button" (click)="openSlot(group.date, 9)">
+          + Escolher um hor&#225;rio
+        </button>
+      </section>
+      }
+    </div>
+    }
+    <div class="calendar-legend">
+      <span><i class="legend-dot"></i>Agendada</span
+      ><span><i class="legend-dot confirmed"></i>Confirmada</span
+      ><span><i class="legend-dot completed"></i>Concluída</span>
+    </div>
+  </section>
+  @if (mode() === 'day') {
+  <aside class="day-sidebar">
+    <section class="next-card">
+      <div class="eyebrow">A SEGUIR NA AGENDA</div>
+      @if (next(); as appointment) {
+      <div class="next-time">
+        {{ timeLabel(appointment.startsAt, session.timeZone()) }}<gf-icon name="clock" />
+      </div>
+      <h2>{{ appointment.patientName }}</h2>
+      <p>{{ appointment.serviceName }}</p>
+      <div class="next-professional">
+        <span class="avatar">{{ appointment.practitionerName.slice(0, 1) }}</span
+        ><span>{{ appointment.practitionerName }}</span>
+      </div>
+      <button class="secondary" (click)="detail.set(appointment.id)">
+        Ver marcação <gf-icon name="chevron" />
+      </button>
+      } @else {
+      <div class="next-time"><gf-icon name="sun" /></div>
+      <h2>{{ loading() ? 'A carregar…' : 'Um momento de pausa.' }}</h2>
+      <p>Não há próximas consultas neste período.</p>
+      }
+    </section>
+    <section class="gentle-card">
+      <span class="eyebrow">CADA PESSOA, UMA HISTÓRIA</span>
+      <h3>Prepare a próxima consulta.</h3>
+      <p>Encontre os contactos e as marcações de cada paciente num só lugar.</p>
+      <a routerLink="/pacientes">Consultar pacientes <span aria-hidden="true">↗</span></a>
+    </section>
+    <p class="agenda-tip">
+      <gf-icon name="plus" />Clique num horário livre para criar uma marcação.
+    </p>
+  </aside>
+  }
+</div>
+@if (editor(); as local) {
+<gf-booking-editor [local]="local" (closed)="editor.set(null)" (saved)="saved()" /> } @if (detail();
+as id) { <gf-appointment-detail [id]="id" (closed)="detail.set(null)" (changed)="reload()" /> }

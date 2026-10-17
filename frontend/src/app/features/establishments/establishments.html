@@ -1,0 +1,26 @@
+<main class="selection-layout">
+  <section aria-labelledby="selection-heading">
+    <span class="eyebrow">GABINETEFLOW</span>
+    <h1 id="selection-heading">Onde vai trabalhar?</h1>
+    <p>Escolha o estabelecimento a que pretende aceder.</p>
+    @if (error()) {
+    <p class="alert" role="alert">{{ error() }}</p>
+    <button type="button" (click)="load()" [disabled]="busy()">Atualizar estabelecimentos</button>
+    } @if (busy()) {
+    <p role="status">A carregar…</p>
+    }
+    <ul>
+      @for (choice of choices(); track choice.id) {
+      <li>
+        <button type="button" (click)="select(choice.id)" [disabled]="busy()">
+          <strong>{{ choice.name }}</strong>
+          <span>{{ choice.organizationName }}</span>
+        </button>
+      </li>
+      } @empty { @if (!busy() && !error()) {
+      <li>Não tem estabelecimentos disponíveis. Contacte o administrador da sua organização.</li>
+      } }
+    </ul>
+    <button type="button" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
+  </section>
+</main>

@@ -1,0 +1,11 @@
+import { cp, mkdir, rm, stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+const frontend = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const source = resolve(frontend, 'dist/web/browser');
+const destination = resolve(frontend, '../backend/src/GabineteFlow.Api/wwwroot');
+await stat(resolve(source, 'index.html'));
+await rm(destination, { recursive: true, force: true });
+await mkdir(destination, { recursive: true });
+await cp(source, destination, { recursive: true });
+console.log('Interface copiada para wwwroot da API.');

@@ -1,0 +1,246 @@
+<a routerLink="/pacientes" class="back-link"><gf-icon name="arrow" />Todos os pacientes</a>
+@if (patientError()) {
+  <p class="alert" role="alert">{{ patientError() }}</p>
+} @else if (patient(); as p) {
+  <div class="page-header">
+    <div>
+      <span class="eyebrow">FICHA DO PACIENTE</span>
+      <h1>{{ p.name }}</h1>
+      <p class="subtle">Acompanhamento clínico, histórico de consultas e dados do paciente.</p>
+    </div>
+    <div class="header-actions">
+      @if (canManageClinical()) {
+        <button class="secondary" [disabled]="!p.active" (click)="openNewRecord()">
+          <gf-icon name="fileText" />Novo registo clínico
+        </button>
+      }
+      <button class="primary" [disabled]="!p.active" (click)="editor.set(true)">
+        <gf-icon name="plus" />Marcar consulta
+      </button>
+    </div>
+  </div>
+
+  <div class="patient-layout">
+    <section class="panel contact-card">
+      <span class="avatar large">{{ p.name.slice(0, 1).toUpperCase() }}</span>
+      <h2>Contactos</h2>
+      <dl class="contact-list">
+        <dt>Telefone</dt>
+        <dd>
+          @if (p.phone) {
+            <a [href]="'tel:' + p.phone">{{ p.phone }}</a>
+          } @else {
+            Por preencher
+          }
+        </dd>
+        <dt>Email</dt>
+        <dd>
+          @if (p.email) {
+            <a [href]="'mailto:' + p.email">{{ p.email }}</a>
+          } @else {
+            Por preencher
+          }
+        </dd>
+        <dt>NIF</dt>
+        <dd>{{ p.taxNumber || 'Não indicado' }}</dd>
+      </dl>
+      <p class="help">Dados confidenciais protegidos pelo RGPD e isolados por gabinete.</p>
+    </section>
+
+    <section class="panel">
+      <!-- Tabs Navigation -->
+      <nav class="patient-tabs" aria-label="Secções da ficha">
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'clinical'"
+          (click)="activeTab.set('clinical')"
+        >
+          <gf-icon name="fileText" />
+          Prontuário & Evolução
+          @if (records().length > 0) {
+            <span class="tab-badge">{{ records().length }}</span>
+          }
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'appointments'"
+          (click)="activeTab.set('appointments')"
+        >
+          <gf-icon name="calendar" />
+          Consultas & Agenda
+        </button>
+      </nav>
+
+      <!-- Tab 1: Clinical Records -->
+      @if (activeTab() === 'clinical') {
+        <div class="section-title">
+          <div>
+            <span class="eyebrow">HISTÓRICO CLÍNICO</span>
+            <h2>Evolução e Anamnese</h2>
+          </div>
+          @if (canManageClinical()) {
+            <button class="secondary" [disabled]="!p.active" (click)="openNewRecord()">
+              <gf-icon name="plus" />Adicionar nota
+            </button>
+          }
+        </div>
+
+        @if (recordsLoading()) {
+          <p class="loading" role="status">A carregar prontuário clínico…</p>
+        } @else if (recordsError()) {
+          <p class="alert" role="alert">{{ recordsError() }}</p>
+          <button class="secondary" (click)="reloadRecords()">Tentar novamente</button>
+        } @else {
+          <div class="clinical-list">
+            @for (rec of records(); track rec.id) {
+              <article class="clinical-card">
+                <header class="clinical-card-header">
+                  <div class="clinical-title-group">
+                    <div class="clinical-meta-line">
+                      <span class="clinical-type-pill" [class]="'type-' + rec.type">
+                        {{ typeLabels[rec.type] || rec.type }}
+                      </span>
+                      @if (rec.isConfidential) {
+                        <span class="confidential-pill">
+                          <gf-icon name="lock" />Confidencial
+                        </span>
+                      }
+                      <small class="help">
+                        {{ dateLabel(localDate(rec.recordedAt, session.timeZone()), true) }} · {{ timeLabel(rec.recordedAt, session.timeZone()) }}
+                      </small>
+                    </div>
+                    <h3>{{ rec.title }}</h3>
+                  </div>
+
+                  @if (canManageClinical()) {
+                    <button
+                      type="button"
+                      class="icon-button"
+                      aria-label="Editar registo clínico"
+                      (click)="openEditRecord(rec)"
+                    >
+                      <gf-icon name="edit" />
+                    </button>
+                  }
+                </header>
+
+                <div class="clinical-notes">{{ rec.notes }}</div>
+
+                @if (rec.diagnosis || rec.prescription) {
+                  <div class="clinical-boxes">
+                    @if (rec.diagnosis) {
+                      <div class="clinical-box diagnosis">
+                        <strong class="box-title">Diagnóstico</strong>
+                        <p class="box-content">{{ rec.diagnosis }}</p>
+                      </div>
+                    }
+                    @if (rec.prescription) {
+                      <div class="clinical-box prescription">
+                        <strong class="box-title">Prescrição / Recomendações</strong>
+                        <p class="box-content">{{ rec.prescription }}</p>
+                      </div>
+                    }
+                  </div>
+                }
+
+                <footer class="clinical-card-footer">
+                  <span>Profissional: <strong>{{ rec.practitionerName }}</strong></span>
+                  @if (rec.updatedAt) {
+                    <span>Editado a {{ dateLabel(localDate(rec.updatedAt, session.timeZone()), true) }}</span>
+                  }
+                </footer>
+              </article>
+            } @empty {
+              <div class="empty">
+                <gf-icon name="fileText" />
+                <h3>Sem registos clínicos.</h3>
+                <p>Registe a primeira consulta, anamnese ou notas de evolução clínica para este paciente.</p>
+                @if (canManageClinical()) {
+                  <button class="primary" [disabled]="!p.active" (click)="openNewRecord()">
+                    <gf-icon name="plus" />Novo registo clínico
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+      }
+
+      <!-- Tab 2: Appointments -->
+      @if (activeTab() === 'appointments') {
+        <div class="section-title">
+          <div>
+            <span class="eyebrow">CONSULTAS DO PACIENTE</span>
+            <h2 class="capitalize">{{ monthLabel() }}</h2>
+          </div>
+          <div class="header-actions">
+            <button class="icon-button" aria-label="Mês anterior" (click)="move(-1)">
+              <gf-icon name="arrow" />
+            </button>
+            <button class="icon-button" aria-label="Mês seguinte" (click)="move(1)">
+              <gf-icon name="chevron" />
+            </button>
+          </div>
+        </div>
+
+        @if (loading()) {
+          <p class="loading" role="status">A carregar consultas…</p>
+        } @else if (error()) {
+          <p class="alert" role="alert">{{ error() }}</p>
+          <button class="secondary" (click)="reload()">Tentar novamente</button>
+        } @else {
+          <div class="timeline">
+            @for (a of appointments(); track a.id) {
+              <button class="timeline-item" (click)="detail.set(a.id)">
+                <span class="timeline-dot"></span>
+                <div>
+                  <small>
+                    {{ dateLabel(localDate(a.startsAt, session.timeZone()), true) }} · {{ timeLabel(a.startsAt, session.timeZone()) }}
+                  </small>
+                  <strong>{{ a.serviceName }}</strong>
+                  <span>{{ a.practitionerName }} · {{ euros(a.expectedPrice) }}</span>
+                </div>
+                <gf-status [status]="a.status" />
+              </button>
+            } @empty {
+              <div class="empty">
+                <gf-icon name="calendar" />
+                <h3>Sem consultas neste mês.</h3>
+                <p>Navegue pelos meses ou marque a próxima consulta.</p>
+              </div>
+            }
+          </div>
+        }
+        <p class="help">
+          Marcações do mês selecionado. Os documentos fiscais continuam disponíveis no XD.
+        </p>
+      }
+    </section>
+  </div>
+
+  @if (editor()) {
+    <gf-booking-editor
+      [local]="bookingTime"
+      [initialPatient]="p"
+      (closed)="editor.set(false)"
+      (saved)="saved()"
+    />
+  }
+
+  @if (recordEditor()) {
+    <gf-clinical-record-editor
+      [patientId]="p.id"
+      [initialRecord]="editingRecord()"
+      (closed)="recordEditor.set(false)"
+      (saved)="recordSaved()"
+    />
+  }
+} @else {
+  <p class="loading" role="status">A carregar ficha…</p>
+}
+
+@if (detail(); as appointmentId) {
+  <gf-appointment-detail [id]="appointmentId" (closed)="detail.set(null)" (changed)="reload()" />
+}

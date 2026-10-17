@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+    <PropertyGroup>
+        <UserSecretsId>GabineteFlow-Development</UserSecretsId>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
+        <ProjectReference Include="../GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
+        <ProjectReference Include="../GabineteFlow.Application/GabineteFlow.Application.csproj" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.7" />
+        <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
+        <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+        <PackageReference
+            Include="Microsoft.EntityFrameworkCore.Design"
+            Version="10.0.9"
+            PrivateAssets="all"
+        />
+    </ItemGroup>
+    <ItemGroup>
+        <Folder Include="keys\" />
+    </ItemGroup>
+</Project>

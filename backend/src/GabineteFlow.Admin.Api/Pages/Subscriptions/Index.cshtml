@@ -1,0 +1,81 @@
+@page "/admin/subscriptions"
+@model GabineteFlow.Admin.Api.Pages.Subscriptions.IndexModel
+@{
+    ViewData["Title"] = "Gestão de Subscrições & Módulos";
+}
+
+<div class="space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Subscrições & Licenciamento Modular</h1>
+        <p class="text-sm text-slate-500">Gestão de catálogo de módulos por cliente (Core, Comunicações/SMS, etc.) e limites de contas</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-600">
+                        <th class="py-3.5 px-4">Cliente / Organização</th>
+                        <th class="py-3.5 px-4">Estado da Subscrição</th>
+                        <th class="py-3.5 px-4">Validade / Renovação</th>
+                        <th class="py-3.5 px-4">Utilizadores Ativos</th>
+                        <th class="py-3.5 px-4">Módulos Licenciados</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-slate-700">
+                    @if (Model.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5" class="py-12 text-center text-slate-400">
+                                Nenhuma subscrição ativa encontrada.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var item in Model.Items)
+                    {
+                        var hasComms = item.Modules.Any(m => m.ModuleCode.Equals("Communications", StringComparison.OrdinalIgnoreCase) && m.Active);
+                        <tr class="hover:bg-slate-50/80 transition">
+                            <td class="py-4 px-4 font-semibold text-slate-900">
+                                @item.Organization.LegalName
+                            </td>
+                            <td class="py-4 px-4">
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold
+                                      @(item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active ? "bg-emerald-50 text-emerald-700 border border-emerald-200" :
+                                        item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended ? "bg-rose-50 text-rose-700 border border-rose-200" :
+                                        "bg-amber-50 text-amber-700 border border-amber-200")">
+                                    @item.Subscription.Status
+                                </span>
+                            </td>
+                            <td class="py-4 px-4 text-xs text-slate-600">
+                                @item.Subscription.CurrentPeriodEnd.ToString("dd/MM/yyyy HH:mm")
+                            </td>
+                            <td class="py-4 px-4 text-xs">
+                                Limite: <strong>@item.Subscription.MaxActiveUsers</strong> contas
+                            </td>
+                            <td class="py-4 px-4">
+                                <div class="flex items-center space-x-2">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                        Core
+                                    </span>
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="Communications" />
+                                        <input type="hidden" name="activate" value="@(!hasComms)" />
+                                        <button type="submit"
+                                                class="inline-flex items-center px-2.5 py-1 rounded text-xs font-medium border transition
+                                                @(hasComms
+                                                    ? "bg-purple-50 text-purple-700 border-purple-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
+                                                    : "bg-slate-100 text-slate-500 border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300")">
+                                            @(hasComms ? "✓ Comunicações (Desativar)" : "+ Comunicações (Ativar)")
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

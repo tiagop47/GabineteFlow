@@ -1,0 +1,237 @@
+.app-layout {
+  display: grid;
+  grid-template-columns: 242px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: 34px 22px 20px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  background: #fcfcf8;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--green);
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -1px;
+}
+.brand-light {
+  font-weight: 400;
+}
+.brand small {
+  display: block;
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 1.8px;
+  margin-top: 6px;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 42px;
+  background: var(--green);
+  color: #edf0d6;
+  border-radius: 12px;
+  font-size: 36px;
+  font-weight: 300;
+}
+.clinic-label {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  margin: 42px 0 34px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.clinic-label small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 5px;
+}
+.clinic-dot {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #cad7c3;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #e5ecd8, #f6f7ed);
+}
+nav {
+  display: grid;
+  gap: 7px;
+}
+.nav-heading {
+  font-size: 9px;
+  letter-spacing: 1.7px;
+  color: var(--muted);
+  font-weight: 650;
+  margin: 0 10px 10px;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 14px;
+  text-decoration: none;
+  color: #63716a;
+  font-size: 13px;
+  border-radius: 9px;
+}
+nav a:hover {
+  background: #f0f3ec;
+}
+nav a.active {
+  background: #e7eddf;
+  color: var(--green);
+  font-weight: 700;
+}
+.settings-heading {
+  margin-top: 30px;
+}
+.sidebar-bottom {
+  margin-top: auto;
+}
+.quiet-note {
+  padding: 20px 12px;
+  margin-top: 25px;
+  color: #5e705a;
+  font-size: 11px;
+  line-height: 1.8;
+}
+.tiny-leaf {
+  font-size: 25px;
+}
+.user-block {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.user-block strong {
+  font-size: 12px;
+}
+.user-block small {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.user-block button {
+  margin-left: auto;
+}
+.topbar {
+  height: 69px;
+  padding: 0 42px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+  background: #ffffff66;
+}
+.availability-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #809570;
+  margin-right: 7px;
+}
+.timezone {
+  font-size: 10px;
+}
+.workspace {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+main {
+  padding: 36px 42px;
+  flex: 1;
+  outline: none;
+}
+.app-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 20px 42px;
+  color: #626e60;
+  font-size: 10px;
+}
+.app-footer span {
+  font-size: 10px;
+}
+@media (max-width: 1050px) {
+  .app-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .sidebar {
+    padding: 28px 14px;
+  }
+  .brand {
+    font-size: 20px;
+  }
+  main {
+    padding: 25px;
+  }
+  .topbar {
+    padding: 0 25px;
+  }
+}
+@media (max-width: 720px) {
+  .app-layout {
+    display: block;
+  }
+  .sidebar {
+    position: static;
+    height: auto;
+    padding: 18px 18px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .brand-mark {
+    height: 35px;
+    width: 35px;
+  }
+  .clinic-label,
+  .nav-heading,
+  .sidebar-bottom,
+  .topbar {
+    display: none;
+  }
+  nav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    margin-top: 20px;
+  }
+  nav a {
+    padding: 10px;
+    white-space: nowrap;
+    font-size: 12px;
+    gap: 7px;
+  }
+  main {
+    padding: 24px 16px;
+  }
+  .app-footer {
+    padding: 20px 16px;
+  }
+  .timezone {
+    display: none;
+  }
+}

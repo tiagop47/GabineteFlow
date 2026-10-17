@@ -1,0 +1,100 @@
+<gf-dialog
+  [title]="initialRecord() ? 'Editar Registo Clínico' : 'Novo Registo Clínico'"
+  [busy]="busy()"
+  (closed)="closed.emit()"
+>
+  <p class="subtle">
+    Registo confidencial e seguro de evolução clínica, anamnese ou plano terapêutico.
+  </p>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
+      @if (!initialRecord()) {
+      <label>
+        Profissional de Saúde
+        <select formControlName="practitionerId" required>
+          @for (pr of practitioners(); track pr.id) {
+          <option [value]="pr.id">{{ pr.name }}</option>
+          }
+        </select>
+      </label>
+      }
+
+      <label [class.full]="!!initialRecord()">
+        Tipo de Registo
+        <select formControlName="type" required>
+          <option value="Consultation">{{ typeLabels['Consultation'] }}</option>
+          <option value="Evolution">{{ typeLabels['Evolution'] }}</option>
+          <option value="Anamnesis">{{ typeLabels['Anamnesis'] }}</option>
+          <option value="TreatmentPlan">{{ typeLabels['TreatmentPlan'] }}</option>
+        </select>
+      </label>
+
+      <label class="full">
+        Título / Resumo
+        <input
+          formControlName="title"
+          placeholder="Ex.: Consulta de rotina, Avaliação postural, Sessão #3"
+          maxlength="200"
+          required
+        />
+      </label>
+
+      <label class="full">
+        Notas Clínicas / Evolução
+        <textarea
+          formControlName="notes"
+          rows="5"
+          placeholder="Descreva a evolução do paciente, queixas, testes realizados, intervenção efetuada..."
+          required
+        ></textarea>
+      </label>
+
+      <label class="full">
+        Diagnóstico Clínico <span class="help">Opcional</span>
+        <input
+          formControlName="diagnosis"
+          placeholder="Ex.: Tendinite da coifa dos rotadores (CID/código ou texto livre)"
+          maxlength="500"
+        />
+      </label>
+
+      <label class="full">
+        Prescrição / Recomendações <span class="help">Opcional</span>
+        <textarea
+          formControlName="prescription"
+          rows="3"
+          placeholder="Exercícios prescritos, indicações terapêuticas, posologia ou recomendações..."
+          maxlength="1000"
+        ></textarea>
+      </label>
+
+      <div class="full confidential-toggle">
+        <label class="checkbox-label">
+          <input type="checkbox" formControlName="isConfidential" />
+          <span>
+            <strong>Marcar como Confidencial</strong>
+            <small class="help d-block">
+              Visível apenas para profissionais de saúde e administração clínica com privilégios.
+            </small>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+
+    @if (form.invalid && form.touched) {
+    <p class="field-error" role="alert">Preencha o título e as notas clínicas obrigatórias.</p>
+    } @if (error()) {
+    <p class="alert" role="alert">{{ error() }}</p>
+    }
+
+    <div class="form-actions">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
+        Cancelar
+      </button>
+      <button type="submit" class="primary" [disabled]="busy()">
+        {{ busy() ? 'A guardar…' : (initialRecord() ? 'Atualizar Registo' : 'Guardar Registo') }}
+      </button>
+    </div>
+  </form>
+</gf-dialog>

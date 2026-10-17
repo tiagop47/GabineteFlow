@@ -1,0 +1,173 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { Temporal } from '@js-temporal/polyfill';
+import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
+import {
+  Appointment,
+  ClinicalRecord,
+  CLINICAL_RECORD_TYPE_LABELS,
+  Patient,
+} from '../../core/models';
+import {
+  addDays,
+  dateLabel,
+  dayRange,
+  euros,
+  localDate,
+  timeLabel,
+  today,
+} from '../../core/clinic-time';
+import { errorMessage } from '../../core/errors';
+import { Icon } from '../../shared/icon';
+import { StatusBadge } from '../../shared/status-badge';
+import { BookingEditor } from '../agenda/booking-editor';
+import { AppointmentDetail } from '../agenda/appointment-detail';
+import { ClinicalRecordEditor } from './clinical-record-editor';
+
+@Component({
+  selector: 'gf-patient-detail',
+  imports: [
+    RouterLink,
+    Icon,
+    StatusBadge,
+    BookingEditor,
+    AppointmentDetail,
+    ClinicalRecordEditor,
+  ],
+  templateUrl: './patient-detail.html',
+  styleUrls: ['./patient-detail.css'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class PatientDetail {
+  readonly id = input.required<string>();
+  private readonly api = inject(ClinicApi);
+  protected readonly session = inject(Session);
+
+  protected readonly patient = signal<Patient | null>(null);
+  protected readonly appointments = signal<Appointment[]>([]);
+  protected readonly records = signal<ClinicalRecord[]>([]);
+
+  protected readonly activeTab = signal<'clinical' | 'appointments'>('clinical');
+  protected readonly loading = signal(true);
+  protected readonly recordsLoading = signal(true);
+  protected readonly error = signal('');
+  protected readonly recordsError = signal('');
+  protected readonly patientError = signal('');
+
+  protected readonly refresh = signal(0);
+  protected readonly recordsRefresh = signal(0);
+
+  protected readonly month = signal(today(this.session.timeZone()).slice(0, 7));
+  protected readonly monthLabel = computed(() =>
+    Temporal.PlainYearMonth.from(this.month())
+      .toPlainDate({ day: 1 })
+      .toLocaleString('pt-PT', { month: 'long', year: 'numeric' }),
+  );
+
+  protected readonly editor = signal(false);
+  protected readonly recordEditor = signal(false);
+  protected readonly editingRecord = signal<ClinicalRecord | null>(null);
+  protected readonly detail = signal<string | null>(null);
+
+  protected readonly dateLabel = dateLabel;
+  protected readonly localDate = localDate;
+  protected readonly timeLabel = timeLabel;
+  protected readonly euros = euros;
+  protected readonly typeLabels = CLINICAL_RECORD_TYPE_LABELS;
+  protected readonly bookingTime = `${addDays(today(this.session.timeZone()), 1)}T09:00`;
+
+  protected readonly canManageClinical = computed(() => {
+    const roles = this.session.user()?.roles ?? [];
+    return roles.includes('Admin') || roles.includes('Practitioner');
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      this.patient.set(null);
+      this.patientError.set('');
+      const sub = this.api.patient(this.id()).subscribe({
+        next: (p) => this.patient.set(p),
+        error: (e) => this.patientError.set(errorMessage(e)),
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
+
+    effect((onCleanup) => {
+      const month = Temporal.PlainYearMonth.from(this.month());
+      const range = dayRange(`${month.toString()}-01`, month.daysInMonth, this.session.timeZone());
+      this.refresh();
+      this.loading.set(true);
+      this.error.set('');
+      const sub = this.api.appointments(range.from, range.to, this.id()).subscribe({
+        next: (a) => {
+          this.appointments.set(a);
+          this.loading.set(false);
+        },
+        error: (e) => {
+          this.error.set(errorMessage(e));
+          this.loading.set(false);
+        },
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
+
+    effect((onCleanup) => {
+      this.recordsRefresh();
+      this.recordsLoading.set(true);
+      this.recordsError.set('');
+      const sub = this.api.clinicalTimeline(this.id()).subscribe({
+        next: (items) => {
+          this.records.set(items);
+          this.recordsLoading.set(false);
+        },
+        error: (e) => {
+          this.recordsError.set(errorMessage(e));
+          this.recordsLoading.set(false);
+        },
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
+  }
+
+  protected move(direction: number): void {
+    this.month.update((v) => Temporal.PlainYearMonth.from(v).add({ months: direction }).toString());
+  }
+
+  protected reload(): void {
+    this.refresh.update((v) => v + 1);
+  }
+
+  protected reloadRecords(): void {
+    this.recordsRefresh.update((v) => v + 1);
+  }
+
+  protected saved(): void {
+    this.editor.set(false);
+    this.reload();
+  }
+
+  protected openNewRecord(): void {
+    this.editingRecord.set(null);
+    this.recordEditor.set(true);
+  }
+
+  protected openEditRecord(record: ClinicalRecord): void {
+    this.editingRecord.set(record);
+    this.recordEditor.set(true);
+  }
+
+  protected recordSaved(): void {
+    this.recordEditor.set(false);
+    this.editingRecord.set(null);
+    this.reloadRecords();
+  }
+}

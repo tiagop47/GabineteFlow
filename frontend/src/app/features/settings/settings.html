@@ -1,0 +1,246 @@
+<div class="page-header">
+  <div>
+    <span class="eyebrow">À MEDIDA DO SEU GABINETE</span>
+    <h1>Configuração</h1>
+    <p class="subtle">Gira os serviços, os profissionais e os dados do seu gabinete.</p>
+  </div>
+  <a class="secondary" routerLink="/agenda">Abrir agenda</a>
+</div>
+@if (notice()) {
+<p class="success" role="status">{{ notice() }}</p>
+} @if (error()) {
+<p class="alert" role="alert">{{ error() }}</p>
+<button class="text-button" (click)="load()">Atualizar gabinete</button>
+}
+<div class="settings-layout">
+  <section class="panel" id="workspace-services" aria-labelledby="services-heading">
+    <div class="section-title">
+      <h2 id="services-heading">Serviços</h2>
+      <button
+        type="button"
+        class="primary"
+        [disabled]="savingService()"
+        [attr.aria-expanded]="showServiceForm()"
+        aria-controls="service-create-form"
+        (click)="showServiceForm.set(!showServiceForm())"
+      >
+        <gf-icon name="plus" />{{ showServiceForm() ? 'Fechar formulário' : 'Novo serviço' }}
+      </button>
+    </div>
+    <div id="service-create-form">
+      @if (showServiceForm()) {
+      <form [formGroup]="serviceForm" (ngSubmit)="addService()">
+        <h3>Novo serviço</h3>
+        <fieldset class="plain-fieldset form-grid" [disabled]="savingService()">
+          <label class="full"
+            >Nome do serviço<input
+              formControlName="name"
+              required
+              maxlength="100"
+              placeholder="Nome do serviço" /></label
+          ><label
+            >Duração (minutos)<input
+              type="number"
+              formControlName="durationMinutes"
+              required
+              min="5"
+              max="480" /></label
+          ><label
+            >Valor padrão (€)<input
+              type="number"
+              formControlName="price"
+              required
+              min="0"
+              max="999999.99"
+              step="0.01"
+          /></label>
+        </fieldset>
+        @if (serviceForm.touched && serviceForm.invalid) {
+        <p class="field-error" role="alert">Preencha o nome, a duração e um valor válido.</p>
+        }
+        <div class="form-actions">
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="savingService()"
+            (click)="showServiceForm.set(false)"
+          >
+            Cancelar
+          </button>
+          <button type="submit" class="primary" [disabled]="savingService()">
+            <gf-icon name="plus" />{{ savingService() ? 'A guardar…' : 'Adicionar serviço' }}
+          </button>
+        </div>
+      </form>
+      }
+    </div>
+    <label class="list-search"
+      >Pesquisar serviços
+      <input
+        type="search"
+        [formControl]="services.query"
+        maxlength="100"
+        placeholder="Nome do serviço"
+      />
+    </label>
+    <gf-pagination
+      label="Paginação de serviços"
+      [page]="services.page()"
+      [totalCount]="services.totalCount()"
+      [disabled]="services.loading()"
+      (pageChange)="services.move($event)"
+    />
+    @if (services.error()) {
+    <p class="alert" role="alert">{{ services.error() }}</p>
+    <button class="secondary" (click)="services.reload()">Tentar novamente</button>
+    } @else if (services.loading()) {
+    <p class="loading" role="status">A carregar serviços…</p>
+    } @else {
+    <div class="settings-list">
+      @for (s of services.items(); track s.id) {
+      <div class="list-row">
+        <div><strong>{{ s.name }}</strong><small>{{ s.durationMinutes }} minutos</small></div>
+        <span class="end">{{ euros(s.price) }}</span>
+      </div>
+      } @empty {
+      <p class="help">
+        {{ services.query.value ? 'Não encontrámos serviços com esse nome.' : 'Ainda não existem
+        serviços. Use «Novo serviço» para começar.' }}
+      </p>
+      }
+    </div>
+    }
+  </section>
+  <section class="panel" id="workspace-practitioners" aria-labelledby="practitioners-heading">
+    <div class="section-title">
+      <h2 id="practitioners-heading">Profissionais</h2>
+      <button
+        type="button"
+        class="primary"
+        [disabled]="savingPractitioner()"
+        [attr.aria-expanded]="showPractitionerForm()"
+        aria-controls="practitioner-create-form"
+        (click)="showPractitionerForm.set(!showPractitionerForm())"
+      >
+        <gf-icon name="plus" />{{ showPractitionerForm() ? 'Fechar formulário' : 'Novo profissional'
+        }}
+      </button>
+    </div>
+    <div id="practitioner-create-form">
+      @if (showPractitionerForm()) {
+      <form [formGroup]="practitionerForm" (ngSubmit)="addPractitioner()">
+        <h3>Novo profissional</h3>
+        <label
+          >Nome<input
+            formControlName="name"
+            required
+            maxlength="100"
+            placeholder="Nome do profissional" /></label
+        >@if (practitionerForm.touched && practitionerForm.invalid) {
+        <p class="field-error" role="alert">Indique o nome do profissional.</p>
+        }
+        <div class="form-actions">
+          <button
+            type="button"
+            class="secondary"
+            [disabled]="savingPractitioner()"
+            (click)="showPractitionerForm.set(false)"
+          >
+            Cancelar
+          </button>
+          <button type="submit" class="primary" [disabled]="savingPractitioner()">
+            <gf-icon name="plus" />{{ savingPractitioner() ? 'A guardar…' : 'Adicionar profissional'
+            }}
+          </button>
+        </div>
+      </form>
+      }
+    </div>
+    <label class="list-search"
+      >Pesquisar profissionais
+      <input
+        type="search"
+        [formControl]="practitioners.query"
+        maxlength="100"
+        placeholder="Nome do profissional"
+      />
+    </label>
+    <gf-pagination
+      label="Paginação de profissionais"
+      [page]="practitioners.page()"
+      [totalCount]="practitioners.totalCount()"
+      [disabled]="practitioners.loading()"
+      (pageChange)="practitioners.move($event)"
+    />
+    @if (practitioners.error()) {
+    <p class="alert" role="alert">{{ practitioners.error() }}</p>
+    <button class="secondary" (click)="practitioners.reload()">Tentar novamente</button>
+    } @else if (practitioners.loading()) {
+    <p class="loading" role="status">A carregar profissionais…</p>
+    } @else {
+    <div class="settings-list">
+      @for (p of practitioners.items(); track p.id) {
+      <div class="list-row">
+        <span class="avatar">{{ p.name.slice(0, 1) }}</span><strong>{{ p.name }}</strong>
+      </div>
+      } @empty {
+      <p class="help">
+        {{ practitioners.query.value ? 'Não encontrámos profissionais com esse nome.' : 'Ainda não
+        existem profissionais. Use «Novo profissional» para começar.' }}
+      </p>
+      }
+    </div>
+    }
+    <p class="help">O registo do profissional não cria uma conta de acesso à aplicação.</p>
+  </section>
+</div>
+@if (loading()) {
+<p class="loading" role="status">A carregar dados do gabinete…</p>
+} @else {
+<section class="panel workspace-panel" aria-labelledby="workspace-heading">
+  <div class="section-title">
+    <div>
+      <span class="eyebrow">O SEU ESPAÇO DE TRABALHO</span>
+      <h2 id="workspace-heading">Identifique o gabinete</h2>
+    </div>
+    <gf-icon name="settings" />
+  </div>
+  <p class="help">
+    Este é o espaço que reúne os seus pacientes, profissionais, serviços e marcações.
+  </p>
+  <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
+    <div class="form-actions">
+      <button type="submit" class="primary" [disabled]="savingWorkspace() || !workspace()">
+        {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
+      </button>
+    </div>
+    <fieldset class="plain-fieldset form-grid" [disabled]="savingWorkspace() || !workspace()">
+      <label
+        >Nome do gabinete<input
+          formControlName="name"
+          required
+          maxlength="100"
+          autocomplete="organization"
+          placeholder="Nome do seu gabinete"
+      /></label>
+      <label
+        >Fuso horário<select formControlName="timeZone">
+          <option value="Europe/Lisbon">Portugal continental</option>
+          <option value="Atlantic/Madeira">Madeira</option>
+          <option value="Atlantic/Azores">Açores</option>
+          <option value="UTC">UTC</option>
+        </select></label
+      >
+    </fieldset>
+    <p class="help">
+      O fuso define as horas apresentadas na agenda. A alteração mantém o instante das marcações
+      existentes, mas pode mudar a hora apresentada.
+    </p>
+    @if (workspaceForm.touched && workspaceForm.invalid) {
+    <p class="field-error" role="alert">
+      Indique um nome com até 100 caracteres e um fuso horário.
+    </p>
+    }
+  </form>
+</section>
+}

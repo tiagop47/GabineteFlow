@@ -1,0 +1,23 @@
+using GabineteFlow.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace GabineteFlow.Infrastructure.Configuration;
+
+public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMovement>
+{
+    public void Configure(EntityTypeBuilder<CashMovement> builder)
+    {
+        ClinicEntityConfiguration.Configure(builder);
+        builder.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Amount).HasPrecision(8, 2);
+        builder.Property(x => x.Description).HasMaxLength(250);
+        builder.Property(x => x.CreatedBy).HasMaxLength(100);
+        builder.HasIndex(x => new
+        {
+            x.ClinicId,
+            x.CreatedAt
+        });
+    }
+}

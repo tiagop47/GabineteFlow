@@ -1,0 +1,35 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GabineteFlow.Api.Controllers;
+
+[ApiController]
+[Route("api/practitioners")]
+[Authorize(Policy = "Clinic")]
+public sealed class PractitionersController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+{
+    [HttpGet("page")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Page(
+        [FromQuery] string? query,
+        CancellationToken ct,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10
+    ) =>
+        Ok(await service.PractitionersPageAsync(context.ClinicId, query, page, pageSize, ct));
+
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken ct) =>
+        Ok(await service.ListPractitionersAsync(context.ClinicId, ct));
+
+    [HttpPost]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Create(CreatePractitioner request, CancellationToken ct)
+    {
+        var result = await service.CreatePractitionerAsync(context, request, ct);
+        return Created("/api/practitioners", result);
+    }
+}

@@ -1,0 +1,82 @@
+# GabineteFlow - Ambiente de Produção Completo
+# Uso: docker compose -f docker-compose.prod.yml up -d --build
+name: gabineteflow-prod
+
+services:
+  postgres:
+    container_name: gabineteflow-prod-postgres
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gabineteflow}
+      POSTGRES_USER: ${POSTGRES_USER:-gabineteflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-Gf_Prod_Secret_Db_Pass_2026!}
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - prod-postgres-data:/var/lib/postgresql
+    networks:
+      - prod-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gabineteflow} -d ${POSTGRES_DB:-gabineteflow}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    container_name: gabineteflow-prod-app
+    image: gabineteflow:prod
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      AllowedHosts: "*"
+      Clinic__Id: ${CLINIC_ID:-8b11e4a8-25ff-4ec7-a685-bf119ce1f8a2}
+      Clinic__Name: ${CLINIC_NAME:-GabineteFlow}
+      Clinic__TimeZone: ${CLINIC_TIMEZONE:-Europe/Lisbon}
+      ConnectionStrings__Clinic: Host=postgres;Database=${POSTGRES_DB:-gabineteflow};Username=${POSTGRES_USER:-gabineteflow};Password=${POSTGRES_PASSWORD:-Gf_Prod_Secret_Db_Pass_2026!}
+      DataProtection__Path: /data/keys
+      Xd__CustomerEntityType: ${XD_CUSTOMER_TYPE:-0}
+      Xd__Host: ${XD_HOST:-host.docker.internal}
+      Xd__Port: ${XD_PORT:-3308}
+      Xd__Database: ${XD_DATABASE:-xd}
+      Xd__User: ${XD_USER:-root}
+      Xd__Password: ${XD_PASSWORD:-xd}
+    volumes:
+      - prod-app-keys:/data/keys
+    networks:
+      - prod-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  proxy:
+    container_name: gabineteflow-prod-proxy
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "8443:443"
+      - "8080:80"
+    volumes:
+      - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
+      - prod-caddy-data:/data
+      - prod-caddy-config:/config
+    networks:
+      - prod-network
+    depends_on:
+      - app
+
+networks:
+  prod-network:
+    driver: bridge
+
+volumes:
+  prod-postgres-data:
+  prod-app-keys:
+  prod-caddy-data:
+  prod-caddy-config:

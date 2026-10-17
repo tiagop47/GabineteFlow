@@ -1,0 +1,26 @@
+.confidential-toggle {
+  background: #fbf7ee;
+  border: 1px solid #ebd9b8;
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.checkbox-label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.checkbox-label input[type='checkbox'] {
+  width: auto;
+  min-height: auto;
+  margin-top: 3px;
+  cursor: pointer;
+}
+
+.d-block {
+  display: block;
+}

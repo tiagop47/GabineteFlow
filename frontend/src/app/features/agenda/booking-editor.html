@@ -1,0 +1,124 @@
+@if (creatingPatient()) {
+<gf-patient-editor
+  [initialName]="newPatientName()"
+  cancelLabel="Voltar à marcação"
+  contextMessage="Depois de criar o paciente, regressa à marcação com os dados que já preencheu."
+  (closed)="creatingPatient.set(false)"
+  (saved)="patientCreated($event)"
+/>
+} @else {
+<gf-dialog title="Nova marcação" [busy]="busy()" (closed)="closed.emit()">
+  @if (loading()) {
+  <p class="loading" role="status">A preparar a marcação…</p>
+  } @else { @if (services().length === 0 || practitioners().length === 0) {
+  <p class="alert">
+    É necessário configurar pelo menos um serviço e um profissional. Peça ao administrador do
+    gabinete.
+  </p>
+  <a routerLink="/configuracao" class="text-button" (click)="closed.emit()">Abrir configuração</a> }
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <fieldset [disabled]="busy()" class="plain-fieldset">
+      <div class="patient-select">
+        <label
+          >Paciente<input
+            [formControl]="search"
+            type="search"
+            placeholder="Pesquisar nome ou NIF"
+            maxlength="100"
+            autocomplete="off"
+        /></label>
+        <div class="patient-create">
+          <button type="button" class="text-button" (click)="creatingPatient.set(true)">
+            <gf-icon name="plus" />Novo paciente
+          </button>
+        </div>
+        @if (selected(); as patient) {
+        <div class="selected-patient">
+          <span class="avatar">{{ patient.name.slice(0, 1) }}</span
+          ><span
+            ><strong>{{ patient.name }}</strong
+            ><small>{{ patient.phone || patient.email || 'Paciente selecionado' }}</small></span
+          ><button type="button" class="text-button" (click)="selected.set(null)">Alterar</button>
+        </div>
+        } @else {
+        <div class="patient-options" aria-label="Resultados da pesquisa">
+          @for (patient of patients(); track patient.id) {
+          <button type="button" (click)="selected.set(patient)">
+            <strong>{{ patient.name }}</strong
+            ><span>{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span>
+          </button>
+          } @empty {
+          <p class="help">Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.</p>
+          }
+        </div>
+        } @if (searchError()) {
+        <p class="field-error" role="alert">{{ searchError() }}</p>
+        }
+      </div>
+      <div class="form-grid">
+        <label class="full"
+          >Serviço<select formControlName="serviceId" required>
+            <option value="">Escolher serviço</option>
+            @for (service of services(); track service.id) {
+            <option [value]="service.id">{{ service.name }}</option>
+            }
+          </select></label
+        ><label
+          >Data e hora<input
+            type="datetime-local"
+            formControlName="startsAt"
+            required
+            min="2000-01-01T00:00"
+            max="2100-12-31T23:59" /></label
+        ><label
+          >Profissional<select formControlName="practitionerId" required>
+            <option value="">Escolher profissional</option>
+            @for (practitioner of practitioners(); track practitioner.id) {
+            <option [value]="practitioner.id">{{ practitioner.name }}</option>
+            }
+          </select></label
+        ><label
+          >Duração (minutos)<input
+            type="number"
+            formControlName="durationMinutes"
+            min="5"
+            max="480"
+            required /></label
+        ><label
+          >Valor previsto (€)<input
+            type="number"
+            formControlName="expectedPrice"
+            min="0"
+            max="999999.99"
+            step="0.01"
+            required /></label
+        ><label class="full"
+          >Observações administrativas
+          <span class="help">Opcional. Não incluir informação clínica.</span
+          ><textarea
+            formControlName="administrativeNotes"
+            maxlength="1000"
+            rows="2"
+            placeholder="Por exemplo, contacto preferencial"
+          ></textarea>
+        </label>
+      </div>
+    </fieldset>
+    @if (error()) {
+    <p class="alert" role="alert">{{ error() }}</p>
+    }
+    <div class="form-actions">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
+        Cancelar</button
+      ><button
+        type="submit"
+        class="primary"
+        [disabled]="busy() || loading() || !services().length || !practitioners().length"
+      >
+        <gf-icon name="check" />{{ busy() ? 'A guardar…' : 'Guardar marcação' }}
+      </button>
+    </div>
+  </form>
+  }
+</gf-dialog>
+}

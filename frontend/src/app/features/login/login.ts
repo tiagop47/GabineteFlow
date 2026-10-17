@@ -1,0 +1,51 @@
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Auth, Session } from '../../core/auth';
+import { errorMessage } from '../../core/errors';
+@Component({
+  selector: 'gf-login',
+  imports: [ReactiveFormsModule],
+  templateUrl: './login.html',
+  styleUrl: './login.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Login {
+  private readonly auth = inject(Auth);
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly form = inject(FormBuilder).nonNullable.group({
+    username: ['', [Validators.required, Validators.maxLength(256)]],
+    password: ['', Validators.required],
+  });
+  protected readonly busy = signal(false);
+  protected readonly error = signal('');
+  async submit(): Promise<void> {
+    if (this.form.invalid || this.busy()) {
+      this.form.markAllAsTouched();
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const { username, password } = this.form.getRawValue();
+      await this.auth.login(username.trim(), password);
+      this.form.controls.password.reset();
+      if (this.session.selectionRequired()) {
+        await this.router.navigate(['/estabelecimentos']);
+        return;
+      }
+      const next = this.route.snapshot.queryParamMap.get('returnUrl');
+      await this.router.navigateByUrl(
+        next?.startsWith('/') && !next.startsWith('//') && !next.startsWith('/entrar')
+          ? next
+          : '/hoje',
+      );
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

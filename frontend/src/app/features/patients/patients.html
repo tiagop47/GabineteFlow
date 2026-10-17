@@ -1,0 +1,90 @@
+<div class="page-header">
+  <div>
+    <span class="eyebrow">PESSOAS, ANTES DE TUDO</span>
+    <h1>Os seus pacientes</h1>
+    <p class="subtle">Contactos e marcações, sempre à mão.</p>
+  </div>
+  <div class="header-actions">
+    @if (xdAvailable()) {
+    <button class="secondary" [disabled]="syncing()" (click)="syncXd()" title="Importa ou atualiza todos os clientes do XD">
+      <gf-icon name="link" />{{ syncing() ? 'A sincronizar XD…' : 'Sincronizar XD' }}
+    </button>
+    <button class="secondary" (click)="importing.set(true)" title="Pesquisar especificamente na base XD">
+      <gf-icon name="search" />Pesquisa avulsa XD
+    </button>
+    }<button class="primary" (click)="editor.set(true)">
+      <gf-icon name="plus" />Novo paciente
+    </button>
+  </div>
+</div>
+@if (syncMessage()) {
+<div class="panel" style="margin-bottom: 1rem; background: var(--color-surface, #fff); border-left: 4px solid var(--color-accent, #1a7f64);">
+  <p style="margin: 0; font-weight: 500;">{{ syncMessage() }}</p>
+</div>
+}
+@if (syncError()) {
+<p class="alert" role="alert" style="margin-bottom: 1rem;">{{ syncError() }}</p>
+}
+<section class="panel">
+  <div class="toolbar">
+    <label class="search-box"
+      ><span class="sr-only">Pesquisar pacientes por nome ou NIF</span
+      ><gf-icon name="search" /><input
+        type="search"
+        [formControl]="list.query"
+        placeholder="Pesquisar nome ou NIF (pesquisa local e XD)…"
+        maxlength="100" /></label
+    ><span class="help">Até 10 pacientes por página</span>
+  </div>
+  <gf-pagination
+    label="Paginação de pacientes"
+    [page]="list.page()"
+    [totalCount]="list.totalCount()"
+    [disabled]="list.loading()"
+    (pageChange)="list.move($event)"
+  />
+  @if (list.error()) {
+  <p class="alert" role="alert">{{ list.error() }}</p>
+  <button class="secondary" (click)="list.reload()">Tentar novamente</button> }@else if
+  (list.loading()) {
+  <p class="loading" role="status">A procurar pacientes…</p>
+  }@else {
+  <div class="patient-table">
+    <div class="patient-table-heading">
+      <span>Paciente</span><span>Contacto</span><span>NIF</span><span></span>
+    </div>
+    @for (patient of list.items(); track patient.id) {
+    <a class="patient-row" [routerLink]="['/pacientes', patient.id]"
+      ><div class="patient-name">
+        <span class="avatar">{{ patient.name.slice(0, 1).toUpperCase() }}</span
+        ><strong>{{ patient.name }}</strong>
+      </div>
+      <span>{{ patient.phone || patient.email || 'Por preencher' }}</span
+      ><span>{{ patient.taxNumber || '—' }}</span><gf-icon name="chevron"
+    /></a>
+    }@empty {
+    <div class="empty">
+      <gf-icon name="people" />
+      <h3>
+        {{ list.query.value ? 'Não encontrámos esse paciente.' : 'A primeira ficha começa aqui.' }}
+      </h3>
+      <p>
+        {{ list.query.value ? 'Experimente outro nome ou NIF.' : 'Crie um paciente ou importe a sua carteira de clientes do XD.' }}
+      </p>
+      @if (xdAvailable() && !list.query.value) {
+      <div style="display: flex; gap: 0.75rem; justify-content: center; margin-top: 1rem; flex-wrap: wrap;">
+        <button class="primary" [disabled]="syncing()" (click)="syncXd()">
+          <gf-icon name="link" />{{ syncing() ? 'A sincronizar clientes do XD…' : 'Importar todos os clientes do XD' }}
+        </button>
+        <button class="secondary" (click)="editor.set(true)">Criar novo paciente local</button>
+      </div>
+      }@else if (!list.query.value) {
+      <button class="primary" (click)="editor.set(true)">Criar paciente</button>
+      }
+    </div>
+    }
+  </div>
+  }
+</section>
+@if (editor()) { <gf-patient-editor (closed)="editor.set(false)" (saved)="created($event)" /> } @if
+(importing()) { <gf-xd-import (closed)="importing.set(false)" (saved)="created($event)" /> }

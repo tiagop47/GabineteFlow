@@ -1,0 +1,191 @@
+.patient-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 2px solid var(--line);
+  margin-bottom: 20px;
+}
+
+.tab-btn {
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 500;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  margin-bottom: -2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.tab-btn:hover {
+  color: var(--ink);
+}
+
+.tab-btn.active {
+  color: var(--green);
+  border-bottom-color: var(--green);
+  font-weight: 600;
+}
+
+.tab-badge {
+  background: #e4ebe0;
+  color: var(--green-dark);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.clinical-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 16px 0 24px;
+}
+
+.clinical-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  transition: border-color 0.2s;
+}
+
+.clinical-card:hover {
+  border-color: #c7d2bd;
+}
+
+.clinical-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.clinical-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.clinical-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.clinical-card h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.clinical-type-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.clinical-type-pill.type-Consultation {
+  background: #e3f2fd;
+  color: #1565c0;
+}
+
+.clinical-type-pill.type-Evolution {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.clinical-type-pill.type-Anamnesis {
+  background: #f3e5f5;
+  color: #7b1fa2;
+}
+
+.clinical-type-pill.type-TreatmentPlan {
+  background: #fff8e1;
+  color: #f57f17;
+}
+
+.confidential-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #fbf0eb;
+  color: #b7381b;
+  border: 1px solid #f2c7b8;
+}
+
+.clinical-notes {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+.clinical-boxes {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.clinical-box {
+  background: #f8faf5;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px 14px;
+  font-size: 12px;
+}
+
+.clinical-box.diagnosis {
+  background: #faf7f2;
+  border-color: #eddccb;
+}
+
+.clinical-box.prescription {
+  background: #f2f7f4;
+  border-color: #d1e5db;
+}
+
+.box-title {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.box-content {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.clinical-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #eef2e7;
+  font-size: 11px;
+  color: var(--muted);
+}

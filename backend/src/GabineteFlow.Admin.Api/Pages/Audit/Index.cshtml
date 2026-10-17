@@ -1,0 +1,67 @@
+@page "/admin/audit"
+@model GabineteFlow.Admin.Api.Pages.Audit.IndexModel
+@{
+    ViewData["Title"] = "Auditoria de Plataforma";
+}
+
+<div class="space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Auditoria & Segurança Administrativa</h1>
+        <p class="text-sm text-slate-500">Registo cronológico imutável de todas as ações de plataforma (criações, suspensões, módulos)</p>
+    </div>
+
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-600">
+                        <th class="py-3.5 px-4">Data / Hora (UTC)</th>
+                        <th class="py-3.5 px-4">Ação</th>
+                        <th class="py-3.5 px-4">Entidade</th>
+                        <th class="py-3.5 px-4">Identificador</th>
+                        <th class="py-3.5 px-4">Operador</th>
+                        <th class="py-3.5 px-4">Detalhes</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-slate-700 font-mono text-xs">
+                    @if (Model.Entries.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="py-12 text-center text-slate-400 font-sans text-sm">
+                                Nenhum registo de auditoria até ao momento.
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var entry in Model.Entries)
+                    {
+                        <tr class="hover:bg-slate-50/80 transition">
+                            <td class="py-3 px-4 text-slate-500 whitespace-nowrap">
+                                @entry.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")
+                            </td>
+                            <td class="py-3 px-4">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded font-sans text-xs font-semibold
+                                      @(entry.Action.Contains("Suspended") ? "bg-rose-50 text-rose-700 border border-rose-200" :
+                                        entry.Action.Contains("Created") ? "bg-emerald-50 text-emerald-700 border border-emerald-200" :
+                                        "bg-blue-50 text-blue-700 border border-blue-200")">
+                                    @entry.Action
+                                </span>
+                            </td>
+                            <td class="py-3 px-4 text-slate-800 font-sans">
+                                @entry.TargetType
+                            </td>
+                            <td class="py-3 px-4 text-slate-400">
+                                @entry.TargetId.ToString()[..8]...
+                            </td>
+                            <td class="py-3 px-4 text-slate-600 font-sans">
+                                @entry.ActorId
+                            </td>
+                            <td class="py-3 px-4 text-slate-600 font-sans">
+                                @(string.IsNullOrWhiteSpace(entry.Details) ? "—" : entry.Details)
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,84 @@
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Admin.Core.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+using GabineteFlow.Admin.Core.Dtos;
+
+namespace GabineteFlow.Admin.Api.Pages.Organizations;
+
+public sealed class IndexModel(
+    IAdminRepository repository,
+    AdminApplicationService applicationService,
+    TimeProvider clock
+) : PageModel
+{
+    public sealed record OrgListItem(
+        OrganizationView Organization,
+        IReadOnlyList<EstablishmentView> Establishments,
+        Subscription? Subscription,
+        IReadOnlyList<SubscriptionModule> Modules
+    );
+
+    public IReadOnlyList<OrgListItem> Items { get; private set; } = [];
+
+    public async Task OnGetAsync(CancellationToken ct)
+    {
+        var orgs = await repository.ListOrganizationsAsync(ct);
+        var list = new List<OrgListItem>();
+
+        foreach (var org in orgs)
+        {
+            var establishments = await repository.ListEstablishmentsAsync(org.Id, ct);
+            var sub = await repository.GetSubscriptionByOrganizationAsync(org.Id, ct);
+            var modules = sub is not null ? await repository.ListModulesAsync(sub.Id, ct) : [];
+            list.Add(new OrgListItem(org, establishments, sub, modules));
+        }
+
+        Items = list;
+    }
+
+    public async Task<IActionResult> OnPostSuspendAsync(Guid orgId, string? reason, CancellationToken ct)
+    {
+        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        try
+        {
+            await applicationService.SuspendSubscriptionAsync(
+                actorId,
+                orgId,
+                new(reason ?? "Suspensão manual pelo administrador da plataforma"),
+                ct
+            );
+            TempData["Success"] = "Subscrição suspensa com sucesso. Operações bloqueadas.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = "Erro ao suspender subscrição: " + ex.Message;
+        }
+
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostReactivateAsync(Guid orgId, CancellationToken ct)
+    {
+        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        try
+        {
+            await applicationService.ReactivateSubscriptionAsync(
+                actorId,
+                orgId,
+                clock.GetUtcNow().AddMonths(1),
+                ct
+            );
+            TempData["Success"] = "Subscrição reativada com sucesso para o cliente.";
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = "Erro ao reativar subscrição: " + ex.Message;
+        }
+
+        return RedirectToPage();
+    }
+}

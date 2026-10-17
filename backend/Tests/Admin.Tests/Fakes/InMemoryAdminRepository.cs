@@ -1,0 +1,195 @@
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Core.Persistence;
+
+namespace GabineteFlow.Admin.Tests.Fakes;
+
+public sealed class InMemoryAdminRepository : IAdminRepository
+{
+    public List<Organization> Organizations { get; } = [];
+    public List<Establishment> Establishments { get; } = [];
+    public List<OperationalClinic> OperationalClinics { get; } = [];
+    public List<Subscription> Subscriptions { get; } = [];
+    public List<SubscriptionModule> SubscriptionModules { get; } = [];
+    public List<EstablishmentAccess> EstablishmentAccesses { get; } = [];
+    public List<CommercialAuditEntry> CommercialAuditEntries { get; } = [];
+
+    // Organizations
+    public Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
+    {
+        var list = Organizations
+            .OrderBy(o => o.LegalName)
+            .Select(o => new OrganizationView(o.Id, o.LegalName, o.TradeName, o.VatNumber, o.Status, o.CreatedAt))
+            .ToList();
+        return Task.FromResult<IReadOnlyList<OrganizationView>>(list);
+    }
+
+    public Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Organizations.FirstOrDefault(o => o.Id == id));
+
+    public Task AddOrganizationAsync(Organization org, CancellationToken ct)
+    {
+        Organizations.Add(org);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateOrganizationAsync(Organization org, CancellationToken ct)
+    {
+        var idx = Organizations.FindIndex(o => o.Id == org.Id);
+        if (idx >= 0) Organizations[idx] = org;
+        return Task.CompletedTask;
+    }
+
+    // Establishments
+    public Task<IReadOnlyList<EstablishmentView>> ListEstablishmentsAsync(Guid organizationId, CancellationToken ct)
+    {
+        var list = Establishments
+            .Where(e => e.OrganizationId == organizationId)
+            .OrderBy(e => e.Name)
+            .Select(e => new EstablishmentView(e.Id, e.OrganizationId, e.Name, e.TimeZone, e.Active, e.CreatedAt))
+            .ToList();
+        return Task.FromResult<IReadOnlyList<EstablishmentView>>(list);
+    }
+
+    public Task<Establishment?> GetEstablishmentAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Establishments.FirstOrDefault(e => e.Id == id));
+
+    public Task AddEstablishmentAsync(Establishment est, CancellationToken ct)
+    {
+        Establishments.Add(est);
+        if (!OperationalClinics.Any(c => c.Id == est.Id))
+        {
+            OperationalClinics.Add(new OperationalClinic(est.Id, est.Name, est.TimeZone));
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct)
+    {
+        var idx = Establishments.FindIndex(e => e.Id == est.Id);
+        if (idx >= 0) Establishments[idx] = est;
+
+        var clinic = OperationalClinics.FirstOrDefault(c => c.Id == est.Id);
+        if (clinic is not null)
+        {
+            clinic.Name = est.Name;
+            clinic.TimeZone = est.TimeZone;
+        }
+        return Task.CompletedTask;
+    }
+
+    // Subscriptions
+    public Task<Subscription?> GetSubscriptionByOrganizationAsync(Guid organizationId, CancellationToken ct) =>
+        Task.FromResult(Subscriptions.FirstOrDefault(s => s.OrganizationId == organizationId));
+
+    public Task<Subscription?> GetSubscriptionForUpdateAsync(Guid organizationId, CancellationToken ct) =>
+        GetSubscriptionByOrganizationAsync(organizationId, ct);
+
+    public Task<Subscription?> GetSubscriptionAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(Subscriptions.FirstOrDefault(s => s.Id == id));
+
+    public Task AddSubscriptionAsync(Subscription sub, CancellationToken ct)
+    {
+        Subscriptions.Add(sub);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateSubscriptionAsync(Subscription sub, CancellationToken ct)
+    {
+        var idx = Subscriptions.FindIndex(s => s.Id == sub.Id);
+        if (idx >= 0) Subscriptions[idx] = sub;
+        return Task.CompletedTask;
+    }
+
+    // Modules
+    public Task<IReadOnlyList<SubscriptionModule>> ListModulesAsync(Guid subscriptionId, CancellationToken ct)
+    {
+        var list = SubscriptionModules.Where(m => m.SubscriptionId == subscriptionId).ToList();
+        return Task.FromResult<IReadOnlyList<SubscriptionModule>>(list);
+    }
+
+    public Task AddModuleAsync(SubscriptionModule module, CancellationToken ct)
+    {
+        SubscriptionModules.Add(module);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateModuleAsync(SubscriptionModule module, CancellationToken ct)
+    {
+        var idx = SubscriptionModules.FindIndex(m => m.Id == module.Id);
+        if (idx >= 0) SubscriptionModules[idx] = module;
+        return Task.CompletedTask;
+    }
+
+    // User Access
+    public Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(Guid organizationId, CancellationToken ct)
+    {
+        var list = EstablishmentAccesses.Where(a => a.OrganizationId == organizationId).ToList();
+        return Task.FromResult<IReadOnlyList<EstablishmentAccess>>(list);
+    }
+
+    public Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(Guid establishmentId, CancellationToken ct)
+    {
+        var list = EstablishmentAccesses.Where(a => a.EstablishmentId == establishmentId).ToList();
+        return Task.FromResult<IReadOnlyList<EstablishmentAccess>>(list);
+    }
+
+    public Task<IReadOnlyList<EstablishmentAccess>> ListActiveUserAccessesAsync(string userId, CancellationToken ct)
+    {
+        var list = EstablishmentAccesses.Where(a => a.UserId == userId && a.Active).ToList();
+        return Task.FromResult<IReadOnlyList<EstablishmentAccess>>(list);
+    }
+
+    public Task<EstablishmentAccess?> GetUserAccessAsync(Guid establishmentId, string userId, CancellationToken ct) =>
+        Task.FromResult(EstablishmentAccesses.FirstOrDefault(a => a.EstablishmentId == establishmentId && a.UserId == userId));
+
+    public Task<int> CountDistinctActiveUsersInOrganizationAsync(Guid organizationId, CancellationToken ct)
+    {
+        var count = EstablishmentAccesses
+            .Where(a => a.OrganizationId == organizationId && a.Active)
+            .Select(a => a.UserId)
+            .Distinct()
+            .Count();
+        return Task.FromResult(count);
+    }
+
+    public Task AddUserAccessAsync(EstablishmentAccess access, CancellationToken ct)
+    {
+        EstablishmentAccesses.Add(access);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateUserAccessAsync(EstablishmentAccess access, CancellationToken ct)
+    {
+        var idx = EstablishmentAccesses.FindIndex(a => a.Id == access.Id);
+        if (idx >= 0) EstablishmentAccesses[idx] = access;
+        return Task.CompletedTask;
+    }
+
+    // Audits
+    public Task AddAuditEntryAsync(CommercialAuditEntry audit, CancellationToken ct)
+    {
+        CommercialAuditEntries.Add(audit);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(Guid? targetId, int limit, CancellationToken ct)
+    {
+        var query = CommercialAuditEntries.AsEnumerable();
+        if (targetId.HasValue) query = query.Where(a => a.TargetId == targetId.Value);
+
+        var list = query
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(limit <= 0 ? 50 : Math.Min(limit, 200))
+            .Select(a => new CommercialAuditView(a.Id, a.ActorId, a.Action, a.TargetType, a.TargetId, a.Details, a.CreatedAt))
+            .ToList();
+        return Task.FromResult<IReadOnlyList<CommercialAuditView>>(list);
+    }
+
+    public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> operation, CancellationToken ct) =>
+        operation();
+
+    public Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct) =>
+        operation();
+}

@@ -1,0 +1,36 @@
+<gf-dialog title="Novo paciente" [busy]="busy()" (closed)="closed.emit()"
+  ><p class="subtle">Comece pelo essencial. Só o nome é obrigatório.</p>
+  @if (contextMessage()) {
+  <p class="help">{{ contextMessage() }}</p>
+  }
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
+      <label class="full"
+        >Nome<input formControlName="name" autocomplete="name" maxlength="100" required /></label
+      ><label
+        >Telefone<input
+          type="tel"
+          formControlName="phone"
+          autocomplete="tel"
+          maxlength="30" /></label
+      ><label
+        >NIF <span class="help">Opcional</span
+        ><input formControlName="taxNumber" maxlength="30" /></label
+      ><label class="full"
+        >Email<input type="email" formControlName="email" autocomplete="email" maxlength="254"
+      /></label>
+    </fieldset>
+    @if (form.invalid && form.touched) {
+    <p class="field-error" role="alert">Indique um nome e, se preenchido, um email válido.</p>
+    }@if (error()) {
+    <p class="alert" role="alert">{{ error() }}</p>
+    }
+    <div class="form-actions">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
+        {{ cancelLabel() }}</button
+      ><button type="submit" class="primary" [disabled]="busy()">
+        {{ busy() ? 'A guardar…' : 'Criar paciente' }}
+      </button>
+    </div>
+  </form></gf-dialog
+>

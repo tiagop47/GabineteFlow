@@ -1,0 +1,36 @@
+.selection-layout {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+section {
+  width: min(100%, 36rem);
+}
+h1 {
+  margin-block: 1rem;
+}
+ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1.5rem;
+}
+li button {
+  width: 100%;
+  padding: 1.25rem;
+  text-align: start;
+  display: grid;
+  gap: 0.4rem;
+}
+li button span {
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: wait;
+}

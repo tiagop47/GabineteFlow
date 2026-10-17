@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+trap 'printf "A instalacao falhou na linha %s. Corrija o erro e execute novamente; os dados foram conservados.\n" "$LINENO" >&2' ERR
+
+if [[ ${1:-} == --help ]]; then
+    echo 'Uso: sudo bash deploy/vps/instalar.sh [gabinete.exemplo.pt] [email@exemplo.pt]'
+    echo 'Ubuntu/Debian, dominio apontado a esta VPS, portas 80 e 443 disponiveis.'
+    exit 0
+fi
+[[ $EUID == 0 ]] || { echo 'Execute este instalador com sudo.' >&2; exit 1; }
+directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd "$directory"
+exec 9>.install.lock
+flock -n 9 || { echo 'Ja existe uma instalacao em curso.' >&2; exit 1; }
+
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+    # Install from Docker's official apt repository, never pipe a downloaded script into a shell.
+    . /etc/os-release
+    [[ $ID == ubuntu || $ID == debian ]] || { echo 'Este instalador suporta Ubuntu e Debian.' >&2; exit 1; }
+    apt-get update
+    apt-get install -y ca-certificates curl openssl cron
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    cat > /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/$ID
+Suites: $VERSION_CODENAME
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+    apt-get update
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+if ! command -v openssl >/dev/null || ! command -v curl >/dev/null || ! command -v cron >/dev/null; then
+    apt-get update
+    apt-get install -y openssl curl cron
+fi
+systemctl enable --now docker
+systemctl enable --now cron
+
+first_install=false
+if [[ ! -f .env ]]; then
+    domain=${1:-}
+    email=${2:-}
+    [[ -n $domain ]] || read -r -p 'Dominio (ex.: gabinete.exemplo.pt): ' domain
+    [[ -n $email ]] || read -r -p 'Email para certificados HTTPS: ' email
+    domain=${domain,,}
+    [[ $domain =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$ && $domain != *..* ]] || { echo 'Indique um dominio DNS, sem https:// nem caminhos.' >&2; exit 1; }
+    [[ $email =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]] || { echo 'Email invalido.' >&2; exit 1; }
+    cat > .env <<EOF
+DOMAIN=$domain
+ACME_EMAIL=$email
+CLINIC_ID=$(cat /proc/sys/kernel/random/uuid)
+CLINIC_NAME=Gabinete
+POSTGRES_PASSWORD=$(openssl rand -hex 32)
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=Gf!$(openssl rand -hex 20)A9
+DATA_PROTECTION_PASSWORD=$(openssl rand -hex 32)
+EOF
+    first_install=true
+fi
+chmod 600 .env
+set -a
+. ./.env
+set +a
+if [[ -n ${1:-} && ${1,,} != "$DOMAIN" ]]; then
+    echo 'A instalacao existente usa outro dominio. Conserve o .env ou altere-o explicitamente.' >&2
+    exit 1
+fi
+
+mkdir -p secrets .local/backups
+chmod 700 secrets .local .local/backups
+if [[ ! -f secrets/data-protection.pfx ]]; then
+    temporary=$(mktemp -d "$directory/secrets/cert.XXXXXX")
+    openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj '/CN=GabineteFlow Data Protection' -keyout "$temporary/key.pem" -out "$temporary/cert.pem" 2>/dev/null
+    export KEY_PASSWORD=$DATA_PROTECTION_PASSWORD
+    openssl pkcs12 -export -out secrets/data-protection.pfx -inkey "$temporary/key.pem" -in "$temporary/cert.pem" -passout env:KEY_PASSWORD
+    unset KEY_PASSWORD
+    rm -f -- "$temporary/key.pem" "$temporary/cert.pem"
+    rmdir -- "$temporary"
+fi
+chown 0:1654 secrets/data-protection.pfx
+chmod 640 secrets/data-protection.pfx
+
+compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
+"${compose[@]}" config --quiet
+"${compose[@]}" build app
+"${compose[@]}" up -d --wait --wait-timeout 120 postgres
+if [[ $first_install != true ]]; then
+    bash "$directory/backup.sh"
+fi
+"${compose[@]}" stop proxy app
+"${compose[@]}" run --rm --no-deps --no-build migrate
+"${compose[@]}" run --rm --no-deps --no-build initialize
+"${compose[@]}" up -d app proxy
+
+# A single scheduled entry is replaced on updates, never duplicated.
+printf '#!/usr/bin/env bash\nexec /bin/bash %q\n' "$directory/backup.sh" > /usr/local/sbin/gabineteflow-backup
+chmod 700 /usr/local/sbin/gabineteflow-backup
+printf '0 3 * * * root /usr/local/sbin/gabineteflow-backup\n' > /etc/cron.d/gabineteflow
+chmod 644 /etc/cron.d/gabineteflow
+
+echo 'A aguardar HTTPS publico (ate 2 minutos)...'
+ready=false
+for attempt in {1..24}; do
+    if curl --fail --silent --show-error --max-time 5 "https://$DOMAIN/health/live" >/dev/null 2>&1; then
+        ready=true
+        break
+    fi
+    sleep 5
+done
+if [[ $ready != true ]]; then
+    echo 'Os contentores foram iniciados, mas HTTPS ainda nao respondeu. Verifique DNS, portas 80/443 e os logs do proxy:' >&2
+    echo 'cd deploy/vps && sudo docker compose logs --tail 100 proxy app' >&2
+    exit 1
+fi
+bash "$directory/backup.sh"
+printf '\nGabineteFlow disponivel: https://%s\n' "$DOMAIN"
+if [[ $first_install == true ]]; then
+    printf 'Utilizador inicial: %s\nPassword inicial: %s\n' "$ADMIN_USERNAME" "$ADMIN_PASSWORD"
+else
+    echo 'As contas e passwords existentes foram conservadas.'
+fi
+echo 'Credenciais de instalacao guardadas em deploy/vps/.env (acesso root).'
+echo 'Backup diario as 03:00, hora da VPS. Conserve tambem uma copia fora deste servidor.'

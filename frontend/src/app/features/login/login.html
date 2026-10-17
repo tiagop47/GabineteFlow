@@ -1,0 +1,40 @@
+<main class="login-layout">
+  <section class="intro">
+    <a class="login-brand" href="/">+ gabinete<span>flow</span></a>
+    <div>
+      <span class="eyebrow">O SEU DIA, COM MAIS ESPAÇO.</span>
+      <h1>Menos gestão.<br />Mais tempo<br /><em>para cuidar.</em></h1>
+      <p>A agenda, os seus pacientes e os pequenos detalhes do dia. Tudo no mesmo lugar.</p>
+    </div>
+    <span class="intro-footer">PENSADO PARA QUEM CUIDA DE PESSOAS.</span>
+  </section>
+  <section class="login-side">
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <span class="eyebrow">BEM-VINDO AO SEU GABINETE</span>
+      <h2>Vamos começar o dia?</h2>
+      <p class="subtle">Entre com a sua conta para aceder à agenda.</p>
+      <label
+        >Utilizador<input
+          formControlName="username"
+          autocomplete="username"
+          required
+          maxlength="256"
+          placeholder="O seu utilizador" /></label
+      ><label
+        >Password<input
+          type="password"
+          formControlName="password"
+          autocomplete="current-password"
+          required
+          placeholder="A sua password" /></label
+      >@if (error()) {
+      <p class="alert" role="alert">{{ error() }}</p>
+      }@if (form.touched && form.invalid) {
+      <p class="field-error" role="alert">Preencha o utilizador e a password.</p>
+      }<button class="primary" type="submit" [disabled]="busy()">
+        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">↗</span>
+      </button>
+      <p class="login-help">Precisa de acesso? Contacte o administrador do gabinete.</p>
+    </form>
+  </section>
+</main>

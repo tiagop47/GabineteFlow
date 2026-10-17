@@ -1,0 +1,146 @@
+import { inject, Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import {
+  Appointment,
+  AppointmentDetails,
+  Booking,
+  Capabilities,
+  Patient,
+  Practitioner,
+  Service,
+  Workspace,
+  XdCustomer,
+  PagedResult,
+  CashMovement,
+  CashRegisterSummary,
+  CashReconciliationReport,
+  CreateCashMovement,
+  XdSyncResult,
+  ActivityReport,
+  BlindCashCloseRequest,
+  BlindCashCloseResult,
+  ClinicalRecord,
+  CreateClinicalRecord,
+  UpdateClinicalRecord,
+} from './models';
+@Injectable({ providedIn: 'root' })
+export class ClinicApi {
+  private readonly http = inject(HttpClient);
+  patientsPage(query: string, page: number, pageSize: number) {
+    return this.http.get<PagedResult<Patient>>('/api/patients/page', {
+      params: { query, page, pageSize },
+    });
+  }
+  servicesPage(query: string, page: number, pageSize: number) {
+    return this.http.get<PagedResult<Service>>('/api/services/page', {
+      params: { query, page, pageSize },
+    });
+  }
+  practitionersPage(query: string, page: number, pageSize: number) {
+    return this.http.get<PagedResult<Practitioner>>('/api/practitioners/page', {
+      params: { query, page, pageSize },
+    });
+  }
+  workspace() {
+    return this.http.get<Workspace>('/api/workspace');
+  }
+  updateWorkspace(value: Pick<Workspace, 'name' | 'timeZone'>, original: Workspace) {
+    return this.http.put<Workspace>('/api/workspace', {
+      ...value,
+      originalName: original.name,
+      originalTimeZone: original.timeZone,
+    });
+  }
+  patients(query = '', page = 1) {
+    return this.http.get<Patient[]>('/api/patients', { params: { query, page } });
+  }
+  patient(id: string) {
+    return this.http.get<Patient>(`/api/patients/${id}`);
+  }
+  createPatient(patient: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber'>) {
+    return this.http.post<Patient>('/api/patients', patient);
+  }
+  services() {
+    return this.http.get<Service[]>('/api/services');
+  }
+  practitioners() {
+    return this.http.get<Practitioner[]>('/api/practitioners');
+  }
+  createService(service: Pick<Service, 'name' | 'durationMinutes' | 'price'>) {
+    return this.http.post<Service>('/api/services', service);
+  }
+  createPractitioner(name: string) {
+    return this.http.post<Practitioner>('/api/practitioners', { name });
+  }
+  appointments(from: string, to: string, patientId?: string) {
+    return this.http.get<Appointment[]>('/api/appointments', {
+      params: { from, to, ...(patientId ? { patientId } : {}) },
+    });
+  }
+  appointment(id: string) {
+    return this.http.get<AppointmentDetails>(`/api/appointments/${id}`, {
+      params: { enrichXd: true },
+    });
+  }
+  book(booking: Booking, key: string) {
+    return this.http.post<Appointment>('/api/appointments', booking, {
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+  transition(appointment: Appointment, action: 'confirm' | 'complete' | 'cancel' | 'no-show') {
+    return this.http.post<Appointment>(`/api/appointments/${appointment.id}/${action}`, null, {
+      headers: { 'If-Match': `"${appointment.version}"` },
+    });
+  }
+  reschedule(appointment: Appointment, startsAt: string, durationMinutes: number) {
+    return this.http.post<Appointment>(
+      `/api/appointments/${appointment.id}/reschedule`,
+      { startsAt, durationMinutes },
+      { headers: { 'If-Match': `"${appointment.version}"` } },
+    );
+  }
+  capabilities() {
+    return this.http.get<Capabilities>('/api/integrations/xd/capabilities');
+  }
+  xdCustomers(query: string, afterId = 0) {
+    return this.http.get<XdCustomer[]>('/api/integrations/xd/customers', {
+      params: { query, afterId },
+    });
+  }
+  importPatient(customerId: number) {
+    return this.http.post<Patient>('/api/patients/import-from-xd', { customerId });
+  }
+  syncXdCustomers() {
+    return this.http.post<XdSyncResult>('/api/integrations/xd/sync', {});
+  }
+  addCashMovement(data: CreateCashMovement) {
+    return this.http.post<CashMovement>('/api/cash-register/movements', data);
+  }
+  cashRegisterSummary(date?: string) {
+    return this.http.get<CashRegisterSummary>('/api/cash-register/summary', {
+      params: date ? { date } : {},
+    });
+  }
+  cashReconciliation(date?: string) {
+    return this.http.get<CashReconciliationReport>('/api/cash-register/reconciliation', {
+      params: date ? { date } : {},
+    });
+  }
+  blindCashClose(request: BlindCashCloseRequest) {
+    return this.http.post<BlindCashCloseResult>('/api/reports/blind-close', request);
+  }
+  activityReport(from: string, to: string) {
+    return this.http.get<ActivityReport>('/api/reports/activity', {
+      params: { from, to },
+    });
+  }
+  clinicalTimeline(patientId: string) {
+    return this.http.get<ClinicalRecord[]>(`/api/patients/${patientId}/clinical-records`);
+  }
+  addClinicalRecord(patientId: string, record: CreateClinicalRecord) {
+    return this.http.post<ClinicalRecord>(`/api/patients/${patientId}/clinical-records`, record);
+  }
+  updateClinicalRecord(patientId: string, recordId: string, record: UpdateClinicalRecord) {
+    return this.http.put<ClinicalRecord>(`/api/patients/${patientId}/clinical-records/${recordId}`, record);
+  }
+}

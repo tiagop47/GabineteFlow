@@ -1,0 +1,113 @@
+name: gabineteflow-vps
+
+x-application: &application
+  image: gabineteflow-vps:local
+  build:
+    context: ../..
+    dockerfile: Dockerfile
+  environment: &environment
+    ASPNETCORE_ENVIRONMENT: Production
+    ASPNETCORE_URLS: http://+:8080
+    AllowedHosts: ${DOMAIN:?Defina DOMAIN}
+    Clinic__Id: ${CLINIC_ID:?Defina CLINIC_ID}
+    Clinic__Name: ${CLINIC_NAME:-Gabinete}
+    Clinic__TimeZone: Europe/Lisbon
+    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    DataProtection__Path: /data/keys
+    DataProtection__CertificatePath: /run/secrets/data-protection.pfx
+    DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
+    Proxy__KnownProxies__0: 172.30.74.2
+    Xd__ConnectionString: ${XD_CONNECTION_STRING:-}
+    Xd__Host: ${XD_HOST:-}
+    Xd__Port: ${XD_PORT:-3308}
+    Xd__Database: ${XD_DATABASE:-xd}
+    Xd__User: ${XD_USER:-}
+    Xd__Password: ${XD_PASSWORD:-}
+    Xd__CustomerEntityType: ${XD_CUSTOMER_TYPE:-0}
+    Xd__ConnectionId: ${XD_CONNECTION_ID:-}
+  volumes:
+    - app-keys:/data/keys
+    - ./secrets/data-protection.pfx:/run/secrets/data-protection.pfx:ro
+  networks:
+    - private
+  depends_on:
+    postgres:
+      condition: service_healthy
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${POSTGRES_LOCAL_PORT:-55432}:5432'
+    environment:
+      POSTGRES_DB: gabineteflow
+      POSTGRES_USER: gabineteflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - private
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U gabineteflow -d gabineteflow']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  app:
+    <<: *application
+    restart: unless-stopped
+
+  migrate:
+    <<: *application
+    profiles: [setup]
+    command: ['--migrate']
+
+  initialize:
+    <<: *application
+    profiles: [setup]
+    command: ['--initialize']
+    environment:
+      <<: *environment
+      Setup__Username: ${ADMIN_USERNAME:-admin}
+      Setup__Password: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD}
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Defina DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Defina ACME_EMAIL}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      private:
+        ipv4_address: 172.30.74.2
+    depends_on:
+      - app
+    logging: *logging
+
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: 172.30.74.0/24
+          ip_range: 172.30.74.128/25
+
+volumes:
+  postgres-data:
+  app-keys:
+  caddy-data:
+  caddy-config:

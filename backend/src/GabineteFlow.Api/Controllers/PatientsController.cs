@@ -1,0 +1,72 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GabineteFlow.Api.Controllers;
+
+[ApiController]
+[Route("api/patients")]
+[Authorize(Policy = "Clinic")]
+public sealed class PatientsController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+{
+    [HttpGet("page")]
+    public async Task<IActionResult> Page(
+        [FromQuery] string? query,
+        CancellationToken ct,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10
+    ) =>
+        Ok(await service.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct));
+
+    [HttpGet]
+    public async Task<IActionResult> Search(
+        [FromQuery] string? query,
+        [FromQuery] int? page,
+        CancellationToken ct
+    ) => Ok(await service.SearchPatientsAsync(context.ClinicId, query, page, ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> Get(Guid id, CancellationToken ct) =>
+        Ok(await service.GetPatientAsync(context.ClinicId, id, ct));
+
+    [HttpPost]
+    public async Task<IActionResult> Create(CreatePatient request, CancellationToken ct)
+    {
+        var patient = await service.CreatePatientAsync(context, request, ct);
+        return Created($"/api/patients/{patient.Id}", patient);
+    }
+
+    [HttpPost("import-from-xd")]
+    public async Task<IActionResult> Import(XdCustomerRequest request, CancellationToken ct)
+    {
+        var patient = await service.ImportPatientAsync(context, request.CustomerId, ct);
+        return Created($"/api/patients/{patient.Id}", patient);
+    }
+
+    [HttpPut("{id:guid}/xd-reference")]
+    public async Task<IActionResult> Link(Guid id, XdCustomerRequest request, CancellationToken ct)
+    {
+        await service.LinkPatientAsync(context, id, request.CustomerId, ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:guid}/clinical-records")]
+    public async Task<IActionResult> GetClinicalTimeline(Guid id, CancellationToken ct) =>
+        Ok(await service.GetPatientClinicalTimelineAsync(context, id, ct));
+
+    [HttpPost("{id:guid}/clinical-records")]
+    public async Task<IActionResult> AddClinicalRecord(Guid id, [FromBody] CreateClinicalRecord request, CancellationToken ct)
+    {
+        var record = await service.AddClinicalRecordAsync(context, id, request, ct);
+        return Created($"/api/patients/{id}/clinical-records/{record.Id}", record);
+    }
+
+    [HttpPut("{id:guid}/clinical-records/{recordId:guid}")]
+    public async Task<IActionResult> UpdateClinicalRecord(Guid id, Guid recordId, [FromBody] UpdateClinicalRecord request, CancellationToken ct)
+    {
+        var updated = await service.UpdateClinicalRecordAsync(context, id, recordId, request, ct);
+        return Ok(updated);
+    }
+}

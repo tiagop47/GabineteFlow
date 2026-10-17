@@ -1,0 +1,511 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GabineteFlow.Application.Tests.Integracao;
+
+public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+{
+    [PostgresFact]
+    public async Task Session_exposes_clinic_timezone_and_unknown_api_is_not_spa_html()
+    {
+        using var client = await Login();
+        var session = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");
+        Assert.Equal("Europe/Lisbon", session.GetProperty("timeZone").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(session.GetProperty("clinicName").GetString()));
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync("/api/nonexistent-endpoint")).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Local_month_crossing_dst_can_be_queried()
+    {
+        using var client = await Login();
+        var response = await client.GetAsync(
+            "/api/appointments?from=2026-09-30T23:00:00Z&to=2026-11-01T00:00:00Z"
+        );
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await client.GetAsync("/api/appointments?from=2026-09-01T00:00:00Z&to=2026-11-01T00:00:00Z")
+            ).StatusCode
+        );
+    }
+
+    private static async Task<string> Csrf(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString()!;
+
+    private static async Task<HttpResponseMessage> Send(
+        HttpClient client,
+        string url,
+        object? body = null,
+        string? key = null,
+        string? version = null,
+        HttpMethod? method = null
+    )
+    {
+        var request = new HttpRequestMessage(method ?? HttpMethod.Post, url)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
+        request.Headers.Add("X-CSRF-TOKEN", await Csrf(client));
+        if (key is not null)
+            request.Headers.Add("Idempotency-Key", key);
+        if (version is not null)
+            request.Headers.Add("If-Match", version);
+        return await client.SendAsync(request);
+    }
+
+    private async Task<HttpClient> Login(string username = "admin")
+    {
+        var client = fixture.Client();
+        var response = await Send(client, "/api/auth/login", new { username, password = fixture.Password });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        return client;
+    }
+
+    private static async Task<Guid> Created(HttpResponseMessage response)
+    {
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Created,
+            await response.Content.ReadAsStringAsync()
+        );
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private async Task<(HttpClient Client, Guid Patient, Guid Service, Guid Practitioner)> Seed()
+    {
+        var client = await Login();
+        var patient = await Created(await Send(client, "/api/patients", new { name = "Paciente teste" }));
+        var service = await Created(
+            await Send(
+                client,
+                "/api/services",
+                new
+                {
+                    name = "Serviço livre",
+                    durationMinutes = 45,
+                    price = 35,
+                }
+            )
+        );
+        var practitioner = await Created(
+            await Send(client, "/api/practitioners", new { name = "Profissional teste" })
+        );
+        return (client, patient, service, practitioner);
+    }
+
+    private static object Booking(Guid patient, Guid service, Guid practitioner, string? start = null) =>
+        new
+        {
+            patientId = patient,
+            serviceId = service,
+            practitionerId = practitioner,
+            startsAt = start ?? "2026-10-02T15:00:00+01:00",
+        };
+
+    [PostgresFact]
+    public async Task Anonymous_and_csrf_are_enforced()
+    {
+        using var client = fixture.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/patients")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await client.PostAsJsonAsync(
+                    "/api/auth/login",
+                    new { username = "admin", password = fixture.Password }
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (
+                await Send(client, "/api/auth/login", new { username = "admin", password = "incorrect" })
+            ).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Reception_can_schedule_but_cannot_configure_services()
+    {
+        using var client = await Login("reception");
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (
+                await Send(
+                    client,
+                    "/api/services",
+                    new
+                    {
+                        name = "Serviço",
+                        durationMinutes = 30,
+                        price = 10,
+                    }
+                )
+            ).StatusCode
+        );
+        await Created(await Send(client, "/api/patients", new { name = "Paciente receção" }));
+    }
+
+    [PostgresFact]
+    public async Task Patient_appointment_survive_new_host_and_default_price_is_snapshot()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var id = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var service = await db.Services.SingleAsync(x => x.Id == s.Service);
+            service.ChangePrice(99);
+            await db.SaveChangesAsync();
+            Assert.True(
+                await db.AuditEntries.AnyAsync(x => x.ResourceId == id && x.Action == "Appointment.Created")
+            );
+        }
+        await using var restarted = new TestFactory(fixture.Connection, fixture.ClinicId, fixture.Xd);
+        using var freshClient = restarted.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (
+                await Send(
+                    freshClient,
+                    "/api/auth/login",
+                    new { username = "admin", password = fixture.Password }
+                )
+            ).StatusCode
+        );
+        var response = await freshClient.GetAsync($"/api/appointments/{id}?enrichXd=true");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var data = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(35, data.GetProperty("appointment").GetProperty("expectedPrice").GetDecimal());
+        Assert.Equal("NotLinked", data.GetProperty("xd").GetProperty("status").GetString());
+    }
+
+    [PostgresFact]
+    public async Task Repeated_request_creates_once_and_changed_payload_conflicts()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var key = Guid.NewGuid().ToString();
+        var request = Booking(s.Patient, s.Service, s.Practitioner);
+        var id = await Created(await Send(client, "/api/appointments", request, key));
+        var replay = await Send(client, "/api/appointments", request, key);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(id, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (
+                await Send(
+                    client,
+                    "/api/appointments",
+                    Booking(s.Patient, s.Service, s.Practitioner, "2026-10-03T15:00:00+01:00"),
+                    key
+                )
+            ).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_overlap_has_one_winner_and_adjacent_slot_is_allowed()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var results = await Task.WhenAll(
+            Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            ),
+            Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.Conflict);
+        await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner, "2026-10-02T15:45:00+01:00"),
+                Guid.NewGuid().ToString()
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_same_idempotency_key_has_one_appointment()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var key = Guid.NewGuid().ToString();
+        var results = await Task.WhenAll(
+            Send(client, "/api/appointments", Booking(s.Patient, s.Service, s.Practitioner), key),
+            Send(client, "/api/appointments", Booking(s.Patient, s.Service, s.Practitioner), key)
+        );
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);
+    }
+
+    [PostgresFact]
+    public async Task Same_patient_cannot_book_two_practitioners_at_once()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var other = await Created(
+            await Send(client, "/api/practitioners", new { name = "Outro profissional" })
+        );
+        await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (
+                await Send(
+                    client,
+                    "/api/appointments",
+                    Booking(s.Patient, s.Service, other),
+                    Guid.NewGuid().ToString()
+                )
+            ).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Cancel_frees_slot_and_stale_update_is_rejected()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var id = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await Send(client, $"/api/appointments/{id}/cancel", version: "\"1\"")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.PreconditionFailed,
+            (await Send(client, $"/api/appointments/{id}/confirm", version: "\"1\"")).StatusCode
+        );
+        await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Another_clinics_patient_cannot_be_read_or_scheduled()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var otherClinic = Guid.NewGuid();
+        var patient = new Patient(otherClinic, "Outro gabinete", DateTimeOffset.UtcNow);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.Clinics.Add(new(otherClinic, "Outro"));
+            db.Patients.Add(patient);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.GetAsync($"/api/patients/{patient.Id}")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (
+                await Send(
+                    client,
+                    "/api/appointments",
+                    Booking(patient.Id, s.Service, s.Practitioner),
+                    Guid.NewGuid().ToString()
+                )
+            ).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Duplicate_xd_import_is_atomic_and_inactive_customer_is_rejected()
+    {
+        using var client = await Login();
+        var id = Random.Shared.Next(1000, 999999);
+        await Created(await Send(client, "/api/patients/import-from-xd", new { customerId = id }));
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (await Send(client, "/api/patients/import-from-xd", new { customerId = id })).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (await Send(client, "/api/patients/import-from-xd", new { customerId = 410 })).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await Send(client, "/api/patients/import-from-xd", new { customerId = 404 })).StatusCode
+        );
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(1, await db.CustomerReferences.CountAsync(x => x.CustomerId == id));
+    }
+
+    [PostgresFact]
+    public async Task Xd_failure_does_not_break_local_appointment()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (
+                await Send(
+                    client,
+                    $"/api/patients/{s.Patient}/xd-reference",
+                    new { customerId = Random.Shared.Next(1000, 999999) },
+                    method: HttpMethod.Put
+                )
+            ).StatusCode
+        );
+        var id = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        fixture.Xd.Unavailable = true;
+        try
+        {
+            var response = await client.GetAsync($"/api/appointments/{id}?enrichXd=true");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(
+                "Unavailable",
+                (await response.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("xd")
+                    .GetProperty("status")
+                    .GetString()
+            );
+            Assert.Equal(
+                HttpStatusCode.ServiceUnavailable,
+                (await Send(client, "/api/patients/import-from-xd", new { customerId = 12345 })).StatusCode
+            );
+        }
+        finally
+        {
+            fixture.Xd.Unavailable = false;
+        }
+    }
+
+    [PostgresFact]
+    public async Task Reschedule_conflict_rolls_back_and_list_uses_overlap_interval()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        var first = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        var second = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner, "2026-10-02T16:00:00+01:00"),
+                Guid.NewGuid().ToString()
+            )
+        );
+        Assert.Equal(
+            HttpStatusCode.Conflict,
+            (
+                await Send(
+                    client,
+                    $"/api/appointments/{second}/reschedule",
+                    new { startsAt = "2026-10-02T15:10:00+01:00", durationMinutes = 30 },
+                    version: "\"1\""
+                )
+            ).StatusCode
+        );
+        var current = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{second}");
+        Assert.Equal(1, current.GetProperty("appointment").GetProperty("version").GetInt32());
+        var list = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/appointments?from=2026-10-02T14:20:00Z&to=2026-10-02T14:30:00Z&patientId={s.Patient}"
+        );
+        Assert.Equal(first, Assert.Single(list.EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await Send(
+                    client,
+                    $"/api/appointments/{second}/reschedule",
+                    new { startsAt = "2026-10-03T15:00:00+01:00", durationMinutes = 30 },
+                    version: "\"1\""
+                )
+            ).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_import_does_not_leave_orphan_patient()
+    {
+        using var client = await Login();
+        var externalId = Random.Shared.Next(1000000, 9999999);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var before = await db.Patients.CountAsync();
+        var results = await Task.WhenAll(
+            Send(client, "/api/patients/import-from-xd", new { customerId = externalId }),
+            Send(client, "/api/patients/import-from-xd", new { customerId = externalId })
+        );
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(before + 1, await db.Patients.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task Logout_and_authenticated_csrf_are_enforced()
+    {
+        using var client = await Login();
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/patients", new { name = "Sem token" })).StatusCode
+        );
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(client, "/api/auth/logout")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/patients")).StatusCode);
+    }
+}

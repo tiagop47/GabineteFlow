@@ -1,0 +1,155 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+} from '@angular/core';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  firstValueFrom,
+  forkJoin,
+  of,
+  startWith,
+  switchMap,
+  tap,
+} from 'rxjs';
+import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
+import { Booking, Patient, Practitioner, Service } from '../../core/models';
+import { errorMessage } from '../../core/errors';
+import { toInstant } from '../../core/clinic-time';
+import { Dialog } from '../../shared/dialog';
+import { Icon } from '../../shared/icon';
+import { PatientEditor } from '../patients/patient-editor';
+
+@Component({
+  selector: 'gf-booking-editor',
+  imports: [ReactiveFormsModule, Dialog, Icon, RouterLink, PatientEditor],
+  templateUrl: './booking-editor.html',
+  styles:
+    '.patient-create{display:flex;justify-content:flex-end;margin:6px 0 12px}.patient-create .text-button{font-size:.8125rem;padding:4px 0}',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class BookingEditor implements OnInit {
+  readonly local = input.required<string>();
+  readonly initialPatient = input<Patient>();
+  readonly closed = output<void>();
+  readonly saved = output<void>();
+  private readonly api = inject(ClinicApi);
+  private readonly session = inject(Session);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly services = signal<Service[]>([]);
+  protected readonly practitioners = signal<Practitioner[]>([]);
+  protected readonly patients = signal<Patient[]>([]);
+  protected readonly selected = signal<Patient | null>(null);
+  protected readonly creatingPatient = signal(false);
+  protected readonly busy = signal(false);
+  protected readonly loading = signal(true);
+  protected readonly error = signal('');
+  protected readonly searchError = signal('');
+  protected readonly search = new FormControl('', { nonNullable: true });
+  protected readonly form = inject(FormBuilder).nonNullable.group({
+    serviceId: ['', Validators.required],
+    practitionerId: ['', Validators.required],
+    startsAt: ['', Validators.required],
+    durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],
+    expectedPrice: [0, [Validators.required, Validators.min(0), Validators.max(999999.99)]],
+    administrativeNotes: ['', Validators.maxLength(1000)],
+  });
+  private lastBody = '';
+  private key = crypto.randomUUID();
+  protected newPatientName(): string {
+    const query = this.search.value.trim();
+    return /\p{L}/u.test(query) ? query : '';
+  }
+  protected patientCreated(patient: Patient): void {
+    this.selected.set(patient);
+    this.error.set('');
+    this.creatingPatient.set(false);
+  }
+  ngOnInit(): void {
+    this.form.controls.startsAt.setValue(this.local());
+    this.selected.set(this.initialPatient() ?? null);
+    forkJoin({ services: this.api.services(), practitioners: this.api.practitioners() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.services.set(data.services.filter((s) => s.active));
+          this.practitioners.set(data.practitioners.filter((p) => p.active));
+          if (this.practitioners().length === 1)
+            this.form.controls.practitionerId.setValue(this.practitioners()[0].id);
+          this.loading.set(false);
+        },
+        error: (e) => {
+          this.error.set(errorMessage(e));
+          this.loading.set(false);
+        },
+      });
+    this.search.valueChanges
+      .pipe(
+        startWith(''),
+        debounceTime(250),
+        distinctUntilChanged(),
+        tap(() => this.searchError.set('')),
+        switchMap((query) =>
+          this.api.patients(query).pipe(
+            catchError((e) => {
+              this.searchError.set(errorMessage(e));
+              return of([]);
+            }),
+          ),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((patients) => this.patients.set(patients.filter((p) => p.active)));
+    this.form.controls.serviceId.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((id) => {
+        const service = this.services().find((s) => s.id === id);
+        if (service)
+          this.form.patchValue({
+            durationMinutes: service.durationMinutes,
+            expectedPrice: service.price,
+          });
+      });
+  }
+  async submit(): Promise<void> {
+    if (this.busy()) return;
+    this.form.markAllAsTouched();
+    if (this.form.invalid || !this.selected()) {
+      this.error.set('Selecione o paciente, o serviço e o profissional e verifique os campos.');
+      return;
+    }
+    this.error.set('');
+    try {
+      const values = this.form.getRawValue();
+      const body: Booking = {
+        ...values,
+        patientId: this.selected()!.id,
+        startsAt: toInstant(values.startsAt, this.session.timeZone()),
+        administrativeNotes: values.administrativeNotes.trim() || null,
+      };
+      const serialized = JSON.stringify(body);
+      if (serialized !== this.lastBody) {
+        this.key = crypto.randomUUID();
+        this.lastBody = serialized;
+      }
+      this.busy.set(true);
+      await firstValueFrom(this.api.book(body, this.key));
+      this.saved.emit();
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

@@ -1,0 +1,151 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace GabineteFlow.Application.Tests.Integracao;
+
+public sealed class PostgresFactAttribute : FactAttribute
+{
+    public PostgresFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_POSTGRES")))
+            Skip =
+                "Configure GABINETEFLOW_TEST_POSTGRES para PostgreSQL de testes (permissão CREATE DATABASE).";
+    }
+}
+
+public sealed class TestXd : IXdIntegrationService
+{
+    public Guid ConnectionId { get; } = Guid.NewGuid();
+    public bool Unavailable { get; set; }
+    public XdCapabilities Capabilities => new(true, true, true);
+
+    public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
+        string query,
+        int afterId,
+        CancellationToken ct
+    ) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+
+    public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct)
+    {
+        if (Unavailable)
+            throw new XdUnavailableException();
+        return Task.FromResult<XdCustomer?>(
+            id == 404 ? null : new(id, $"key-{id}", "Paciente teste XD", null, null, null, id == 410)
+        );
+    }
+
+    public Task<XdCustomer> CreateCustomerAsync(
+        string name,
+        string? email,
+        string? phone,
+        string? taxNumber,
+        CancellationToken ct
+    ) =>
+        Task.FromResult(new XdCustomer(999, "999", name, taxNumber, email, phone, false));
+
+    public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
+}
+
+public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.UseSetting("Setup:InitializeOnStart", "false");
+        builder.UseSetting("Clinic:Id", clinic.ToString());
+        builder.UseSetting("ConnectionStrings:Clinic", connection);
+        builder.UseSetting("DataProtection:Path", Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys"));
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IXdIntegrationService>();
+            services.AddSingleton<IXdIntegrationService>(xd);
+        });
+    }
+}
+
+public sealed class PostgresFixture : IAsyncLifetime
+{
+    public Guid ClinicId { get; } = Guid.NewGuid();
+    public string Password { get; } = $"Gf!{Guid.NewGuid():N}9a";
+    public string Connection { get; private set; } = "";
+    public TestFactory Factory { get; private set; } = null!;
+    public TestXd Xd { get; } = new();
+    private string? admin;
+    private string database = "";
+    private readonly List<TestFactory> requestHosts = [];
+
+    public async Task InitializeAsync()
+    {
+        admin = Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_POSTGRES");
+        if (string.IsNullOrWhiteSpace(admin))
+            return;
+        database = "gabineteflow_test_" + Guid.NewGuid().ToString("N");
+        await using (var connection = new NpgsqlConnection(admin))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection);
+            await command.ExecuteNonQueryAsync();
+        }
+        Connection = new NpgsqlConnectionStringBuilder(admin) { Database = database }.ConnectionString;
+        Factory = new TestFactory(Connection, ClinicId, Xd);
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await db.Database.MigrateAsync();
+        var settings = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Setup:Username"] = "admin",
+                    ["Setup:Password"] = Password,
+                }
+            )
+            .Build();
+        await Api.Setup.BootstrapAsync(Factory.Services, settings, ClinicId);
+        settings["Setup:Username"] = "reception";
+        settings["Setup:Role"] = "Reception";
+        await Api.Setup.BootstrapAsync(Factory.Services, settings, ClinicId);
+    }
+
+    public HttpClient Client()
+    {
+        // Isolate in-memory rate limiter state between scenarios without disabling production security.
+        var host = new TestFactory(Connection, ClinicId, Xd);
+        requestHosts.Add(host);
+        return host.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(admin))
+            return;
+        foreach (var host in requestHosts)
+            await host.DisposeAsync();
+        await Factory.DisposeAsync();
+        NpgsqlConnection.ClearAllPools();
+        // Only this fixture's generated database, never the database from the supplied connection string.
+        if (!database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            throw new InvalidOperationException();
+        await using var connection = new NpgsqlConnection(admin);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", connection);
+        await command.ExecuteNonQueryAsync();
+    }
+}

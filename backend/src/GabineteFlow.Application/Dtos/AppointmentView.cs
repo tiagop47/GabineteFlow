@@ -1,0 +1,19 @@
+using GabineteFlow.Domain.Enums;
+
+namespace GabineteFlow.Application.Dtos;
+
+public sealed record AppointmentView(
+    Guid Id,
+    Guid PatientId,
+    string PatientName,
+    Guid ServiceId,
+    string ServiceName,
+    Guid PractitionerId,
+    string PractitionerName,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    decimal ExpectedPrice,
+    AppointmentStatus Status,
+    int Version,
+    string? AdministrativeNotes
+);

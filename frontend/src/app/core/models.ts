@@ -1,0 +1,293 @@
+export interface PagedResult<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  roles: string[];
+  clinicId: string;
+  clinicName: string;
+  timeZone: string;
+}
+export interface Workspace {
+  id: string;
+  name: string;
+  timeZone: string;
+}
+export interface Patient {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  taxNumber: string | null;
+  active: boolean;
+}
+export interface Service {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  price: number;
+  active: boolean;
+}
+export interface Practitioner {
+  id: string;
+  name: string;
+  active: boolean;
+}
+export type Status = 'Scheduled' | 'Confirmed' | 'Completed' | 'Cancelled' | 'NoShow';
+export const STATUS_LABELS: Record<Status, string> = {
+  Scheduled: 'Agendada',
+  Confirmed: 'Confirmada',
+  Completed: 'Concluída',
+  Cancelled: 'Cancelada',
+  NoShow: 'Falta',
+};
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  serviceId: string;
+  serviceName: string;
+  practitionerId: string;
+  practitionerName: string;
+  startsAt: string;
+  endsAt: string;
+  expectedPrice: number;
+  status: Status;
+  version: number;
+  administrativeNotes: string | null;
+}
+export interface AppointmentDetails {
+  appointment: Appointment;
+  xd: { status: string; customer: XdCustomer | null; lastVerifiedAt: string | null };
+}
+export interface XdCustomer {
+  id: number;
+  key: string;
+  name: string;
+  taxNumber: string | null;
+  email: string | null;
+  phone: string | null;
+  inactive: boolean;
+}
+export interface Capabilities {
+  configured: boolean;
+  customerRead: boolean;
+  customerWrite: boolean;
+  documents: boolean;
+  pdf: boolean;
+}
+export interface Booking {
+  patientId: string;
+  serviceId: string;
+  practitionerId: string;
+  startsAt: string;
+  durationMinutes: number;
+  expectedPrice: number;
+  administrativeNotes: string | null;
+}
+
+export type PaymentMethod = 'Cash' | 'Card' | 'MbWay' | 'BankTransfer' | 'Other';
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  Cash: 'Numerário',
+  Card: 'Multibanco / Cartão',
+  MbWay: 'MB Way',
+  BankTransfer: 'Transferência Bancária',
+  Other: 'Outro',
+};
+
+export const PAYMENT_METHOD_OPTIONS: { value: PaymentMethod; label: string }[] = [
+  { value: 'Cash', label: 'Numerário' },
+  { value: 'Card', label: 'Multibanco / Cartão' },
+  { value: 'MbWay', label: 'MB WAY' },
+  { value: 'BankTransfer', label: 'Transferência Bancária' },
+  { value: 'Other', label: 'Outro' },
+];
+
+export type CashMovementType = 'Income' | 'Expense' | 'Float' | 'Withdrawal';
+export const CASH_MOVEMENT_TYPE_LABELS: Record<CashMovementType, string> = {
+  Income: 'Entrada / Recebimento',
+  Expense: 'Saída / Despesa',
+  Float: 'Fundo de Maneio',
+  Withdrawal: 'Sangria / Retirada',
+};
+
+export const CASH_MOVEMENT_TYPE_OPTIONS: { value: CashMovementType; label: string }[] = [
+  { value: 'Income', label: 'Entrada / Recebimento' },
+  { value: 'Expense', label: 'Saída / Despesa' },
+  { value: 'Float', label: 'Fundo de Maneio' },
+  { value: 'Withdrawal', label: 'Sangria / Retirada' },
+];
+
+export interface CreateCashMovement {
+  appointmentId?: string | null;
+  patientId?: string | null;
+  type: CashMovementType;
+  method: PaymentMethod;
+  amount: number;
+  description: string;
+}
+
+export interface CashMovement {
+  id: string;
+  appointmentId: string | null;
+  patientId: string | null;
+  patientName: string | null;
+  type: CashMovementType;
+  method: PaymentMethod;
+  amount: number;
+  description: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export type CashMovementView = CashMovement;
+
+export interface CashRegisterSummary {
+  date: string;
+  totalCashIncome: number;
+  totalCardIncome: number;
+  totalMbWayIncome: number;
+  totalBankTransferIncome: number;
+  totalOtherIncome: number;
+  totalIncome: number;
+  totalFloat: number;
+  totalExpense: number;
+  totalWithdrawal: number;
+  expectedCashDrawer: number;
+  movements: CashMovement[];
+}
+
+export interface XdMethodTotal {
+  methodName: string;
+  total: number;
+}
+
+export interface CashReconciliationReport {
+  date: string;
+  gabineteSummary: CashRegisterSummary;
+  xdConnected: boolean;
+  xdTotal: number;
+  xdTotalsByMethod: XdMethodTotal[];
+  difference: number;
+  discrepancies: string[];
+}
+
+export interface XdSyncResult {
+  imported: number;
+  totalExisting: number;
+  totalXd: number;
+}
+
+export interface BlindCashCloseRequest {
+  date: string;
+  countedCash: number;
+  countedCard: number;
+  countedMbWay: number;
+  notes?: string;
+}
+
+export interface BlindCashCloseResult {
+  date: string;
+  closedBy: string;
+  closedAt: string;
+  countedCash: number;
+  countedCard: number;
+  countedMbWay: number;
+  totalCounted: number;
+  expectedCash: number;
+  expectedCard: number;
+  expectedMbWay: number;
+  expectedTotal: number;
+  cashDifference: number;
+  totalDifference: number;
+  status: 'Exato' | 'Quebra' | 'Sobra';
+  notes?: string;
+  reconciliation: CashReconciliationReport;
+}
+
+export interface PractitionerActivity {
+  practitionerId: string;
+  practitionerName: string;
+  totalAppointments: number;
+  completedAppointments: number;
+  cancelledAppointments: number;
+  noShowAppointments: number;
+  completedRevenue: number;
+  expectedRevenue: number;
+}
+
+export interface ServiceActivity {
+  serviceId: string;
+  serviceName: string;
+  totalAppointments: number;
+  completedAppointments: number;
+  completedRevenue: number;
+  expectedRevenue: number;
+}
+
+export interface ActivityReport {
+  from: string;
+  to: string;
+  totalAppointments: number;
+  completedAppointments: number;
+  cancelledAppointments: number;
+  noShowAppointments: number;
+  totalExpectedRevenue: number;
+  totalCompletedRevenue: number;
+  attendanceRatePercent: number;
+  byPractitioner: PractitionerActivity[];
+  byService: ServiceActivity[];
+}
+
+export type ClinicalRecordType = 'Consultation' | 'Evolution' | 'Anamnesis' | 'TreatmentPlan';
+
+export const CLINICAL_RECORD_TYPE_LABELS: Record<ClinicalRecordType, string> = {
+  Consultation: 'Consulta',
+  Evolution: 'Evolução',
+  Anamnesis: 'Anamnese',
+  TreatmentPlan: 'Plano de Tratamento',
+};
+
+export interface ClinicalRecord {
+  id: string;
+  patientId: string;
+  appointmentId?: string | null;
+  practitionerId: string;
+  practitionerName: string;
+  type: ClinicalRecordType;
+  title: string;
+  notes: string;
+  diagnosis?: string | null;
+  prescription?: string | null;
+  isConfidential: boolean;
+  recordedAt: string;
+  createdAt: string;
+  updatedAt?: string | null;
+}
+
+export interface CreateClinicalRecord {
+  appointmentId?: string | null;
+  practitionerId: string;
+  type: ClinicalRecordType;
+  title: string;
+  notes: string;
+  diagnosis?: string | null;
+  prescription?: string | null;
+  isConfidential?: boolean;
+  recordedAt?: string | null;
+}
+
+export interface UpdateClinicalRecord {
+  type: ClinicalRecordType;
+  title: string;
+  notes: string;
+  diagnosis?: string | null;
+  prescription?: string | null;
+  isConfidential?: boolean;
+}

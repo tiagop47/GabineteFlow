@@ -1,0 +1,716 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Mappers;
+using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
+using Moq;
+
+namespace GabineteFlow.Application.Tests.Unitarios;
+
+public sealed class ClinicApplicationTests
+{
+    private readonly Mock<IClinicRepository> repository = new(MockBehavior.Strict);
+    private readonly Mock<IXdIntegrationService> xd = new(MockBehavior.Strict);
+    private readonly ClinicContext context = new(Guid.NewGuid(), "actor");
+    private static readonly DateTimeOffset Now = new(2026, 10, 4, 12, 0, 0, TimeSpan.Zero);
+    private readonly ClinicApplication service;
+
+    public ClinicApplicationTests()
+    {
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
+        service = new(repository.Object, xd.Object, new FixedClock());
+    }
+
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task Create_patient_persists_normalized_values_once()
+    {
+        // Arrange
+        repository
+            .Setup(r => r.AddPatientAsync(It.IsAny<Patient>(), null, context.ActorId, default))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var result = await service.CreatePatientAsync(context, new(" Ana ", " ana@example.com "), default);
+
+        // Assert
+        Assert.Equal("Ana", result.Name);
+        repository.Verify(
+            r =>
+                r.AddPatientAsync(
+                    It.Is<Patient>(p =>
+                        p.Id == result.Id
+                        && p.ClinicId == context.ClinicId
+                        && p.Name == "Ana"
+                        && p.Email == "ana@example.com"
+                        && p.CreatedAt == Now
+                    ),
+                    null,
+                    context.ActorId,
+                    default
+                ),
+            Times.Once
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("Ana", "invalid")]
+    public async Task Invalid_patient_never_reaches_persistence(string name, string? email)
+    {
+        // Arrange
+        var request = new CreatePatient(name, email);
+
+        // Act
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.CreatePatientAsync(context, request, default)
+        );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddPatientAsync(
+                    It.IsAny<Patient>(),
+                    It.IsAny<ExternalCustomerReference?>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Create_service_persists_correct_values_once()
+    {
+        // Arrange
+        repository
+            .Setup(r => r.AddServiceAsync(It.IsAny<Service>(), context.ActorId, default))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var result = await service.CreateServiceAsync(context, new(" Consulta ", 45, 35), default);
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddServiceAsync(
+                    It.Is<Service>(s =>
+                        s.Id == result.Id
+                        && s.Name == "Consulta"
+                        && s.DurationMinutes == 45
+                        && s.Price == 35
+                        && s.ClinicId == context.ClinicId
+                    ),
+                    context.ActorId,
+                    default
+                ),
+            Times.Once
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("", 30, 10)]
+    [InlineData("Consulta", 0, 10)]
+    [InlineData("Consulta", 30, -1)]
+    public async Task Invalid_service_never_reaches_persistence(string name, int minutes, int price)
+    {
+        // Arrange
+        var request = new CreateService(name, minutes, price);
+
+        // Act
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.CreateServiceAsync(context, request, default)
+        );
+
+        // Assert
+        repository.Verify(
+            r => r.AddServiceAsync(It.IsAny<Service>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Create_practitioner_persists_correct_values_once()
+    {
+        // Arrange
+        repository
+            .Setup(r => r.AddPractitionerAsync(It.IsAny<Practitioner>(), context.ActorId, default))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var result = await service.CreatePractitionerAsync(context, new(" Maria "), default);
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddPractitionerAsync(
+                    It.Is<Practitioner>(p =>
+                        p.Id == result.Id && p.ClinicId == context.ClinicId && p.Name == "Maria"
+                    ),
+                    context.ActorId,
+                    default
+                ),
+            Times.Once
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Invalid_practitioner_never_reaches_persistence()
+    {
+        // Arrange
+        var request = new CreatePractitioner(" ");
+
+        // Act
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.CreatePractitionerAsync(context, request, default)
+        );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddPractitionerAsync(
+                    It.IsAny<Practitioner>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Missing_patient_reports_not_found()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        repository.Setup(r => r.GetPatientAsync(context.ClinicId, id, default)).ReturnsAsync((Patient?)null);
+
+        // Act
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GetPatientAsync(context.ClinicId, id, default)
+        );
+
+        // Assert
+        repository.Verify(r => r.GetPatientAsync(context.ClinicId, id, default), Times.Once);
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Workspace_update_normalizes_values_and_preserves_concurrency_fields()
+    {
+        // Arrange
+        var request = new UpdateWorkspace(" Novo ", "UTC", "Anterior", "Europe/Lisbon");
+        repository
+            .Setup(r => r.UpdateWorkspaceAsync(context, It.IsAny<UpdateWorkspace>(), default))
+            .ReturnsAsync(new WorkspaceView(context.ClinicId, "Novo", "UTC"));
+
+        // Act
+        var result = await service.UpdateWorkspaceAsync(context, request, default);
+
+        // Assert
+        Assert.Equal("Novo", result.Name);
+        repository.Verify(
+            r =>
+                r.UpdateWorkspaceAsync(
+                    context,
+                    It.Is<UpdateWorkspace>(x =>
+                        x.Name == "Novo"
+                        && x.TimeZone == "UTC"
+                        && x.OriginalName == "Anterior"
+                        && x.OriginalTimeZone == "Europe/Lisbon"
+                    ),
+                    default
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Invalid_workspace_never_reaches_persistence()
+    {
+        // Arrange
+        var request = new UpdateWorkspace("Novo", "Invalid", "Anterior", "UTC");
+
+        // Act
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.UpdateWorkspaceAsync(context, request, default)
+        );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.UpdateWorkspaceAsync(
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<UpdateWorkspace>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    private (
+        Patient Patient,
+        Service Service,
+        Practitioner Practitioner,
+        ScheduleAppointment Request,
+        Appointment Appointment
+    ) Booking()
+    {
+        var patient = new Patient(context.ClinicId, "Ana", Now);
+        var item = new Service(context.ClinicId, "Consulta", 30, 20);
+        var practitioner = new Practitioner(context.ClinicId, "Maria");
+        var request = new ScheduleAppointment(patient.Id, item.Id, practitioner.Id, Now.ToString("O"));
+        return (
+            patient,
+            item,
+            practitioner,
+            request,
+            Appointment.Schedule(context.ClinicId, patient, item, practitioner, Now, null, null, null)
+        );
+    }
+
+    [Fact]
+    public async Task Schedule_loads_participants_and_persists_snapshot_once()
+    {
+        // Arrange
+        var b = Booking();
+        repository
+            .Setup(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default))
+            .ReturnsAsync((CreatedAppointment?)null);
+        repository
+            .Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default))
+            .ReturnsAsync(b.Patient);
+        repository
+            .Setup(r => r.GetServiceAsync(context.ClinicId, b.Service.Id, default))
+            .ReturnsAsync(b.Service);
+        repository
+            .Setup(r => r.GetPractitionerAsync(context.ClinicId, b.Practitioner.Id, default))
+            .ReturnsAsync(b.Practitioner);
+        repository
+            .Setup(r =>
+                r.AddAppointmentAsync(It.IsAny<Appointment>(), context, "key", It.IsAny<string>(), default)
+            )
+            .ReturnsAsync(
+                (Appointment a, ClinicContext _, string _, string _, CancellationToken _) =>
+                    new CreatedAppointment(a.ToDto("Ana", "Maria"), false)
+            );
+
+        // Act
+        var result = await service.ScheduleAsync(context, b.Request, "key", default);
+
+        // Assert
+        Assert.False(result.Replayed);
+        repository.Verify(
+            r =>
+                r.AddAppointmentAsync(
+                    It.Is<Appointment>(a =>
+                        a.PatientId == b.Patient.Id
+                        && a.ServiceId == b.Service.Id
+                        && a.PractitionerId == b.Practitioner.Id
+                        && a.ExpectedPrice == 20
+                        && a.StartsAt == Now
+                        && a.EndsAt == Now.AddMinutes(30)
+                    ),
+                    context,
+                    "key",
+                    It.Is<string>(hash => hash.Length == 64),
+                    default
+                ),
+            Times.Once
+        );
+        repository.Verify(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default), Times.Once);
+        repository.Verify(r => r.GetServiceAsync(context.ClinicId, b.Service.Id, default), Times.Once);
+        repository.Verify(
+            r => r.GetPractitionerAsync(context.ClinicId, b.Practitioner.Id, default),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Replay_returns_existing_appointment_without_adding_or_loading_participants()
+    {
+        // Arrange
+        var b = Booking();
+        var replay = new CreatedAppointment(b.Appointment.ToDto("Ana", "Maria"), true);
+        repository
+            .Setup(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default))
+            .ReturnsAsync(replay);
+
+        // Act
+        var result = await service.ScheduleAsync(context, b.Request, "key", default);
+
+        // Assert
+        Assert.Same(replay, result);
+        repository.Verify(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default), Times.Once);
+        repository.Verify(
+            r =>
+                r.AddAppointmentAsync(
+                    It.IsAny<Appointment>(),
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("patient")]
+    [InlineData("service")]
+    [InlineData("practitioner")]
+    public async Task Missing_participant_prevents_appointment_creation(string missing)
+    {
+        // Arrange
+        var b = Booking();
+        repository
+            .Setup(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default))
+            .ReturnsAsync((CreatedAppointment?)null);
+        repository
+            .Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default))
+            .ReturnsAsync(missing == "patient" ? null : b.Patient);
+        repository
+            .Setup(r => r.GetServiceAsync(context.ClinicId, b.Service.Id, default))
+            .ReturnsAsync(missing == "service" ? null : b.Service);
+        repository
+            .Setup(r => r.GetPractitionerAsync(context.ClinicId, b.Practitioner.Id, default))
+            .ReturnsAsync(missing == "practitioner" ? null : b.Practitioner);
+
+        // Act
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.ScheduleAsync(context, b.Request, "key", default)
+        );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddAppointmentAsync(
+                    It.IsAny<Appointment>(),
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Theory]
+    [InlineData("duration")]
+    [InlineData("price")]
+    [InlineData("date")]
+    [InlineData("patient")]
+    [InlineData("notes")]
+    public async Task Invalid_booking_does_not_even_query_replay(string invalid)
+    {
+        // Arrange
+        var request = Booking().Request;
+        request = invalid switch
+        {
+            "duration" => request with { DurationMinutes = 0 },
+            "price" => request with { ExpectedPrice = -1 },
+            "date" => request with { StartsAt = "invalid" },
+            "patient" => request with { PatientId = Guid.Empty },
+            _ => request with { AdministrativeNotes = new string('x', 1001) },
+        };
+
+        // Act
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.ScheduleAsync(context, request, "key", default)
+        );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.ReplayAsync(
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("invalid", 30)]
+    [InlineData("2026-10-04T12:00:00Z", 0)]
+    public async Task Invalid_reschedule_is_rejected_before_reading_appointment(string start, int duration)
+    {
+        // Arrange
+        var request = new RescheduleAppointment(start, duration);
+
+        // Act
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.RescheduleAsync(context, Guid.NewGuid(), 1, request, default)
+        );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.UpdateAppointmentAsync(
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<int>(),
+                    It.IsAny<Action<Appointment>>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Transition_delegates_expected_version_and_domain_change()
+    {
+        // Arrange
+        var b = Booking();
+        repository
+            .Setup(r =>
+                r.UpdateAppointmentAsync(
+                    context,
+                    b.Appointment.Id,
+                    1,
+                    It.IsAny<Action<Appointment>>(),
+                    "Appointment.Confirmed",
+                    default
+                )
+            )
+            .ReturnsAsync(
+                (ClinicContext _, Guid _, int _, Action<Appointment> change, string _, CancellationToken _) =>
+                {
+                    change(b.Appointment);
+                    return b.Appointment.ToDto("Ana", "Maria");
+                }
+            );
+
+        // Act
+        var result = await service.TransitionAsync(
+            context,
+            b.Appointment.Id,
+            1,
+            AppointmentStatus.Confirmed,
+            default
+        );
+
+        // Assert
+        Assert.Equal(AppointmentStatus.Confirmed, result.Status);
+        Assert.Equal(2, result.Version);
+        repository.Verify(
+            r =>
+                r.UpdateAppointmentAsync(
+                    context,
+                    b.Appointment.Id,
+                    1,
+                    It.IsAny<Action<Appointment>>(),
+                    "Appointment.Confirmed",
+                    default
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Import_saves_patient_and_verified_reference_atomically()
+    {
+        // Arrange
+        var connection = Guid.NewGuid();
+        xd.SetupGet(x => x.ConnectionId).Returns(connection);
+        xd.Setup(x => x.GetCustomerAsync(42, default))
+            .ReturnsAsync(new XdCustomer(42, "key", "Ana", null, null, null, false));
+        repository
+            .Setup(r =>
+                r.AddPatientAsync(
+                    It.IsAny<Patient>(),
+                    It.IsAny<ExternalCustomerReference>(),
+                    context.ActorId,
+                    default
+                )
+            )
+            .Returns(Task.CompletedTask);
+
+        // Act
+        var result = await service.ImportPatientAsync(context, 42, default);
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddPatientAsync(
+                    It.Is<Patient>(p => p.Id == result.Id),
+                    It.Is<ExternalCustomerReference>(x =>
+                        x.PatientId == result.Id
+                        && x.ClinicId == context.ClinicId
+                        && x.ConnectionId == connection
+                        && x.CustomerId == 42
+                        && x.VerifiedAt == Now
+                    ),
+                    context.ActorId,
+                    default
+                ),
+            Times.Once
+        );
+        xd.Verify(x => x.GetCustomerAsync(42, default), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Missing_or_inactive_xd_customer_prevents_import(bool inactive)
+    {
+        // Arrange
+        xd.Setup(x => x.GetCustomerAsync(42, default))
+            .ReturnsAsync(inactive ? new XdCustomer(42, "key", "Ana", null, null, null, true) : null);
+
+        // Act
+        if (inactive)
+            await Assert.ThrowsAsync<ConflictException>(() =>
+                service.ImportPatientAsync(context, 42, default)
+            );
+        else
+            await Assert.ThrowsAsync<NotFoundException>(() =>
+                service.ImportPatientAsync(context, 42, default)
+            );
+
+        // Assert
+        repository.Verify(
+            r =>
+                r.AddPatientAsync(
+                    It.IsAny<Patient>(),
+                    It.IsAny<ExternalCustomerReference?>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Xd_outage_does_not_hide_existing_appointment()
+    {
+        // Arrange
+        var b = Booking();
+        var connection = Guid.NewGuid();
+        repository
+            .Setup(r => r.GetAppointmentAsync(context.ClinicId, b.Appointment.Id, default))
+            .ReturnsAsync(b.Appointment.ToDto("Ana", "Maria"));
+        repository
+            .Setup(r => r.GetReferenceAsync(context.ClinicId, b.Patient.Id, default))
+            .ReturnsAsync(
+                new ExternalCustomerReference(context.ClinicId, b.Patient.Id, connection, 42, "key", Now)
+            );
+        xd.SetupGet(x => x.ConnectionId).Returns(connection);
+        xd.Setup(x => x.GetCustomerAsync(42, default)).ThrowsAsync(new XdUnavailableException());
+
+        // Act
+        var result = await service.GetAppointmentAsync(context.ClinicId, b.Appointment.Id, true, default);
+
+        // Assert
+        Assert.Equal(b.Appointment.Id, result.Appointment.Id);
+        Assert.Equal("Unavailable", result.Xd.Status);
+    }
+
+    [Fact]
+    public async Task AddClinicalRecord_persists_record_and_returns_view()
+    {
+        var patientId = Guid.NewGuid();
+        var patient = new Patient(context.ClinicId, "Ana Silva", Now);
+        var practitioner = new Practitioner(context.ClinicId, "Dr. João");
+        var practitionerId = practitioner.Id;
+
+        repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default))
+            .ReturnsAsync(patient);
+        repository.Setup(r => r.GetPractitionerAsync(context.ClinicId, practitionerId, default))
+            .ReturnsAsync(practitioner);
+        repository.Setup(r => r.AddClinicalRecordAsync(It.IsAny<ClinicalRecord>(), context.ActorId, default))
+            .Returns<ClinicalRecord, string, CancellationToken>((rec, _, _) => Task.FromResult(rec));
+
+        var request = new CreateClinicalRecord(
+            null,
+            practitionerId,
+            ClinicalRecordType.Consultation,
+            "Primeira Consulta",
+            "Anamnese completa realizada sem queixas agudas.",
+            "Sem patologia detetada",
+            "Manter vigilância anual."
+        );
+
+        var result = await service.AddClinicalRecordAsync(context, patientId, request, default);
+
+        Assert.Equal(patientId, result.PatientId);
+        Assert.Equal(practitionerId, result.PractitionerId);
+        Assert.Equal("Dr. João", result.PractitionerName);
+        Assert.Equal("Primeira Consulta", result.Title);
+        Assert.Equal("Anamnese completa realizada sem queixas agudas.", result.Notes);
+        repository.Verify(r => r.AddClinicalRecordAsync(It.Is<ClinicalRecord>(c => c.PatientId == patientId && c.PractitionerName == "Dr. João"), context.ActorId, default), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateClinicalRecord_updates_fields_and_persists()
+    {
+        var patientId = Guid.NewGuid();
+        var recordId = Guid.NewGuid();
+        var record = ClinicalRecord.Create(
+            context.ClinicId, patientId, Guid.NewGuid(), "Dr. João",
+            ClinicalRecordType.Consultation, "Inicial", "Nota inicial",
+            null, null, false, Now, Now, context.ActorId
+        );
+
+        repository.Setup(r => r.GetClinicalRecordAsync(context.ClinicId, recordId, default))
+            .ReturnsAsync(record);
+        repository.Setup(r => r.UpdateClinicalRecordAsync(record, context.ActorId, default))
+            .ReturnsAsync(record);
+
+        var updateReq = new UpdateClinicalRecord(
+            ClinicalRecordType.Evolution,
+            "Atualizado",
+            "Nova nota",
+            "Novo diagnóstico",
+            "Nova prescrição",
+            true
+        );
+
+        var result = await service.UpdateClinicalRecordAsync(context, patientId, recordId, updateReq, default);
+
+        Assert.Equal("Atualizado", result.Title);
+        Assert.Equal("Nova nota", result.Notes);
+        Assert.True(result.IsConfidential);
+        Assert.Equal(ClinicalRecordType.Evolution, result.Type);
+        repository.Verify(r => r.UpdateClinicalRecordAsync(record, context.ActorId, default), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetPatientClinicalTimeline_returns_records_ordered()
+    {
+        var patientId = Guid.NewGuid();
+        var patient = new Patient(context.ClinicId, "Ana Silva", Now);
+        var record = ClinicalRecord.Create(
+            context.ClinicId, patientId, Guid.NewGuid(), "Dr. João",
+            ClinicalRecordType.Consultation, "Inicial", "Nota",
+            null, null, false, Now, Now, context.ActorId
+        );
+
+        repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default))
+            .ReturnsAsync(patient);
+        repository.Setup(r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default))
+            .ReturnsAsync(new List<ClinicalRecord> { record });
+
+        var timeline = await service.GetPatientClinicalTimelineAsync(context, patientId, default);
+
+        Assert.Single(timeline);
+        Assert.Equal("Inicial", timeline[0].Title);
+    }
+}

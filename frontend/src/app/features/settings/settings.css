@@ -1,0 +1,24 @@
+.workspace-panel {
+  margin-top: 24px;
+}
+.section-title {
+  flex-wrap: wrap;
+}
+.list-search {
+  margin-top: 18px;
+}
+.settings-list {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+#service-create-form form,
+#practitioner-create-form form {
+  margin: 18px 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+#workspace-services,
+#workspace-practitioners {
+  scroll-margin-top: 24px;
+}

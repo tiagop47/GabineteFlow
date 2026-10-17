@@ -1,0 +1,83 @@
+<a class="skip-link" href="#main">Saltar para o conteúdo</a>
+<div class="app-layout">
+  <aside class="sidebar">
+    <div class="brand-row">
+      <a class="brand" routerLink="/hoje"
+        ><span class="brand-mark">+</span
+        ><span
+          >gabinete<span class="brand-light">flow</span><small>MAIS TEMPO PARA CUIDAR</small></span
+        ></a
+      ><button
+        class="icon-button mobile-logout"
+        aria-label="Terminar sessão"
+        [disabled]="busy()"
+        (click)="logout()"
+      >
+        <gf-icon name="logout" />
+      </button>
+    </div>
+    <div class="clinic-label">
+      <span class="clinic-dot"></span
+      ><span
+        >{{ session.user()?.clinicName || 'O seu gabinete' }}<small>Espaço de trabalho</small></span
+      >
+    </div>
+    <a routerLink="/estabelecimentos">Trocar de estabelecimento</a>
+    <nav aria-label="Navegação principal">
+      <span class="nav-heading">O SEU DIA A DIA</span>
+      <a routerLink="/hoje" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="sun" />Hoje</a
+      >
+      <a routerLink="/agenda" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="calendar" />Agenda</a
+      >
+      <a routerLink="/pacientes" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="people" />Pacientes</a
+      >
+      <a routerLink="/caixa" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="wallet" />Caixa</a
+      >
+      <a routerLink="/relatorios" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="chart" />Relatórios</a
+      >
+      @if (session.isAdmin()) { <span class="nav-heading settings-heading">O SEU GABINETE</span
+      ><a routerLink="/configuracao" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="settings" />Configuração</a
+      >
+      }
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="quiet-note">
+        <span class="tiny-leaf">↗</span>
+        <p>Uma agenda organizada.<br />Mais atenção a cada pessoa.</p>
+      </div>
+      <div class="user-block">
+        <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
+        <div>
+          <strong>{{ session.user()?.name }}</strong
+          ><small>{{ session.isAdmin() ? 'Administrador' : 'Equipa do gabinete' }}</small>
+        </div>
+        <button
+          class="icon-button"
+          aria-label="Terminar sessão"
+          [disabled]="busy()"
+          (click)="logout()"
+        >
+          <gf-icon name="logout" />
+        </button>
+      </div>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <span><span class="availability-dot"></span> O seu gabinete, mais simples.</span
+      ><span class="timezone">{{ session.timeZone() }}</span>
+    </header>
+    <main id="main" tabindex="-1">
+      @if (error()) {
+      <p class="alert" role="alert">{{ error() }}</p>
+      }<router-outlet />
+    </main>
+    <footer class="app-footer">GabineteFlow <span>Organizar. Acompanhar. Cuidar.</span></footer>
+  </div>
+</div>

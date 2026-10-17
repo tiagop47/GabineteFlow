@@ -1,0 +1,29 @@
+.brand-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.mobile-logout {
+  display: none !important;
+}
+@media (max-width: 950px) {
+  .contact-card {
+    display: block;
+  }
+  .contact-list {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .contact-list dd {
+    margin-bottom: 14px;
+  }
+  .contact-card .large.avatar {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .mobile-logout {
+    display: inline-grid !important;
+  }
+}

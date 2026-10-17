@@ -1,0 +1,51 @@
+<Solution>
+  <Folder Name="/Backend/">
+    <File Path="backend/Directory.Build.props" />
+    <File Path="backend/global.json" />
+    <File Path="backend/.config/dotnet-tools.json" />
+    <Project Path="backend/src/GabineteFlow.Admin.Domain/GabineteFlow.Admin.Domain.csproj" />
+    <Project Path="backend/src/GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
+    <Project Path="backend/src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj" />
+    <Project Path="backend/src/GabineteFlow.Api/GabineteFlow.Api.csproj" />
+    <Project Path="backend/src/GabineteFlow.Application/GabineteFlow.Application.csproj" />
+    <Project Path="backend/src/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
+    <Project Path="backend/src/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Tests/">
+    <Project Path="backend/Tests/Domain.Tests/Domain.Tests.csproj" />
+    <Project Path="backend/Tests/Application.Tests/Application.Tests.csproj" />
+    <Project Path="backend/tests/Admin.Tests/Admin.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Frontend/">
+    <File Path="frontend/README.md" />
+    <File Path="frontend/package.json" />
+    <File Path="frontend/angular.json" />
+    <File Path="frontend/proxy.conf.json" />
+    <File Path="frontend/scripts/publish.mjs" />
+  </Folder>
+  <Folder Name="/Scripts/">
+    <File Path="scripts/Smoke.ps1" />
+    <File Path="scripts/Popular-Demo.py" />
+    <File Path="scripts/Windows.ps1" />
+    <File Path="scripts/Publicar-Windows.ps1" />
+    <File Path="scripts/Local-Prod.ps1" />
+  </Folder>
+  <Folder Name="/Deploy/">
+    <File Path="Dockerfile" />
+    <File Path="deploy/vps/compose.yaml" />
+    <File Path="deploy/vps/instalar.sh" />
+    <File Path="deploy/vps/configurar-xd.sh" />
+    <File Path="deploy/vps/backup.sh" />
+    <File Path="deploy/vps/README.md" />
+    <File Path="deploy/local/compose.yaml" />
+    <File Path="deploy/local/README.md" />
+  </Folder>
+  <Folder Name="/Documentation/">
+    <File Path="README.md" />
+    <File Path="docs/ARQUITETURA.md" />
+    <File Path="docs/XD-VALIDACAO.md" />
+    <File Path="docs/archive/ANALISE-E-PLANO.md" />
+    <File Path="docs/archive/VALIDACAO-INICIAL.md" />
+    <File Path="compose.yaml" />
+  </Folder>
+</Solution>

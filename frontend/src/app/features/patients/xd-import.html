@@ -1,0 +1,43 @@
+<gf-dialog title="Encontrar cliente no XD" [busy]="busy()" (closed)="closed.emit()"
+  ><p class="subtle">Reutilize um cliente existente para criar a ficha do paciente.</p>
+  <label
+    >Nome ou NIF<input
+      type="search"
+      [formControl]="query"
+      maxlength="100"
+      placeholder="Escreva pelo menos 2 caracteres" /></label
+  >@if (loading()) {
+  <p class="loading" role="status">A pesquisar no XD…</p>
+  }
+  <div class="patient-options">
+    @for (customer of customers(); track customer.id) {
+    <button
+      type="button"
+      [class.chosen]="selected()?.id === customer.id"
+      [attr.aria-pressed]="selected()?.id === customer.id"
+      (click)="selected.set(customer)"
+    >
+      <strong>{{ customer.name }}</strong
+      ><span>{{ customer.taxNumber || 'Sem NIF' }} · {{ customer.key }}</span>
+    </button>
+    }@empty { @if (searched() && !loading() && !error()) {
+    <p class="help">Nenhum cliente encontrado.</p>
+    } }
+  </div>
+  @if (customers().length === 30) {
+  <p class="help">São apresentados os primeiros 30 clientes. Refine a pesquisa.</p>
+  }@if (selected(); as customer) {
+  <p class="help">
+    Vai criar a ficha de <strong>{{ customer.name }}</strong>, ligada ao cliente {{ customer.key }}.
+    Confirme que se trata da mesma pessoa.
+  </p>
+  }@if (error()) {
+  <p class="alert" role="alert">{{ error() }}</p>
+  }
+  <div class="form-actions">
+    <button class="secondary" [disabled]="busy()" (click)="closed.emit()">Cancelar</button
+    ><button class="primary" [disabled]="!selected() || busy()" (click)="import()">
+      {{ busy() ? 'A importar…' : 'Criar ficha a partir do XD' }}
+    </button>
+  </div></gf-dialog
+>
