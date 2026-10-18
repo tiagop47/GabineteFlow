@@ -1,0 +1,343 @@
+<main class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 md:py-12">
+  @if (loadError()) {
+  <gf-empty-state title="Página de marcação indisponível" [description]="loadError()!" />
+  } @else if (page(); as p) {
+  <header class="flex flex-col gap-2 border-b border-line pb-6">
+    <p class="m-0 text-sm text-brand-700">Marcação online · Sem criar conta</p>
+    <h1 class="m-0 text-2xl font-semibold tracking-tight md:text-3xl">{{ p.clinicName }}</h1>
+    <p class="m-0 text-base text-muted">
+      {{ p.intro || 'Escolha o serviço e o horário que lhe dão mais jeito. Nós tratamos do resto.'
+      }}
+    </p>
+  </header>
+  @if (receipt(); as r) {
+  <section
+    gfCard
+    class="mx-auto flex w-full max-w-2xl flex-col gap-5 p-6"
+    aria-labelledby="receipt-title"
+  >
+    <gf-badge tone="warning">Aguarda confirmação</gf-badge>
+    <h2 id="receipt-title" class="m-0 text-2xl font-semibold">O seu pedido foi recebido</h2>
+    <p class="m-0">
+      Guarde a referência <strong>{{ r.reference }}</strong>. O gabinete irá contactá-lo por
+      telefone para confirmar a consulta.
+    </p>
+    <dl class="m-0 grid gap-4 rounded-sm bg-subtle p-4 sm:grid-cols-2">
+      <div>
+        <dt class="text-sm text-muted">Serviço</dt>
+        <dd class="m-0 font-semibold">{{ r.serviceName }}</dd>
+      </div>
+      <div>
+        <dt class="text-sm text-muted">Profissional</dt>
+        <dd class="m-0 font-semibold">{{ r.practitionerName }}</dd>
+      </div>
+      <div>
+        <dt class="text-sm text-muted">Dia</dt>
+        <dd class="m-0 font-semibold">{{ longDate(r.startsAt) }}</dd>
+      </div>
+      <div>
+        <dt class="text-sm text-muted">Horário</dt>
+        <dd class="m-0 font-semibold">{{ time(r.startsAt) }}–{{ time(r.endsAt) }}</dd>
+      </div>
+    </dl>
+    <gf-alert tone="info"
+      >O horário está reservado enquanto o gabinete analisa o pedido. A consulta ainda não está
+      confirmada. Não precisa de repetir o pedido.</gf-alert
+    >
+    <button gfButton variant="primary" (click)="downloadReceipt()">
+      Guardar comprovativo do pedido
+    </button>
+    <p class="m-0 text-sm text-muted">
+      O comprovativo é guardado neste dispositivo. Não foi enviado qualquer email ou SMS.
+    </p>
+  </section>
+  } @else {
+  <nav aria-label="Etapas da marcação">
+    <ol class="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4">
+      @for (label of labels; track $index) {
+      <li>
+        <button
+          gfButton
+          class="w-full"
+          [variant]="step() === $index ? 'primary' : 'secondary'"
+          [attr.aria-current]="step() === $index ? 'step' : null"
+          [disabled]="$index > step() || sending()"
+          (click)="go($index)"
+        >
+          {{ $index + 1 }}. {{ label }}
+        </button>
+      </li>
+      }
+    </ol>
+  </nav>
+  <div class="grid items-start gap-6 lg:grid-cols-3">
+    <section
+      gfCard
+      class="flex flex-col gap-5 p-4 md:p-6 lg:col-span-2"
+      aria-labelledby="step-title"
+      [attr.aria-busy]="sending()"
+    >
+      <h2
+        #stepHeading
+        id="step-title"
+        tabindex="-1"
+        class="m-0 text-xl font-semibold focus-visible:outline-brand-700"
+      >
+        {{ labels[step()] }}
+      </h2>
+      @if (error()) { <gf-alert tone="danger">{{ error() }}</gf-alert> } @switch (step()) { @case
+      (0) {
+      <p class="m-0 text-sm text-muted">O que gostaria de marcar?</p>
+      @if (p.services.length > 5) {
+      <label class="flex flex-col gap-1 text-sm font-medium"
+        >Procurar serviço
+        <input
+          gfField
+          type="search"
+          placeholder="Nome do serviço"
+          [value]="serviceSearch()"
+          (input)="serviceSearch.set($any($event.target).value)"
+        />
+      </label>
+      }
+      <div class="flex flex-col gap-3">
+        @for (s of services(); track s.id) {
+        <button
+          gfButton
+          layout="stack"
+          [variant]="serviceId() === s.id ? 'primary' : 'secondary'"
+          (click)="chooseService(s.id)"
+        >
+          <span class="text-base wrap-anywhere">{{ s.name }}</span>
+          <span class="text-sm font-normal">{{ s.durationMinutes }} minutos · Ver horários →</span>
+        </button>
+        } @empty {
+        <gf-empty-state
+          [title]="p.services.length ? 'Nenhum serviço encontrado' : 'Ainda não há serviços disponíveis online'"
+          description="Contacte o gabinete se não encontrar o serviço de que precisa."
+        />
+        }
+      </div>
+      } @case (1) {
+      <label class="flex flex-col gap-1 text-sm font-medium"
+        >Com quem prefere marcar?
+        <select
+          gfField
+          [value]="practitionerId() ?? ''"
+          (change)="choosePractitioner($any($event.target).value)"
+        >
+          <option value="">Sem preferência — ver toda a equipa</option>
+          @for (person of p.practitioners; track person.id) {
+          <option [value]="person.id">{{ person.name }}</option>
+          }
+        </select>
+      </label>
+      <div class="flex flex-wrap items-end gap-2">
+        <label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium"
+          >Escolher dia
+          <input
+            gfField
+            type="date"
+            [min]="firstDay()"
+            [max]="lastDay()"
+            [value]="date()"
+            (change)="chooseDate($any($event.target).value)"
+          />
+        </label>
+        <button
+          gfButton
+          [disabled]="date() <= firstDay()"
+          (click)="chooseDate(shift(-7) < firstDay() ? firstDay() : shift(-7))"
+        >
+          Semana anterior
+        </button>
+      </div>
+      <div
+        class="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        aria-label="Dias disponíveis para pesquisa"
+      >
+        @for (day of days(); track day) {
+        <button
+          gfButton
+          [variant]="day === date() ? 'primary' : 'secondary'"
+          [attr.aria-pressed]="day === date()"
+          (click)="chooseDate(day)"
+        >
+          {{ shortDay(day) }}
+        </button>
+        }
+      </div>
+      <p class="m-0 text-sm text-muted">
+        Horários no fuso {{ p.timeZone }}. A seleção só fica reservada depois de enviar o pedido.
+      </p>
+      @if (loadingSlots()) {
+      <p class="m-0 text-sm text-muted" role="status">A procurar horários livres…</p>
+      } @else if (slotError()) {
+      <gf-alert tone="danger">{{ slotError() }}</gf-alert>
+      <button gfButton (click)="retrySlots()">Tentar carregar horários novamente</button>
+      } @else { @if (searchNotice()) {
+      <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
+      }
+      <h3 class="m-0 text-base font-semibold">{{ longDay(date()) }}</h3>
+      @for (period of periods(); track period.name) {
+      <div class="flex flex-col gap-2">
+        <h4 class="m-0 text-sm font-medium text-muted">{{ period.name }}</h4>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          @for (slot of period.slots; track slot.practitionerId + slot.startsAt) {
+          <button gfButton layout="stack" (click)="selectSlot(slot)">
+            <span class="text-base">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }}</span>
+            <span class="text-sm font-normal wrap-anywhere">{{ slot.practitionerName }}</span>
+          </button>
+          }
+        </div>
+      </div>
+      } @empty {
+      <gf-empty-state
+        title="Sem horários livres neste dia"
+        description="Procure a próxima disponibilidade ou escolha outro profissional."
+      />
+      }
+      <button gfButton [disabled]="date() >= lastDay()" (click)="findNext()">
+        Procurar disponibilidade nos próximos 7 dias
+      </button>
+      } } @case (2) {
+      <p class="m-0 text-sm text-muted">
+        Precisamos apenas destes dados para gerir o pedido e o contactar.
+      </p>
+      <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="review()">
+        <label class="flex flex-col gap-1 text-sm font-medium"
+          >Nome completo
+          <input
+            gfField
+            formControlName="name"
+            autocomplete="name"
+            maxlength="100"
+            required
+            [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+          />
+          @if (form.controls.name.touched && form.controls.name.invalid) {
+          <span class="text-sm text-danger">Indique o nome completo (3 a 100 caracteres).</span> }
+        </label>
+        <label class="flex flex-col gap-1 text-sm font-medium"
+          >Telemóvel
+          <input
+            gfField
+            formControlName="phone"
+            aria-label="Telemóvel"
+            type="tel"
+            autocomplete="tel"
+            inputmode="tel"
+            required
+            aria-describedby="phone-help"
+          />
+          <span id="phone-help" class="text-sm font-normal text-muted"
+            >9 dígitos ou indicativo internacional, por exemplo +351.</span
+          >
+          @if (form.controls.phone.touched && form.controls.phone.invalid) {
+          <span class="text-sm text-danger">Verifique o número de telemóvel.</span> }
+        </label>
+        <label class="flex flex-col gap-1 text-sm font-medium"
+          >Email (opcional)
+          <input
+            gfField
+            formControlName="email"
+            type="email"
+            autocomplete="email"
+            maxlength="254"
+          />
+          @if (form.controls.email.touched && form.controls.email.invalid) {
+          <span class="text-sm text-danger">Indique um email válido ou deixe em branco.</span> }
+        </label>
+        <input
+          class="sr-only"
+          formControlName="website"
+          tabindex="-1"
+          autocomplete="off"
+          aria-hidden="true"
+        />
+        <label class="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            formControlName="consent"
+            class="mt-1 size-4 accent-brand-700"
+            required
+          />
+          <span
+            >Autorizo {{ p.clinicName }} a usar estes dados para gerir esta marcação e me contactar
+            sobre ela.</span
+          >
+        </label>
+        @if (form.controls.consent.touched && form.controls.consent.invalid) {
+        <p class="m-0 text-sm text-danger">É necessário autorizar o contacto para continuar.</p>
+        }
+        <button gfButton variant="primary" type="submit">Rever o meu pedido</button>
+      </form>
+      } @case (3) {
+      <p class="m-0">Confirme o horário e os seus dados antes de enviar.</p>
+      @if (chosen(); as slot) {
+      <div class="flex flex-col gap-1 rounded-sm border border-line bg-subtle p-4">
+        <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
+        <p class="m-0">{{ longDate(slot.startsAt) }}</p>
+        <p class="m-0">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }} · {{ p.timeZone }}</p>
+        <p class="m-0 text-sm wrap-anywhere text-muted">Com {{ slot.practitionerName }}</p>
+      </div>
+      }
+      <dl class="m-0 flex flex-col gap-3">
+        <div>
+          <dt class="text-sm text-muted">Nome</dt>
+          <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
+          <dd class="m-0">{{ form.controls.phone.value }}</dd>
+        </div>
+        @if (form.controls.email.value) {
+        <div>
+          <dt class="text-sm text-muted">Email</dt>
+          <dd class="m-0 wrap-anywhere">{{ form.controls.email.value }}</dd>
+        </div>
+        }
+      </dl>
+      <gf-alert tone="info"
+        >Este é um pedido de marcação. O gabinete confirma a consulta por telefone. Não é necessário
+        pagar online.</gf-alert
+      >
+      <button gfButton variant="primary" [disabled]="sending()" (click)="submit()">
+        {{ sending() ? 'A enviar pedido…' : 'Enviar pedido de marcação' }}
+      </button>
+      <button gfButton variant="quiet" [disabled]="sending()" (click)="go(2)">
+        Corrigir os meus dados
+      </button>
+      } }
+    </section>
+    <aside gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-label="Resumo da marcação">
+      <h2 class="m-0 text-lg font-semibold">O seu pedido</h2>
+      @if (service(); as s) {
+      <div>
+        <p class="m-0 font-semibold wrap-anywhere">{{ s.name }}</p>
+        <p class="m-0 text-sm text-muted">{{ s.durationMinutes }} minutos</p>
+      </div>
+      <button gfButton variant="quiet" [disabled]="sending()" (click)="go(0)">
+        Alterar serviço
+      </button>
+      } @else {
+      <p class="m-0 text-sm text-muted">Comece por escolher um serviço.</p>
+      } @if (chosen(); as slot) {
+      <div class="border-t border-line pt-4">
+        <p class="m-0 font-medium">{{ longDate(slot.startsAt) }}</p>
+        <p class="m-0">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }}</p>
+        <p class="mt-1 mb-0 text-sm wrap-anywhere text-muted">Com {{ slot.practitionerName }}</p>
+      </div>
+      <button gfButton variant="quiet" [disabled]="sending()" (click)="go(1)">
+        Alterar horário
+      </button>
+      }
+      <p class="m-0 border-t border-line pt-4 text-sm text-muted">
+        Sem criar conta. Sem pagamento online. O gabinete irá confirmar o pedido por telefone.
+      </p>
+    </aside>
+  </div>
+  } } @else {
+  <p class="m-0 text-sm text-muted" role="status">A carregar página de marcação…</p>
+  }
+</main>

@@ -1,0 +1,225 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { of, Subject, throwError } from 'rxjs';
+import { addDays, today } from '../../core/clinic-time';
+import { OnlineBookingApi, OnlineBookingReceipt, PublicSlot } from './online-booking-api';
+import { PublicBooking } from './public-booking';
+
+describe('Marcação online para o cliente', () => {
+  let fixture: ComponentFixture<PublicBooking>;
+  const api = { page: vi.fn(), slots: vi.fn(), request: vi.fn() };
+  const slot: PublicSlot = {
+    practitionerId: 'ana',
+    practitionerName: 'Ana',
+    startsAt: '2026-11-01T09:00:00Z',
+    endsAt: '2026-11-01T09:30:00Z',
+  };
+  const receipt: OnlineBookingReceipt = {
+    ...slot,
+    reference: 'ABC12345',
+    serviceName: 'Avaliação',
+  };
+  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+  const buttons = () =>
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+  const click = (label: string) => {
+    const button = buttons().find((b) => b.textContent?.includes(label));
+    expect(button, label).toBeDefined();
+    button!.click();
+    fixture.detectChanges();
+  };
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  function fill(name: string, value: string) {
+    const field = fixture.nativeElement.querySelector(
+      `[formcontrolname="${name}"]`,
+    ) as HTMLInputElement;
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  }
+  async function review() {
+    click('Avaliação');
+    await settle();
+    click('09:00');
+    fill('name', '  Maria Silva  ');
+    fill('phone', '+351 912 345 678');
+    const consent = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    consent.click();
+    fixture.nativeElement
+      .querySelector('form')
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+  }
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        intro: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+        practitioners: [
+          { id: 'ana', name: 'Ana' },
+          { id: 'rui', name: 'Rui' },
+        ],
+      }),
+    );
+    api.slots.mockReturnValue(of([slot]));
+    api.request.mockReturnValue(of(receipt));
+    TestBed.configureTestingModule({
+      imports: [PublicBooking],
+      providers: [{ provide: OnlineBookingApi, useValue: api }],
+    });
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+  });
+  afterEach(() => fixture.destroy());
+
+  it('guia até à revisão, normaliza contactos e mostra comprovativo pendente sem criar conta', async () => {
+    expect(api.slots).not.toHaveBeenCalled();
+    await review();
+    expect(text()).toContain('Maria Silva');
+    expect(text()).toContain('+351912345678');
+    expect(api.request).not.toHaveBeenCalled();
+    click('Enviar pedido de marcação');
+    await settle();
+    expect(api.request).toHaveBeenCalledExactlyOnceWith(
+      'gabinete',
+      expect.objectContaining({
+        name: 'Maria Silva',
+        phone: '+351912345678',
+        practitionerId: 'ana',
+        consent: true,
+      }),
+      expect.any(String),
+    );
+    expect(text()).toContain('ABC12345');
+    expect(text()).toContain('A consulta ainda não está confirmada');
+    expect(text()).toContain('Não foi enviado qualquer email ou SMS');
+    expect(buttons().some((b) => b.textContent?.includes('Enviar pedido'))).toBe(false);
+  });
+  it('apresenta profissionais distintos à mesma hora e envia o escolhido', async () => {
+    api.slots.mockReturnValue(
+      of([slot, { ...slot, practitionerId: 'rui', practitionerName: 'Rui' }]),
+    );
+    click('Avaliação');
+    await settle();
+    const choices = buttons().filter((b) => b.textContent?.includes('09:00'));
+    expect(choices).toHaveLength(2);
+    expect(choices[0].textContent).toContain('Ana');
+    expect(choices[1].textContent).toContain('Rui');
+    choices[1].click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('aside').textContent).toContain('Com Rui');
+  });
+  it('cancela a pesquisa antiga e não mostra horários de outro profissional', async () => {
+    const old = new Subject<PublicSlot[]>();
+    const current = new Subject<PublicSlot[]>();
+    api.slots.mockReturnValueOnce(old).mockReturnValueOnce(current);
+    click('Avaliação');
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    select.value = 'rui';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(old.observed).toBe(false);
+    current.next([{ ...slot, practitionerId: 'rui', practitionerName: 'Rui' }]);
+    await settle();
+    old.next([slot]);
+    await settle();
+    const choices = buttons().filter((b) => b.textContent?.includes('09:00'));
+    expect(choices).toHaveLength(1);
+    expect(choices[0].textContent).toContain('Rui');
+  });
+  it('limita cada procura a sete dias e permite continuar sem disparos recursivos', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    api.slots.mockClear();
+    click('Procurar disponibilidade');
+    await settle();
+    expect(api.slots).toHaveBeenCalledTimes(7);
+    expect(api.slots.mock.calls[0][2]).toBe(addDays(today('Europe/Lisbon'), 1));
+    expect(text()).toContain('Sem vagas nos dias pesquisados');
+  });
+  it('pára na primeira vaga e pára perante rate limiting, sem simular falta de vagas', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    api.slots
+      .mockClear()
+      .mockReturnValueOnce(of([]))
+      .mockReturnValueOnce(of([slot]));
+    click('Procurar disponibilidade');
+    await settle();
+    expect(api.slots).toHaveBeenCalledTimes(2);
+    api.slots.mockClear().mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429 })));
+    click('Procurar disponibilidade');
+    await settle();
+    expect(api.slots).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('Demasiadas tentativas');
+    expect(text()).not.toContain('Sem horários livres neste dia');
+  });
+  it('mantém dados e chave depois de resposta incerta, sem repetir automaticamente', async () => {
+    await review();
+    api.request.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    click('Enviar pedido de marcação');
+    await settle();
+    expect(api.request).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('Verifique a ligação');
+    click('Enviar pedido de marcação');
+    await settle();
+    expect(api.request.mock.calls[0][2]).toBe(api.request.mock.calls[1][2]);
+  });
+  it('bloqueia cliques repetidos enquanto envia', async () => {
+    await review();
+    const pending = new Subject<OnlineBookingReceipt>();
+    api.request.mockReturnValue(pending);
+    click('Enviar pedido de marcação');
+    click('A enviar pedido');
+    expect(api.request).toHaveBeenCalledTimes(1);
+    pending.next(receipt);
+    await settle();
+  });
+  it('volta aos horários no conflito e conserva os dados para a nova escolha', async () => {
+    await review();
+    api.request.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { title: 'Esse horário acabou de ser ocupado.' },
+          }),
+      ),
+    );
+    click('Enviar pedido de marcação');
+    await settle();
+    expect(text()).toContain('Esse horário acabou de ser ocupado');
+    expect(fixture.nativeElement.querySelector('aside').textContent).not.toContain('Com Ana');
+    click('09:00');
+    expect(fixture.nativeElement.querySelector('[formcontrolname="name"]').value).toBe(
+      'Maria Silva',
+    );
+  });
+  it('não avança com dados inválidos e pede autorização de contacto', async () => {
+    click('Avaliação');
+    await settle();
+    click('09:00');
+    fixture.nativeElement
+      .querySelector('form')
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(text()).toContain('Verifique o número');
+    expect(text()).toContain('É necessário autorizar');
+    expect(api.request).not.toHaveBeenCalled();
+  });
+});

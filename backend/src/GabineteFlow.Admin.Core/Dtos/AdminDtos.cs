@@ -20,12 +20,6 @@ public sealed record CreateOrganizationRequest(
     int? MaxActiveUsers
 );
 
-public sealed record UpdateOrganizationRequest(
-    string LegalName,
-    string? TradeName,
-    string? VatNumber
-);
-
 public sealed record EstablishmentView(
     Guid Id,
     Guid OrganizationId,
@@ -38,11 +32,6 @@ public sealed record EstablishmentView(
 public sealed record CreateEstablishmentRequest(
     string Name,
     string? TimeZone
-);
-
-public sealed record UpdateEstablishmentRequest(
-    string Name,
-    string TimeZone
 );
 
 public sealed record SubscriptionModuleView(
@@ -101,12 +90,6 @@ public sealed record CommercialAuditView(
     Guid TargetId,
     string? Details,
     DateTimeOffset CreatedAt
-);
-
-public sealed record ModuleEntitlement(
-    string ModuleCode,
-    bool IsGranted,
-    string? RestrictionReason
 );
 
 public sealed record ConfigureXdIntegrationRequest(

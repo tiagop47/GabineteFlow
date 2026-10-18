@@ -1,6 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, OnInit, signal } from '@angular/core';
+﻿import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -11,161 +24,48 @@ import {
   PublicSlot,
 } from './online-booking-api';
 
-/**
- * Public booking page (/marcar/:slug): service → time → contact. The request holds the slot and the
- * reception confirms it by phone; nothing is sent automatically while deliveries are blocked.
- */
+/** Anonymous journey. Availability is advisory; submission uses the transactional booking API. */
 @Component({
   selector: 'gf-public-booking',
   imports: [ReactiveFormsModule, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
-  template: `
-    <main class="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8 md:py-12">
-      @if (loadError()) {
-        <gf-empty-state title="Página de marcação indisponível" [description]="loadError()!" />
-      } @else if (page(); as p) {
-        <header>
-          <p class="m-0 text-sm text-muted">Marcação online</p>
-          <h1 class="m-0 text-2xl font-semibold tracking-tight md:text-3xl">{{ p.clinicName }}</h1>
-          @if (p.intro) {
-            <p class="mt-2 mb-0 text-base text-muted">{{ p.intro }}</p>
-          }
-        </header>
-
-        @if (receipt(); as r) {
-          <section gfCard class="flex flex-col gap-3 p-6" aria-live="polite">
-            <h2 class="m-0 text-xl font-semibold">Pedido enviado</h2>
-            <p class="m-0">
-              {{ r.serviceName }} com {{ r.practitionerName }},
-              {{ longDate(r.startsAt) }} às {{ time(r.startsAt) }}.
-            </p>
-            <gf-alert tone="info">
-              O horário fica reservado para si. O gabinete vai confirmar a marcação por telefone.
-            </gf-alert>
-            <p class="m-0 text-sm text-muted">Referência do pedido: <strong class="text-ink">{{ r.reference }}</strong></p>
-          </section>
-        } @else {
-          <section gfCard class="flex flex-col gap-3 p-4 md:p-6" aria-labelledby="step-service">
-            <h2 id="step-service" class="m-0 text-lg font-semibold">1. Serviço</h2>
-            <div class="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-labelledby="step-service">
-              @for (s of p.services; track s.id) {
-                <button
-                  gfButton
-                  role="radio"
-                  [attr.aria-checked]="serviceId() === s.id"
-                  [variant]="serviceId() === s.id ? 'primary' : 'secondary'"
-                  class="justify-between"
-                  (click)="chooseService(s.id)"
-                >
-                  <span>{{ s.name }}</span><span class="text-xs font-normal">{{ s.durationMinutes }} min</span>
-                </button>
-              }
-            </div>
-          </section>
-
-          @if (serviceId()) {
-            <section gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-labelledby="step-time">
-              <h2 id="step-time" class="m-0 text-lg font-semibold">2. Dia e hora</h2>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Profissional
-                  <select gfField [value]="practitionerId() ?? ''" (change)="choosePractitioner($any($event.target).value)">
-                    <option value="">Qualquer profissional</option>
-                    @for (person of p.practitioners; track person.id) {
-                      <option [value]="person.id">{{ person.name }}</option>
-                    }
-                  </select>
-                </label>
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Dia
-                  <input gfField type="date" [min]="firstDay()" [max]="lastDay()" [value]="date()"
-                    (change)="chooseDate($any($event.target).value)" />
-                </label>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <button gfButton variant="quiet" [disabled]="date() <= firstDay()" (click)="chooseDate(shift(-1))">Dia anterior</button>
-                <span class="text-sm font-medium">{{ longDay(date()) }}</span>
-                <button gfButton variant="quiet" [disabled]="date() >= lastDay()" (click)="chooseDate(shift(1))">Dia seguinte</button>
-              </div>
-              @if (loadingSlots()) {
-                <p class="m-0 text-sm text-muted" role="status">A procurar horários livres…</p>
-              } @else if (slots().length === 0) {
-                <gf-empty-state title="Sem horários livres neste dia" description="Experimente o dia seguinte ou outro profissional." />
-              } @else {
-                <div class="grid grid-cols-3 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Horários livres">
-                  @for (slot of slots(); track slot.practitionerId + slot.startsAt) {
-                    <button
-                      gfButton
-                      role="radio"
-                      layout="stack"
-                      [attr.aria-checked]="chosen() === slot"
-                      [variant]="chosen() === slot ? 'primary' : 'secondary'"
-                      (click)="chosen.set(slot)"
-                    >
-                      <span>{{ time(slot.startsAt) }}</span>
-                      @if (!practitionerId()) {
-                        <span class="text-xs font-normal">{{ slot.practitionerName }}</span>
-                      }
-                    </button>
-                  }
-                </div>
-              }
-            </section>
-          }
-
-          @if (chosen(); as slot) {
-            <form gfCard class="flex flex-col gap-4 p-4 md:p-6" [formGroup]="form" (ngSubmit)="submit(slot)" aria-labelledby="step-contact">
-              <h2 id="step-contact" class="m-0 text-lg font-semibold">3. Os seus dados</h2>
-              <p class="m-0 text-sm text-muted">
-                {{ longDate(slot.startsAt) }} às {{ time(slot.startsAt) }} com {{ slot.practitionerName }}.
-              </p>
-              <label class="flex flex-col gap-1 text-sm font-medium">
-                Nome completo
-                <input gfField formControlName="name" autocomplete="name" required />
-              </label>
-              <label class="flex flex-col gap-1 text-sm font-medium">
-                Telemóvel
-                <input gfField formControlName="phone" type="tel" autocomplete="tel" inputmode="tel" required />
-              </label>
-              <label class="flex flex-col gap-1 text-sm font-medium">
-                Email (opcional)
-                <input gfField formControlName="email" type="email" autocomplete="email" />
-              </label>
-              <!-- Honeypot: invisible to people and screen readers; bots fill it. -->
-              <input class="sr-only" formControlName="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
-              <label class="flex items-start gap-2 text-sm">
-                <input type="checkbox" formControlName="consent" class="mt-1 size-4 accent-brand-700" required />
-                <span>Autorizo {{ p.clinicName }} a usar estes dados para gerir esta marcação e me contactar sobre ela.</span>
-              </label>
-              @if (error()) {
-                <gf-alert tone="danger">{{ error() }}</gf-alert>
-              }
-              <button gfButton variant="primary" type="submit" [disabled]="form.invalid || sending()">
-                {{ sending() ? 'A enviar…' : 'Pedir marcação' }}
-              </button>
-            </form>
-          }
-        }
-      } @else {
-        <p class="m-0 text-sm text-muted" role="status">A carregar…</p>
-      }
-    </main>
-  `,
+  templateUrl: './public-booking.html',
 })
 export class PublicBooking implements OnInit {
   readonly slug = input.required<string>();
   private readonly api = inject(OnlineBookingApi);
+  private readonly destroy = inject(DestroyRef);
+  private readonly cancelSlots = new Subject<void>();
+  private revision = 0;
+  private requestKey = crypto.randomUUID();
+  private requestBody = '';
+  protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
+  protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
+  protected readonly step = signal(0);
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(100)]],
-    phone: ['', [Validators.required, Validators.pattern(/^\+?[\d\s().-]{9,20}$/)]],
-    email: ['', Validators.email],
+    phone: ['', [Validators.required, Validators.pattern(/^(\+\d{9,15}|\d{9})$/)]],
+    email: ['', [Validators.email, Validators.maxLength(254)]],
     consent: [false, Validators.requiredTrue],
     website: [''],
   });
   protected readonly page = signal<PublicBookingPage | null>(null);
   protected readonly loadError = signal<string | null>(null);
   protected readonly serviceId = signal<string | null>(null);
+  protected readonly service = computed(() =>
+    this.page()?.services.find((s) => s.id === this.serviceId()),
+  );
+  protected readonly serviceSearch = signal('');
+  protected readonly services = computed(() => {
+    const normalize = (text: string) =>
+      text
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const term = normalize(this.serviceSearch().trim());
+    return this.page()?.services.filter((s) => normalize(s.name).includes(term)) ?? [];
+  });
   protected readonly practitionerId = signal<string | null>(null);
   protected readonly date = signal('');
   protected readonly slots = signal<PublicSlot[]>([]);
@@ -173,25 +73,61 @@ export class PublicBooking implements OnInit {
   protected readonly chosen = signal<PublicSlot | null>(null);
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly slotError = signal<string | null>(null);
+  protected readonly searchNotice = signal<string | null>(null);
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
   protected readonly firstDay = computed(() => (this.page() ? today(this.page()!.timeZone) : ''));
   protected readonly lastDay = computed(() =>
     this.page() ? addDays(this.firstDay(), this.page()!.maxDaysAhead) : '',
   );
-  // One key per attempt: a double click or a network retry never creates two requests.
-  private requestKey = crypto.randomUUID();
+  protected readonly days = computed(() =>
+    this.date()
+      ? Array.from({ length: 7 }, (_, i) => addDays(this.date(), i)).filter(
+          (d) => d <= this.lastDay(),
+        )
+      : [],
+  );
+  protected readonly periods = computed(() =>
+    [
+      { name: 'Madrugada', from: 0, to: 6 },
+      { name: 'Manhã', from: 6, to: 12 },
+      { name: 'Tarde', from: 12, to: 18 },
+      { name: 'Noite', from: 18, to: 24 },
+    ]
+      .map((period) => ({
+        ...period,
+        slots: this.slots().filter((slot) => {
+          const hour = Number(this.time(slot.startsAt).split(':')[0]);
+          return hour >= period.from && hour < period.to;
+        }),
+      }))
+      .filter((period) => period.slots.length),
+  );
 
   async ngOnInit(): Promise<void> {
     try {
-      this.page.set(await firstValueFrom(this.api.page(this.slug())));
+      this.page.set(
+        await firstValueFrom(this.api.page(this.slug()).pipe(takeUntilDestroyed(this.destroy))),
+      );
       this.date.set(this.firstDay());
     } catch {
-      this.loadError.set('Este endereço de marcação não existe ou está desativado. Contacte o gabinete por telefone.');
+      if (!this.destroy.destroyed)
+        this.loadError.set('Este endereço não existe ou está desativado. Contacte o gabinete.');
     }
   }
-
+  protected go(step: number): void {
+    if (this.sending() || step > this.step()) return;
+    this.move(step);
+  }
+  private move(step: number): void {
+    this.step.set(step);
+    this.heading()?.nativeElement.focus();
+  }
   protected chooseService(id: string): void {
+    if (this.sending()) return;
     this.serviceId.set(id);
+    this.error.set(null);
+    this.move(1);
     void this.loadSlots();
   }
   protected choosePractitioner(id: string): void {
@@ -210,58 +146,139 @@ export class PublicBooking implements OnInit {
     return timeLabel(instant, this.page()!.timeZone);
   }
   protected longDate(instant: string): string {
-    return new Intl.DateTimeFormat('pt-PT', { timeZone: this.page()!.timeZone, weekday: 'long', day: 'numeric', month: 'long' })
-      .format(new Date(instant));
+    return new Intl.DateTimeFormat('pt-PT', {
+      timeZone: this.page()!.timeZone,
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(new Date(instant));
   }
   protected longDay(day: string): string {
     return dateLabel(day);
   }
-
-  protected async submit(slot: PublicSlot): Promise<void> {
-    if (this.form.invalid || this.sending()) return;
+  protected shortDay(day: string): string {
+    return dateLabel(day, true);
+  }
+  protected selectSlot(slot: PublicSlot): void {
+    this.chosen.set(slot);
+    this.error.set(null);
+    this.move(2);
+  }
+  protected review(): void {
+    this.form.controls.phone.setValue(this.form.controls.phone.value.replace(/[\s().-]/g, ''));
+    this.form.controls.name.setValue(this.form.controls.name.value.trim());
+    this.form.controls.email.setValue(this.form.controls.email.value.trim());
+    this.form.markAllAsTouched();
+    if (this.form.valid && this.chosen()) this.move(3);
+  }
+  /** One explicit search checks at most seven days sequentially, stopping on errors/rate limits. */
+  protected async findNext(): Promise<void> {
+    if (!this.loadingSlots()) await this.loadSlots(true);
+  }
+  protected retrySlots(): void {
+    void this.loadSlots();
+  }
+  private async loadSlots(findNext = false): Promise<void> {
+    const service = this.serviceId();
+    if (!service || !this.date()) return;
+    const revision = ++this.revision;
+    this.cancelSlots.next();
+    this.chosen.set(null);
+    this.slots.set([]);
+    this.slotError.set(null);
+    this.searchNotice.set(null);
+    this.loadingSlots.set(true);
+    const start = findNext ? addDays(this.date(), 1) : this.date();
+    let lastChecked = '';
+    try {
+      for (let i = 0; i < (findNext ? 7 : 1); i++) {
+        const day = addDays(start, i);
+        if (day > this.lastDay()) break;
+        const found = await firstValueFrom(
+          this.api
+            .slots(this.slug(), service, day, this.practitionerId())
+            .pipe(takeUntil(this.cancelSlots), takeUntilDestroyed(this.destroy)),
+        );
+        if (revision !== this.revision || this.destroy.destroyed) return;
+        lastChecked = day;
+        if (found.length || !findNext) {
+          this.date.set(day);
+          this.slots.set(found);
+          if (findNext) this.searchNotice.set(`Encontrámos horários em ${this.longDay(day)}.`);
+          return;
+        }
+      }
+      if (lastChecked) {
+        this.date.set(lastChecked);
+        this.searchNotice.set(
+          `Sem vagas nos dias pesquisados, até ${this.longDay(lastChecked)}. Pode continuar a procurar.`,
+        );
+      }
+    } catch (error) {
+      if (revision === this.revision && !this.destroy.destroyed)
+        this.slotError.set(errorMessage(error));
+    } finally {
+      if (revision === this.revision && !this.destroy.destroyed) this.loadingSlots.set(false);
+    }
+  }
+  protected async submit(): Promise<void> {
+    const slot = this.chosen();
+    if (this.form.invalid || this.sending() || !slot || this.step() !== 3 || this.receipt()) return;
+    const value = this.form.getRawValue();
+    const body = {
+      serviceId: this.serviceId()!,
+      practitionerId: slot.practitionerId,
+      startsAt: slot.startsAt,
+      name: value.name.trim(),
+      phone: value.phone,
+      email: value.email.trim() || null,
+      consent: value.consent,
+      website: value.website,
+    };
+    // Preserve the key after an uncertain network response. Only a changed payload starts another attempt.
+    const signature = JSON.stringify(body);
+    if (this.requestBody && signature !== this.requestBody) this.requestKey = crypto.randomUUID();
+    this.requestBody = signature;
     this.sending.set(true);
     this.error.set(null);
-    const value = this.form.getRawValue();
     try {
       this.receipt.set(
         await firstValueFrom(
-          this.api.request(
-            this.slug(),
-            {
-              serviceId: this.serviceId()!,
-              practitionerId: this.practitionerId() ?? slot.practitionerId,
-              startsAt: slot.startsAt,
-              name: value.name.trim(),
-              phone: value.phone,
-              email: value.email.trim() || null,
-              consent: value.consent,
-              website: value.website,
-            },
-            this.requestKey,
-          ),
+          this.api
+            .request(this.slug(), body, this.requestKey)
+            .pipe(takeUntilDestroyed(this.destroy)),
         ),
       );
     } catch (error) {
+      if (this.destroy.destroyed) return;
       this.error.set(errorMessage(error));
-      this.requestKey = crypto.randomUUID();
-      await this.loadSlots(false);
+      if (error instanceof HttpErrorResponse && error.status === 409) {
+        this.move(1);
+        await this.loadSlots();
+      }
     } finally {
       this.sending.set(false);
     }
   }
-
-  private async loadSlots(resetChoice = true): Promise<void> {
-    const service = this.serviceId();
-    if (!service || !this.date()) return;
-    if (resetChoice) this.chosen.set(null);
-    this.loadingSlots.set(true);
-    try {
-      this.slots.set(await firstValueFrom(this.api.slots(this.slug(), service, this.date(), this.practitionerId())));
-    } catch (error) {
-      this.slots.set([]);
-      this.error.set(errorMessage(error));
-    } finally {
-      this.loadingSlots.set(false);
-    }
+  protected downloadReceipt(): void {
+    const r = this.receipt();
+    if (!r) return;
+    const text = [
+      this.page()!.clinicName,
+      'Pedido de marcação — aguarda confirmação',
+      `Referência: ${r.reference}`,
+      r.serviceName,
+      `Profissional: ${r.practitionerName}`,
+      `${this.longDate(r.startsAt)}, ${this.time(r.startsAt)}–${this.time(r.endsAt)}`,
+      `Fuso horário: ${this.page()!.timeZone}`,
+      'O gabinete irá contactá-lo por telefone para confirmar.',
+      'Este comprovativo não confirma a consulta nem constitui um recibo de pagamento.',
+    ].join('\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `pedido-${r.reference}.txt`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }

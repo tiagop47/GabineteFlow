@@ -1,5 +1,17 @@
 # Coordenação — Codex e Antigravity (AGY)
 
+### 2026-10-18 — Claude Code — limpeza de lixo do repositório (concluído)
+
+Pedido do utilizador. Claude Code remove: `build.binlog` (versionado por engano; verificado sem segredos), `build.log`/`msbuild.log` da raiz, `scripts/inspect_entities.ps1` (rascunho sem referências), `docker-compose.dev.yml` e `docker-compose.prod.yml` (duplicam `compose.yaml`/`deploy/*`; o dev expunha 5432 com `devpassword`), 4 tipos sem uso (`ModuleEntitlement`, `UpdateEstablishmentRequest`, `UpdateOrganizationRequest`, `SubscriptionSuspendedException`) e diretórios de testes em `.local/` com mais de 2 horas (6,9 GB; os recentes ficam, podem estar em uso). Atualiza `.gitignore`, `GabineteFlow.slnx` e a linha de `TENANCY-OPERACIONAL.md`. Não toca em `features/online-booking/public-booking.*` (Codex em curso).
+
+**Feito:** ficheiros e tipos acima removidos; `.gitignore` com `*.binlog`, `/build.log`, `/msbuild.log`. `.local/` de 7,3 GB para 715 MB: apagados artefactos de testes/E2E com mais de 2 h; mantidos os recentes e `.local/backups/` (dumps da BD real). Código sem avisos de compilação nem TODOs; nenhum ficheiro órfão no frontend. Admin 123/123, Application compila. `scripts/Popular-Demo.py` (dados fictícios de demonstração) removido a pedido do utilizador, com a linha do README.
+
+### 2026-10-18 — Codex — marcação online orientada ao cliente (em curso)
+
+Pedido do utilizador: tornar o módulo útil para pessoas comuns. Reservo `features/online-booking/public-booking.*`, testes novos dessa página e documentação do percurso. Fluxo guiado serviço → horário → dados → revisão, próxima disponibilidade com pesquisa limitada e explícita, períodos do dia, resumo e comprovativo local do pedido. Corrigir respostas de horários fora de ordem e preservar chave de repetição para o mesmo pedido. Reutilizar contrato público existente, licenciamento por organização e aprovação pela receção; sem novos fornecedores, preços inventados, CSS próprio, migrations ou alterações ao agendamento transacional. Configuração/agenda e ficheiros de outros agentes ficam preservados.
+
+**Defeito real detetado no E2E:** `GetSlotsAsync` passava fronteiras locais com offset +01:00 para parâmetros PostgreSQL timestamptz, causando 500 durante o horário de verão. Codex reserva também apenas essa chamada em `OnlineBookingService` (normalização UTC) e `OnlineBookingTests` (regressão do dia local em horário de verão). Sem mudar contrato ou regras de concorrência.
+
 ### 2026-10-18 — Claude Code — profissionais com acesso aos registos clínicos dos seus pacientes (concluído)
 
 Pedido do utilizador. Regra: um profissional (papel Practitioner, perfil ativo) lê e escreve registos clínicos só de pacientes com quem tem consultas não canceladas; vê registos confidenciais apenas seus e só edita os seus. Reception continua sem acesso; utilizadores não-Admin com papéis mistos ficam bloqueados. Claude Code toca: `Api/Team/EmployeeAccessAttribute.cs` + `EmployeeAccessFilter.cs` (nova operação `OwnPatientsClinical`, sem mudar as existentes), ações clínicas de `PatientsController`, `PatientPrivacyService`/`PatientPrivacyRepository`, novo componente `features/agenda/own-clinical-records.ts` ligado com uma linha em `appointment-detail.html`. Depois: commit de backup de toda a árvore (pedido do utilizador).
