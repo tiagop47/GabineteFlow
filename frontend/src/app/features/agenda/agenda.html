@@ -3,13 +3,20 @@
     <span class="eyebrow">{{ isToday ? 'UM DIA DE CADA VEZ' : 'ESPAÇO PARA CADA PESSOA' }}</span>
     <h1>{{ isToday ? 'O seu dia, organizado.' : 'A sua agenda' }}</h1>
     <p class="subtle">
-      {{ isToday ? dateLabel(date()) : 'Marque, acompanhe e prepare as próximas consultas.' }}
+      {{ session.ownAgendaOnly() ? 'Consulte as suas consultas no gabinete selecionado.' : isToday ? dateLabel(date()) : 'Marque, acompanhe e prepare as próximas consultas.' }}
     </p>
   </div>
+  @if (session.can('Appointments.Manage')) {
   <button class="primary" (click)="openSlot(date(), 9)">
     <gf-icon name="plus" />Nova marcação
   </button>
+  }
 </div>
+@if (session.user()?.staffProfileRequired) {
+<section class="panel" role="status"><h2>A sua agenda ainda não está associada</h2>
+  <p>Peça ao líder da empresa para associar a sua conta a um profissional ativo neste gabinete.</p>
+</section>
+} @else {
 @if (notice()) {
 <div class="success" role="status">{{ notice() }}</div>
 }
@@ -75,7 +82,8 @@
           (change)="setDate(dateInput.value)"
           min="2000-01-01"
           max="2100-12-31" /></label
-      ><button class="text-button" (click)="goToday()">Hoje</button> }<label
+      ><button class="text-button" (click)="goToday()">Hoje</button> }
+      @if (!session.ownAgendaOnly()) {<label
         ><span class="sr-only">Filtrar por profissional</span
         ><select
           #professional
@@ -86,8 +94,8 @@
           @for (person of practitioners(); track person.id) {
           <option [value]="person.id">{{ person.name }}</option>
           }
-        </select></label
-      ><span class="help">Horário do gabinete</span>
+        </select></label>}
+      <span class="help">{{ session.ownAgendaOnly() ? 'Apenas a sua agenda · ' + session.user()?.clinicName : 'Horário do gabinete' }}</span>
     </div>
     @if (error()) {
     <div class="calendar-message">
@@ -98,7 +106,7 @@
     <p class="loading" role="status">A carregar a agenda…</p>
     } @else { @if (!filtered().length) {
     <div class="empty-calendar">
-      <gf-icon name="sun" /><span>Este período está livre. Clique num horário para marcar.</span>
+      <gf-icon name="sun" /><span>{{ session.can('Appointments.Manage') ? 'Este período está livre. Clique num horário para marcar.' : 'Não tem consultas neste período.' }}</span>
     </div>
     }
     <div class="calendar-scroll">
@@ -117,13 +125,15 @@
         <div class="time-label">{{ row.hour.toString().padStart(2, '0') }}:00</div>
         @for (cell of row.cells; track cell.day) {
         <div class="calendar-cell">
+          @if (session.can('Appointments.Manage')) {
           <button
             class="slot-button"
             [attr.aria-label]="'Marcar em ' + cell.day + ' às ' + row.hour + ':00'"
             (click)="openSlot(cell.day, row.hour)"
           >
             <span aria-hidden="true">+</span></button
-          >@for (appointment of cell.appointments; track appointment.id) {
+          >}
+          @for (appointment of cell.appointments; track appointment.id) {
           <button
             class="appointment"
             [attr.data-status]="appointment.status"
@@ -165,9 +175,10 @@
         </button>
         }@empty {
         <p class="help">Sem consultas neste dia.</p>
-        }<button class="text-button" (click)="openSlot(group.date, 9)">
+        }@if (session.can('Appointments.Manage')) {<button class="text-button" (click)="openSlot(group.date, 9)">
           + Escolher um hor&#225;rio
         </button>
+        }
       </section>
       }
     </div>
@@ -201,18 +212,22 @@
       <p>Não há próximas consultas neste período.</p>
       }
     </section>
-    <section class="gentle-card">
+    @if (session.can('Patients.Manage')) {<section class="gentle-card">
       <span class="eyebrow">CADA PESSOA, UMA HISTÓRIA</span>
       <h3>Prepare a próxima consulta.</h3>
       <p>Encontre os contactos e as marcações de cada paciente num só lugar.</p>
       <a routerLink="/pacientes">Consultar pacientes <span aria-hidden="true">↗</span></a>
     </section>
+    }
+    @if (session.can('Appointments.Manage')) {
     <p class="agenda-tip">
       <gf-icon name="plus" />Clique num horário livre para criar uma marcação.
     </p>
+    }
   </aside>
   }
 </div>
-@if (editor(); as local) {
+@if (session.can('Appointments.Manage') && editor(); as local) {
 <gf-booking-editor [local]="local" (closed)="editor.set(null)" (saved)="saved()" /> } @if (detail();
 as id) { <gf-appointment-detail [id]="id" (closed)="detail.set(null)" (changed)="reload()" /> }
+}

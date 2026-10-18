@@ -32,6 +32,8 @@ public static class Setup
     )
     {
         await using var scope = services.CreateAsyncScope();
+        if (scope.ServiceProvider.GetRequiredService<IConfiguration>().GetValue<bool>("Tenancy:Enabled"))
+            throw new InvalidOperationException("Use explicit organization provisioning in tenant mode.");
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync();
         // Serialize first-run setup across processes. Never reset or add a default account to an existing installation.
@@ -51,11 +53,35 @@ public static class Setup
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         if (await users.FindByNameAsync(name) is not null)
             throw new InvalidOperationException("Utilizador existente; a password não foi alterada.");
-        if (await db.Clinics.FindAsync(clinicId) is null)
+        if (clinicId == Guid.Empty)
+        {
+            var firstClinic = await db.Clinics.FirstOrDefaultAsync();
+            if (firstClinic is not null)
+            {
+                clinicId = firstClinic.Id;
+            }
+            else
+            {
+                clinicId = Guid.NewGuid();
+                var zone = config["Clinic:TimeZone"] ?? "Europe/Lisbon";
+                _ = TimeZoneInfo.FindSystemTimeZoneById(zone);
+                db.Clinics.Add(new(clinicId, config["Clinic:Name"] ?? "Gabinete", zone));
+                await db.SaveChangesAsync();
+            }
+        }
+        else if (await db.Clinics.FindAsync(clinicId) is null)
         {
             var zone = config["Clinic:TimeZone"] ?? "Europe/Lisbon";
             _ = TimeZoneInfo.FindSystemTimeZoneById(zone);
             db.Clinics.Add(new(clinicId, config["Clinic:Name"] ?? "Gabinete", zone));
+            await db.SaveChangesAsync();
+        }
+
+        // Explicit standalone provisioning only: this does not create a company in Admin.
+        // Multi-company provisioning must supply ownership via the commercial workflow.
+        if (!await db.ClinicOrganizations.AnyAsync(x => x.ClinicId == clinicId))
+        {
+            db.ClinicOrganizations.Add(new(clinicId, clinicId));
             await db.SaveChangesAsync();
         }
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();

@@ -217,10 +217,12 @@ Sem configuração: capacidades desativadas e operações XD devolvem 503, não 
 # Servidor exclusivo de testes; o utilizador precisa de CREATE DATABASE.
 $env:GABINETEFLOW_TEST_POSTGRES = 'Host=localhost;Port=55432;Database=postgres;Username=gabineteflow;Password=SUBSTITUIR'
 Set-Location C:\projects\GabineteFlow\backend
-dotnet test GabineteFlow.slnx -m:1
+powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\Testes.ps1
 ```
 
-A fixture cria uma BD `gabineteflow_test_<uuid>`, aplica as migrations, testa HTTP/Identity/PostgreSQL e elimina apenas essa BD. Nunca usar credenciais XD nesta variável. Sem a variável, os testes PostgreSQL ficam explicitamente skipped; testes de domínio, serviços com Moq, controllers HTTP em memória, modelo EF e adaptador continuam disponíveis. CI fornece PostgreSQL e executa todos.
+O script compila a solução e executa todos os projetos de testes numa pasta própria (`.local/tests`), sem substituir DLLs bloqueadas pelas APIs em execução. Se a variável não estiver definida, usa o PostgreSQL local do compose, obtendo a palavra-passe do `.env`; sem ambas as configurações, termina com instruções. Não inicia nem termina APIs.
+
+As fixtures criam bases descartáveis com nomes únicos, aplicam migrations, testam HTTP/Identity/PostgreSQL e eliminam apenas essas bases. Nunca usar credenciais XD nesta variável. Os testes HTTP do Admin também exigem PostgreSQL. CI fornece PostgreSQL e executa todos. Para compilar diretamente a solução em `bin/obj`, parar primeiro as APIs nos respetivos terminais; o Windows não permite substituir os executáveis/DLLs em utilização.
 
 Testes incluem: conflitos concorrentes de paciente/profissional, marcações contíguas, cancelamento, ETag obsoleto, reagendamento e rollback, repetição concorrente da mesma chave, isolamento de gabinete, associação/importação XD concorrente, indisponibilidade XD, CSRF e permissões, persistência num novo host e snapshot de preço.
 

@@ -14,6 +14,6 @@ public sealed class ModelTests
                 .Options
         );
         Assert.False(db.Database.HasPendingModelChanges());
-        Assert.Equal(4, db.Database.GetMigrations().Count());
+        Assert.Contains(db.Database.GetMigrations(), name => name.EndsWith("_EditableCatalogs"));
     }
 }

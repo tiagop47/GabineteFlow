@@ -1,3 +1,4 @@
+using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -9,6 +10,7 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/reports")]
 [Authorize(Policy = "Clinic")]
+[RequireModule("Reports")]
 public sealed class ReportsController(IClinicApplicationService service, ClinicContext context) : ControllerBase
 {
     [HttpGet("activity")]

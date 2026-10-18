@@ -13,7 +13,8 @@ public sealed class AuthenticationService(
     UserManager<AppUser> users,
     ApplicationDbContext db,
     IConfiguration configuration,
-    IHttpContextAccessor httpContextAccessor
+    IHttpContextAccessor httpContextAccessor,
+    ActiveStaffProfileResolver profiles
 ) : IAuthenticationService
 {
     public async Task<bool> LoginAsync(Guid clinicId, LoginRequest request)
@@ -44,13 +45,36 @@ public sealed class AuthenticationService(
             : user.ClinicId != context.ClinicId)
             throw new NotFoundException();
         var clinic = await db.Clinics.AsNoTracking().SingleAsync(c => c.Id == context.ClinicId, ct);
+        var activeModules = tenantMode && tenant?.ActiveModules is not null
+            ? tenant.ActiveModules.ToList()
+            : new List<string> { "Core", "Reports", "Email", "Sms", "XdSync" };
+
+        var roles = tenantMode ? new List<string> { tenant!.UserRole } : (await users.GetRolesAsync(user)).ToList();
+        var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant?.OrganizationId, ct);
+        var capabilities = new List<string>();
+        var admin = roles.Contains("Admin");
+        var reception = roles.Contains("Reception");
+        if (admin || reception)
+            capabilities.AddRange(["Agenda.ReadTeam", "Appointments.Manage", "Patients.Manage", "Finance.Read", "Slots.Search"]);
+        if (admin) capabilities.AddRange(["Availability.Manage", "Clinical.Manage", "Communications.Manage"]);
+        if (tenant?.OrganizationRole == "Leader") capabilities.Add("Team.Manage");
+        var profileRequired = !admin && !reception && roles.Contains("Practitioner") && profile is null;
+        if (!admin && !reception && profile is not null)
+            capabilities.AddRange(["Agenda.ReadOwn", "Appointments.Manage", "Availability.ReadOwn", "Slots.Search"]);
         return new(
             user.Id,
             user.UserName,
-            tenantMode ? new List<string> { tenant!.UserRole } : (await users.GetRolesAsync(user)).ToList(),
+            roles,
             clinic.Id,
             clinic.Name,
-            clinic.TimeZone
+            clinic.TimeZone,
+            activeModules,
+            tenant?.OrganizationId,
+            tenant?.OrganizationRole ?? "Member",
+            profile?.StaffMemberId,
+            profile?.PractitionerId,
+            capabilities,
+            profileRequired
         );
     }
 }

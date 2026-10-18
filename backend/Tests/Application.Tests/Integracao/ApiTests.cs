@@ -255,17 +255,124 @@ public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFi
     }
 
     [PostgresFact]
+    public async Task Concurrent_reschedules_to_one_slot_have_one_winner_and_keep_losing_booking()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        using var otherClient = await Login();
+        var first = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner, "2026-10-05T09:00:00+01:00"),
+                Guid.NewGuid().ToString()
+            )
+        );
+        var second = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner, "2026-10-05T10:00:00+01:00"),
+                Guid.NewGuid().ToString()
+            )
+        );
+        var target = new { startsAt = "2026-10-05T14:00:00+01:00", durationMinutes = 45 };
+
+        var results = await Task.WhenAll(
+            Send(client, $"/api/appointments/{first}/reschedule", target, version: "\"1\""),
+            Send(otherClient, $"/api/appointments/{second}/reschedule", target, version: "\"1\"")
+        );
+
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.Conflict);
+        var winner = results[0].IsSuccessStatusCode ? first : second;
+        var loser = winner == first ? second : first;
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var winningBooking = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == winner);
+        var losingBooking = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == loser);
+        Assert.Equal(DateTimeOffset.Parse(target.startsAt), winningBooking.StartsAt);
+        Assert.Equal(2, winningBooking.Version);
+        Assert.Equal(1, losingBooking.Version);
+        Assert.Equal(
+            DateTimeOffset.Parse(loser == first ? "2026-10-05T09:00:00+01:00" : "2026-10-05T10:00:00+01:00"),
+            losingBooking.StartsAt
+        );
+        Assert.Equal(
+            1,
+            await db.AuditEntries.CountAsync(x =>
+                x.ResourceId == winner && x.Action == "Appointment.Rescheduled"
+            )
+        );
+        Assert.False(
+            await db.AuditEntries.AnyAsync(x =>
+                x.ResourceId == loser && x.Action == "Appointment.Rescheduled"
+            )
+        );
+        foreach (var response in results)
+            response.Dispose();
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_updates_of_one_booking_reject_the_stale_version()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        using var otherClient = await Login();
+        var id = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(s.Patient, s.Service, s.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        var results = await Task.WhenAll(
+            Send(client, $"/api/appointments/{id}/confirm", version: "\"1\""),
+            Send(otherClient, $"/api/appointments/{id}/cancel", version: "\"1\"")
+        );
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, x => x.StatusCode == HttpStatusCode.PreconditionFailed);
+        foreach (var response in results)
+            response.Dispose();
+    }
+
+    [PostgresFact]
     public async Task Concurrent_same_idempotency_key_has_one_appointment()
     {
         var s = await Seed();
         using var client = s.Client;
+        using var otherClient = await Login();
         var key = Guid.NewGuid().ToString();
         var results = await Task.WhenAll(
-            Send(client, "/api/appointments", Booking(s.Patient, s.Service, s.Practitioner), key),
-            Send(client, "/api/appointments", Booking(s.Patient, s.Service, s.Practitioner), key)
+            Enumerable
+                .Range(0, 12)
+                .Select(index =>
+                    Send(
+                        index % 2 == 0 ? client : otherClient,
+                        "/api/appointments",
+                        Booking(s.Patient, s.Service, s.Practitioner),
+                        key
+                    )
+                )
         );
         Assert.Single(results, x => x.StatusCode == HttpStatusCode.Created);
-        Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(11, results.Count(x => x.StatusCode == HttpStatusCode.OK));
+        var ids = new List<Guid>();
+        foreach (var response in results)
+        {
+            ids.Add((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+            response.Dispose();
+        }
+        var appointmentId = Assert.Single(ids.Distinct());
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(
+            1,
+            await db.AuditEntries.CountAsync(x =>
+                x.ResourceId == appointmentId && x.Action == "Appointment.Created"
+            )
+        );
     }
 
     [PostgresFact]
@@ -295,6 +402,36 @@ public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFi
                 )
             ).StatusCode
         );
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_same_patient_different_practitioners_has_one_winner()
+    {
+        var s = await Seed();
+        using var client = s.Client;
+        using var otherClient = await Login();
+        var other = await Created(
+            await Send(client, "/api/practitioners", new { name = "Other concurrent professional" })
+        );
+        var results = await Task.WhenAll(
+            Enumerable
+                .Range(0, 12)
+                .Select(index =>
+                    Send(
+                        index % 2 == 0 ? client : otherClient,
+                        "/api/appointments",
+                        Booking(s.Patient, s.Service, index % 2 == 0 ? s.Practitioner : other),
+                        Guid.NewGuid().ToString()
+                    )
+                )
+        );
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Equal(11, results.Count(response => response.StatusCode == HttpStatusCode.Conflict));
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Single(await db.Appointments.Where(x => x.PatientId == s.Patient).ToListAsync());
+        foreach (var result in results)
+            result.Dispose();
     }
 
     [PostgresFact]

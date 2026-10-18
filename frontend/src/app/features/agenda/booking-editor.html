@@ -15,7 +15,9 @@
     É necessário configurar pelo menos um serviço e um profissional. Peça ao administrador do
     gabinete.
   </p>
-  <a routerLink="/configuracao" class="text-button" (click)="closed.emit()">Abrir configuração</a> }
+  @if (session.can('Patients.Manage')) {
+    <a routerLink="/configuracao" class="text-button" (click)="closed.emit()">Abrir configuração</a>
+  } }
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset [disabled]="busy()" class="plain-fieldset">
       <div class="patient-select">
@@ -27,11 +29,13 @@
             maxlength="100"
             autocomplete="off"
         /></label>
+        @if (session.can('Patients.Manage')) {
         <div class="patient-create">
           <button type="button" class="text-button" (click)="creatingPatient.set(true)">
             <gf-icon name="plus" />Novo paciente
           </button>
         </div>
+        }
         @if (selected(); as patient) {
         <div class="selected-patient">
           <span class="avatar">{{ patient.name.slice(0, 1) }}</span
@@ -48,7 +52,7 @@
             ><span>{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span>
           </button>
           } @empty {
-          <p class="help">Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.</p>
+          <p class="help">{{ session.ownAgendaOnly() ? 'Pesquise pelo menos dois caracteres. Se faltar a ficha, peça a sua criação ao responsável.' : 'Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.' }}</p>
           }
         </div>
         } @if (searchError()) {

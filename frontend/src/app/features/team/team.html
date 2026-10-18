@@ -1,0 +1,114 @@
+<header><span class="eyebrow">A SUA ORGANIZAÇÃO</span><h1>{{ mode === 'employees' ? 'Funcionários' : mode === 'establishments' ? 'Gabinetes' : 'Equipa e Gabinetes' }}</h1><p>Gira os gabinetes da sua empresa, crie contas e defina o papel de cada colaborador em cada espaço de trabalho.</p></header>
+@if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+@if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+
+@if (mode !== 'employees') {
+<section class="panel establishments-panel">
+  <div class="panel-header">
+    <h2>Gabinetes da empresa</h2>
+    <p class="subtle">Espaços de trabalho e consultórios pertencentes à sua organização.</p>
+  </div>
+  <div class="establishments-grid">
+    <div class="establishments-list">
+      <h3>Todos os gabinetes ({{ establishments().length }})</h3>
+      @for (est of establishments(); track est.id) {
+        <div class="establishment-chip">
+          <div class="est-info">
+            <strong>{{ est.name }}</strong>
+            <small>{{ est.active ? 'Ativo' : 'Suspenso' }} · {{ est.timeZone }}</small>
+          </div>
+          @if (est.id === session.user()?.clinicId) {
+            <span class="badge current">Gabinete em uso</span>
+          }
+          <button type="button" class="secondary" [disabled]="busy()" (click)="editEstablishment(est)">Editar</button>
+        </div>
+      } @empty {
+        <p class="subtle">Nenhum gabinete registado para a organização.</p>
+      }
+    </div>
+    <div class="new-establishment-box">
+      <h3>Novo gabinete</h3>
+      <form [formGroup]="establishmentForm" (ngSubmit)="createEstablishment()">
+        <label>Nome do gabinete<input formControlName="name" maxlength="100" required placeholder="Ex.: Gabinete Chiado, Sala 2" /></label>
+        <label>Fuso horário
+          <select formControlName="timeZone">
+            <option value="Europe/Lisbon">Europe/Lisbon (Portugal Continental)</option>
+            <option value="Atlantic/Madeira">Atlantic/Madeira (Madeira)</option>
+            <option value="Atlantic/Azores">Atlantic/Azores (Açores)</option>
+            <option value="UTC">UTC</option>
+          </select>
+        </label>
+        @if (establishmentForm.touched && establishmentForm.invalid) {
+          <p class="error" role="alert">Indique o nome do gabinete (até 100 caracteres).</p>
+        }
+        <button [disabled]="busy() || creatingEstablishment() || establishmentForm.invalid">
+          {{ creatingEstablishment() ? 'A criar gabinete…' : 'Criar gabinete' }}
+        </button>
+      </form>
+    </div>
+  </div>
+  @if (editingEstablishment(); as est) {
+    <form class="edit-grid" [formGroup]="establishmentEditForm" (ngSubmit)="saveEstablishment()">
+      <label>Nome do gabinete<input formControlName="name" maxlength="100" required /></label>
+      <label>Fuso horário<select formControlName="timeZone"><option value="Europe/Lisbon">Europe/Lisbon</option><option value="Atlantic/Madeira">Atlantic/Madeira</option><option value="Atlantic/Azores">Atlantic/Azores</option><option value="UTC">UTC</option></select></label>
+      <label>Estado<select formControlName="active"><option [ngValue]="true">Ativo</option><option [ngValue]="false" [disabled]="est.id === session.user()?.clinicId">Suspenso</option></select></label>
+      <button [disabled]="busy() || establishmentEditForm.invalid">Guardar gabinete</button>
+      <button type="button" class="secondary" [disabled]="busy()" (click)="editingEstablishment.set(null)">Cancelar</button>
+    </form>
+    <p class="subtle">Para suspender o gabinete em uso, selecione primeiro outro gabinete ativo. A suspensão bloqueia o acesso e conserva os dados e as consultas.</p>
+  }
+</section>
+}
+@if (mode !== 'establishments') {
+<div class="team-grid">
+  <section class="panel"><h2>Equipa da organização</h2><p class="subtle">Todas as organizações têm equipa. O líder também faz parte dela; as especialidades são opcionais.</p>
+    <form (submit)="$event.preventDefault(); load()"><label>Pesquisar por nome<input [formControl]="query" maxlength="100" /></label><button [disabled]="loading()">Pesquisar</button></form>
+    @if (loading()) { <p role="status">A carregar funcionários…</p> }
+    @for (member of members(); track member.id) {
+      <button type="button" class="member secondary" [attr.aria-pressed]="selected()?.id === member.id" (click)="select(member)">
+        <strong>{{ member.name }}</strong><span>{{ member.username }} · {{ member.active ? 'Ativo' : 'Inativo' }}</span>
+        @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') { <small>Líder da organização</small> }
+      </button>
+    } @empty { @if (!loading()) { <p>Ainda não existem funcionários para esta pesquisa.</p> } }
+    <div class="actions"><button class="secondary" [disabled]="loading() || page() <= 1" (click)="load(page() - 1)">Anterior</button><span>Página {{ page() }} de {{ totalPages() }}</span><button class="secondary" [disabled]="loading() || page() >= totalPages()" (click)="load(page() + 1)">Seguinte</button></div>
+  </section>
+  <section class="panel"><h2>Novo funcionário</h2><p class="subtle">Cria uma conta real com perfil de Funcionário, acesso à própria agenda e ao gabinete escolhido.</p>
+    <form [formGroup]="createForm" (ngSubmit)="create()">
+      <label>Nome<input formControlName="name" maxlength="100" required autocomplete="name" /></label>
+      <label>Nome de acesso<input formControlName="username" maxlength="100" required autocomplete="off" /></label>
+      <label>Email da conta (opcional)<input type="email" formControlName="email" maxlength="254" autocomplete="email" /><small>Será necessário confirmar este endereço. A recuperação por email ainda não está disponível.</small></label>
+      <label>Palavra-passe inicial<input type="password" formControlName="password" minlength="12" required autocomplete="new-password" /><small>Mínimo 12 caracteres, com maiúscula, minúscula, número e símbolo.</small></label>
+      <label>Gabinete inicial<select formControlName="establishmentId">@for (est of establishments(); track est.id) { @if (est.active) { <option [value]="est.id">{{ est.name }}</option> } }</select></label>
+      <label>Tempo de deslocação entre gabinetes (minutos)<input type="number" formControlName="transferBufferMinutes" min="0" max="180" required /></label>
+      @if (createForm.touched && createForm.invalid) { <p class="error" role="alert">Preencha os campos obrigatórios e confirme o tamanho da palavra-passe.</p> }
+      <button [disabled]="busy()">{{ busy() ? 'A guardar…' : 'Criar funcionário' }}</button>
+    </form>
+  </section>
+</div>
+@if (selected(); as member) {
+  <section class="panel details"><h2>{{ member.name }}</h2>
+    <p class="subtle">Email: {{ member.email || 'Não definido' }} @if (member.email) { · {{ member.emailConfirmed ? 'Confirmado' : 'Por confirmar' }} }</p>
+    <form class="edit-grid" [formGroup]="editForm" (ngSubmit)="save()">
+      <label>Nome<input formControlName="name" maxlength="100" required /></label>
+      <label>Deslocação (minutos)<input type="number" formControlName="transferBufferMinutes" min="0" max="180" required /></label>
+      <label class="check"><input type="checkbox" formControlName="active" /> Funcionário ativo</label>
+      <button [disabled]="busy()">Guardar funcionário</button>
+    </form>
+    <h3>Acessos aos estabelecimentos</h3>
+    @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
+      <p class="subtle">Tem acesso aos gabinetes pela liderança da organização. Se também realiza consultas, pode associar um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.</p>
+    }
+    @for (assignment of member.assignments; track assignment.establishmentId) {
+      <div class="assignment"><span><strong>{{ assignment.establishmentName }}</strong> · {{ roles[assignment.role] || assignment.role }} · {{ assignment.active ? 'Ativo' : 'Revogado' }}</span>
+        @if (assignment.active) { <button class="secondary" [disabled]="busy()" (click)="revoke(assignment)">Revogar acesso</button> }
+      </div>
+    } @empty { <p>Sem atribuições individuais de acesso aos gabinetes.</p> }
+    <form class="edit-grid" [formGroup]="assignmentForm" (ngSubmit)="assign()">
+      <label>Estabelecimento<select formControlName="establishmentId">@for (est of establishments(); track est.id) { @if (est.active) { <option [value]="est.id">{{ est.name }}</option> } }</select></label>
+      <label>Papel<select formControlName="role"><option value="Practitioner">Funcionário</option><option value="Reception">Receção</option><option value="Admin">Responsável do gabinete</option></select></label>
+      <button [disabled]="busy() || !member.active || assignmentForm.invalid">Guardar acesso</button>
+    </form>
+    <p class="subtle">O perfil de Funcionário dá acesso apenas à própria agenda e aos dados permitidos do gabinete. Outros papéis devem ser atribuídos explicitamente.</p>
+  </section>
+}
+}

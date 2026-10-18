@@ -31,16 +31,19 @@ public sealed class EstablishmentAccess
     public string UserId { get; private set; } = "";
     public EstablishmentRole Role { get; private set; }
     public bool Active { get; private set; } = true;
+    public int Version { get; private set; } = 1;
     public DateTimeOffset GrantedAt { get; private set; }
 
     public void Revoke()
     {
         Active = false;
+        Version++;
     }
 
     public void Restore(EstablishmentRole newRole)
     {
         Active = true;
         Role = newRole;
+        Version++;
     }
 }

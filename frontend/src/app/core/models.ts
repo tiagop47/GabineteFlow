@@ -13,6 +13,19 @@ export interface User {
   clinicId: string;
   clinicName: string;
   timeZone: string;
+  activeModules?: string[];
+  organizationId?: string;
+  organizationRole?: 'Leader' | 'Member';
+  capabilities?: string[];
+  staffMemberId?: string | null;
+  practitionerId?: string | null;
+  staffProfileRequired?: boolean;
+}
+export interface CatalogType {
+  id: string;
+  kind: 'Service' | 'Practitioner';
+  name: string;
+  version: number;
 }
 export interface Workspace {
   id: string;
@@ -20,14 +33,23 @@ export interface Workspace {
   timeZone: string;
 }
 export interface Patient {
+  version?: number;
   id: string;
+  organizationId?: string;
   name: string;
   email: string | null;
   phone: string | null;
   taxNumber: string | null;
   active: boolean;
 }
+export interface PatientAppointmentHistoryItem {
+  clinicId: string;
+  clinicName: string;
+  appointment: Appointment;
+}
 export interface Service {
+  version?: number;
+  typeId?: string | null;
   id: string;
   name: string;
   durationMinutes: number;
@@ -35,6 +57,8 @@ export interface Service {
   active: boolean;
 }
 export interface Practitioner {
+  version?: number;
+  typeId?: string | null;
   id: string;
   name: string;
   active: boolean;
@@ -57,10 +81,10 @@ export interface Appointment {
   practitionerName: string;
   startsAt: string;
   endsAt: string;
-  expectedPrice: number;
+  expectedPrice?: number;
   status: Status;
   version: number;
-  administrativeNotes: string | null;
+  administrativeNotes?: string | null;
 }
 export interface AppointmentDetails {
   appointment: Appointment;
@@ -168,6 +192,13 @@ export interface XdMethodTotal {
   total: number;
 }
 
+export interface XdEmployeeDailyTotal {
+  employeeId: number;
+  employeeName: string;
+  total: number;
+  methodTotals: XdMethodTotal[];
+}
+
 export interface CashReconciliationReport {
   date: string;
   gabineteSummary: CashRegisterSummary;
@@ -176,7 +207,9 @@ export interface CashReconciliationReport {
   xdTotalsByMethod: XdMethodTotal[];
   difference: number;
   discrepancies: string[];
+  xdTotalsByEmployee?: XdEmployeeDailyTotal[];
 }
+
 
 export interface XdSyncResult {
   imported: number;

@@ -4,7 +4,7 @@ public sealed class Service : ClinicEntity
 {
     private Service() { }
 
-    public Service(Guid clinicId, string name, int durationMinutes, decimal price)
+    public Service(Guid clinicId, string name, int durationMinutes, decimal price, Guid? typeId = null)
         : base(clinicId)
     {
         Name = Rules.Text(name, 100, "Serviço");
@@ -12,7 +12,12 @@ public sealed class Service : ClinicEntity
         Rules.Price(price);
         DurationMinutes = durationMinutes;
         Price = price;
+        TypeId = typeId;
     }
+
+    public Guid? TypeId { get; private set; }
+
+    public int Version { get; private set; } = 1;
 
     public string Name { get; private set; } = "";
     public int DurationMinutes { get; private set; }
@@ -23,6 +28,17 @@ public sealed class Service : ClinicEntity
     {
         Rules.Price(price);
         Price = price;
+    }
+
+    public void Update(string name, int durationMinutes, decimal price, Guid? typeId)
+    {
+        Name = Rules.Text(name, 100, "Serviço");
+        Rules.Duration(durationMinutes);
+        Rules.Price(price);
+        DurationMinutes = durationMinutes;
+        Price = price;
+        TypeId = typeId;
+        Version++;
     }
 
     public void Deactivate() => Active = false;

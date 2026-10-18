@@ -31,6 +31,14 @@ public sealed class PatientsController(IClinicApplicationService service, Clinic
     public async Task<IActionResult> Get(Guid id, CancellationToken ct) =>
         Ok(await service.GetPatientAsync(context.ClinicId, id, ct));
 
+    [HttpGet("{id:guid}/appointments")]
+    public async Task<IActionResult> History(Guid id, CancellationToken ct, int page = 1, int pageSize = 20) =>
+        Ok(await service.PatientAppointmentHistoryAsync(context.ClinicId, id, page, pageSize, ct));
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(Guid id, UpdatePatient request, CancellationToken ct) =>
+        Ok(await service.UpdatePatientAsync(context, id, request, ct));
+
     [HttpPost]
     public async Task<IActionResult> Create(CreatePatient request, CancellationToken ct)
     {
@@ -53,10 +61,12 @@ public sealed class PatientsController(IClinicApplicationService service, Clinic
     }
 
     [HttpGet("{id:guid}/clinical-records")]
+    [Authorize(Policy = "Admin")]
     public async Task<IActionResult> GetClinicalTimeline(Guid id, CancellationToken ct) =>
         Ok(await service.GetPatientClinicalTimelineAsync(context, id, ct));
 
     [HttpPost("{id:guid}/clinical-records")]
+    [Authorize(Policy = "Admin")]
     public async Task<IActionResult> AddClinicalRecord(Guid id, [FromBody] CreateClinicalRecord request, CancellationToken ct)
     {
         var record = await service.AddClinicalRecordAsync(context, id, request, ct);
@@ -64,6 +74,7 @@ public sealed class PatientsController(IClinicApplicationService service, Clinic
     }
 
     [HttpPut("{id:guid}/clinical-records/{recordId:guid}")]
+    [Authorize(Policy = "Admin")]
     public async Task<IActionResult> UpdateClinicalRecord(Guid id, Guid recordId, [FromBody] UpdateClinicalRecord request, CancellationToken ct)
     {
         var updated = await service.UpdateClinicalRecordAsync(context, id, recordId, request, ct);

@@ -28,6 +28,15 @@ CREATE TABLE IF NOT EXISTS admin.establishments (
 
 CREATE INDEX IF NOT EXISTS "IX_establishments_OrganizationId" ON admin.establishments ("OrganizationId");
 
+CREATE TABLE IF NOT EXISTS admin.organization_leaders (
+    "OrganizationId" uuid NOT NULL REFERENCES admin.organizations("Id") ON DELETE RESTRICT,
+    "UserId" character varying(100) NOT NULL,
+    "Active" boolean NOT NULL DEFAULT true,
+    "Version" integer NOT NULL DEFAULT 1,
+    PRIMARY KEY ("OrganizationId", "UserId")
+);
+CREATE INDEX IF NOT EXISTS "IX_organization_leaders_UserId_Active" ON admin.organization_leaders ("UserId", "Active");
+
 CREATE TABLE IF NOT EXISTS admin.subscriptions (
     "Id" uuid NOT NULL PRIMARY KEY,
     "OrganizationId" uuid NOT NULL UNIQUE REFERENCES admin.organizations("Id") ON DELETE RESTRICT,
@@ -64,6 +73,7 @@ CREATE TABLE IF NOT EXISTS admin.establishment_accesses (
 );
 
 CREATE INDEX IF NOT EXISTS "IX_establishment_accesses_OrgUser" ON admin.establishment_accesses ("OrganizationId", "UserId", "Active");
+ALTER TABLE admin.establishment_accesses ADD COLUMN IF NOT EXISTS "Version" integer NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS admin.commercial_audit_entries (
     "Id" uuid NOT NULL PRIMARY KEY,
@@ -134,17 +144,22 @@ BEGIN
 
                 -- Associa os utilizadores existentes de AspNetUsers a este estabelecimento
                 IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'AspNetUsers') THEN
-                    FOR v_user IN SELECT "Id", "UserName" FROM public."AspNetUsers" LOOP
-                        -- Tenta determinar papel existente ou assume Admin para o primeiro gabinete
-                        v_user_role := 'Admin';
+                    FOR v_user IN SELECT "Id", "UserName" FROM public."AspNetUsers"
+                        WHERE "ClinicId" = v_clinic."Id" LOOP
+                        -- Conserva apenas papéis operacionais existentes; nunca promove por omissão.
+                        v_user_role := NULL;
                         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'AspNetUserRoles') THEN
                             SELECT r."Name" INTO v_user_role
                             FROM public."AspNetUserRoles" ur
                             JOIN public."AspNetRoles" r ON r."Id" = ur."RoleId"
                             WHERE ur."UserId" = v_user."Id"
+                              AND r."Name" IN ('Admin', 'Reception', 'Practitioner')
+                            ORDER BY CASE r."Name" WHEN 'Admin' THEN 0 WHEN 'Reception' THEN 1 ELSE 2 END
                             LIMIT 1;
                         END IF;
-                        v_user_role := COALESCE(v_user_role, 'Admin');
+                        IF v_user_role IS NULL THEN
+                            CONTINUE;
+                        END IF;
 
                         INSERT INTO admin.establishment_accesses ("Id", "OrganizationId", "EstablishmentId", "UserId", "Role", "Active", "GrantedAt")
                         VALUES (gen_random_uuid(), v_org_id, v_clinic."Id", v_user."Id", v_user_role, true, now())

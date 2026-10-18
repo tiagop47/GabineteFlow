@@ -2,8 +2,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 export function errorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     const code = error.error?.code;
-    if (code === 'SubscriptionRestricted')
-      return 'O acesso está suspenso ou a subscrição terminou. Contacte o administrador da organização.';
+    if (code === 'SubscriptionRestricted') {
+      const reasons: Record<string, string> = {
+        SubscriptionSuspended: 'A subscrição da organização foi suspensa. Contacte a administração da plataforma.',
+        SubscriptionCancelled: 'A subscrição da organização foi cancelada. Contacte a administração da plataforma.',
+        SubscriptionExpired: 'O prazo da subscrição da organização terminou. Contacte a administração da plataforma.',
+        SubscriptionNotStarted: 'A subscrição da organização ainda não começou. Contacte a administração da plataforma.',
+        SubscriptionMissing: 'A organização não tem uma subscrição configurada. Contacte a administração da plataforma.',
+      };
+      return reasons[error.error?.reason] ?? 'A subscrição da organização não permite o acesso neste momento. Contacte a administração da plataforma.';
+    }
     if (code === 'ModuleNotLicensed')
       return 'Este módulo não está ativo neste estabelecimento. Contacte o administrador da organização.';
     if (code === 'EstablishmentAccessDenied')
@@ -15,7 +23,7 @@ export function errorMessage(error: unknown): string {
     if (error.status === 401) return 'A sessão terminou ou os dados de acesso não estão corretos.';
     if (error.status === 403) return 'Não tem permissão para esta ação.';
     if (error.status === 412)
-      return 'Esta marcação foi alterada por outra pessoa. Atualize os dados antes de continuar.';
+      return 'Este registo foi alterado por outra pessoa. Atualize os dados antes de continuar.';
     if (error.status === 429) return 'Demasiadas tentativas. Aguarde um minuto e tente novamente.';
     if (error.status >= 500) return 'O serviço está temporariamente indisponível. Tente novamente.';
     const problem = error.error as { title?: unknown } | null;

@@ -1,3 +1,4 @@
+using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -22,8 +23,14 @@ public sealed class PractitionersController(IClinicApplicationService service, C
         Ok(await service.PractitionersPageAsync(context.ClinicId, query, page, pageSize, ct));
 
     [HttpGet]
+    [EmployeeAccess(EmployeeOperation.Read)]
     public async Task<IActionResult> List(CancellationToken ct) =>
         Ok(await service.ListPractitionersAsync(context.ClinicId, ct));
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Update(Guid id, UpdatePractitioner request, CancellationToken ct) =>
+        Ok(await service.UpdatePractitionerAsync(context, id, request, ct));
 
     [HttpPost]
     [Authorize(Policy = "Admin")]

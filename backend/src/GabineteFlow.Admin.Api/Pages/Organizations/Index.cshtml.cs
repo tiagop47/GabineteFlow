@@ -4,7 +4,6 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Core.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-
 using GabineteFlow.Admin.Core.Dtos;
 
 namespace GabineteFlow.Admin.Api.Pages.Organizations;
@@ -17,7 +16,6 @@ public sealed class IndexModel(
 {
     public sealed record OrgListItem(
         OrganizationView Organization,
-        IReadOnlyList<EstablishmentView> Establishments,
         Subscription? Subscription,
         IReadOnlyList<SubscriptionModule> Modules
     );
@@ -31,10 +29,9 @@ public sealed class IndexModel(
 
         foreach (var org in orgs)
         {
-            var establishments = await repository.ListEstablishmentsAsync(org.Id, ct);
             var sub = await repository.GetSubscriptionByOrganizationAsync(org.Id, ct);
-            var modules = sub is not null ? await repository.ListModulesAsync(sub.Id, ct) : [];
-            list.Add(new OrgListItem(org, establishments, sub, modules));
+            var modules = sub is not null ? (await repository.ListModulesAsync(sub.Id, ct)).Where(m => m.Scope == ModuleScope.Organization && m.EstablishmentId is null).ToArray() : [];
+            list.Add(new OrgListItem(org, sub, modules));
         }
 
         Items = list;
@@ -69,7 +66,8 @@ public sealed class IndexModel(
             await applicationService.ReactivateSubscriptionAsync(
                 actorId,
                 orgId,
-                clock.GetUtcNow().AddMonths(1),
+                clock.GetUtcNow()
+                    .AddMonths(1),
                 ct
             );
             TempData["Success"] = "Subscrição reativada com sucesso para o cliente.";

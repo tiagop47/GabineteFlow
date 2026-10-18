@@ -60,7 +60,9 @@ export class Agenda {
   );
   protected readonly filtered = computed(() =>
     this.appointments().filter(
-      (a) => !this.practitioner() || a.practitionerId === this.practitioner(),
+      (a) => this.session.ownAgendaOnly()
+        ? a.practitionerId === this.session.user()?.practitionerId
+        : !this.practitioner() || a.practitionerId === this.practitioner(),
     ),
   );
   protected readonly counts = computed(() => {
@@ -124,7 +126,11 @@ export class Agenda {
         this.now.set(Date.now());
         if (this.isToday) this.date.set(today(this.session.timeZone()));
       });
-    this.api
+    if (this.session.user()?.staffProfileRequired) {
+      this.loading.set(false);
+      return;
+    }
+    if (!this.session.ownAgendaOnly()) this.api
       .practitioners()
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe({
@@ -166,6 +172,7 @@ export class Agenda {
     this.date.set(today(this.session.timeZone()));
   }
   protected openSlot(day: string, hour: number): void {
+    if (!this.session.can('Appointments.Manage')) return;
     this.editor.set(`${day}T${String(hour).padStart(2, '0')}:00`);
   }
   protected saved(): void {

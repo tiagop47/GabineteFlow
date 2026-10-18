@@ -12,5 +12,7 @@
     </ItemGroup>
     <ItemGroup>
         <Using Include="Xunit" />
+        <Using Include="GabineteFlow.Tests" />
+        <Compile Include="../Shared/TestPostgres.cs" Link="Infrastructure/TestPostgres.cs" />
     </ItemGroup>
 </Project>

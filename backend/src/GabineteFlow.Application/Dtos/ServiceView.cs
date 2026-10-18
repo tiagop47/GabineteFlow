@@ -6,5 +6,7 @@ public sealed record ServiceView(
     string Name,
     int DurationMinutes,
     decimal Price,
-    bool Active
+    bool Active,
+    Guid? TypeId = null,
+    int Version = 1
 );

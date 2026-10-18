@@ -48,24 +48,9 @@
             </div>
         </div>
 
-        <!-- Secção 2: Primeiro Estabelecimento -->
-        <div>
-            <h2 class="text-base font-semibold text-slate-900 border-b border-slate-100 pb-2 mb-4">2. Unidade Operacional / Estabelecimento Inicial</h2>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                    <label asp-for="InitialEstablishmentName" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Nome do Estabelecimento *</label>
-                    <input asp-for="InitialEstablishmentName" required class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" placeholder="Sede / Consultório Principal" />
-                </div>
-                <div>
-                    <label asp-for="TimeZone" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Fuso Horário</label>
-                    <input asp-for="TimeZone" class="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" value="Europe/Lisbon" />
-                </div>
-            </div>
-        </div>
-
         <!-- Secção 3: Subscrição e Módulos -->
         <div>
-            <h2 class="text-base font-semibold text-slate-900 border-b border-slate-100 pb-2 mb-4">3. Licenciamento & Módulos</h2>
+            <h2 class="text-base font-semibold text-slate-900 border-b border-slate-100 pb-2 mb-4">2. Licenciamento & Módulos</h2>
             <div class="space-y-4">
                 <div>
                     <label asp-for="MaxActiveUsers" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Limite de Utilizadores Simultâneos Ativos</label>

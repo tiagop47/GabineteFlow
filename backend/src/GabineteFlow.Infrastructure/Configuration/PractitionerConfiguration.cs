@@ -9,6 +9,9 @@ public sealed class PractitionerConfiguration : IEntityTypeConfiguration<Practit
     public void Configure(EntityTypeBuilder<Practitioner> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
+        builder.Property(x => x.Version).IsConcurrencyToken();
+        builder.HasOne<CatalogType>().WithMany().HasForeignKey(x => new { x.ClinicId, x.TypeId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.Name).HasMaxLength(100);
     }
 }

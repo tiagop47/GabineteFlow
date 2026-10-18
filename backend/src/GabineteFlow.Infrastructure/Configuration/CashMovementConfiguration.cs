@@ -9,6 +9,7 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
     public void Configure(EntityTypeBuilder<CashMovement> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
+        OrganizationPatientConfiguration.Configure(builder);
         builder.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.Amount).HasPrecision(8, 2);

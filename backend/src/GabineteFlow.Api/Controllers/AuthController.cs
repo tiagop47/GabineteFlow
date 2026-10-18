@@ -1,3 +1,4 @@
+using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Antiforgery;
@@ -15,12 +16,14 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
 {
     [HttpGet("csrf")]
     [AllowAnonymous]
+    [EmployeeAccess(EmployeeOperation.Session)]
     public IActionResult Csrf([FromServices] IAntiforgery antiforgery) =>
         Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
 
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
+    [EmployeeAccess(EmployeeOperation.Session)]
     public async Task<IActionResult> Login(LoginRequest request) =>
         await service.LoginAsync(context.ClinicId, request)
             ? NoContent()
@@ -28,6 +31,7 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
 
     [HttpPost("logout")]
     [Authorize]
+    [EmployeeAccess(EmployeeOperation.Session)]
     public async Task<IActionResult> Logout()
     {
         await service.LogoutAsync();
@@ -36,11 +40,13 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
 
     [HttpGet("me")]
     [Authorize(Policy = "Clinic")]
+    [EmployeeAccess(EmployeeOperation.Session)]
     public async Task<IActionResult> Me(CancellationToken ct) =>
         Ok(await service.GetSessionAsync(context, ct));
 
     [HttpGet("establishments")]
     [Authorize]
+    [EmployeeAccess(EmployeeOperation.Session)]
     public async Task<IActionResult> Establishments([FromServices] IConfiguration configuration, CancellationToken ct)
     {
         if (!configuration.GetValue<bool>("Tenancy:Enabled"))

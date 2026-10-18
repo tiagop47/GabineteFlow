@@ -65,4 +65,16 @@ public interface IXdIntegrationService
     /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
     /// <returns>Lista com os subtotais agregados por descrição de método de pagamento (ex.: Numerário, Multibanco, MBWay).</returns>
     Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct);
+
+    /// <summary>
+    /// Obtém todos os utilizadores/colaboradores ativos registados no software XD.
+    /// Utilizado para associar e mapear profissionais da clínica a operadores de faturação.
+    /// </summary>
+    Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Agrega e obtém os totais faturados no XD agrupados por colaborador e método de pagamento para uma data específica.
+    /// Permite emitir relatórios de produção e de reconciliação de caixa individualizados por profissional.
+    /// </summary>
+    Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(DateOnly date, CancellationToken ct);
 }

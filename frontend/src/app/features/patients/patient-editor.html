@@ -1,7 +1,12 @@
-<gf-dialog title="Novo paciente" [busy]="busy()" (closed)="closed.emit()"
+<gf-dialog
+  [title]="patient() ? 'Editar paciente' : 'Novo paciente'"
+  [busy]="busy()"
+  (closed)="closed.emit()"
   ><p class="subtle">Comece pelo essencial. Só o nome é obrigatório.</p>
   @if (contextMessage()) {
   <p class="help">{{ contextMessage() }}</p>
+  } @if (patient()) {
+  <p class="help">Estas alterações atualizam a ficha no GabineteFlow.</p>
   }
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
@@ -29,7 +34,7 @@
       <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
         {{ cancelLabel() }}</button
       ><button type="submit" class="primary" [disabled]="busy()">
-        {{ busy() ? 'A guardar…' : 'Criar paciente' }}
+        {{ busy() ? 'A guardar…' : (patient() ? 'Guardar alterações' : 'Criar paciente') }}
       </button>
     </div>
   </form></gf-dialog

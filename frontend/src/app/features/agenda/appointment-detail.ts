@@ -120,7 +120,7 @@ export class AppointmentDetail {
     this.refresh.update((value) => value + 1);
   }
   async action(action: Action): Promise<void> {
-    if (this.busy() || !this.data()) return;
+    if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -138,7 +138,7 @@ export class AppointmentDetail {
   }
   async reschedule(): Promise<void> {
     this.form.markAllAsTouched();
-    if (this.busy() || this.form.invalid || !this.data()) return;
+    if (!this.session.can('Appointments.Manage') || this.busy() || this.form.invalid || !this.data()) return;
     this.error.set('');
     try {
       const values = this.form.getRawValue();
@@ -158,10 +158,11 @@ export class AppointmentDetail {
   }
 
   startPayment(): void {
+    if (!this.session.can('Finance.Read')) return;
     const appt = this.data()?.appointment;
     if (!appt) return;
     this.paymentForm.patchValue({
-      amount: appt.expectedPrice,
+      amount: appt.expectedPrice ?? 0,
       method: 'Cash',
       notes: `Consulta: ${appt.serviceName}`,
     });
@@ -174,7 +175,7 @@ export class AppointmentDetail {
 
   async submitPayment(): Promise<void> {
     this.paymentForm.markAllAsTouched();
-    if (this.busy() || this.paymentForm.invalid || !this.data()) return;
+    if (!this.session.can('Finance.Read') || this.busy() || this.paymentForm.invalid || !this.data()) return;
     this.error.set('');
     this.busy.set(true);
     try {

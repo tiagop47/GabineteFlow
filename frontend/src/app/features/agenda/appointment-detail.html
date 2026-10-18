@@ -5,9 +5,9 @@
   <div class="detail-title">
     <div>
       <h3>{{ details.appointment.serviceName }}</h3>
-      <a [routerLink]="['/pacientes', details.appointment.patientId]" (click)="closed.emit()"
+      @if (session.can('Patients.Manage')) {<a [routerLink]="['/pacientes', details.appointment.patientId]" (click)="closed.emit()"
         >{{ details.appointment.patientName }}</a
-      >
+      >} @else {<span>{{ details.appointment.patientName }}</span>}
     </div>
     <gf-status [status]="details.appointment.status" />
   </div>
@@ -27,21 +27,23 @@
       <dt>Profissional</dt>
       <dd>{{ details.appointment.practitionerName }}</dd>
     </div>
-    <div>
+    @if (session.can('Finance.Read')) {<div>
       <dt>Valor previsto</dt>
-      <dd>{{ euros(details.appointment.expectedPrice) }}</dd>
-    </div>
+      <dd>{{ euros(details.appointment.expectedPrice ?? 0) }}</dd>
+    </div>}
   </dl>
-  @if (details.appointment.administrativeNotes) {
+  @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
   <p class="notes">{{ details.appointment.administrativeNotes }}</p>
   }
-  <div class="integration-note">
+  @if (!session.ownAgendaOnly()) {<div class="integration-note">
     <strong>Ligação ao XD</strong>
     <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
     @if (details.xd.customer; as customer) {
     <p>{{ customer.name }} · {{ customer.key }}</p>
     }<span class="help">A faturação é efetuada no XD.</span>
   </div>
+  }
+  @if (session.can('Appointments.Manage')) {
   @if (paying()) {
   <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
     <h3>Registar Pagamento</h3>
@@ -120,7 +122,7 @@
   <div class="action-grid">
     @if (details.appointment.status === 'Scheduled') {
     <button class="primary" (click)="confirming.set('confirm')">Confirmar presença</button> }
-    <button class="secondary" (click)="startPayment()">💰 Registar Pagamento</button>
+    @if (session.can('Finance.Read')) {<button class="secondary" (click)="startPayment()">💰 Registar Pagamento</button>}
     <button
       class="secondary"
       (click)="rescheduling.set(true)"
@@ -135,13 +137,14 @@
       Cancelar marcação
     </button>
   </div>
-  } } @else if (details.appointment.status === 'Completed') {
+  } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read')) {
   <div class="action-grid">
     <button class="primary" type="button" (click)="startPayment()">
       💰 Registar Pagamento & Emitir Talão
     </button>
   </div>
-  } } @if (error()) {
+  } }
+  } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
   <button class="text-button" [disabled]="busy()" (click)="reload()">
     Atualizar dados da marcação
@@ -149,7 +152,7 @@
   }
 </gf-dialog>
 
-@if (paymentTicket(); as ticket) {
+@if (session.can('Finance.Read') && paymentTicket(); as ticket) {
 <gf-thermal-ticket
   type="payment"
   [clinicName]="session.user()?.clinicName || 'GabineteFlow'"

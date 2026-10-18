@@ -2,7 +2,7 @@
   <div>
     <span class="eyebrow">À MEDIDA DO SEU GABINETE</span>
     <h1>Configuração</h1>
-    <p class="subtle">Gira os serviços, os profissionais e os dados do seu gabinete.</p>
+    <p class="subtle">Gira os serviços, as especialidades e os dados do seu gabinete. A equipa é gerida em Funcionários.</p>
   </div>
   <a class="secondary" routerLink="/agenda">Abrir agenda</a>
 </div>
@@ -12,6 +12,79 @@
 <p class="alert" role="alert">{{ error() }}</p>
 <button class="text-button" (click)="load()">Atualizar gabinete</button>
 }
+<section class="panel" aria-labelledby="catalog-types-heading">
+  <div class="section-title">
+    <div>
+      <span class="eyebrow">ORGANIZAÇÃO DO CATÁLOGO</span>
+      <h2 id="catalog-types-heading">Tipos de serviços e especialidades</h2>
+    </div>
+    <gf-icon name="settings" />
+  </div>
+  <p class="help">
+    Agrupe os serviços e, se necessário, defina especialidades como Fisioterapia ou Osteopatia. Funcionários e líder fazem parte da organização independentemente destas classificações.
+  </p>
+  @if (typesError()) {
+  <p class="alert" role="alert">{{ typesError() }}</p>
+  <button class="text-button" (click)="loadTypes()">Atualizar tipos</button> }
+  <form [formGroup]="typeForm" (ngSubmit)="saveType()">
+    <fieldset class="plain-fieldset form-grid" [disabled]="savingType()">
+      @if (!editingType()) {
+      <label
+        >Catálogo<select formControlName="kind">
+          <option value="Service">Serviços</option>
+          <option value="Practitioner">Especialidades (opcional)</option>
+        </select></label
+      >
+      }
+      <label
+        >Nome do tipo<input
+          formControlName="name"
+          required
+          maxlength="100"
+          placeholder="Ex.: Consulta ou Fisioterapeuta"
+      /></label>
+    </fieldset>
+    <div class="form-actions">
+      <button class="primary" [disabled]="savingType()">
+        <gf-icon name="plus" />{{ editingType() ? 'Guardar tipo' : 'Adicionar tipo' }}
+      </button>
+      @if (editingType()) {
+      <button type="button" class="secondary" [disabled]="savingType()" (click)="cancelType()">
+        Cancelar
+      </button>
+      }
+    </div>
+  </form>
+  @for (t of types(); track t.id) {
+  <div class="list-row">
+    <div>
+      <strong>{{ t.name }}</strong
+      ><small>{{ t.kind === 'Service' ? 'Serviços' : 'Especialidades' }}</small>
+    </div>
+    <button class="text-button end" [disabled]="savingType()" (click)="editType(t)">
+      Editar tipo
+    </button>
+  </div>
+  } @empty {
+  <div class="empty-types-box">
+    <p class="help" style="margin-top: 0;">Ainda não tem tipos criados. Use o formulário acima ou adicione rapidamente com 1 clique:</p>
+    <div class="preset-group">
+      <span class="preset-label">Para Serviços:</span>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Consulta')">+ Consulta</button>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Tratamento')">+ Tratamento</button>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Fisioterapia')">+ Fisioterapia</button>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Avaliação Inicial')">+ Avaliação Inicial</button>
+    </div>
+    <div class="preset-group">
+      <span class="preset-label">Especialidades opcionais:</span>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Fisioterapeuta')">+ Fisioterapeuta</button>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Médico Dentista')">+ Médico Dentista</button>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Osteopata')">+ Osteopata</button>
+      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Terapeuta')">+ Terapeuta</button>
+    </div>
+  </div>
+  }
+</section>
 <div class="settings-layout">
   <section class="panel" id="workspace-services" aria-labelledby="services-heading">
     <div class="section-title">
@@ -22,7 +95,7 @@
         [disabled]="savingService()"
         [attr.aria-expanded]="showServiceForm()"
         aria-controls="service-create-form"
-        (click)="showServiceForm.set(!showServiceForm())"
+        (click)="showServiceForm() ? showServiceForm.set(false) : editService(null)"
       >
         <gf-icon name="plus" />{{ showServiceForm() ? 'Fechar formulário' : 'Novo serviço' }}
       </button>
@@ -30,8 +103,59 @@
     <div id="service-create-form">
       @if (showServiceForm()) {
       <form [formGroup]="serviceForm" (ngSubmit)="addService()">
-        <h3>Novo serviço</h3>
+        <h3>{{ editingService() ? 'Editar serviço' : 'Novo serviço' }}</h3>
         <fieldset class="plain-fieldset form-grid" [disabled]="savingService()">
+          <div class="field-with-action full">
+            <div class="field-header">
+              <label for="service-type-select">Tipo de serviço</label>
+              <button
+                type="button"
+                class="link-action"
+                (click)="showQuickServiceType.set(!showQuickServiceType())"
+              >
+                {{ showQuickServiceType() ? '✕ Fechar' : '+ Criar novo tipo' }}
+              </button>
+            </div>
+            <select
+              id="service-type-select"
+              formControlName="typeId"
+              (change)="onServiceTypeSelect($any($event.target).value)"
+            >
+              <option value="">Sem tipo</option>
+              @for (t of typesFor('Service'); track t.id) {
+              <option [value]="t.id">{{ t.name }}</option>
+              }
+              <option value="__NEW__">+ Criar novo tipo...</option>
+            </select>
+
+            @if (showQuickServiceType()) {
+            <div class="quick-type-inline">
+              <input
+                type="text"
+                placeholder="Nome do tipo (ex.: Consulta, Tratamento, Fisioterapia)"
+                [value]="newServiceTypeName()"
+                (input)="newServiceTypeName.set($any($event.target).value)"
+                (keydown.enter)="$event.preventDefault(); addQuickType('Service')"
+                maxlength="100"
+              />
+              <button
+                type="button"
+                class="primary compact"
+                [disabled]="savingQuickType() || !newServiceTypeName().trim()"
+                (click)="addQuickType('Service')"
+              >
+                {{ savingQuickType() ? 'A criar…' : 'Criar e Selecionar' }}
+              </button>
+              <button
+                type="button"
+                class="secondary compact"
+                (click)="showQuickServiceType.set(false)"
+              >
+                Cancelar
+              </button>
+            </div>
+            }
+          </div>
           <label class="full"
             >Nome do serviço<input
               formControlName="name"
@@ -68,7 +192,8 @@
             Cancelar
           </button>
           <button type="submit" class="primary" [disabled]="savingService()">
-            <gf-icon name="plus" />{{ savingService() ? 'A guardar…' : 'Adicionar serviço' }}
+            <gf-icon name="plus" />{{ savingService() ? 'A guardar…' : (editingService() ? 'Guardar
+            serviço' : 'Adicionar serviço') }}
           </button>
         </div>
       </form>
@@ -100,7 +225,10 @@
       @for (s of services.items(); track s.id) {
       <div class="list-row">
         <div><strong>{{ s.name }}</strong><small>{{ s.durationMinutes }} minutos</small></div>
-        <span class="end">{{ euros(s.price) }}</span>
+        <span class="end">{{ typeName(s.typeId) }} · {{ euros(s.price) }}</span>
+        <button class="secondary" [disabled]="savingService()" (click)="editService(s)">
+          Editar
+        </button>
       </div>
       } @empty {
       <p class="help">
@@ -111,25 +239,98 @@
     </div>
     }
   </section>
+  @if (session.user()?.organizationId) {
+    <section class="panel" aria-labelledby="employee-accounts-heading">
+      <h2 id="employee-accounts-heading">Contas de funcionários</h2>
+      <p>Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.</p>
+      @if (session.canManageTeam()) {
+        <a class="primary" routerLink="/funcionarios"><gf-icon name="people" />Criar e gerir funcionários</a>
+      } @else {
+        <p class="help">A criação de contas e a gestão de acessos pertencem ao líder da organização.</p>
+      }
+      @if (session.can('Availability.Manage')) {
+        <p><a routerLink="/horarios">Gerir horários e ausências</a></p>
+      }
+    </section>
+  } @else {
   <section class="panel" id="workspace-practitioners" aria-labelledby="practitioners-heading">
+    @if (availabilityPractitioner(); as selected) {
+      <gf-availability-editor [practitioner]="selected" (closed)="availabilityPractitioner.set(null)" />
+    }
     <div class="section-title">
-      <h2 id="practitioners-heading">Profissionais</h2>
+      <h2 id="practitioners-heading">Perfis de agenda</h2>
+      @if (session.canManageTeam()) {
+        <a class="primary" routerLink="/funcionarios"><gf-icon name="people" />Gerir funcionários</a>
+      }
+      @if (!session.user()?.organizationId) {
       <button
         type="button"
         class="primary"
         [disabled]="savingPractitioner()"
         [attr.aria-expanded]="showPractitionerForm()"
         aria-controls="practitioner-create-form"
-        (click)="showPractitionerForm.set(!showPractitionerForm())"
+        (click)="showPractitionerForm() ? showPractitionerForm.set(false) : editPractitioner(null)"
       >
         <gf-icon name="plus" />{{ showPractitionerForm() ? 'Fechar formulário' : 'Novo profissional'
         }}
       </button>
+      }
     </div>
     <div id="practitioner-create-form">
       @if (showPractitionerForm()) {
       <form [formGroup]="practitionerForm" (ngSubmit)="addPractitioner()">
-        <h3>Novo profissional</h3>
+        <h3>{{ editingPractitioner() ? 'Editar profissional' : 'Novo profissional' }}</h3>
+        <div class="field-with-action full">
+          <div class="field-header">
+            <label for="practitioner-type-select">Especialidade (opcional)</label>
+            <button
+              type="button"
+              class="link-action"
+              (click)="showQuickPractitionerType.set(!showQuickPractitionerType())"
+            >
+              {{ showQuickPractitionerType() ? '✕ Fechar' : '+ Criar especialidade' }}
+            </button>
+          </div>
+          <select
+            id="practitioner-type-select"
+            formControlName="typeId"
+            (change)="onPractitionerTypeSelect($any($event.target).value)"
+          >
+            <option value="">Sem especialidade</option>
+            @for (t of typesFor('Practitioner'); track t.id) {
+            <option [value]="t.id">{{ t.name }}</option>
+            }
+            <option value="__NEW__">+ Criar especialidade...</option>
+          </select>
+
+          @if (showQuickPractitionerType()) {
+          <div class="quick-type-inline">
+            <input
+              type="text"
+              placeholder="Nome da especialidade (ex.: Fisioterapia, Medicina Dentária)"
+              [value]="newPractitionerTypeName()"
+              (input)="newPractitionerTypeName.set($any($event.target).value)"
+              (keydown.enter)="$event.preventDefault(); addQuickType('Practitioner')"
+              maxlength="100"
+            />
+            <button
+              type="button"
+              class="primary compact"
+              [disabled]="savingQuickType() || !newPractitionerTypeName().trim()"
+              (click)="addQuickType('Practitioner')"
+            >
+              {{ savingQuickType() ? 'A criar…' : 'Criar e Selecionar' }}
+            </button>
+            <button
+              type="button"
+              class="secondary compact"
+              (click)="showQuickPractitionerType.set(false)"
+            >
+              Cancelar
+            </button>
+          </div>
+          }
+        </div>
         <label
           >Nome<input
             formControlName="name"
@@ -149,8 +350,8 @@
             Cancelar
           </button>
           <button type="submit" class="primary" [disabled]="savingPractitioner()">
-            <gf-icon name="plus" />{{ savingPractitioner() ? 'A guardar…' : 'Adicionar profissional'
-            }}
+            <gf-icon name="plus" />{{ savingPractitioner() ? 'A guardar…' : (editingPractitioner() ?
+            'Guardar profissional' : 'Adicionar profissional') }}
           </button>
         </div>
       </form>
@@ -181,18 +382,27 @@
     <div class="settings-list">
       @for (p of practitioners.items(); track p.id) {
       <div class="list-row">
-        <span class="avatar">{{ p.name.slice(0, 1) }}</span><strong>{{ p.name }}</strong>
+        <span class="avatar">{{ p.name.slice(0, 1) }}</span>
+        <div><strong>{{ p.name }}</strong><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small></div>
+          <button type="button" class="secondary" (click)="availabilityPractitioner.set(p)">Horário</button>
+        <button
+          class="secondary end"
+          [disabled]="savingPractitioner()"
+          (click)="editPractitioner(p)"
+        >
+          Editar
+        </button>
       </div>
       } @empty {
       <p class="help">
-        {{ practitioners.query.value ? 'Não encontrámos profissionais com esse nome.' : 'Ainda não
-        existem profissionais. Use «Novo profissional» para começar.' }}
+        {{ practitioners.query.value ? 'Não encontrámos perfis com esse nome.' : 'Ainda não existem perfis de agenda neste gabinete. Crie a conta em Funcionários e atribua acesso ao gabinete.' }}
       </p>
       }
     </div>
     }
-    <p class="help">O registo do profissional não cria uma conta de acesso à aplicação.</p>
-  </section>
+    <p class="help">A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se também realizar consultas.</p>
+  </section>  }
+
 </div>
 @if (loading()) {
 <p class="loading" role="status">A carregar dados do gabinete…</p>
@@ -242,5 +452,68 @@
     </p>
     }
   </form>
+</section>
+
+<section class="panel modules-panel" aria-labelledby="modules-heading">
+  <div class="section-title">
+    <div>
+      <span class="eyebrow">CATÁLOGO DE MÓDULOS & SUBSCRIÇÃO</span>
+      <h2 id="modules-heading">Módulos contratados</h2>
+    </div>
+    <gf-icon name="wallet" />
+  </div>
+  <p class="help">
+    Os módulos opcionais podem ser adicionados ou removidos pela administração da organização através do portal de gestão comercial.
+  </p>
+
+  <div class="modules-grid">
+    <div class="module-card enabled">
+      <div class="module-card-header">
+        <strong>Gestão Clínica & Agenda (Core)</strong>
+        <span class="mod-badge active">Ativo</span>
+      </div>
+      <p class="mod-desc">Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços.</p>
+    </div>
+
+    <div class="module-card" [class.enabled]="session.hasModule('Reports')">
+      <div class="module-card-header">
+        <strong>Relatórios & Auditoria (Reports)</strong>
+        <span class="mod-badge" [class.active]="session.hasModule('Reports')">
+          {{ session.hasModule('Reports') ? 'Ativo' : 'Não Subscrito' }}
+        </span>
+      </div>
+      <p class="mod-desc">Fecho de caixa cego com dupla conferência, conferência fiscal XD e produtividade por profissional.</p>
+    </div>
+
+    <div class="module-card" [class.enabled]="session.hasModule('Email')">
+      <div class="module-card-header">
+        <strong>Notificações por Email (Email)</strong>
+        <span class="mod-badge" [class.active]="session.hasModule('Email')">
+          {{ session.hasModule('Email') ? 'Ativo' : 'Não Subscrito' }}
+        </span>
+      </div>
+      <p class="mod-desc">Lembretes automáticos e confirmações de marcação por email para pacientes.</p>
+    </div>
+
+    <div class="module-card" [class.enabled]="session.hasModule('Sms')">
+      <div class="module-card-header">
+        <strong>Lembretes por SMS (SMS)</strong>
+        <span class="mod-badge" [class.active]="session.hasModule('Sms')">
+          {{ session.hasModule('Sms') ? 'Ativo' : 'Não Subscrito' }}
+        </span>
+      </div>
+      <p class="mod-desc">Envio de SMS com avisos de marcação prévia, reduzindo faltas às consultas.</p>
+    </div>
+
+    <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
+      <div class="module-card-header">
+        <strong>Integração XD Software (XdSync)</strong>
+        <span class="mod-badge" [class.active]="session.hasModule('XdSync')">
+          {{ session.hasModule('XdSync') ? 'Ativo' : 'Não Subscrito' }}
+        </span>
+      </div>
+      <p class="mod-desc">Sincronização de clientes com faturação XD, conferência de fecho e vendas por colaborador.</p>
+    </div>
+  </div>
 </section>
 }

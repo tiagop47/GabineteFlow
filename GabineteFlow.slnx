@@ -9,12 +9,13 @@
     <Project Path="backend/src/GabineteFlow.Api/GabineteFlow.Api.csproj" />
     <Project Path="backend/src/GabineteFlow.Application/GabineteFlow.Application.csproj" />
     <Project Path="backend/src/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
+    <Project Path="backend/src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
     <Project Path="backend/src/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/Backend/Tests/">
     <Project Path="backend/Tests/Domain.Tests/Domain.Tests.csproj" />
     <Project Path="backend/Tests/Application.Tests/Application.Tests.csproj" />
-    <Project Path="backend/tests/Admin.Tests/Admin.Tests.csproj" />
+    <Project Path="backend/Tests/Admin.Tests/Admin.Tests.csproj" />
   </Folder>
   <Folder Name="/Frontend/">
     <File Path="frontend/README.md" />
@@ -25,7 +26,6 @@
   </Folder>
   <Folder Name="/Scripts/">
     <File Path="scripts/Smoke.ps1" />
-    <File Path="scripts/Popular-Demo.py" />
     <File Path="scripts/Windows.ps1" />
     <File Path="scripts/Publicar-Windows.ps1" />
     <File Path="scripts/Local-Prod.ps1" />
@@ -43,6 +43,7 @@
   <Folder Name="/Documentation/">
     <File Path="README.md" />
     <File Path="docs/ARQUITETURA.md" />
+    <File Path="docs/SCHEDULING.md" />
     <File Path="docs/XD-VALIDACAO.md" />
     <File Path="docs/archive/ANALISE-E-PLANO.md" />
     <File Path="docs/archive/VALIDACAO-INICIAL.md" />

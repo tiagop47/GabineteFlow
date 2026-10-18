@@ -22,13 +22,8 @@ public sealed class NewModel(AdminApplicationService applicationService) : PageM
     [StringLength(20)]
     public string? VatNumber { get; set; }
 
-    [BindProperty]
-    [Required(ErrorMessage = "O nome do estabelecimento inicial é obrigatório.")]
-    [StringLength(100)]
-    public string InitialEstablishmentName { get; set; } = "Sede";
-
-    [BindProperty]
-    public string TimeZone { get; set; } = "Europe/Lisbon";
+    private const string InitialEstablishmentName = "Sede";
+    private const string TimeZone = "Europe/Lisbon";
 
     [BindProperty]
     [Range(1, 100)]
@@ -73,7 +68,7 @@ public sealed class NewModel(AdminApplicationService applicationService) : PageM
                 );
             }
 
-            TempData["Success"] = $"Organização '{org.LegalName}' e estabelecimento criados com sucesso!";
+            TempData["Success"] = $"Organização '{org.LegalName}' criada com sucesso. O líder gere os gabinetes na aplicação.";
             return Redirect("/admin/organizations");
         }
         catch (Exception ex)

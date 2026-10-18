@@ -1,0 +1,116 @@
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+
+namespace GabineteFlow.Scheduling.Abstractions;
+
+// Implementations must enforce tenant scope and persist booking, idempotency and audit atomically.
+public interface IAppointmentRepository
+{
+    /// <summary>
+    /// Procura um paciente pelo seu identificador único, garantindo o isolamento pelo gabinete.
+    /// </summary>
+    /// <param name="clinic">Identificador do gabinete.</param>
+    /// <param name="id">Identificador único do paciente.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Entidade <see cref="Patient"/> se pertencer ao gabinete, ou <c>null</c>.</returns>
+    Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// Procura um serviço específico pertencente ao gabinete.
+    /// </summary>
+    /// <param name="clinic">Identificador do gabinete.</param>
+    /// <param name="id">Identificador único do serviço.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Entidade <see cref="Service"/> se encontrada, ou <c>null</c>.</returns>
+    Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// Procura um profissional de saúde específico pertencente ao gabinete.
+    /// </summary>
+    /// <param name="clinic">Identificador do gabinete.</param>
+    /// <param name="id">Identificador único do profissional.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Entidade <see cref="Practitioner"/> se encontrada, ou <c>null</c>.</returns>
+    Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// Verifica se uma requisição com a mesma chave de idempotência já foi processada anteriormente.
+    /// Garante que chamadas duplicadas por falhas de rede devolvam a mesma resposta original.
+    /// </summary>
+    /// <param name="context">Contexto da clínica executora.</param>
+    /// <param name="key">Chave de idempotência (enviada no cabeçalho Idempotency-Key).</param>
+    /// <param name="hash">Hash SHA-256 do corpo da requisição (previne alteração do payload).</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Resultado da marcação original se já processada, ou <c>null</c> se for a primeira vez.</returns>
+    Task<CreatedAppointment?> ReplayAsync(
+        ClinicContext context,
+        string key,
+        string hash,
+        CancellationToken ct
+    );
+
+    /// <summary>
+    /// Adiciona uma nova marcação de consulta à base de dados, gravando simultaneamente
+    /// o registo de idempotência e a entrada de auditoria.
+    /// </summary>
+    /// <param name="appointment">Entidade da consulta a persistir.</param>
+    /// <param name="context">Contexto da clínica executora.</param>
+    /// <param name="key">Chave de idempotência associada.</param>
+    /// <param name="hash">Hash do payload associado.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Dados consolidados da consulta criada.</returns>
+    Task<CreatedAppointment> AddAppointmentAsync(
+        Appointment appointment,
+        ClinicContext context,
+        string key,
+        string hash,
+        CancellationToken ct
+    );
+
+    /// <summary>
+    /// Obtém a projeção detalhada de uma consulta, incluindo nomes do paciente, profissional e serviço.
+    /// </summary>
+    /// <param name="clinic">Identificador do gabinete.</param>
+    /// <param name="id">Identificador único da consulta.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Projeção <see cref="AppointmentView"/> se encontrada, ou <c>null</c>.</returns>
+    Task<AppointmentView?> GetAppointmentAsync(Guid clinic, Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// Lista as consultas agendadas num intervalo temporal no fuso horário do gabinete,
+    /// com filtro opcional por paciente.
+    /// </summary>
+    /// <param name="clinic">Identificador do gabinete.</param>
+    /// <param name="from">Início do intervalo temporal.</param>
+    /// <param name="to">Fim do intervalo temporal.</param>
+    /// <param name="patient">Identificador opcional de paciente.</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Lista de consultas marcadas no intervalo.</returns>
+    Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(
+        Guid clinic,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        Guid? patient,
+        CancellationToken ct
+    );
+
+    /// <summary>
+    /// Atualiza uma consulta médica com verificação de concorrência otimista (versão inteira)
+    /// e registo na pista de auditoria.
+    /// </summary>
+    /// <param name="context">Contexto da clínica executora.</param>
+    /// <param name="id">Identificador da consulta.</param>
+    /// <param name="version">Versão concorrente esperada.</param>
+    /// <param name="update">Ação de mutação a aplicar sobre a entidade de domínio.</param>
+    /// <param name="action">Nome da ação para registo de auditoria (ex.: "Cancelled", "Rescheduled").</param>
+    /// <param name="ct">Token de cancelamento.</param>
+    /// <returns>Projeção atualizada da consulta com versão incrementada.</returns>
+    Task<AppointmentView> UpdateAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        Action<Appointment> update,
+        string action,
+        CancellationToken ct
+    );
+}

@@ -25,6 +25,20 @@ namespace GabineteFlow.Application.Tests.Integracao;
 // Real HTTP pipeline, with an in-process entitlement double: no administrative DB or XD calls.
 public sealed class TenantAccessTests
 {
+    [Fact]
+    public async Task Subscription_denial_preserves_distinct_reason_in_http_response()
+    {
+        using var host = new TenantFactory();
+        host.Resolve(new(TenantResolutionStatus.SubscriptionRestricted, Reason: "SubscriptionExpired"));
+        using var client = host.Client();
+        using var response = await client.GetAsync("/api/patients");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("SubscriptionRestricted", problem.GetProperty("code").GetString());
+        Assert.Equal("SubscriptionExpired", problem.GetProperty("reason").GetString());
+        host.Application.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData("invalid")]
     [InlineData("00000000-0000-0000-0000-000000000000")]
@@ -239,6 +253,7 @@ public sealed class TenantAccessTests
         var module = new SubscriptionModule(Guid.NewGuid(), subscription.Id, "Core", ModuleScope.Organization, null, now);
         var access = new EstablishmentAccess(Guid.NewGuid(), org.Id, establishment.Id, "actor", EstablishmentRole.Reception, now);
         var repository = new Mock<IAdminRepository>(MockBehavior.Strict);
+        repository.Setup(x => x.ListLeaderEstablishmentsAsync("actor", It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<Establishment>());
         repository.Setup(x => x.GetUserAccessAsync(It.IsAny<Guid>(), "actor", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, string _, CancellationToken _) => id == establishment.Id ? access : null);
         repository.Setup(x => x.GetEstablishmentAsync(establishment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(establishment);

@@ -6,6 +6,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Patient } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { BookingEditor } from './booking-editor';
+import { Session } from '../../core/auth';
 
 describe('Criar paciente durante uma marcação', () => {
   let fixture: ComponentFixture<BookingEditor>;
@@ -23,6 +24,7 @@ describe('Criar paciente durante uma marcação', () => {
     services: vi.fn(),
     practitioners: vi.fn(),
     patients: vi.fn(),
+    bookingPatients: vi.fn(),
     createPatient: vi.fn(),
     book: vi.fn(),
   };
@@ -37,6 +39,7 @@ describe('Criar paciente durante uma marcação', () => {
       of([{ id: 'practitioner', name: 'Profissional', active: true }]),
     );
     api.patients.mockReturnValue(of([]));
+    api.bookingPatients.mockReturnValue(of([patient]));
     api.createPatient.mockReturnValue(created);
     api.book.mockReturnValue(booked);
     // These tests cover the form flow, independently of native dialog support in jsdom.
@@ -45,6 +48,8 @@ describe('Criar paciente durante uma marcação', () => {
       imports: [BookingEditor],
       providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
     });
+    TestBed.inject(Session).user.set({ id: 'leader', name: 'Leader', roles: ['Admin'], clinicId: 'clinic', clinicName: 'Gabinete', timeZone: 'Europe/Lisbon',
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage'] });
   });
 
   afterEach(() => {
@@ -151,6 +156,19 @@ describe('Criar paciente durante uma marcação', () => {
     expect(api.createPatient).not.toHaveBeenCalled();
     expect(api.book).not.toHaveBeenCalled();
     expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('permite ao funcionário marcar na própria agenda com pesquisa limitada de pacientes', async () => {
+    TestBed.inject(Session).user.set({ id: 'employee', name: 'Employee', roles: ['Practitioner'], clinicId: 'clinic', clinicName: 'Gabinete', timeZone: 'Europe/Lisbon',
+      practitionerId: 'practitioner', capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'] });
+    mount(patient);
+    expect(fixture.nativeElement.querySelector('.patient-create')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/configuracao"]')).toBeNull();
+    await vi.waitFor(() => expect(api.bookingPatients).toHaveBeenCalled());
+    expect(api.patients).not.toHaveBeenCalled();
+    fillBooking();
+    click('Guardar marcação');
+    expect(api.book.mock.calls[0][0]).toMatchObject({ practitionerId: 'practitioner', patientId: patient.id });
   });
 
   it('mantém a ficha aberta se a criação falhar, sem criar uma marcação', async () => {

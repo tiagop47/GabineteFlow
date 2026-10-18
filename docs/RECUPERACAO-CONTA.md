@@ -1,0 +1,11 @@
+# Recuperação de conta
+
+Estado: reposição e ecrãs preparados; entrega de email indisponível, mantendo o bloqueio global de custos. Não constitui recuperação por email operacional até existir entrega e confirmação de endereço verificadas.
+
+- Contas novas podem receber `email?` no pedido de criação de funcionário. Endereço validado, guardado na identidade e inicialmente não confirmado; não inferir email a partir do nome de acesso nem marcá-lo como confirmado por intervenção do líder.
+- `POST /api/auth/forgot-password` recebe `{email}` e devolve sempre 503 `password_recovery_unavailable`, independentemente da existência da conta. Nenhuma consulta de contas, token, fila ou email é produzida neste modo.
+- `POST /api/auth/reset-password` recebe `{userId,token,newPassword}`. Token Identity protegido, associado à conta/security stamp e propósito PasswordReset, validade de 30 minutos. O token de transporte usa base64url. Conta precisa de email confirmado. A transação bloqueia a conta até ao commit: duas utilizações concorrentes têm um só vencedor. Password inválida não consome a ligação. Reposição bem-sucedida altera security stamp, invalida ligações anteriores e sessões antigas no pedido seguinte; não inicia sessão automaticamente nem desbloqueia contas por força bruta. Auditoria sem token/password.
+- Ambos os POST são anónimos, independentes de gabinete, exigem CSRF e têm rate limit de 5 pedidos por IP por 15 minutos com Retry-After. Não repetir escritas automaticamente.
+- Interface pública `/recuperar-acesso` e `/repor-palavra-passe`. Futura ligação de email: `/repor-palavra-passe#userId=...&token=...` (fragmento, não query), removido do endereço após leitura. Referrer-Policy=no-referrer e cache no-store. Nenhum token devolvido pela API pública, guardado em storage ou escrito em logs.
+
+Antes de ativar entrega: confirmação de email e atualização segura do endereço, unicidade/ambiguidade de emails existentes, origem HTTPS fixa confiável (nunca Host recebido), remetente transacional da plataforma independente de módulos comerciais e de integrações de cada empresa, reserva persistente/cooldown/deduplicação/quotas, transporte autorizado e testes de falha. O fornecedor não está ligado nesta entrega. Email opcional conserva compatibilidade com contas antigas; ausência ou falta de confirmação impede reposição por email.

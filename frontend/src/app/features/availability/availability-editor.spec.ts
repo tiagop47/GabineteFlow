@@ -1,0 +1,121 @@
+import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, Subject, throwError } from 'rxjs';
+import { Availability, AvailabilityApi } from './availability-api';
+import { AvailabilityEditor } from './availability-editor';
+
+const initial: Availability = {
+  practitionerId: 'professional-a',
+  timeZone: 'Europe/Lisbon',
+  enforced: false,
+  windows: [],
+  closedDates: [],
+  version: 0,
+};
+
+describe('Horário do profissional', () => {
+  const api = { get: vi.fn(), update: vi.fn() };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.get.mockReturnValue(of(initial));
+    TestBed.configureTestingModule({
+      imports: [AvailabilityEditor],
+      providers: [{ provide: AvailabilityApi, useValue: api }],
+    });
+  });
+  async function open() {
+    const fixture = TestBed.createComponent(AvailabilityEditor);
+    fixture.componentRef.setInput('practitioner', { id: initial.practitionerId, name: 'Ana' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('grava intervalos semanais com a versão lida e bloqueia novas gravações enquanto aguarda', async () => {
+    const response = new Subject<Availability>();
+    api.update.mockReturnValue(response);
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const preset = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Preencher dias úteis'),
+    )!;
+    preset.click();
+    (element.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(api.update).toHaveBeenCalledWith('professional-a', {
+      enforced: true,
+      version: 0,
+      closedDates: [],
+      windows: [1, 2, 3, 4, 5].flatMap((dayOfWeek) => [
+        { dayOfWeek, startMinute: 540, endMinute: 780 },
+        { dayOfWeek, startMinute: 840, endMinute: 1080 },
+      ]),
+    });
+    expect((element.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    response.next({ ...initial, enforced: true, version: 1 });
+    response.complete();
+    await fixture.whenStable();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Horário guardado.');
+    });
+  });
+
+  it('mostra o conflito e conserva os valores quando existem consultas incompatíveis', async () => {
+    api.get.mockReturnValue(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: 780 }],
+        version: 3,
+      }),
+    );
+    api.update.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { title: 'Existem marcações fora do novo horário.' },
+          }),
+      ),
+    );
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain('Existem marcações');
+    });
+    expect(
+      (element.querySelector('.window-row input[type="time"]') as HTMLInputElement).value,
+    ).toBe('09:00');
+    expect(api.update.mock.calls[0][1].version).toBe(3);
+  });
+
+  it('ignora respostas do profissional anterior quando se troca de horário', async () => {
+    const old = new Subject<Availability>();
+    api.get
+      .mockReturnValueOnce(old)
+      .mockReturnValueOnce(
+        of({ ...initial, practitionerId: 'professional-b', timeZone: 'Atlantic/Azores' }),
+      );
+    const fixture = await open();
+    fixture.componentRef.setInput('practitioner', { id: 'professional-b', name: 'Bruno' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    old.next(initial);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Horário de Bruno');
+    expect(fixture.nativeElement.textContent).toContain('Atlantic/Azores');
+  });
+});

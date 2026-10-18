@@ -20,6 +20,7 @@ namespace GabineteFlow.Admin.Core.Migrations
                 .HasAnnotation("ProductVersion", "10.0.4")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("GabineteFlow.Admin.Core.Persistence.OperationalClinic", b =>
@@ -44,6 +45,100 @@ namespace GabineteFlow.Admin.Core.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Persistence.PlatformAdministrator", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AccessFailedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LockoutEnd")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NormalizedUsername")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedUsername")
+                        .IsUnique();
+
+                    b.ToTable("platform_administrators", "admin");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Safety.CommunicationReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("BlockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<string>("ClientKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EventKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RecipientKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Channel", "ClientKey", "EventKey")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "Channel", "RecipientKey", "EventKey")
+                        .IsUnique();
+
+                    b.ToTable("communication_reservations", "admin");
                 });
 
             modelBuilder.Entity("GabineteFlow.Admin.Domain.Entities.CommercialAuditEntry", b =>
@@ -146,10 +241,20 @@ namespace GabineteFlow.Admin.Core.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
                     b.HasIndex("EstablishmentId", "UserId")
                         .IsUnique();
+
+                    b.HasIndex("OrganizationId", "EstablishmentId");
+
+                    b.HasIndex("UserId", "Active");
 
                     b.HasIndex("OrganizationId", "UserId", "Active");
 
@@ -249,6 +354,29 @@ namespace GabineteFlow.Admin.Core.Migrations
                     b.ToTable("organizations", "admin");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Admin.Domain.Entities.OrganizationLeader", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("OrganizationId", "UserId");
+
+                    b.HasIndex("UserId", "Active");
+
+                    b.ToTable("organization_leaders", "admin");
+                });
+
             modelBuilder.Entity("GabineteFlow.Admin.Domain.Entities.Subscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -326,7 +454,19 @@ namespace GabineteFlow.Admin.Core.Migrations
                     b.HasIndex("SubscriptionId", "ModuleCode", "EstablishmentId")
                         .IsUnique();
 
-                    b.ToTable("subscription_modules", "admin");
+                    b.ToTable("subscription_modules", "admin", t =>
+                        {
+                            t.HasCheckConstraint("module_organization_scope", "NOT \"Active\" OR (\"Scope\" = 'Organization' AND \"EstablishmentId\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Safety.CommunicationReservation", b =>
+                {
+                    b.HasOne("GabineteFlow.Admin.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GabineteFlow.Admin.Domain.Entities.Establishment", b =>
@@ -342,7 +482,17 @@ namespace GabineteFlow.Admin.Core.Migrations
                 {
                     b.HasOne("GabineteFlow.Admin.Domain.Entities.Establishment", null)
                         .WithMany()
-                        .HasForeignKey("EstablishmentId")
+                        .HasForeignKey("OrganizationId", "EstablishmentId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Domain.Entities.OrganizationLeader", b =>
+                {
+                    b.HasOne("GabineteFlow.Admin.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

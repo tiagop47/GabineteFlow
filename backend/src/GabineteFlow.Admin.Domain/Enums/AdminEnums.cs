@@ -32,5 +32,8 @@ public enum ModuleScope
 public enum IntegrationProvider
 {
     Xd = 1,
-    Custom = 2
+    USendit = 2,
+    Mailgun = 3,
+    Custom = 4
 }
+

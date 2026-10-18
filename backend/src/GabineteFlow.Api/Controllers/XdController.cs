@@ -1,3 +1,4 @@
+using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -9,6 +10,7 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/integrations/xd")]
 [Authorize(Policy = "Clinic")]
+[RequireModule("XdSync")]
 public sealed class XdController(IClinicApplicationService service, ClinicContext context) : ControllerBase
 {
     [HttpGet("capabilities")]
@@ -20,6 +22,10 @@ public sealed class XdController(IClinicApplicationService service, ClinicContex
         [FromQuery] int? afterId,
         CancellationToken ct
     ) => Ok(await service.SearchXdCustomersAsync(query, afterId, ct));
+
+    [HttpGet("employees")]
+    public async Task<IActionResult> Employees(CancellationToken ct) =>
+        Ok(await service.GetXdEmployeesAsync(ct));
 
     [HttpPost("sync")]
     public async Task<IActionResult> Sync(CancellationToken ct) =>

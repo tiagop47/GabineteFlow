@@ -45,7 +45,7 @@ export class BookingEditor implements OnInit {
   readonly closed = output<void>();
   readonly saved = output<void>();
   private readonly api = inject(ClinicApi);
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly services = signal<Service[]>([]);
   protected readonly practitioners = signal<Practitioner[]>([]);
@@ -101,7 +101,7 @@ export class BookingEditor implements OnInit {
         distinctUntilChanged(),
         tap(() => this.searchError.set('')),
         switchMap((query) =>
-          this.api.patients(query).pipe(
+          (this.session.ownAgendaOnly() ? this.api.bookingPatients(query) : this.api.patients(query)).pipe(
             catchError((e) => {
               this.searchError.set(errorMessage(e));
               return of([]);

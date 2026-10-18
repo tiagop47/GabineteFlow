@@ -10,6 +10,8 @@ namespace GabineteFlow.Admin.Core.Abstractions;
 /// </summary>
 public interface IAdminRepository
 {
+    Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Establishment>>([]);
     // =========================================================================
     // Organizações (Clientes Contratantes)
     // =========================================================================
@@ -233,6 +235,19 @@ public interface IAdminRepository
     /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
     /// <returns>Lista ordenada cronologicamente de forma descendente com os eventos registados.</returns>
     Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(Guid? targetId, int limit, CancellationToken ct);
+
+    // =========================================================================
+    // Ligações de Integração (XD / Faturação Externa)
+    // =========================================================================
+
+    Task<IReadOnlyList<IntegrationConnection>> ListIntegrationsByOrganizationAsync(Guid organizationId, CancellationToken ct);
+    Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct);
+    Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(Guid establishmentId, CancellationToken ct);
+    Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
+    Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
+    Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(Guid integrationId, CancellationToken ct);
+    Task SetEstablishmentIntegrationsAsync(Guid integrationId, IEnumerable<Guid> establishmentIds, CancellationToken ct);
 
     // =========================================================================
     // Controlo Transacional e Concorrência

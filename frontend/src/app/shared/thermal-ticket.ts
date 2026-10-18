@@ -121,16 +121,20 @@ import { Icon } from './icon';
               @if (reconciliation(); as rec) {
                 <div class="receipt-divider mt-2">--------------------------------</div>
                 <div class="receipt-title-center bold">AUDITORIA / CONFERÊNCIA XD</div>
-                <div class="receipt-row">
-                  <span>Total Faturado XD:</span>
-                  <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
-                </div>
-                <div class="receipt-row bold">
-                  <span>Diferença:</span>
-                  <span>{{ rec.difference | number: '1.2-2' }} €</span>
-                </div>
-                @if (rec.difference === 0 && rec.xdConnected) {
-                  <div class="receipt-notes text-center bold">[ CAIXA E XD RECONCILIADOS ]</div>
+                @if (rec.xdConnected) {
+                  <div class="receipt-row">
+                    <span>Total Faturado XD:</span>
+                    <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
+                  </div>
+                  <div class="receipt-row bold">
+                    <span>Diferença:</span>
+                    <span>{{ rec.difference | number: '1.2-2' }} €</span>
+                  </div>
+                  @if (rec.difference === 0 && rec.xdConnected) {
+                    <div class="receipt-notes text-center bold">[ CAIXA E XD RECONCILIADOS ]</div>
+                  }
+                } @else {
+                  <div class="receipt-notes">Faturação XD indisponível para conferência.</div>
                 }
               }
             </div>

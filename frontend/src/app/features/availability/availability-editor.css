@@ -1,0 +1,58 @@
+.availability {
+  padding: 1.25rem;
+  margin-block: 1rem;
+  border: 1px solid var(--border, #d5dce4);
+  border-radius: 1rem;
+}
+.heading,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.window-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 0.75rem;
+  align-items: end;
+  margin-block: 0.75rem;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin-block: 1.5rem;
+  min-width: 0;
+}
+legend {
+  font-weight: 600;
+  margin-block-end: 0.75rem;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+}
+.check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.check input {
+  width: 1rem;
+  min-height: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+}
+li {
+  margin-block: 0.5rem;
+}
+@media (max-width: 640px) {
+  .window-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .window-row label:first-child {
+    grid-column: 1 / -1;
+  }
+}

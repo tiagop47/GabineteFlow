@@ -13,9 +13,17 @@ import { User } from './models';
 
 const QUIET_AUTH = new HttpContextToken(() => false);
 const selectionStorageKey = 'gabineteflow.establishment';
+const defaultStorageKey = 'gabineteflow.default_establishment';
 function storedEstablishment(): string | null {
   try {
-    return sessionStorage.getItem(selectionStorageKey);
+    return sessionStorage.getItem(selectionStorageKey) || localStorage.getItem(defaultStorageKey);
+  } catch {
+    return null;
+  }
+}
+function storedDefaultEstablishment(): string | null {
+  try {
+    return localStorage.getItem(defaultStorageKey);
   } catch {
     return null;
   }
@@ -23,12 +31,7 @@ function storedEstablishment(): string | null {
 function needsSelection(error: unknown): boolean {
   return (
     error instanceof HttpErrorResponse &&
-    [
-      'EstablishmentSelectionRequired',
-      'EstablishmentAccessDenied',
-      'SubscriptionRestricted',
-      'ModuleNotLicensed',
-    ].includes(error.error?.code)
+    ['EstablishmentSelectionRequired', 'EstablishmentAccessDenied', 'SubscriptionRestricted'].includes(error.error?.code)
   );
 }
 export interface EstablishmentChoice {
@@ -36,12 +39,29 @@ export interface EstablishmentChoice {
   organizationId: string;
   organizationName: string;
   name: string;
+  operational?: boolean;
 }
 @Injectable({ providedIn: 'root' })
 export class Session {
   readonly user = signal<User | null>(null);
   readonly establishmentId = signal<string | null>(storedEstablishment());
+  readonly defaultEstablishmentId = signal<string | null>(storedDefaultEstablishment());
   readonly selectionRequired = signal(false);
+  operatorName(actorId: string): string {
+    const user = this.user();
+    if (user?.id === actorId) return user.name || 'Operador';
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(actorId)
+      ? 'Operador não identificado'
+      : actorId || 'Operador';
+  }
+  setDefaultEstablishment(id: string): void {
+    this.defaultEstablishmentId.set(id);
+    try {
+      localStorage.setItem(defaultStorageKey, id);
+    } catch {
+      /* Selection works when browser storage is unavailable. */
+    }
+  }
   selectEstablishment(id: string | null): void {
     this.establishmentId.set(id);
     try {
@@ -52,22 +72,74 @@ export class Session {
     }
   }
   readonly isAdmin = computed(() => this.user()?.roles.includes('Admin') ?? false);
+  can(capability: string): boolean {
+    const user = this.user();
+    if (!user) return false;
+    if (user.capabilities !== undefined) return user.capabilities.includes(capability);
+    // Compatibility for legacy sessions only; an explicit server list always wins.
+    if (user.roles.includes('Admin')) return [
+      'Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Finance.Read',
+      'Availability.Manage', 'Clinical.Manage', 'Slots.Search', 'Communications.Manage',
+    ].includes(capability);
+    return user.roles.includes('Reception') && [
+      'Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Finance.Read', 'Slots.Search',
+    ].includes(capability);
+  }
+  readonly ownAgendaOnly = computed(() => !this.can('Agenda.ReadTeam'));
+  readonly canReadAgenda = computed(() => this.can('Agenda.ReadTeam') || this.can('Agenda.ReadOwn') || !!this.user()?.staffProfileRequired);
+  readonly canManageTeam = computed(() =>
+    this.user()?.organizationRole === 'Leader' &&
+    (this.user()?.capabilities?.includes('Team.Manage') ?? false),
+  );
   readonly timeZone = computed(() => this.user()?.timeZone ?? 'Europe/Lisbon');
+  readonly activeModules = computed<string[]>(
+    () => this.user()?.activeModules ?? ['Core', 'Reports', 'Email', 'Sms', 'XdSync'],
+  );
+
+  hasModule(moduleCode: string): boolean {
+    return this.activeModules().some((m) => m.toLowerCase() === moduleCode.toLowerCase());
+  }
 }
 @Injectable({ providedIn: 'root' })
 export class Auth {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private acceptSession(user: User): void {
+    this.session.selectEstablishment(user.clinicId);
+    if (!this.session.defaultEstablishmentId()) {
+      this.session.setDefaultEstablishment(user.clinicId);
+    }
+    this.session.user.set(user);
+    this.session.selectionRequired.set(false);
+  }
   async restore(): Promise<boolean> {
     if (this.session.user()) return true;
+    if (!this.session.establishmentId()) {
+      const def = this.session.defaultEstablishmentId();
+      if (def) this.session.selectEstablishment(def);
+    }
     try {
-      this.session.user.set(
+      this.acceptSession(
         await firstValueFrom(
           this.http.get<User>('/api/auth/me', { context: new HttpContext().set(QUIET_AUTH, true) }),
         ),
       );
       return true;
     } catch (error) {
+      if (needsSelection(error)) {
+        try {
+          const items = (await this.establishments()).filter(item => item.operational !== false);
+          if (items.length > 0) {
+            const defId = this.session.defaultEstablishmentId();
+            const target = items.find((i) => i.id === defId) ?? items[0];
+            await this.selectEstablishment(target.id);
+            this.session.setDefaultEstablishment(target.id);
+            return true;
+          }
+        } catch {
+          /* ignore error */
+        }
+      }
       this.session.user.set(null);
       this.session.selectionRequired.set(needsSelection(error));
       return false;
@@ -82,8 +154,12 @@ export class Auth {
         { context: new HttpContext().set(QUIET_AUTH, true) },
       ),
     );
+    const def = this.session.defaultEstablishmentId();
+    if (def) {
+      this.session.selectEstablishment(def);
+    }
     try {
-      this.session.user.set(
+      this.acceptSession(
         await firstValueFrom(
           this.http.get<User>('/api/auth/me', {
             context: new HttpContext().set(QUIET_AUTH, true),
@@ -92,6 +168,17 @@ export class Auth {
       );
     } catch (error) {
       if (!needsSelection(error)) throw error;
+      try {
+        const items = (await this.establishments()).filter(item => item.operational !== false);
+        if (items.length > 0) {
+          const target = (def && items.some((i) => i.id === def)) ? def : items[0].id;
+          await this.selectEstablishment(target);
+          this.session.setDefaultEstablishment(target);
+          return;
+        }
+      } catch {
+        /* ignore error */
+      }
       this.session.selectionRequired.set(true);
     }
   }
@@ -104,10 +191,12 @@ export class Auth {
     return firstValueFrom(this.http.get<EstablishmentChoice[]>('/api/auth/establishments'));
   }
   async selectEstablishment(id: string): Promise<void> {
+    const previousUser = this.session.user();
+    const previousId = this.session.establishmentId();
     this.session.user.set(null);
     this.session.selectEstablishment(id);
     try {
-      this.session.user.set(
+      this.acceptSession(
         await firstValueFrom(
           this.http.get<User>('/api/auth/me', {
             context: new HttpContext().set(QUIET_AUTH, true),
@@ -116,7 +205,8 @@ export class Auth {
       );
       this.session.selectionRequired.set(false);
     } catch (error) {
-      this.session.selectEstablishment(null);
+      if (error instanceof HttpErrorResponse && error.status === 401) this.clearContext();
+      else { this.session.user.set(previousUser); this.session.selectEstablishment(previousUser ? previousId : null); }
       throw error;
     }
   }
@@ -130,12 +220,15 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
   const direct = new HttpClient(inject(HttpBackend));
   const session = inject(Session);
   const router = inject(Router);
-  const establishment = session.establishmentId();
+  const requestUser = session.user();
+  const establishment = session.establishmentId() ?? requestUser?.clinicId ?? null;
   const discoveryRoute = [
     '/api/auth/login',
     '/api/auth/logout',
     '/api/auth/csrf',
     '/api/auth/establishments',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
   ].includes(request.url);
   const secured = request.clone({
     withCredentials: true,
@@ -153,9 +246,14 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
         );
   return response.pipe(
     catchError((error: unknown) => {
+      // A response from the previous establishment must not reset a newer session.
+      const currentContext =
+        requestUser === session.user() &&
+        establishment === (session.establishmentId() ?? session.user()?.clinicId ?? null);
       if (
         error instanceof HttpErrorResponse &&
         error.status === 401 &&
+        currentContext &&
         !request.context.get(QUIET_AUTH)
       ) {
         session.user.set(null);
@@ -163,7 +261,13 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
         session.selectionRequired.set(false);
         void router.navigate(['/entrar'], { queryParams: { returnUrl: router.url } });
       }
-      if (needsSelection(error) && !request.context.get(QUIET_AUTH)) {
+      if (
+        error instanceof HttpErrorResponse &&
+        error.error?.code === 'EstablishmentSelectionRequired' &&
+        currentContext &&
+        !session.user() &&
+        !request.context.get(QUIET_AUTH)
+      ) {
         session.user.set(null);
         session.selectionRequired.set(true);
         void router.navigate(['/estabelecimentos']);
@@ -184,4 +288,10 @@ export const authenticated: CanActivateFn = async (_route, state) => {
   );
 };
 export const administrator: CanActivateFn = () =>
-  inject(Session).isAdmin() || inject(Router).createUrlTree(['/hoje']);
+  inject(Session).isAdmin() || inject(Router).createUrlTree(['/meu-gabinete']);
+export const teamManager: CanActivateFn = () =>
+  inject(Session).canManageTeam() || inject(Router).createUrlTree(['/meu-gabinete']);
+export const permitted = (...capabilities: string[]): CanActivateFn => () =>
+  capabilities.some(capability => inject(Session).can(capability)) || inject(Router).createUrlTree(['/meu-gabinete']);
+export const agendaReader: CanActivateFn = () =>
+  inject(Session).canReadAgenda() || inject(Router).createUrlTree(['/meu-gabinete']);

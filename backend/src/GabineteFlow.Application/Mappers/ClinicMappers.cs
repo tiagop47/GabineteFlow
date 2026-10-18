@@ -5,31 +5,32 @@ namespace GabineteFlow.Application.Mappers;
 
 public static class ClinicMappers
 {
-    public static Patient ToEntity(this CreatePatient dto, Guid clinic, DateTimeOffset now) =>
-        new(clinic, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber);
+    public static Patient ToEntity(this CreatePatient dto, Guid organization, DateTimeOffset now) =>
+        new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber);
 
     public static Service ToEntity(this CreateService dto, Guid clinic) =>
-        new(clinic, dto.Name, dto.DurationMinutes, dto.Price);
+        new(clinic, dto.Name, dto.DurationMinutes, dto.Price, dto.TypeId);
 
-    public static Practitioner ToEntity(this CreatePractitioner dto, Guid clinic) => new(clinic, dto.Name);
+    public static Practitioner ToEntity(this CreatePractitioner dto, Guid clinic) => new(clinic, dto.Name, dto.TypeId);
 
     public static PatientView ToDto(this Patient entity) =>
         new(
             entity.Id,
-            entity.ClinicId,
+            entity.OrganizationId,
             entity.Name,
             entity.Email,
             entity.Phone,
             entity.TaxNumber,
             entity.Active,
-            entity.CreatedAt
+            entity.CreatedAt,
+            entity.Version
         );
 
     public static ServiceView ToDto(this Service entity) =>
-        new(entity.Id, entity.ClinicId, entity.Name, entity.DurationMinutes, entity.Price, entity.Active);
+        new(entity.Id, entity.ClinicId, entity.Name, entity.DurationMinutes, entity.Price, entity.Active, entity.TypeId, entity.Version);
 
     public static PractitionerView ToDto(this Practitioner entity) =>
-        new(entity.Id, entity.ClinicId, entity.Name, entity.Active);
+        new(entity.Id, entity.ClinicId, entity.Name, entity.Active, entity.TypeId, entity.Version);
 
     public static WorkspaceView ToDto(this Clinic entity) => new(entity.Id, entity.Name, entity.TimeZone);
 

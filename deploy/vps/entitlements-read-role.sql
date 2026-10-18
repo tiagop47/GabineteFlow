@@ -11,7 +11,7 @@ $$;
 
 GRANT USAGE ON SCHEMA admin TO gabineteflow_entitlements_reader;
 GRANT SELECT ON admin.organizations, admin.establishments,
-    admin.establishment_accesses, admin.subscriptions, admin.subscription_modules
+    admin.establishment_accesses, admin.organization_leaders, admin.subscriptions, admin.subscription_modules
     TO gabineteflow_entitlements_reader;
 
 -- Assign the group to a dedicated, non-owner LOGIN role:

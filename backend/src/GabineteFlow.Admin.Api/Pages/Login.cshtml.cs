@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace GabineteFlow.Admin.Api.Pages;
 
 [AllowAnonymous]
+[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("admin-login")]
 public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
 {
     [BindProperty]
@@ -22,7 +23,7 @@ public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
     {
         if (User.Identity?.IsAuthenticated == true)
         {
-            return Redirect("/admin/organizations");
+            return Redirect("/admin/metrics");
         }
 
         ReturnUrl = returnUrl;
@@ -39,7 +40,8 @@ public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
             return Page();
         }
 
-        if (!credentials.Verify(Username, Password))
+        var account = await credentials.AuthenticateAsync(Username, Password, HttpContext.RequestAborted);
+        if (account is null)
         {
             ModelState.AddModelError(string.Empty, "Credenciais administrativas inválidas.");
             return Page();
@@ -47,10 +49,10 @@ public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
 
         var identity = new ClaimsIdentity(
             [
-                new Claim(ClaimTypes.NameIdentifier, PlatformOwnerCredentials.OwnerId),
-                new Claim(ClaimTypes.Name, credentials.Username),
+                new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
+                new Claim(ClaimTypes.Name, account.Username),
                 new Claim(ClaimTypes.Role, PlatformOwnerCredentials.Scheme),
-                new Claim("owner_stamp", credentials.Stamp),
+                new Claim("owner_stamp", PlatformOwnerCredentials.Stamp(account)),
             ],
             PlatformOwnerCredentials.Scheme
         );
@@ -71,6 +73,6 @@ public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
             return Redirect(returnUrl);
         }
 
-        return Redirect("/admin/organizations");
+        return Redirect("/admin/metrics");
     }
 }

@@ -48,6 +48,31 @@ public sealed class TenantEntitlementServiceTests
         Assert.Contains("Core", resolution.Context.ActiveModules);
     }
 
+    [Theory]
+    [InlineData("expired", "SubscriptionExpired")]
+    [InlineData("suspended", "SubscriptionSuspended")]
+    [InlineData("cancelled", "SubscriptionCancelled")]
+    [InlineData("future", "SubscriptionNotStarted")]
+    [InlineData("missing", "SubscriptionMissing")]
+    public async Task Restriction_reports_actual_subscription_reason_without_suspending_workspace(string scenario, string reason)
+    {
+        var repo = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Company", null, null, _now);
+        var est = new Establishment(Guid.NewGuid(), org.Id, "Workspace", "Europe/Lisbon", _now);
+        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active,
+            scenario == "future" ? _now.AddDays(1) : _now.AddDays(-30),
+            scenario == "expired" ? _now.AddDays(-10) : _now.AddDays(30));
+        if (scenario == "suspended") sub.Suspend("Administrative suspension", _now);
+        if (scenario == "cancelled") sub.Cancel(_now);
+        repo.Organizations.Add(org); repo.Establishments.Add(est);
+        repo.EstablishmentAccesses.Add(new(Guid.NewGuid(), org.Id, est.Id, "user", EstablishmentRole.Admin, _now));
+        if (scenario != "missing") repo.Subscriptions.Add(sub);
+        var result = await new TenantEntitlementService(repo, _clock).ResolveContextAsync("user", est.Id, default);
+        Assert.Equal(TenantResolutionStatus.SubscriptionRestricted, result.Status);
+        Assert.Equal(reason, result.Reason);
+        Assert.True(est.Active);
+    }
+
     [Fact]
     public async Task ResolveContext_WithMultipleActiveMemberships_AndNoExplicitEstablishment_ReturnsSelectionRequired()
     {
@@ -126,7 +151,7 @@ public sealed class TenantEntitlementServiceTests
     }
 
     [Fact]
-    public async Task ResolveContext_ModuleIsolation_ScopedModulesOnlyGrantedToTargetEstablishment()
+    public async Task ResolveContext_OrganizationModulesApplyToAllItsWorkspaces()
     {
         var repo = new InMemoryAdminRepository();
         var service = new TenantEntitlementService(repo, _clock);
@@ -138,8 +163,8 @@ public sealed class TenantEntitlementServiceTests
 
         // Core is global to organization
         var modCore = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, _now);
-        // Communications is scoped only to est1 (Porto)
-        var modComm = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Communications", ModuleScope.Establishment, est1.Id, _now);
+        // Communications belongs to the company and applies to every internal workspace.
+        var modComm = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Communications", ModuleScope.Organization, null, _now);
 
         var access1 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est1.Id, "user-porto", EstablishmentRole.Admin, _now);
         var access2 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est2.Id, "user-braga", EstablishmentRole.Admin, _now);
@@ -159,7 +184,7 @@ public sealed class TenantEntitlementServiceTests
 
         Assert.Equal(TenantResolutionStatus.Authorized, resBraga.Status);
         Assert.Contains("Core", resBraga.Context!.ActiveModules);
-        Assert.DoesNotContain("Communications", resBraga.Context!.ActiveModules);
+        Assert.Contains("Communications", resBraga.Context!.ActiveModules);
     }
 
     [Fact]

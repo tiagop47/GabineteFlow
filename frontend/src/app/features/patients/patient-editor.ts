@@ -20,6 +20,7 @@ import { Dialog } from '../../shared/dialog';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PatientEditor implements OnInit {
+  readonly patient = input<Patient | null>(null);
   readonly initialName = input('');
   readonly cancelLabel = input('Cancelar');
   readonly contextMessage = input('');
@@ -35,7 +36,15 @@ export class PatientEditor implements OnInit {
     taxNumber: ['', Validators.maxLength(30)],
   });
   ngOnInit(): void {
-    this.form.controls.name.setValue(this.initialName());
+    const patient = this.patient();
+    if (patient)
+      this.form.reset({
+        name: patient.name,
+        email: patient.email ?? '',
+        phone: patient.phone ?? '',
+        taxNumber: patient.taxNumber ?? '',
+      });
+    else this.form.controls.name.setValue(this.initialName());
   }
   async submit(): Promise<void> {
     this.form.markAllAsTouched();
@@ -44,14 +53,16 @@ export class PatientEditor implements OnInit {
     this.error.set('');
     try {
       const v = this.form.getRawValue();
+      const value = {
+        name: v.name.trim(),
+        email: v.email.trim() || null,
+        phone: v.phone.trim() || null,
+        taxNumber: v.taxNumber.trim() || null,
+      };
+      const patient = this.patient();
       this.saved.emit(
         await firstValueFrom(
-          this.api.createPatient({
-            name: v.name.trim(),
-            email: v.email.trim() || null,
-            phone: v.phone.trim() || null,
-            taxNumber: v.taxNumber.trim() || null,
-          }),
+          patient ? this.api.updatePatient(patient, value) : this.api.createPatient(value),
         ),
       );
     } catch (error) {

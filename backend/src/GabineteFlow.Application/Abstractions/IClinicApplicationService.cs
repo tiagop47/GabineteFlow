@@ -10,6 +10,14 @@ namespace GabineteFlow.Application.Abstractions;
 /// </summary>
 public interface IClinicApplicationService
 {
+    Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(Guid clinic, Guid patient, int page, int pageSize, CancellationToken ct);
+    Task<PatientView> UpdatePatientAsync(ClinicContext context, Guid id, UpdatePatient request, CancellationToken ct);
+    Task<ServiceView> UpdateServiceAsync(ClinicContext context, Guid id, UpdateService request, CancellationToken ct);
+    Task<PractitionerView> UpdatePractitionerAsync(ClinicContext context, Guid id, UpdatePractitioner request, CancellationToken ct);
+    Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct);
+    Task<CatalogTypeView> CreateCatalogTypeAsync(ClinicContext context, CreateCatalogType request, CancellationToken ct);
+    Task<CatalogTypeView> UpdateCatalogTypeAsync(ClinicContext context, Guid id, UpdateCatalogType request, CancellationToken ct);
+
     // =========================================================================
     // Pacientes e Fichas Clínicas
     // =========================================================================
@@ -244,6 +252,11 @@ public interface IClinicApplicationService
     /// <param name="ct">Token de cancelamento da operação.</param>
     /// <returns>Lista de clientes encontrados no software XD.</returns>
     Task<IReadOnlyList<XdCustomer>> SearchXdCustomersAsync(string query, int? afterId, CancellationToken ct);
+
+    /// <summary>
+    /// Obtém os utilizadores/colaboradores registados no software XD para efeitos de mapeamento e relatórios.
+    /// </summary>
+    Task<IReadOnlyList<XdEmployee>> GetXdEmployeesAsync(CancellationToken ct);
 
     // =========================================================================
     // Movimentos de Caixa e Conferência Cega (POS / Cash Register)

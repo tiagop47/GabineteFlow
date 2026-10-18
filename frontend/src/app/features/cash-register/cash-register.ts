@@ -1,17 +1,11 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  effect,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
-import { euros, localDate } from '../../core/clinic-time';
+import { euros, localDate, today } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -39,8 +33,11 @@ export class CashRegister {
   protected readonly session = inject(Session);
 
   // State
-  protected readonly selectedDate = signal<string>(new Date().toISOString().substring(0, 10));
+  protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
+  private loadVersion = 0;
+  protected readonly reconLoading = signal(false);
+  protected readonly reconError = signal('');
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
@@ -87,21 +84,41 @@ export class CashRegister {
 
   async loadData(dateStr?: string): Promise<void> {
     const targetDate = dateStr ?? this.selectedDate();
+    const version = ++this.loadVersion;
     this.loading.set(true);
     this.error.set('');
-    this.notice.set('');
-
+    this.summary.set(null);
+    this.reconciliation.set(null);
+    this.reconError.set('');
+    this.reconLoading.set(false);
     try {
-      const [summaryRes, reconRes] = await Promise.all([
-        firstValueFrom(this.api.cashRegisterSummary(targetDate)),
-        firstValueFrom(this.api.cashReconciliation(targetDate)),
-      ]);
-      this.summary.set(summaryRes);
-      this.reconciliation.set(reconRes);
+      const result = await firstValueFrom(this.api.cashRegisterSummary(targetDate));
+      if (version !== this.loadVersion) return;
+      this.summary.set(result);
+      if (this.activeTab() === 'reconciliation') void this.loadReconciliation();
     } catch (err) {
-      this.error.set(errorMessage(err));
+      if (version === this.loadVersion) this.error.set(errorMessage(err));
     } finally {
-      this.loading.set(false);
+      if (version === this.loadVersion) this.loading.set(false);
+    }
+  }
+
+  protected selectTab(tab: 'movements' | 'reconciliation'): void {
+    this.activeTab.set(tab);
+    if (tab === 'reconciliation' && !this.reconciliation()) void this.loadReconciliation();
+  }
+  protected async loadReconciliation(): Promise<void> {
+    if (this.reconLoading() || !this.summary()) return;
+    const version = this.loadVersion;
+    this.reconLoading.set(true);
+    this.reconError.set('');
+    try {
+      const result = await firstValueFrom(this.api.cashReconciliation(this.selectedDate()));
+      if (version === this.loadVersion) this.reconciliation.set(result);
+    } catch (err) {
+      if (version === this.loadVersion) this.reconError.set(errorMessage(err));
+    } finally {
+      if (version === this.loadVersion) this.reconLoading.set(false);
     }
   }
 
@@ -178,7 +195,7 @@ export class CashRegister {
   }
 
   openCloseTicket(): void {
-    this.showCloseTicket.set(true);
+    if (this.summary() && !this.loading()) this.showCloseTicket.set(true);
   }
 
   closeCloseTicket(): void {

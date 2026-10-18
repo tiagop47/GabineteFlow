@@ -32,7 +32,7 @@ public sealed class IndexModel(
             var sub = await repository.GetSubscriptionByOrganizationAsync(org.Id, ct);
             if (sub is not null)
             {
-                var modules = await repository.ListModulesAsync(sub.Id, ct);
+                var modules = (await repository.ListModulesAsync(sub.Id, ct)).Where(m => m.Scope == ModuleScope.Organization && m.EstablishmentId is null).ToArray();
                 list.Add(new SubItem(org, sub, modules));
             }
         }

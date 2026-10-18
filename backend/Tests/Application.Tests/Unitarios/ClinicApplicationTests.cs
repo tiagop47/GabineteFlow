@@ -20,6 +20,7 @@ public sealed class ClinicApplicationTests
     public ClinicApplicationTests()
     {
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
+        repository.Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(context.ClinicId);
         service = new(repository.Object, xd.Object, new FixedClock());
     }
 
@@ -33,7 +34,7 @@ public sealed class ClinicApplicationTests
     {
         // Arrange
         repository
-            .Setup(r => r.AddPatientAsync(It.IsAny<Patient>(), null, context.ActorId, default))
+            .Setup(r => r.AddPatientAsync(It.IsAny<Patient>(), null, context, default))
             .Returns(Task.CompletedTask);
 
         // Act
@@ -46,17 +47,18 @@ public sealed class ClinicApplicationTests
                 r.AddPatientAsync(
                     It.Is<Patient>(p =>
                         p.Id == result.Id
-                        && p.ClinicId == context.ClinicId
+                        && p.OrganizationId == context.ClinicId
                         && p.Name == "Ana"
                         && p.Email == "ana@example.com"
                         && p.CreatedAt == Now
                     ),
                     null,
-                    context.ActorId,
+                    context,
                     default
                 ),
             Times.Once
         );
+        repository.Verify(r => r.GetOrganizationIdAsync(context.ClinicId, default), Times.Once);
         repository.VerifyNoOtherCalls();
     }
 
@@ -79,7 +81,7 @@ public sealed class ClinicApplicationTests
                 r.AddPatientAsync(
                     It.IsAny<Patient>(),
                     It.IsAny<ExternalCustomerReference?>(),
-                    It.IsAny<string>(),
+                    It.IsAny<ClinicContext>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never
@@ -536,7 +538,7 @@ public sealed class ClinicApplicationTests
                 r.AddPatientAsync(
                     It.IsAny<Patient>(),
                     It.IsAny<ExternalCustomerReference>(),
-                    context.ActorId,
+                    context,
                     default
                 )
             )
@@ -557,7 +559,7 @@ public sealed class ClinicApplicationTests
                         && x.CustomerId == 42
                         && x.VerifiedAt == Now
                     ),
-                    context.ActorId,
+                    context,
                     default
                 ),
             Times.Once
@@ -590,7 +592,7 @@ public sealed class ClinicApplicationTests
                 r.AddPatientAsync(
                     It.IsAny<Patient>(),
                     It.IsAny<ExternalCustomerReference?>(),
-                    It.IsAny<string>(),
+                    It.IsAny<ClinicContext>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never

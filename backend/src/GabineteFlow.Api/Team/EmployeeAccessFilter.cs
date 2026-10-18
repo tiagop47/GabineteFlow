@@ -1,0 +1,83 @@
+using System.Security.Claims;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.Abstractions;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+
+namespace GabineteFlow.Api.Team;
+
+// Default deny for employees. New controllers do not become employee-visible automatically.
+public sealed class EmployeeAccessFilter(ActiveStaffProfileResolver profiles, ClinicContext context, AgendaAccessContext scope)
+    : IAsyncActionFilter
+{
+    public async Task OnActionExecutionAsync(ActionExecutingContext action, ActionExecutionDelegate next)
+    {
+        var user = action.HttpContext.User;
+        if (!user.IsInRole("Practitioner") || user.IsInRole("Admin") || user.IsInRole("Reception"))
+        {
+            await next();
+            return;
+        }
+
+        scope.OwnAgendaOnly = true;
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        var organizationId = action.HttpContext.Features.Get<TenantExecutionContext>()
+            ?.OrganizationId;
+        var descriptor = (ControllerActionDescriptor)action.ActionDescriptor;
+        var permission = descriptor.MethodInfo.GetCustomAttributes(typeof(EmployeeAccessAttribute), false)
+            .Cast<EmployeeAccessAttribute>().SingleOrDefault();
+        if (permission?.Operation == EmployeeOperation.Session)
+        {
+            await next();
+            return;
+        }
+        if (permission is null)
+        {
+            action.Result = new ForbidResult();
+            return;
+        }
+        var profile = await profiles.ResolveAsync(userId ?? "", context.ClinicId, organizationId, action.HttpContext.RequestAborted);
+        scope.PractitionerId = profile?.PractitionerId;
+        scope.StaffMemberId = profile?.StaffMemberId;
+        if (profile is null)
+        {
+            action.Result = new ObjectResult(new ProblemDetails
+            {
+                Status = 403, Title = "A conta não está associada a um profissional ativo neste gabinete.",
+                Extensions = { ["code"] = "StaffProfileRequired" }
+            }) { StatusCode = 403 };
+            return;
+        }
+
+        var read = HttpMethods.IsGet(action.HttpContext.Request.Method);
+        var allowed = permission.Operation switch
+        {
+            EmployeeOperation.Read or EmployeeOperation.ReadOwnAvailability => read,
+            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn => HttpMethods.IsPost(action.HttpContext.Request.Method),
+            _ => false
+        };
+        if (!allowed)
+        {
+            action.Result = new ForbidResult();
+            return;
+        }
+        if (permission.Operation == EmployeeOperation.ScheduleOwn
+            && (!action.ActionArguments.TryGetValue("request", out var value)
+                || value is not ScheduleAppointment booking || booking.PractitionerId != scope.PractitionerId))
+        {
+            action.Result = new ForbidResult();
+            return;
+        }
+        if (permission.Operation == EmployeeOperation.ReadOwnAvailability
+            && (!action.ActionArguments.TryGetValue("practitionerId", out var id)
+                || id is not Guid requested || requested != scope.PractitionerId))
+        {
+            action.Result = new NotFoundResult();
+            return;
+        }
+
+        await next();
+    }
+}

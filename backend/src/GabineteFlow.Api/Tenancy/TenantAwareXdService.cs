@@ -1,0 +1,123 @@
+using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Infrastructure;
+using Microsoft.Extensions.Options;
+
+namespace GabineteFlow.Api.Tenancy;
+
+public sealed class TenantAwareXdService(
+    ClinicContext context,
+    IServiceScopeFactory scopeFactory,
+    ILoggerFactory loggerFactory,
+    ILogger<TenantAwareXdService> logger
+) : IXdIntegrationService
+{
+    private IXdIntegrationService? resolvedService;
+
+    private IXdIntegrationService GetService()
+    {
+        if (resolvedService is not null)
+            return resolvedService;
+
+        if (context.ClinicId != Guid.Empty)
+        {
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var adminDb = scope.ServiceProvider.GetService<AdminDbContext>();
+                if (adminDb is not null)
+                {
+                    var integration = (
+                        from map in adminDb.EstablishmentIntegrations
+                        join conn in adminDb.IntegrationConnections
+                            on map.IntegrationConnectionId equals conn.Id
+                        join establishment in adminDb.Establishments
+                            on map.EstablishmentId equals establishment.Id
+                        where
+                            map.EstablishmentId == context.ClinicId
+                            && conn.Provider == IntegrationProvider.Xd
+                            && conn.OrganizationId == establishment.OrganizationId
+                            && establishment.Active
+                        select conn
+                    ).FirstOrDefault();
+
+                    if (integration is not null)
+                    {
+                        var config = IntegrationConfigSerializer.Deserialize(
+                            integration.EncryptedConfiguration
+                        );
+                        if (
+                            config is not null
+                            && !string.IsNullOrWhiteSpace(config.Host)
+                            && !string.IsNullOrWhiteSpace(config.User)
+                        )
+                        {
+                            var xdOpts = new XdOptions
+                            {
+                                ConnectionId = integration.Id.ToString(),
+                                Host = config.Host,
+                                Port = config.Port,
+                                Database = config.Database,
+                                User = config.User,
+                                Password = config.Password,
+                                CustomerEntityType = config.CustomerEntityType.ToString(),
+                            };
+                            return resolvedService = new XdReadAdapter(
+                                Options.Create(xdOpts),
+                                loggerFactory.CreateLogger<XdReadAdapter>()
+                            );
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    "Falha ao resolver integração XD do estabelecimento {ClinicId}: {ErrorType}",
+                    context.ClinicId,
+                    ex.GetType().Name
+                );
+            }
+        }
+
+        return resolvedService = new UnavailableTenantXdService();
+    }
+
+    public Guid ConnectionId => GetService().ConnectionId;
+
+    public XdCapabilities Capabilities => GetService().Capabilities;
+
+    public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
+        string query,
+        int afterId,
+        CancellationToken ct
+    ) => GetService().SearchCustomersAsync(query, afterId, ct);
+
+    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
+        GetService().GetAllCustomersAsync(ct);
+
+    public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
+        GetService().GetCustomerAsync(id, ct);
+
+    public Task<XdCustomer> CreateCustomerAsync(
+        string name,
+        string? email,
+        string? phone,
+        string? taxNumber,
+        CancellationToken ct
+    ) => GetService().CreateCustomerAsync(name, email, phone, taxNumber, ct);
+
+    public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
+        GetService().GetDailyTotalsAsync(date, ct);
+
+    public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
+        GetService().GetEmployeesAsync(ct);
+
+    public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
+        DateOnly date,
+        CancellationToken ct
+    ) => GetService().GetDailyTotalsByEmployeeAsync(date, ct);
+}

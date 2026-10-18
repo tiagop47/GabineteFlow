@@ -9,6 +9,9 @@ public sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
     public void Configure(EntityTypeBuilder<Service> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
+        builder.Property(x => x.Version).IsConcurrencyToken();
+        builder.HasOne<CatalogType>().WithMany().HasForeignKey(x => new { x.ClinicId, x.TypeId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Price).HasPrecision(8, 2);
         builder.ToTable(t =>

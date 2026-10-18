@@ -35,6 +35,8 @@ public sealed class IntegrationConnection
     public DateTimeOffset? LastVerifiedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    public void Archive() => Status = "Archived";
+
     public void MarkVerified(DateTimeOffset now)
     {
         Status = "Verified";

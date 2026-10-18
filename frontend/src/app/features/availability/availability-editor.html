@@ -1,0 +1,122 @@
+<section class="availability" aria-labelledby="availability-heading">
+  <div class="heading">
+    <h3 id="availability-heading">Horário de {{ practitioner().name }}</h3>
+    <button type="button" class="secondary" [disabled]="saving()" (click)="closed.emit()">
+      Fechar horário
+    </button>
+  </div>
+  @if (error()) {
+  <p class="alert" role="alert">{{ error() }}</p>
+  } @if (notice()) {
+  <p role="status">{{ notice() }}</p>
+  } @if (loading()) {
+  <p role="status">A carregar horário…</p>
+  } @if (schedule(); as value) {
+  <p>
+    Horas no fuso {{ value.timeZone }}. As alterações aplicam-se a novas marcações e reagendamentos.
+  </p>
+  <form (ngSubmit)="save()">
+    <fieldset [disabled]="saving()">
+      <legend>Disponibilidade semanal</legend>
+      <label class="check"
+        ><input type="checkbox" name="enforced" [(ngModel)]="enforced" /> Restringir marcações a
+        este horário</label
+      >
+      <p class="help">
+        Com a restrição ativa, dias sem intervalos ficam indisponíveis. Desativada, o horário e as
+        ausências não bloqueiam marcações.
+      </p>
+      <div class="actions">
+        <button type="button" class="secondary" (click)="useWeekdays()">
+          Preencher dias úteis, 09–13 e 14–18
+        </button>
+        <button
+          type="button"
+          class="secondary"
+          [disabled]="rows.length >= 56"
+          (click)="addWindow()"
+        >
+          Adicionar intervalo
+        </button>
+      </div>
+      @for (row of rows; track $index; let i = $index) {
+      <div class="window-row">
+        <label
+          >Dia<select [name]="'day-' + i" [(ngModel)]="row.dayOfWeek">
+            @for (day of days; track day.value) {
+            <option [ngValue]="day.value">{{ day.label }}</option>
+            }
+          </select></label
+        >
+        <label
+          >Início<input type="time" required [name]="'start-' + i" [(ngModel)]="row.start"
+        /></label>
+        <label
+          >Fim (HH:mm)<input
+            type="text"
+            inputmode="numeric"
+            pattern="([01][0-9]|2[0-3]):[0-5][0-9]|24:00"
+            placeholder="18:00 ou 24:00"
+            required
+            [name]="'end-' + i"
+            [(ngModel)]="row.end"
+        /></label>
+        <button
+          type="button"
+          class="secondary"
+          [attr.aria-label]="'Remover intervalo ' + (i + 1)"
+          (click)="removeWindow(i)"
+        >
+          Remover
+        </button>
+      </div>
+      } @empty {
+      <p class="help">Sem intervalos semanais definidos.</p>
+      }
+    </fieldset>
+    <fieldset [disabled]="saving()">
+      <legend>Ausências de dia inteiro</legend>
+      <div class="actions">
+        <label
+          >Dia de ausência<input
+            type="date"
+            name="closedDate"
+            [(ngModel)]="newClosedDate"
+            min="2000-01-01"
+            max="2100-12-31"
+        /></label>
+        <button
+          type="button"
+          class="secondary"
+          [disabled]="!newClosedDate || closedDates.length >= 400"
+          (click)="addClosedDate()"
+        >
+          Adicionar ausência
+        </button>
+      </div>
+      <ul>
+        @for (date of closedDates; track date) {
+        <li>
+          {{ date }}
+          <button
+            type="button"
+            class="secondary"
+            [attr.aria-label]="'Remover ausência de ' + date"
+            (click)="removeClosedDate(date)"
+          >
+            Remover
+          </button>
+        </li>
+        }
+      </ul>
+    </fieldset>
+    <p class="help">
+      Se o novo horário entrar em conflito com consultas futuras, a gravação é recusada. As
+      consultas existentes mantêm-se.
+    </p>
+    <button type="submit" class="primary" [disabled]="saving()">
+      {{ saving() ? 'A guardar…' : 'Guardar horário' }}
+    </button>
+  </form>
+  }
+</section>

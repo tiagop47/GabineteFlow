@@ -7,11 +7,16 @@ namespace GabineteFlow.Admin.Core.Persistence;
 
 public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 {
+    public async Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct) =>
+        await (from leader in db.OrganizationLeaders.AsNoTracking()
+               join establishment in db.Establishments on leader.OrganizationId equals establishment.OrganizationId
+               where leader.UserId == userId && leader.Active && establishment.Active
+               select establishment).ToListAsync(ct);
     // Organizations
     public async Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
     {
-        return await db.Organizations
-            .AsNoTracking()
+        return await db
+            .Organizations.AsNoTracking()
             .OrderBy(o => o.LegalName)
             .Select(o => new OrganizationView(
                 o.Id,
@@ -42,10 +47,13 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     }
 
     // Establishments
-    public async Task<IReadOnlyList<EstablishmentView>> ListEstablishmentsAsync(Guid organizationId, CancellationToken ct)
+    public async Task<IReadOnlyList<EstablishmentView>> ListEstablishmentsAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
     {
-        return await db.Establishments
-            .AsNoTracking()
+        return await db
+            .Establishments.AsNoTracking()
             .Where(e => e.OrganizationId == organizationId)
             .OrderBy(e => e.Name)
             .Select(e => new EstablishmentView(
@@ -66,6 +74,8 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
     public async Task AddEstablishmentAsync(Establishment est, CancellationToken ct)
     {
+        await using var ownTransaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct) : null;
         db.Establishments.Add(est);
 
         // Synchronize operational Clinic table atomically
@@ -76,6 +86,15 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         }
 
         await db.SaveChangesAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "ClinicOrganizations" ("ClinicId", "OrganizationId") VALUES ({est.Id}, {est.OrganizationId})
+            ON CONFLICT ("ClinicId") DO NOTHING
+            """, ct);
+        var owner = await db.Database.SqlQuery<Guid>($"""
+            SELECT "OrganizationId" AS "Value" FROM "ClinicOrganizations" WHERE "ClinicId" = {est.Id}
+            """).SingleAsync(ct);
+        if (owner != est.OrganizationId) throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException("O gabinete já pertence a outra organização operacional.");
+        if (ownTransaction is not null) await ownTransaction.CommitAsync(ct);
     }
 
     public async Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct)
@@ -93,7 +112,10 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     }
 
     // Subscriptions
-    public async Task<Subscription?> GetSubscriptionByOrganizationAsync(Guid organizationId, CancellationToken ct)
+    public async Task<Subscription?> GetSubscriptionByOrganizationAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
     {
         return await db.Subscriptions.FirstOrDefaultAsync(s => s.OrganizationId == organizationId, ct);
     }
@@ -102,8 +124,10 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     {
         if (db.Database.IsRelational())
         {
-            return await db.Subscriptions
-                .FromSqlInterpolated($"SELECT * FROM admin.subscriptions WHERE \"OrganizationId\" = {organizationId} FOR UPDATE")
+            return await db
+                .Subscriptions.FromSqlInterpolated(
+                    $"SELECT * FROM admin.subscriptions WHERE \"OrganizationId\" = {organizationId} FOR UPDATE"
+                )
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -128,10 +152,13 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     }
 
     // Modules
-    public async Task<IReadOnlyList<SubscriptionModule>> ListModulesAsync(Guid subscriptionId, CancellationToken ct)
+    public async Task<IReadOnlyList<SubscriptionModule>> ListModulesAsync(
+        Guid subscriptionId,
+        CancellationToken ct
+    )
     {
-        return await db.SubscriptionModules
-            .AsNoTracking()
+        return await db
+            .SubscriptionModules.AsNoTracking()
             .Where(m => m.SubscriptionId == subscriptionId)
             .ToListAsync(ct);
     }
@@ -149,43 +176,57 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     }
 
     // User Access
-    public async Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(Guid organizationId, CancellationToken ct)
+    public async Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
     {
-        return await db.EstablishmentAccesses
-            .AsNoTracking()
+        return await db
+            .EstablishmentAccesses.AsNoTracking()
             .Where(a => a.OrganizationId == organizationId)
             .ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(Guid establishmentId, CancellationToken ct)
+    public async Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(
+        Guid establishmentId,
+        CancellationToken ct
+    )
     {
-        return await db.EstablishmentAccesses
-            .AsNoTracking()
+        return await db
+            .EstablishmentAccesses.AsNoTracking()
             .Where(a => a.EstablishmentId == establishmentId)
             .ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyList<EstablishmentAccess>> ListActiveUserAccessesAsync(string userId, CancellationToken ct)
+    public async Task<IReadOnlyList<EstablishmentAccess>> ListActiveUserAccessesAsync(
+        string userId,
+        CancellationToken ct
+    )
     {
-        return await db.EstablishmentAccesses
-            .AsNoTracking()
+        return await db
+            .EstablishmentAccesses.AsNoTracking()
             .Where(a => a.UserId == userId && a.Active)
             .ToListAsync(ct);
     }
 
-    public async Task<EstablishmentAccess?> GetUserAccessAsync(Guid establishmentId, string userId, CancellationToken ct)
+    public async Task<EstablishmentAccess?> GetUserAccessAsync(
+        Guid establishmentId,
+        string userId,
+        CancellationToken ct
+    )
     {
-        return await db.EstablishmentAccesses
-            .FirstOrDefaultAsync(a => a.EstablishmentId == establishmentId && a.UserId == userId, ct);
+        return await db.EstablishmentAccesses.SingleOrDefaultAsync(
+            a => a.EstablishmentId == establishmentId && a.UserId == userId,
+            ct
+        );
     }
 
-    public async Task<int> CountDistinctActiveUsersInOrganizationAsync(Guid organizationId, CancellationToken ct)
+    public async Task<int> CountDistinctActiveUsersInOrganizationAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
     {
-        return await db.EstablishmentAccesses
-            .Where(a => a.OrganizationId == organizationId && a.Active)
-            .Select(a => a.UserId)
-            .Distinct()
-            .CountAsync(ct);
+        return await OrganizationSeats.ActiveUserIds(db, organizationId).CountAsync(ct);
     }
 
     public async Task AddUserAccessAsync(EstablishmentAccess access, CancellationToken ct)
@@ -207,7 +248,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(Guid? targetId, int limit, CancellationToken ct)
+    public async Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(
+        Guid? targetId,
+        int limit,
+        CancellationToken ct
+    )
     {
         var query = db.CommercialAuditEntries.AsNoTracking();
 
@@ -229,6 +274,94 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 a.CreatedAt
             ))
             .ToListAsync(ct);
+    }
+
+    // Integrations
+    public async Task<IReadOnlyList<IntegrationConnection>> ListIntegrationsByOrganizationAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
+    {
+        return await db
+            .IntegrationConnections.AsNoTracking()
+            .Where(i => i.OrganizationId == organizationId)
+            .OrderBy(i => i.Name)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct)
+    {
+        return await db.IntegrationConnections.FirstOrDefaultAsync(i => i.Id == id, ct);
+    }
+
+    public async Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
+        Guid establishmentId,
+        CancellationToken ct
+    )
+    {
+        return await (
+            from map in db.EstablishmentIntegrations
+            join conn in db.IntegrationConnections on map.IntegrationConnectionId equals conn.Id
+            where map.EstablishmentId == establishmentId && conn.Status != "Archived"
+            select conn
+        ).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
+    {
+        db.IntegrationConnections.Add(connection);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
+    {
+        db.IntegrationConnections.Update(connection);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct)
+    {
+        var conn = await db.IntegrationConnections.FirstOrDefaultAsync(i => i.Id == id, ct);
+        if (conn is not null)
+            conn.Archive();
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
+        Guid integrationId,
+        CancellationToken ct
+    )
+    {
+        return await db
+            .EstablishmentIntegrations.AsNoTracking()
+            .Where(m => m.IntegrationConnectionId == integrationId)
+            .Select(m => m.EstablishmentId)
+            .ToListAsync(ct);
+    }
+
+    public async Task SetEstablishmentIntegrationsAsync(
+        Guid integrationId,
+        IEnumerable<Guid> establishmentIds,
+        CancellationToken ct
+    )
+    {
+        var existing = await db
+            .EstablishmentIntegrations.Where(m => m.IntegrationConnectionId == integrationId)
+            .ToListAsync(ct);
+        db.EstablishmentIntegrations.RemoveRange(existing);
+
+        foreach (var estId in establishmentIds.Distinct())
+        {
+            var priorEstIntegrations = await db
+                .EstablishmentIntegrations.Where(m => m.EstablishmentId == estId)
+                .ToListAsync(ct);
+            db.EstablishmentIntegrations.RemoveRange(priorEstIntegrations);
+
+            db.EstablishmentIntegrations.Add(new EstablishmentIntegration(estId, integrationId));
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     // Transaction & Concurrency

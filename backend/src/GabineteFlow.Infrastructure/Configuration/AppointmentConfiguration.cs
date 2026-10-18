@@ -14,12 +14,14 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.ServiceName).HasMaxLength(100);
         builder.Property(x => x.AdministrativeNotes).HasMaxLength(1000);
         builder.Property(x => x.Version).IsConcurrencyToken();
-        builder
-            .HasOne<Patient>()
-            .WithMany()
-            .HasForeignKey(x => new { x.ClinicId, x.PatientId })
-            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
-            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<StaffMember>().WithMany()
+            .HasForeignKey(x => new { x.StaffOrganizationId, x.StaffMemberId })
+            .HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ClinicOrganization>().WithMany()
+            .HasForeignKey(x => new { x.StaffOrganizationId, x.ClinicId })
+            .HasPrincipalKey(x => new { x.OrganizationId, x.ClinicId }).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.StaffOrganizationId, x.StaffMemberId, x.StartsAt });
+        OrganizationPatientConfiguration.Configure(builder);
         builder
             .HasOne<Service>()
             .WithMany()
@@ -48,6 +50,7 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         {
             t.HasCheckConstraint("appointment_interval", "\"EndsAt\" > \"StartsAt\"");
             t.HasCheckConstraint("appointment_price", "\"ExpectedPrice\" >= 0");
+            t.HasCheckConstraint("appointment_staff_pair", "(\"StaffOrganizationId\" IS NULL) = (\"StaffMemberId\" IS NULL)");
             t.HasCheckConstraint(
                 "appointment_status",
                 "\"Status\" IN ('Scheduled','Confirmed','Completed','Cancelled','NoShow')"

@@ -1,0 +1,121 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { By } from '@angular/platform-browser';
+import { of } from 'rxjs';
+import { routes } from '../app.routes';
+import { Auth, Session } from '../core/auth';
+import { ClinicApi } from '../core/clinic-api';
+import { Appointment, User } from '../core/models';
+import { AppointmentDetail } from '../features/agenda/appointment-detail';
+import { Dialog } from '../shared/dialog';
+
+const employee: User = {
+  id: 'employee', name: 'Ana', roles: ['Practitioner'], clinicId: 'clinic-a', clinicName: 'Gabinete A',
+  timeZone: 'Europe/Lisbon', organizationId: 'org-a', organizationRole: 'Member',
+  practitionerId: 'own', capabilities: ['Agenda.ReadOwn', 'Availability.ReadOwn', 'Slots.Search'],
+};
+
+describe('Área restrita do funcionário', () => {
+  const api = {
+    appointments: vi.fn(() => of<Appointment[]>([])), practitioners: vi.fn(() => of([])),
+    appointment: vi.fn(), transition: vi.fn(), reschedule: vi.fn(), addCashMovement: vi.fn(),
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    api.appointments.mockReturnValue(of([]));
+    TestBed.configureTestingModule({ providers: [
+      provideRouter(routes), { provide: Auth, useValue: { restore: async () => true } },
+      { provide: ClinicApi, useValue: api },
+    ] });
+    TestBed.inject(Session).user.set(employee);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('mostra navegação pessoal e não apresenta gestão, finanças ou campanhas', async () => {
+    const harness = await RouterTestingHarness.create('/agenda');
+    const html = harness.routeNativeElement!;
+    expect(html.querySelector('.topbar .user-role')?.textContent).toBe('Funcionário');
+    const links = Array.from(html.querySelectorAll('nav a')).map(a => a.getAttribute('href'));
+    expect(links).toContain('/agenda');
+    expect(links).toContain('/meu-gabinete');
+    expect(links).toContain('/minhas-comunicacoes');
+    for (const path of ['/equipa', '/funcionarios', '/gabinetes', '/horarios', '/pacientes', '/caixa', '/relatorios', '/configuracao', '/comunicacoes'])
+      expect(links).not.toContain(path);
+    expect(html.querySelector('.slot-button')).toBeNull();
+    expect(html.querySelector('select')).toBeNull();
+    expect(html.textContent).not.toContain('Nova marcação');
+    expect(api.practitioners).not.toHaveBeenCalled();
+  });
+
+  it.each(['/pacientes', '/pacientes/other', '/caixa', '/relatorios', '/equipa', '/funcionarios', '/gabinetes', '/horarios', '/configuracao', '/comunicacoes'])(
+    'recusa acesso direto a %s', async path => {
+      const harness = await RouterTestingHarness.create(path);
+      expect(harness.routeNativeElement!.textContent).toContain('O meu gabinete');
+      expect(harness.routeNativeElement!.querySelector('gf-personal')).not.toBeNull();
+      expect(api.appointments).not.toHaveBeenCalled();
+    });
+
+  it('sem perfil associado explica a ação necessária e não consulta agendas', async () => {
+    TestBed.inject(Session).user.set({ ...employee, practitionerId: null, staffProfileRequired: true, capabilities: [] });
+    const harness = await RouterTestingHarness.create('/agenda');
+    expect(harness.routeNativeElement!.textContent).toContain('Peça ao líder');
+    expect(api.appointments).not.toHaveBeenCalled();
+    expect(api.practitioners).not.toHaveBeenCalled();
+  });
+
+  it('não concede privilégios ausentes de uma lista explícita do servidor', () => {
+    const session = TestBed.inject(Session);
+    session.user.set({ ...employee, roles: ['Admin'], capabilities: [] });
+    expect(session.can('Finance.Read')).toBe(false);
+    expect(session.can('Patients.Manage')).toBe(false);
+  });
+
+  it('apresenta apenas as próprias consultas e detalhes sem pagamentos ou ações de gestão', async () => {
+    const own: Appointment = {
+      id: 'own-appointment', patientId: 'patient', patientName: 'Paciente próprio', serviceId: 'service', serviceName: 'Consulta',
+      practitionerId: 'own', practitionerName: 'Ana', startsAt: new Date().toISOString(),
+      endsAt: new Date(Date.now() + 3600000).toISOString(), status: 'Scheduled', version: 1,
+    };
+    api.appointments.mockReturnValue(of([own, { ...own, id: 'other', patientName: 'Paciente alheio', practitionerId: 'other' }]));
+    api.appointment.mockReturnValue(of({ appointment: own, xd: { status: 'NotAvailable', customer: null } }));
+    const harness = await RouterTestingHarness.create('/agenda');
+    expect(harness.routeNativeElement!.textContent).toContain('Paciente próprio');
+    expect(harness.routeNativeElement!.textContent).not.toContain('Paciente alheio');
+    (harness.routeNativeElement!.querySelector('.appointment') as HTMLButtonElement).click();
+    harness.fixture.detectChanges();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    const detail = harness.fixture.debugElement.query(By.directive(AppointmentDetail));
+    expect(detail).not.toBeNull();
+    expect(detail.nativeElement.querySelector('.action-grid')).toBeNull();
+    expect(detail.nativeElement.querySelector('a')).toBeNull();
+    expect(detail.nativeElement.textContent).not.toContain('Valor previsto');
+    const component = detail.componentInstance as AppointmentDetail;
+    await component.action('cancel');
+    await component.reschedule();
+    component.startPayment();
+    await component.submitPayment();
+    expect(api.transition).not.toHaveBeenCalled();
+    expect(api.reschedule).not.toHaveBeenCalled();
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+  });
+
+  it('mantém os caminhos de gestão disponíveis para o líder autorizado', async () => {
+    TestBed.inject(Session).user.set({ ...employee, roles: ['Admin'], organizationRole: 'Leader',
+      capabilities: ['Agenda.ReadTeam', 'Patients.Manage', 'Finance.Read', 'Communications.Manage', 'Team.Manage', 'Availability.Manage'] });
+    const harness = await RouterTestingHarness.create('/meu-gabinete');
+    expect(harness.routeNativeElement!.querySelector('.topbar .user-role')?.textContent).toBe('Líder da organização');
+    const links = Array.from(harness.routeNativeElement!.querySelectorAll('nav a')).map(a => a.getAttribute('href'));
+    for (const path of ['/funcionarios', '/gabinetes', '/horarios', '/pacientes', '/caixa', '/relatorios', '/configuracao', '/comunicacoes'])
+      expect(links).toContain(path);
+  });
+
+  it('avisos pessoais não carregam campanhas ou registos de outros clientes', async () => {
+    const harness = await RouterTestingHarness.create('/minhas-comunicacoes');
+    expect(harness.routeNativeElement!.textContent).toContain('Avisos internos ainda indisponíveis');
+    expect(harness.routeNativeElement!.querySelector('gf-communications')).toBeNull();
+    expect(api.appointments).not.toHaveBeenCalled();
+  });
+});

@@ -56,7 +56,7 @@ export class Reports {
   constructor() {
     effect(() => {
       // Auto-load activity when switching to activity tab if empty
-      if (this.activeTab() === 'activity' && !this.activity()) {
+      if (this.session.hasModule('Reports') && this.activeTab() === 'activity' && !this.activity()) {
         void this.loadActivity();
       }
     });
@@ -64,7 +64,9 @@ export class Reports {
     // Auto-trigger initial cash reconciliation view
     effect(() => {
       const date = this.cashDate();
-      void this.loadInitialReconciliation(date);
+      if (this.session.hasModule('Reports')) {
+        void this.loadInitialReconciliation(date);
+      }
     });
   }
 
@@ -82,8 +84,8 @@ export class Reports {
         }),
       );
       this.blindResult.set(res);
-    } catch {
-      // Ignored on initial passive load
+    } catch (err) {
+      this.error.set(errorMessage(err));
     } finally {
       this.busy.set(false);
     }

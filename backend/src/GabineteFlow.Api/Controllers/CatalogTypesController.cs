@@ -1,0 +1,30 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GabineteFlow.Api.Controllers;
+
+[ApiController]
+[Route("api/catalog-types")]
+[Authorize(Policy = "Clinic")]
+public sealed class CatalogTypesController(IClinicApplicationService service, ClinicContext context)
+    : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken ct) =>
+        Ok(await service.ListCatalogTypesAsync(context.ClinicId, ct));
+
+    [HttpPost]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Create(CreateCatalogType request, CancellationToken ct)
+    {
+        var result = await service.CreateCatalogTypeAsync(context, request, ct);
+        return Created($"/api/catalog-types/{result.Id}", result);
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Update(Guid id, UpdateCatalogType request, CancellationToken ct) =>
+        Ok(await service.UpdateCatalogTypeAsync(context, id, request, ct));
+}

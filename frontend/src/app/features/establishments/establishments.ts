@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Auth, EstablishmentChoice } from '../../core/auth';
+import { Auth, EstablishmentChoice, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 
 @Component({
@@ -11,6 +11,7 @@ import { errorMessage } from '../../core/errors';
 })
 export class Establishments {
   private readonly auth = inject(Auth);
+  private readonly session = inject(Session);
   private readonly router = inject(Router);
   protected readonly choices = signal<EstablishmentChoice[]>([]);
   protected readonly busy = signal(true);
@@ -25,7 +26,13 @@ export class Establishments {
     this.busy.set(true);
     this.error.set('');
     try {
-      this.choices.set(await this.auth.establishments());
+      const items = await this.auth.establishments();
+      this.choices.set(items);
+      if (items.length === 1 && items[0].operational !== false) {
+        this.busy.set(false);
+        await this.select(items[0].id);
+        return;
+      }
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
@@ -38,6 +45,7 @@ export class Establishments {
     this.error.set('');
     try {
       await this.auth.selectEstablishment(id);
+      this.session.setDefaultEstablishment(id);
       await this.router.navigate(['/hoje']);
     } catch (error) {
       this.error.set(errorMessage(error));

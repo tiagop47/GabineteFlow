@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Scheduling.Abstractions;
 
 namespace GabineteFlow.Application.Abstractions;
 
@@ -8,14 +9,44 @@ namespace GabineteFlow.Application.Abstractions;
 /// Implementa as consultas e mutações isoladas por gabinete (ClinicId),
 /// garantindo integridade referencial, concorrência otimista, idempotência e registo de auditoria.
 /// </summary>
-public interface IClinicRepository
+public interface IClinicRepository : IAppointmentRepository
 {
+    Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct);
+    Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(Guid clinic, Guid patient, int page, int pageSize, CancellationToken ct);
+    Task<Patient> UpdatePatientAsync(
+        ClinicContext context,
+        Guid id,
+        UpdatePatient request,
+        CancellationToken ct
+    );
+    Task<Service> UpdateServiceAsync(
+        ClinicContext context,
+        Guid id,
+        UpdateService request,
+        CancellationToken ct
+    );
+    Task<Practitioner> UpdatePractitionerAsync(
+        ClinicContext context,
+        Guid id,
+        UpdatePractitioner request,
+        CancellationToken ct
+    );
+    Task<IReadOnlyList<CatalogType>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct);
+    Task<CatalogType?> GetCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct);
+    Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct);
+    Task<CatalogType> UpdateCatalogTypeAsync(
+        ClinicContext context,
+        Guid id,
+        UpdateCatalogType request,
+        CancellationToken ct
+    );
+
     // =========================================================================
     // Paginação Operacional
     // =========================================================================
 
     /// <summary>
-    /// Consulta paginada de pacientes de um gabinete, com ordenação estável por nome e ID.
+    /// Consulta paginada de pacientes da organização do gabinete autorizado, com ordenação estável por nome e ID.
     /// </summary>
     /// <param name="clinic">Identificador único do gabinete.</param>
     /// <param name="query">Termo de pesquisa (nome, NIF, telefone).</param>
@@ -23,7 +54,13 @@ public interface IClinicRepository
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Página de entidades <see cref="Patient"/>.</returns>
-    Task<PagedResult<Patient>> PatientsPageAsync(Guid clinic, string query, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<Patient>> PatientsPageAsync(
+        Guid clinic,
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Consulta paginada do catálogo de serviços do gabinete.
@@ -34,7 +71,13 @@ public interface IClinicRepository
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Página de entidades <see cref="Service"/>.</returns>
-    Task<PagedResult<Service>> ServicesPageAsync(Guid clinic, string query, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<Service>> ServicesPageAsync(
+        Guid clinic,
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Consulta paginada dos profissionais de saúde do gabinete.
@@ -45,7 +88,13 @@ public interface IClinicRepository
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Página de entidades <see cref="Practitioner"/>.</returns>
-    Task<PagedResult<Practitioner>> PractitionersPageAsync(Guid clinic, string query, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<Practitioner>> PractitionersPageAsync(
+        Guid clinic,
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    );
 
     // =========================================================================
     // Definições do Gabinete (Workspace)
@@ -66,20 +115,15 @@ public interface IClinicRepository
     /// <param name="request">Novos dados de workspace.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Projeção do workspace atualizado.</returns>
-    Task<WorkspaceView> UpdateWorkspaceAsync(ClinicContext context, UpdateWorkspace request, CancellationToken ct);
+    Task<WorkspaceView> UpdateWorkspaceAsync(
+        ClinicContext context,
+        UpdateWorkspace request,
+        CancellationToken ct
+    );
 
     // =========================================================================
     // Pacientes e Ligações Externas XD
     // =========================================================================
-
-    /// <summary>
-    /// Procura um paciente pelo seu identificador único, garantindo o isolamento pelo gabinete.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="id">Identificador único do paciente.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Entidade <see cref="Patient"/> se pertencer ao gabinete, ou <c>null</c>.</returns>
-    Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct);
 
     /// <summary>
     /// Executa uma pesquisa rápida por nome, telefone ou NIF para preenchimento de seletores.
@@ -89,7 +133,12 @@ public interface IClinicRepository
     /// <param name="page">Página pretendida.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Lista de pacientes encontrados.</returns>
-    Task<IReadOnlyList<Patient>> SearchPatientsAsync(Guid clinic, string query, int page, CancellationToken ct);
+    Task<IReadOnlyList<Patient>> SearchPatientsAsync(
+        Guid clinic,
+        string query,
+        int page,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Persiste um novo paciente, opcionalmente com referência externa ao cliente XD e entrada de auditoria.
@@ -98,7 +147,12 @@ public interface IClinicRepository
     /// <param name="reference">Referência opcional para vínculo com cliente XD.</param>
     /// <param name="actor">Identificador do utilizador que realizou a ação.</param>
     /// <param name="ct">Token de cancelamento.</param>
-    Task AddPatientAsync(Patient patient, ExternalCustomerReference? reference, string actor, CancellationToken ct);
+    Task AddPatientAsync(
+        Patient patient,
+        ExternalCustomerReference? reference,
+        ClinicContext context,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Obtém o conjunto de IDs numéricos de clientes XD já vinculados a pacientes deste gabinete.
@@ -117,7 +171,11 @@ public interface IClinicRepository
     /// <param name="connectionId">Identificador da ligação XD.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Conjunto de chaves de clientes já vinculados.</returns>
-    Task<IReadOnlySet<string>> GetLinkedCustomerKeysAsync(Guid clinic, Guid connectionId, CancellationToken ct);
+    Task<IReadOnlySet<string>> GetLinkedCustomerKeysAsync(
+        Guid clinic,
+        Guid connectionId,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Insere múltiplos pacientes e respetivas referências externas em lote (batch insert transacional).
@@ -125,7 +183,11 @@ public interface IClinicRepository
     /// <param name="items">Lista de pares contendo paciente e referência externa.</param>
     /// <param name="actor">Identificador do utilizador executor.</param>
     /// <param name="ct">Token de cancelamento.</param>
-    Task AddPatientsBatchAsync(IReadOnlyList<(Patient patient, ExternalCustomerReference reference)> items, string actor, CancellationToken ct);
+    Task AddPatientsBatchAsync(
+        IReadOnlyList<(Patient patient, ExternalCustomerReference reference)> items,
+        string actor,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Obtém a referência externa XD associada a um paciente local.
@@ -149,15 +211,6 @@ public interface IClinicRepository
     // =========================================================================
 
     /// <summary>
-    /// Procura um serviço específico pertencente ao gabinete.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="id">Identificador único do serviço.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Entidade <see cref="Service"/> se encontrada, ou <c>null</c>.</returns>
-    Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct);
-
-    /// <summary>
     /// Lista todos os serviços ativos de um gabinete.
     /// </summary>
     /// <param name="clinic">Identificador do gabinete.</param>
@@ -176,15 +229,6 @@ public interface IClinicRepository
     // =========================================================================
     // Profissionais de Saúde
     // =========================================================================
-
-    /// <summary>
-    /// Procura um profissional de saúde específico pertencente ao gabinete.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="id">Identificador único do profissional.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Entidade <see cref="Practitioner"/> se encontrada, ou <c>null</c>.</returns>
-    Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct);
 
     /// <summary>
     /// Lista todos os profissionais de saúde ativos do gabinete.
@@ -206,63 +250,6 @@ public interface IClinicRepository
     // Agenda e Marcações de Consultas
     // =========================================================================
 
-    /// <summary>
-    /// Verifica se uma requisição com a mesma chave de idempotência já foi processada anteriormente.
-    /// Garante que chamadas duplicadas por falhas de rede devolvam a mesma resposta original.
-    /// </summary>
-    /// <param name="context">Contexto da clínica executora.</param>
-    /// <param name="key">Chave de idempotência (enviada no cabeçalho Idempotency-Key).</param>
-    /// <param name="hash">Hash SHA-256 do corpo da requisição (previne alteração do payload).</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Resultado da marcação original se já processada, ou <c>null</c> se for a primeira vez.</returns>
-    Task<CreatedAppointment?> ReplayAsync(ClinicContext context, string key, string hash, CancellationToken ct);
-
-    /// <summary>
-    /// Adiciona uma nova marcação de consulta à base de dados, gravando simultaneamente
-    /// o registo de idempotência e a entrada de auditoria.
-    /// </summary>
-    /// <param name="appointment">Entidade da consulta a persistir.</param>
-    /// <param name="context">Contexto da clínica executora.</param>
-    /// <param name="key">Chave de idempotência associada.</param>
-    /// <param name="hash">Hash do payload associado.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Dados consolidados da consulta criada.</returns>
-    Task<CreatedAppointment> AddAppointmentAsync(Appointment appointment, ClinicContext context, string key, string hash, CancellationToken ct);
-
-    /// <summary>
-    /// Obtém a projeção detalhada de uma consulta, incluindo nomes do paciente, profissional e serviço.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="id">Identificador único da consulta.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Projeção <see cref="AppointmentView"/> se encontrada, ou <c>null</c>.</returns>
-    Task<AppointmentView?> GetAppointmentAsync(Guid clinic, Guid id, CancellationToken ct);
-
-    /// <summary>
-    /// Lista as consultas agendadas num intervalo temporal no fuso horário do gabinete,
-    /// com filtro opcional por paciente.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="from">Início do intervalo temporal.</param>
-    /// <param name="to">Fim do intervalo temporal.</param>
-    /// <param name="patient">Identificador opcional de paciente.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Lista de consultas marcadas no intervalo.</returns>
-    Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(Guid clinic, DateTimeOffset from, DateTimeOffset to, Guid? patient, CancellationToken ct);
-
-    /// <summary>
-    /// Atualiza uma consulta médica com verificação de concorrência otimista (versão inteira)
-    /// e registo na pista de auditoria.
-    /// </summary>
-    /// <param name="context">Contexto da clínica executora.</param>
-    /// <param name="id">Identificador da consulta.</param>
-    /// <param name="version">Versão concorrente esperada.</param>
-    /// <param name="update">Ação de mutação a aplicar sobre a entidade de domínio.</param>
-    /// <param name="action">Nome da ação para registo de auditoria (ex.: "Cancelled", "Rescheduled").</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Projeção atualizada da consulta com versão incrementada.</returns>
-    Task<AppointmentView> UpdateAppointmentAsync(ClinicContext context, Guid id, int version, Action<Appointment> update, string action, CancellationToken ct);
-
     // =========================================================================
     // Movimentos de Caixa e POS
     // =========================================================================
@@ -274,7 +261,11 @@ public interface IClinicRepository
     /// <param name="movement">Entidade do movimento de caixa.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Projeção <see cref="CashMovementView"/> do movimento registado.</returns>
-    Task<CashMovementView> AddCashMovementAsync(ClinicContext context, CashMovement movement, CancellationToken ct);
+    Task<CashMovementView> AddCashMovementAsync(
+        ClinicContext context,
+        CashMovement movement,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Lista todos os movimentos de caixa de um gabinete num intervalo temporal,
@@ -285,7 +276,12 @@ public interface IClinicRepository
     /// <param name="to">Fim do intervalo.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Lista de movimentos com dados da consulta e paciente associados.</returns>
-    Task<IReadOnlyList<CashMovementView>> ListCashMovementsAsync(Guid clinic, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
+    Task<IReadOnlyList<CashMovementView>> ListCashMovementsAsync(
+        Guid clinic,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    );
 
     // =========================================================================
     // Prontuário Clínico & Evoluções
@@ -299,7 +295,12 @@ public interface IClinicRepository
     /// <summary>
     /// Lista o histórico e linha do tempo de notas clínicas de um paciente.
     /// </summary>
-    Task<IReadOnlyList<ClinicalRecord>> ListClinicalRecordsByPatientAsync(Guid clinic, Guid patientId, bool includeConfidential, CancellationToken ct);
+    Task<IReadOnlyList<ClinicalRecord>> ListClinicalRecordsByPatientAsync(
+        Guid clinic,
+        Guid patientId,
+        bool includeConfidential,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Adiciona uma nova nota clínica ou registo de evolução ao prontuário do paciente.

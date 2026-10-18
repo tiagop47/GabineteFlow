@@ -25,6 +25,81 @@ namespace GabineteFlow.Application.Tests.Integracao;
 // Exercises real routing, controllers, JSON, CSRF and middleware without requiring PostgreSQL.
 public sealed class ControllerTests
 {
+    [Fact]
+    public void Every_controller_can_resolve_its_dependencies_from_the_application_host()
+    {
+        using var factory = new ControllerFactory();
+        using var scope = factory.Services.CreateScope();
+        var controllers = typeof(Program).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(Microsoft.AspNetCore.Mvc.ControllerBase).IsAssignableFrom(type));
+        foreach (var controller in controllers)
+            Assert.NotNull(ActivatorUtilities.CreateInstance(scope.ServiceProvider, controller));
+    }
+
+    [Fact]
+    public async Task Communications_have_a_dedicated_rate_limit_with_retry_after()
+    {
+        using var factory = new ControllerFactory();
+        using var client = factory.Client();
+        for (var i = 0; i < 30; i++)
+        {
+            using var blocked = await Send(client, "/api/communications/send-test", new
+            { channel = "sms", recipient = "+351912345678", message = "Never send" });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, blocked.StatusCode);
+        }
+        using var limited = await Send(client, "/api/communications/send-test", new
+        { channel = "sms", recipient = "+351912345678", message = "Never send" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter);
+        factory.Repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("sms")]
+    [InlineData("email")]
+    public async Task Repeated_parallel_communication_requests_never_report_delivery_or_write_work(string channel)
+    {
+        using var factory = new ControllerFactory();
+        using var client = factory.Client();
+        // Establish the antiforgery cookie before issuing simultaneous requests.
+        await client.GetAsync("/api/auth/csrf");
+        var responses = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Send(client,
+            "/api/communications/send-test", new
+            {
+                channel, recipient = "test@example.invalid", message = "Never send this",
+                mode = "Live", origin = "delivery-webhook", depth = 0
+            }, "same-business-event")));
+        foreach (var response in responses)
+        {
+            using (response)
+            {
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+                var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("communications_disabled", result.GetProperty("code").GetString());
+                Assert.False(result.TryGetProperty("messageId", out _));
+                Assert.False(result.TryGetProperty("sentAt", out _));
+            }
+        }
+        factory.Repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Communication_status_is_explicit_and_non_admins_cannot_request_test_sends()
+    {
+        using var factory = new ControllerFactory();
+        using var client = factory.Client();
+        var summary = await client.GetFromJsonAsync<JsonElement>("/api/communications/summary");
+        Assert.False(summary.GetProperty("sendingEnabled").GetBoolean());
+        Assert.Equal("Disabled", summary.GetProperty("mode").GetString());
+        Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsAvailable").ValueKind);
+        client.DefaultRequestHeaders.Remove("X-Test-Role");
+        client.DefaultRequestHeaders.Add("X-Test-Role", "Reception");
+        using var response = await Send(client, "/api/communications/send-test", new
+        { channel = "sms", recipient = "+351900000000", message = "Blocked" });
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        factory.Repository.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData("patients", 0)]
     [InlineData("services", 101)]
@@ -96,9 +171,10 @@ public sealed class ControllerTests
     public async Task Patient_create_keeps_location_and_json_contract()
     {
         using var factory = new ControllerFactory();
+        factory.Repository.Setup(r => r.GetOrganizationIdAsync(factory.ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(factory.ClinicId);
         factory
             .Repository.Setup(r =>
-                r.AddPatientAsync(It.IsAny<Patient>(), null, "actor", It.IsAny<CancellationToken>())
+                r.AddPatientAsync(It.IsAny<Patient>(), null, new ClinicContext(factory.ClinicId, "actor"), It.IsAny<CancellationToken>())
             )
             .Returns(Task.CompletedTask);
         using var client = factory.Client();
@@ -110,10 +186,10 @@ public sealed class ControllerTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<PatientView>();
         Assert.Equal("Ana", result!.Name);
-        Assert.Equal(factory.ClinicId, result.ClinicId);
+        Assert.Equal(factory.ClinicId, result.OrganizationId);
         Assert.Equal($"/api/patients/{result.Id}", response.Headers.Location!.ToString());
         factory.Repository.Verify(
-            r => r.AddPatientAsync(It.IsAny<Patient>(), null, "actor", It.IsAny<CancellationToken>()),
+            r => r.AddPatientAsync(It.IsAny<Patient>(), null, new ClinicContext(factory.ClinicId, "actor"), It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
@@ -268,6 +344,7 @@ public sealed class ControllerTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Tenancy:Enabled", "false");
             builder.UseSetting("Setup:InitializeOnStart", "false");
             builder.UseSetting("Clinic:Id", ClinicId.ToString());
             builder.UseSetting("ConnectionStrings:Clinic", "Host=localhost;Database=unused;Username=unused");

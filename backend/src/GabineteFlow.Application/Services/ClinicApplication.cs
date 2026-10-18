@@ -1,3 +1,4 @@
+using System.Globalization;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
@@ -5,17 +6,83 @@ using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
+using GabineteFlow.Scheduling.Services;
 
 namespace GabineteFlow.Application.Services;
 
 public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationService xd, TimeProvider clock)
     : IClinicApplicationService
 {
+    private readonly AppointmentApplication appointments = new(store, clock);
+
+    private async Task ValidateType(Guid clinic, Guid? typeId, string kind, CancellationToken ct)
+    {
+        if (typeId is null)
+            return;
+        var type = await store.GetCatalogTypeAsync(clinic, typeId.Value, ct);
+        if (type is null || type.Kind != kind)
+            throw new DomainException("O tipo selecionado não pertence a este catálogo do gabinete.");
+    }
+
+    public async Task<PatientView> UpdatePatientAsync(
+        ClinicContext context,
+        Guid id,
+        UpdatePatient request,
+        CancellationToken ct
+    ) => (await store.UpdatePatientAsync(context, id, request, ct)).ToDto();
+
+    public async Task<ServiceView> UpdateServiceAsync(
+        ClinicContext context,
+        Guid id,
+        UpdateService request,
+        CancellationToken ct
+    )
+    {
+        await ValidateType(context.ClinicId, request.TypeId, "Service", ct);
+        return (await store.UpdateServiceAsync(context, id, request, ct)).ToDto();
+    }
+
+    public async Task<PractitionerView> UpdatePractitionerAsync(
+        ClinicContext context,
+        Guid id,
+        UpdatePractitioner request,
+        CancellationToken ct
+    )
+    {
+        await ValidateType(context.ClinicId, request.TypeId, "Practitioner", ct);
+        return (await store.UpdatePractitionerAsync(context, id, request, ct)).ToDto();
+    }
+
+    public async Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        (await store.ListCatalogTypesAsync(clinic, ct))
+            .Select(x => new CatalogTypeView(x.Id, x.Kind, x.Name, x.Version))
+            .ToList();
+
+    public async Task<CatalogTypeView> CreateCatalogTypeAsync(
+        ClinicContext context,
+        CreateCatalogType request,
+        CancellationToken ct
+    )
+    {
+        var type = new CatalogType(context.ClinicId, request.Kind, request.Name);
+        await store.AddCatalogTypeAsync(type, context.ActorId, ct);
+        return new(type.Id, type.Kind, type.Name, type.Version);
+    }
+
+    public async Task<CatalogTypeView> UpdateCatalogTypeAsync(
+        ClinicContext context,
+        Guid id,
+        UpdateCatalogType request,
+        CancellationToken ct
+    )
+    {
+        var type = await store.UpdateCatalogTypeAsync(context, id, request, ct);
+        return new(type.Id, type.Kind, type.Name, type.Version);
+    }
+
     private static string PageQuery(string? query, int page, int pageSize)
     {
         if (query?.Length > 100 || page is < 1 or > 10000 || pageSize is < 1 or > 100)
@@ -49,7 +116,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
-        var result = await store.ServicesPageAsync(clinic, PageQuery(query, page, pageSize), page, pageSize, ct);
+        var result = await store.ServicesPageAsync(
+            clinic,
+            PageQuery(query, page, pageSize),
+            page,
+            pageSize,
+            ct
+        );
         return result.Map(x => x.ToDto());
     }
 
@@ -95,7 +168,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
-        var patient = NewPatient(context.ClinicId, request);
+        var patient = await NewPatient(context.ClinicId, request, ct);
         ExternalCustomerReference? reference = null;
 
         if (xd.Capabilities.CustomerWrite)
@@ -117,7 +190,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
             }
         }
 
-        await store.AddPatientAsync(patient, reference, context.ActorId, ct);
+        await store.AddPatientAsync(patient, reference, context, ct);
         return patient.ToDto();
     }
 
@@ -128,14 +201,14 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         var customer = await VerifiedCustomer(customerId, ct);
-        var patient = NewPatient(
+        var patient = await NewPatient(
             context.ClinicId,
-            new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber)
+            new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber), ct
         );
         await store.AddPatientAsync(
             patient,
             Reference(context.ClinicId, patient.Id, customer),
-            context.ActorId,
+            context,
             ct
         );
         return patient.ToDto();
@@ -188,12 +261,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
 
         var allXd = await xd.GetAllCustomersAsync(ct);
         var linkedIds = await store.GetLinkedCustomerIdsAsync(context.ClinicId, xd.ConnectionId, ct);
-        var existingKeys = (await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existingKeys = (
+            await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
+        ).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var unlinked = allXd.Where(c => !linkedIds.Contains(c.Id)).ToList();
         var now = clock.GetUtcNow();
-        var toAdd = BuildPatientReferencesFromXd(context.ClinicId, unlinked, existingKeys, now);
+        var toAdd = BuildPatientReferencesFromXd(context.ClinicId, await store.GetOrganizationIdAsync(context.ClinicId, ct), unlinked, existingKeys, now);
 
         await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
         return new XdSyncResult(toAdd.Count, linkedIds.Count, allXd.Count);
@@ -204,17 +278,20 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         try
         {
             var xdCustomers = await xd.SearchCustomersAsync(query, 0, ct);
-            if (xdCustomers.Count == 0) return;
+            if (xdCustomers.Count == 0)
+                return;
 
             var linkedIds = await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct);
             var unlinked = xdCustomers.Where(c => !linkedIds.Contains(c.Id)).ToList();
-            if (unlinked.Count == 0) return;
+            if (unlinked.Count == 0)
+                return;
 
-            var existingKeys = (await store.GetLinkedCustomerKeysAsync(clinic, xd.ConnectionId, ct))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var existingKeys = (
+                await store.GetLinkedCustomerKeysAsync(clinic, xd.ConnectionId, ct)
+            ).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var now = clock.GetUtcNow();
-            var toAdd = BuildPatientReferencesFromXd(clinic, unlinked, existingKeys, now);
+            var toAdd = BuildPatientReferencesFromXd(clinic, await store.GetOrganizationIdAsync(clinic, ct), unlinked, existingKeys, now);
 
             await store.AddPatientsBatchAsync(toAdd, "xd-live-search", ct);
         }
@@ -226,6 +303,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
 
     private List<(Patient patient, ExternalCustomerReference reference)> BuildPatientReferencesFromXd(
         Guid clinicId,
+        Guid organizationId,
         IEnumerable<XdCustomer> customers,
         HashSet<string> existingKeys,
         DateTimeOffset now
@@ -234,7 +312,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var toAdd = new List<(Patient patient, ExternalCustomerReference reference)>();
         foreach (var c in customers)
         {
-            var patient = SafePatientFromXd(clinicId, c, now);
+            var patient = SafePatientFromXd(organizationId, c, now);
             var baseKey = string.IsNullOrWhiteSpace(c.Key) ? c.Id.ToString() : c.Key.Trim();
             var key = baseKey;
             var counter = 1;
@@ -242,27 +320,39 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
             {
                 key = $"{baseKey}_{c.Id}_{counter++}";
             }
+
             existingKeys.Add(key);
 
-            var reference = new ExternalCustomerReference(clinicId, patient.Id, xd.ConnectionId, c.Id, key, now);
+            var reference = new ExternalCustomerReference(
+                clinicId,
+                patient.Id,
+                xd.ConnectionId,
+                c.Id,
+                key,
+                now
+            );
             toAdd.Add((patient, reference));
         }
+
         return toAdd;
     }
 
     private static Patient SafePatientFromXd(Guid clinicId, XdCustomer customer, DateTimeOffset now)
     {
         var rawName = (customer.Name ?? "").Trim();
-        var name = rawName.Length > 0 ? (rawName.Length > 100 ? rawName[..100] : rawName) : $"Cliente {customer.Id}";
+        var name =
+            rawName.Length > 0 ? (rawName.Length > 100 ? rawName[..100] : rawName) : $"Cliente {customer.Id}";
 
         string? email = null;
         if (!string.IsNullOrWhiteSpace(customer.Email))
         {
             var trimmedEmail = customer.Email.Trim();
-            if (trimmedEmail.Length <= 254 &&
-                System.Net.Mail.MailAddress.TryCreate(trimmedEmail, out var parsed) &&
-                parsed.Address == trimmedEmail &&
-                parsed.Host.Contains('.'))
+            if (
+                trimmedEmail.Length <= 254
+                && System.Net.Mail.MailAddress.TryCreate(trimmedEmail, out var parsed)
+                && parsed.Address == trimmedEmail
+                && parsed.Host.Contains('.')
+            )
             {
                 email = trimmedEmail;
             }
@@ -288,8 +378,20 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     private ExternalCustomerReference Reference(Guid clinic, Guid patient, XdCustomer customer) =>
         new(clinic, patient, xd.ConnectionId, customer.Id, customer.Key, clock.GetUtcNow());
 
-    private Patient NewPatient(Guid clinic, CreatePatient request) =>
-        request.ToEntity(clinic, clock.GetUtcNow());
+    private async Task<Patient> NewPatient(Guid clinic, CreatePatient request, CancellationToken ct)
+    {
+        Rules.Text(request.Name, 100, "Nome");
+        Rules.Email(request.Email);
+        Rules.Optional(request.Phone, 30, "Telefone");
+        Patient.NormalizeTaxNumber(request.TaxNumber);
+        return request.ToEntity(await store.GetOrganizationIdAsync(clinic, ct), clock.GetUtcNow());
+    }
+
+    public Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(Guid clinic, Guid patient, int page, int pageSize, CancellationToken ct)
+    {
+        PageQuery(null, page, pageSize);
+        return store.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
+    }
 
     public async Task<ServiceView> CreateServiceAsync(
         ClinicContext context,
@@ -297,6 +399,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
+        await ValidateType(context.ClinicId, request.TypeId, "Service", ct);
         var service = request.ToEntity(context.ClinicId);
         await store.AddServiceAsync(service, context.ActorId, ct);
         return service.ToDto();
@@ -308,74 +411,20 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
+        await ValidateType(context.ClinicId, request.TypeId, "Practitioner", ct);
         var practitioner = request.ToEntity(context.ClinicId);
         await store.AddPractitionerAsync(practitioner, context.ActorId, ct);
         return practitioner.ToDto();
     }
 
-    public static DateTimeOffset ParseInstant(string? value)
-    {
-        if (
-            value is null
-            || !Regex.IsMatch(value, @"T.*(?:Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant)
-            || !DateTimeOffset.TryParse(
-                value,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var result
-            )
-            || result.Year is < 2000 or > 2100
-        )
-            throw new DomainException("Indique data/hora ISO 8601 com offset, entre 2000 e 2100.");
-        return result.ToUniversalTime();
-    }
+    public static DateTimeOffset ParseInstant(string? value) => AppointmentApplication.ParseInstant(value);
 
-    public async Task<CreatedAppointment> ScheduleAsync(
+    public Task<CreatedAppointment> ScheduleAsync(
         ClinicContext context,
         ScheduleAppointment request,
         string key,
         CancellationToken ct
-    )
-    {
-        Rules.Identifier(request.PatientId, "Paciente");
-        Rules.Identifier(request.ServiceId, "Serviço");
-        Rules.Identifier(request.PractitionerId, "Profissional");
-        if (request.DurationMinutes is int minutes)
-            Rules.Duration(minutes);
-        if (request.ExpectedPrice is decimal price)
-            Rules.Price(price);
-        if (request.AdministrativeNotes?.Length > 1000)
-            throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
-        key = Rules.Text(key, 100, "Idempotency-Key");
-        var start = ParseInstant(request.StartsAt);
-        var canonical = request with { StartsAt = start.ToString("O", CultureInfo.InvariantCulture) };
-        var hash = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical)))
-        );
-        var replay = await store.ReplayAsync(context, key, hash, ct);
-        if (replay is not null)
-            return replay;
-        var patient =
-            await store.GetPatientAsync(context.ClinicId, request.PatientId, ct)
-            ?? throw new NotFoundException();
-        var service =
-            await store.GetServiceAsync(context.ClinicId, request.ServiceId, ct)
-            ?? throw new NotFoundException();
-        var practitioner =
-            await store.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
-            ?? throw new NotFoundException();
-        var appointment = Appointment.Schedule(
-            context.ClinicId,
-            patient,
-            service,
-            practitioner,
-            start,
-            request.DurationMinutes,
-            request.ExpectedPrice,
-            request.AdministrativeNotes
-        );
-        return await store.AddAppointmentAsync(appointment, context, key, hash, ct);
-    }
+    ) => appointments.ScheduleAsync(context, request, key, ct);
 
     public async Task<AppointmentDetails> GetAppointmentAsync(
         Guid clinic,
@@ -402,10 +451,10 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
                     info = info with
                     {
                         Status =
-                        customer is null ? "Missing"
-                        : customer.Key != reference.CustomerKey ? "IdentityMismatch"
-                        : customer.Inactive ? "Inactive"
-                        : "Available",
+                            customer is null ? "Missing"
+                            : customer.Key != reference.CustomerKey ? "IdentityMismatch"
+                            : customer.Inactive ? "Inactive"
+                            : "Available",
                         Customer = customer?.Key == reference.CustomerKey ? customer : null,
                     };
                 }
@@ -428,20 +477,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         int version,
         AppointmentStatus target,
         CancellationToken ct
-    )
-    {
-        ValidateVersion(id, version);
-        if (!Enum.IsDefined(target) || target == AppointmentStatus.Scheduled)
-            throw new DomainException("Transição de estado inválida.");
-        return store.UpdateAppointmentAsync(
-            context,
-            id,
-            version,
-            a => a.Transition(target, clock.GetUtcNow()),
-            $"Appointment.{target}",
-            ct
-        );
-    }
+    ) => appointments.TransitionAsync(context, id, version, target, ct);
 
     public Task<AppointmentView> RescheduleAsync(
         ClinicContext context,
@@ -449,27 +485,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         int version,
         RescheduleAppointment request,
         CancellationToken ct
-    )
-    {
-        var start = ParseInstant(request.StartsAt);
-        Rules.Duration(request.DurationMinutes);
-        ValidateVersion(id, version);
-        return store.UpdateAppointmentAsync(
-            context,
-            id,
-            version,
-            a => a.Reschedule(start, request.DurationMinutes),
-            "Appointment.Rescheduled",
-            ct
-        );
-    }
-
-    private static void ValidateVersion(Guid id, int version)
-    {
-        Rules.Identifier(id, "Marcação");
-        if (version < 1)
-            throw new DomainException("Versão inválida.");
-    }
+    ) => appointments.RescheduleAsync(context, id, version, request, ct);
 
     public Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct) =>
         store.GetWorkspaceAsync(clinic, ct);
@@ -499,14 +515,12 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     }
 
     public async Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
-        (await store.ListServicesAsync(clinic, ct)).Select(x => x.ToDto())
-        .ToList();
+        (await store.ListServicesAsync(clinic, ct)).Select(x => x.ToDto()).ToList();
 
     public async Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(
         Guid clinic,
         CancellationToken ct
-    ) => (await store.ListPractitionersAsync(clinic, ct)).Select(x => x.ToDto())
-        .ToList();
+    ) => (await store.ListPractitionersAsync(clinic, ct)).Select(x => x.ToDto()).ToList();
 
     public Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(
         Guid clinic,
@@ -514,15 +528,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         string to,
         Guid? patient,
         CancellationToken ct
-    )
-    {
-        var start = ParseInstant(from);
-        var end = ParseInstant(to);
-        // A local month can include an extra hour at the DST transition.
-        if (end <= start || end - start > TimeSpan.FromDays(32))
-            throw new DomainException("Indique um intervalo positivo até 32 dias.");
-        return store.ListAppointmentsAsync(clinic, start, end, patient, ct);
-    }
+    ) => appointments.ListAppointmentsAsync(clinic, from, to, patient, ct);
 
     public XdCapabilities GetXdCapabilities() => xd.Capabilities;
 
@@ -537,6 +543,9 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
             throw new DomainException("Pesquisa XD: mínimo 2 caracteres e cursor não negativo.");
         return xd.SearchCustomersAsync(query, afterId ?? 0, ct);
     }
+
+    public Task<IReadOnlyList<XdEmployee>> GetXdEmployeesAsync(CancellationToken ct) =>
+        xd.GetEmployeesAsync(ct);
 
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
@@ -565,8 +574,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         if (!DateOnly.TryParse(dateString, CultureInfo.InvariantCulture, out var date))
-            date = DateOnly.FromDateTime(clock.GetUtcNow()
-                .DateTime);
+            date = DateOnly.FromDateTime(clock.GetUtcNow().DateTime);
 
         var ws = await store.GetWorkspaceAsync(clinic, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
@@ -579,25 +587,26 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
 
         var movements = await store.ListCashMovementsAsync(clinic, fromUtc, toUtc, ct);
 
-        var cashIncome = movements.Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Cash)
+        var cashIncome = movements
+            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Cash)
             .Sum(m => m.Amount);
-        var cardIncome = movements.Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Card)
+        var cardIncome = movements
+            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Card)
             .Sum(m => m.Amount);
-        var mbWayIncome = movements.Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.MbWay)
+        var mbWayIncome = movements
+            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.MbWay)
             .Sum(m => m.Amount);
         var transferIncome = movements
             .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.BankTransfer)
             .Sum(m => m.Amount);
-        var otherIncome = movements.Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Other)
+        var otherIncome = movements
+            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Other)
             .Sum(m => m.Amount);
         var totalIncome = cashIncome + cardIncome + mbWayIncome + transferIncome + otherIncome;
 
-        var totalFloat = movements.Where(m => m.Type == CashMovementType.Float)
-            .Sum(m => m.Amount);
-        var totalExpense = movements.Where(m => m.Type == CashMovementType.Expense)
-            .Sum(m => m.Amount);
-        var totalWithdrawal = movements.Where(m => m.Type == CashMovementType.Withdrawal)
-            .Sum(m => m.Amount);
+        var totalFloat = movements.Where(m => m.Type == CashMovementType.Float).Sum(m => m.Amount);
+        var totalExpense = movements.Where(m => m.Type == CashMovementType.Expense).Sum(m => m.Amount);
+        var totalWithdrawal = movements.Where(m => m.Type == CashMovementType.Withdrawal).Sum(m => m.Amount);
 
         var expectedCashDrawer = totalFloat + cashIncome - totalExpense - totalWithdrawal;
 
@@ -624,18 +633,19 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         if (!DateOnly.TryParse(dateString, CultureInfo.InvariantCulture, out var date))
-            date = DateOnly.FromDateTime(clock.GetUtcNow()
-                .DateTime);
+            date = DateOnly.FromDateTime(clock.GetUtcNow().DateTime);
 
         var summary = await GetDailyCashRegisterAsync(clinic, dateString, ct);
 
         IReadOnlyList<XdMethodTotal> xdTotals = [];
+        IReadOnlyList<XdEmployeeDailyTotal> xdEmployeeTotals = [];
         var xdConnected = false;
         try
         {
-            if (xd.Capabilities.CustomerRead)
+            if (xd.Capabilities.Documents)
             {
                 xdTotals = await xd.GetDailyTotalsAsync(date, ct);
+                xdEmployeeTotals = await xd.GetDailyTotalsByEmployeeAsync(date, ct);
                 xdConnected = true;
             }
         }
@@ -651,10 +661,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         if (xdConnected)
         {
             if (diff > 0)
-                discrepancies.Add($"Registado no GabineteFlow valor superior ao emitido no XD em {diff:N2} €.");
+                discrepancies.Add(
+                    $"Registado no GabineteFlow valor superior ao emitido no XD em {diff:N2} €."
+                );
             else if (diff < 0)
                 discrepancies.Add(
-                    $"Emitido no XD valor superior ao registado no GabineteFlow em {Math.Abs(diff):N2} €.");
+                    $"Emitido no XD valor superior ao registado no GabineteFlow em {Math.Abs(diff):N2} €."
+                );
         }
         else
         {
@@ -668,7 +681,8 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
             xdTotal,
             xdTotals,
             diff,
-            discrepancies
+            discrepancies,
+            xdEmployeeTotals
         );
     }
 
@@ -739,8 +753,12 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var cancelled = appointments.Count(a => a.Status == AppointmentStatus.Cancelled);
         var noShow = appointments.Count(a => a.Status == AppointmentStatus.NoShow);
 
-        var expectedRev = appointments.Where(a => a.Status != AppointmentStatus.Cancelled).Sum(a => a.ExpectedPrice);
-        var completedRev = appointments.Where(a => a.Status == AppointmentStatus.Completed).Sum(a => a.ExpectedPrice);
+        var expectedRev = appointments
+            .Where(a => a.Status != AppointmentStatus.Cancelled)
+            .Sum(a => a.ExpectedPrice);
+        var completedRev = appointments
+            .Where(a => a.Status == AppointmentStatus.Completed)
+            .Sum(a => a.ExpectedPrice);
 
         var rate = total > 0 ? (double)completed / total * 100.0 : 0.0;
 
@@ -797,19 +815,21 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         Rules.Identifier(patientId, "Paciente");
         Rules.Identifier(request.PractitionerId, "Profissional");
 
-        var patient = await store.GetPatientAsync(context.ClinicId, patientId, ct)
-            ?? throw new NotFoundException();
+        var patient =
+            await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
         if (!patient.Active)
             throw new DomainException("O paciente encontra-se inativo.");
 
-        var practitioner = await store.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
+        var practitioner =
+            await store.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
             ?? throw new NotFoundException();
         if (!practitioner.Active)
             throw new DomainException("O profissional selecionado encontra-se inativo.");
 
         if (request.AppointmentId.HasValue)
         {
-            var apt = await store.GetAppointmentAsync(context.ClinicId, request.AppointmentId.Value, ct)
+            var apt =
+                await store.GetAppointmentAsync(context.ClinicId, request.AppointmentId.Value, ct)
                 ?? throw new NotFoundException();
             if (apt.PatientId != patientId)
                 throw new DomainException("A consulta indicada não pertence a este paciente.");
@@ -848,7 +868,8 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         Rules.Identifier(patientId, "Paciente");
         Rules.Identifier(recordId, "Registo Clínico");
 
-        var record = await store.GetClinicalRecordAsync(context.ClinicId, recordId, ct)
+        var record =
+            await store.GetClinicalRecordAsync(context.ClinicId, recordId, ct)
             ?? throw new NotFoundException();
         if (record.PatientId != patientId)
             throw new DomainException("A nota clínica não pertence ao paciente indicado.");
@@ -875,10 +896,15 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         Rules.Identifier(patientId, "Paciente");
-        var patient = await store.GetPatientAsync(context.ClinicId, patientId, ct)
-            ?? throw new NotFoundException();
+        var patient =
+            await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
 
-        var records = await store.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, includeConfidential: true, ct);
+        var records = await store.ListClinicalRecordsByPatientAsync(
+            context.ClinicId,
+            patientId,
+            includeConfidential: true,
+            ct
+        );
         return records.Select(r => r.ToDto()).ToList();
     }
 }

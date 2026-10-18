@@ -17,11 +17,7 @@ public sealed class ClinicalRecordConfiguration : IEntityTypeConfiguration<Clini
         builder.Property(x => x.Prescription).HasMaxLength(1000);
         builder.Property(x => x.CreatedBy).HasMaxLength(100).IsRequired();
 
-        builder.HasOne<Patient>()
-            .WithMany()
-            .HasForeignKey(x => new { x.ClinicId, x.PatientId })
-            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
-            .OnDelete(DeleteBehavior.Restrict);
+        OrganizationPatientConfiguration.Configure(builder);
 
         builder.HasOne<Practitioner>()
             .WithMany()

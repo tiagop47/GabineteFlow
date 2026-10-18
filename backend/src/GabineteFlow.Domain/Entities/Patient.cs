@@ -1,24 +1,36 @@
 namespace GabineteFlow.Domain.Entities;
 
-public sealed class Patient : ClinicEntity
+public sealed class Patient
 {
     private Patient() { }
 
     public Patient(
-        Guid clinicId,
+        Guid organizationId,
         string name,
         DateTimeOffset createdAt,
         string? email = null,
         string? phone = null,
         string? taxNumber = null
     )
-        : base(clinicId)
     {
+        OrganizationId = Rules.Identifier(organizationId, "Organização");
         Name = Rules.Text(name, 100, "Nome");
         Email = Rules.Email(email);
         Phone = Rules.Optional(phone, 30, "Telefone");
-        TaxNumber = Rules.Optional(taxNumber, 30, "NIF");
+        TaxNumber = NormalizeTaxNumber(taxNumber);
         CreatedAt = createdAt.ToUniversalTime();
+    }
+
+    public int Version { get; private set; } = 1;
+    public Guid Id { get; private set; } = Guid.NewGuid();
+    public Guid OrganizationId { get; private set; }
+
+    public static string? NormalizeTaxNumber(string? value)
+    {
+        var text = Rules.Optional(value, 30, "NIF");
+        if (text is null) return null;
+        text = string.Concat(text.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '.' or '/'))).ToUpperInvariant();
+        return text.Length == 0 ? null : text;
     }
 
     public string Name { get; private set; } = "";
@@ -27,6 +39,15 @@ public sealed class Patient : ClinicEntity
     public string? TaxNumber { get; private set; }
     public bool Active { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public void Update(string name, string? email, string? phone, string? taxNumber)
+    {
+        Name = Rules.Text(name, 100, "Nome");
+        Email = Rules.Email(email);
+        Phone = Rules.Optional(phone, 30, "Telefone");
+        TaxNumber = NormalizeTaxNumber(taxNumber);
+        Version++;
+    }
 
     public void Deactivate() => Active = false;
 }

@@ -15,6 +15,7 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
         var clinic = Guid.NewGuid();
         var otherClinic = Guid.NewGuid();
         db.Clinics.AddRange(new Clinic(clinic, "Pagination test"), new Clinic(otherClinic, "Other clinic"));
+        db.ClinicOrganizations.AddRange(new ClinicOrganization(clinic, clinic), new ClinicOrganization(otherClinic, otherClinic));
         var prefix = "Page-" + Guid.NewGuid().ToString("N");
         foreach (var owner in new[] { clinic, otherClinic })
             for (var i = 0; i < 23; i++)
@@ -33,7 +34,7 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.Equal(3, patients.TotalPages);
         Assert.Equal(10, patients.Items.Count);
         Assert.Empty(patients.Items.Select(x => x.Id).Intersect(nextPatients.Items.Select(x => x.Id)));
-        Assert.All(patients.Items.Concat(nextPatients.Items), x => Assert.Equal(clinic, x.ClinicId));
+        Assert.All(patients.Items.Concat(nextPatients.Items), x => Assert.Equal(clinic, x.OrganizationId));
         Assert.Equal(3, lastPatients.Page);
         Assert.Equal(3, lastPatients.Items.Count);
         var repeated = await store.PatientsPageAsync(clinic, prefix, 1, 10, default);

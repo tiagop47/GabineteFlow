@@ -5,7 +5,10 @@
       "commandName": "Project",
       "launchBrowser": false,
       "applicationUrl": "https://localhost:7240",
-      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" }
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Tenancy__Enabled": "true"
+      }
     }
   }
 }

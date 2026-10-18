@@ -1,6 +1,22 @@
 # Contrato operacional de organizações e estabelecimentos
 
-Estado: fronteira HTTP, ligação ao provider administrativo e seletor operacional implementados. Migração, segurança completa da API Admin, UI administrativa e validação com PostgreSQL ainda pendentes. Não está pronto para ativar em produção.
+Estado: fronteira HTTP, ligação ao provider administrativo e seletor operacional implementados. Isolamento e migrations administrativas verificados em PostgreSQL descartável. A ativação em produção continua a exigir revisão do provisionamento, permissões de base de dados e dados legados.
+
+## Organização, gabinetes e concorrência
+
+Uma organização representa o cliente comercial e possui vários gabinetes. Cada gabinete possui os seus dados operacionais locais (agendas de profissionais, marcações locais e caixa), identificados por `ClinicId` (`EstablishmentId`). Conforme clarificação de arquitetura (2026-10-18), os pacientes/clientes pertencem à Organização (`OrganizationId`), sendo globais a todos os gabinetes da mesma empresa para partilha de ficha, histórico e unicidade de NIF. As consultas (`Appointments`) continuam associadas ao gabinete específico onde foram realizadas. Uma conta pode ter vários acessos, cada um com o seu papel; ser administrador num gabinete não dá acesso a outro.
+
+A migração operacional `20261018121900_OrganizationPatients` implementa a propriedade do paciente por organização, com backfill exclusivamente de ClinicOrganizations e unicidade de NIF normalizado. Recusa correspondências em falta ou NIFs duplicados, sem fusões automáticas. Histórico partilhado respeita permissões por gabinete e não amplia os acessos do funcionário. Contrato e ativação em `PACIENTES-ORGANIZACAO-API.md`; migração verificada apenas em bases descartáveis, sem aplicação à base de utilização/VPS.
+
+A autorização consulta exclusivamente o `UserId` autenticado. Não há herança de acessos do identificador literal `admin`. A base de dados impõe uma FK composta entre acesso e gabinete por `(OrganizationId, EstablishmentId)`, impedindo associações a organizações erradas. O índice `(UserId, Active)` suporta a descoberta de acessos sem percorrer os acessos de todos os clientes.
+
+As migrations `EnforceEstablishmentOrganization` e `IndexMembershipDiscovery` devem ser aplicadas à base administrativa antes de publicar esta versão. A primeira recusa dados inconsistentes; não reassocia nem elimina acessos automaticamente. Se o script antigo já atribuiu acessos indevidos mas estruturalmente válidos, estes precisam de revisão e revogação explícitas: aplicar a migration não remove essas permissões. O backfill foi corrigido para usar apenas utilizadores do `ClinicId` original e nunca assumir o papel Admin.
+
+Ligações XD só podem ser configuradas e associadas a gabinetes da mesma organização. A resolução operacional também verifica essa correspondência antes de carregar a ligação. O seletor identifica a organização em cada gabinete, incluindo quando o utilizador trabalha para mais de uma organização.
+
+As exclusões PostgreSQL impedem sobreposições do mesmo paciente entre gabinetes da organização; a agenda do profissional continua local, com identidade de colaborador partilhada quando aplicável. Os intervalos são `[início, fim)`, pelo que consultas contíguas são permitidas. ETag/If-Match protege contra alterações simultâneas da mesma marcação. Marcações, idempotência e auditoria são gravadas atomicamente. Um bloqueio transacional PostgreSQL por gabinete/utilizador/chave serializa repetições da mesma intenção entre instâncias da API, evitando deadlocks entre a idempotência e as restrições de agenda. Chaves diferentes continuam a concorrer normalmente, com as restrições de base de dados a decidir o vencedor.
+
+A identidade StaffMember partilhada entre gabinetes impede sobreposições do colaborador e aplica regras de deslocação. Contas/profissionais sem essa associação explícita não devem ser tratados como a mesma pessoa por suposição. Escalabilidade de capacidade ainda requer ensaios de carga; os testes atuais verificam correção concorrente, não uma capacidade comercial de utilizadores.
 
 ## Ativação e compatibilidade
 
@@ -45,7 +61,7 @@ O provider administrativo deve devolver o contrato de Application, evitando inte
 
 ## Validação
 
-`TenantAccessTests` usa a pipeline HTTP real com autenticação simulada. Inclui cenários com provider simulado e um cenário com o serviço administrativo real sobre repositório simulado, verificando suspensão/reativação, módulo e revogação. Não prova persistência nem autenticação Identity real. `TenantDatabaseTests` verifica o provider e diretório reais em PostgreSQL, com base descartável e contextos independentes. Exige `GABINETEFLOW_TEST_POSTGRES` e permissão CREATE DATABASE; sem essa variável é explicitamente ignorado. Usa EnsureCreated, portanto não substitui um teste das migrations comerciais.
+`TenantAccessTests` usa a pipeline HTTP real com autenticação simulada. Inclui cenários com provider simulado e um cenário com o serviço administrativo real sobre repositório simulado, verificando suspensão/reativação, módulo e revogação. `TenantDatabaseTests` aplica as migrations administrativas e verifica o provider real em PostgreSQL, a FK composta, múltiplos gabinetes com papéis diferentes, revogação e suspensão. `BackfillIsolationTests` executa o script legado duas vezes e verifica que não concede acessos entre organizações. `ApiTests` usa Identity e PostgreSQL reais, incluindo 12 criações simultâneas com a mesma chave, reagendamentos concorrentes e alterações com versões obsoletas. Exigem `GABINETEFLOW_TEST_POSTGRES` com permissão CREATE DATABASE e usam apenas bases descartáveis geradas pelos testes.
 
 Executar dentro de backend:
 
@@ -53,4 +69,4 @@ Executar dentro de backend:
 dotnet test Tests/Application.Tests/Application.Tests.csproj --no-restore --disable-build-servers -m:1 -p:UseSharedCompilation=false --filter 'FullyQualifiedName~TenantAccessTests|FullyQualifiedName~TenantDatabaseTests|FullyQualifiedName~ControllerTests' --verbosity minimal
 ```
 
-Resultado em 2026-10-17: 37 testes passaram, 1 PostgreSQL ignorado por falta de configuração. Frontend: TypeScript (`tsc --noEmit`), templates Angular (`ngc --noEmit`) e ESLint dos ficheiros alterados passaram. Os testes Angular não executaram: esbuild falhou ao criar processo com `spawn EPERM`. Não foi feita validação visual nem publicação.
+Validação desta alteração: suite backend com PostgreSQL real — 175 testes passaram, sem ignorados (34 Admin, 106 Application, 35 Domain). O teste de 12 criações idempotentes foi também executado com dois hosts HTTP independentes e passou. Os três testes Angular do seletor passaram; TypeScript, templates Angular, ESLint e formatação dos ficheiros verificados passaram. Não foram executados testes de carga, validação visual ou publicação em produção.

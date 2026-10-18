@@ -11,8 +11,21 @@ public sealed class Appointment : ClinicEntity
         : base(clinicId) { }
 
     public Guid PatientId { get; private set; }
+    public Guid OrganizationId { get; private set; }
     public Guid ServiceId { get; private set; }
     public Guid PractitionerId { get; private set; }
+    public Guid? StaffOrganizationId { get; private set; }
+    public Guid? StaffMemberId { get; private set; }
+
+    public void AssignStaff(Guid organizationId, Guid staffMemberId)
+    {
+        Rules.Identifier(organizationId, "Organização");
+        Rules.Identifier(staffMemberId, "Colaborador");
+        if (StaffMemberId.HasValue && (StaffMemberId != staffMemberId || StaffOrganizationId != organizationId))
+            throw new DomainException("A identidade do colaborador da marcação não pode ser alterada.");
+        StaffOrganizationId = organizationId;
+        StaffMemberId = staffMemberId;
+    }
     public DateTimeOffset StartsAt { get; private set; }
     public DateTimeOffset EndsAt { get; private set; }
     public decimal ExpectedPrice { get; private set; }
@@ -34,7 +47,6 @@ public sealed class Appointment : ClinicEntity
     {
         if (
             clinic == Guid.Empty
-            || patient.ClinicId != clinic
             || service.ClinicId != clinic
             || practitioner.ClinicId != clinic
         )
@@ -49,6 +61,7 @@ public sealed class Appointment : ClinicEntity
             throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
         return new Appointment(clinic)
         {
+            OrganizationId = patient.OrganizationId,
             PatientId = patient.Id,
             ServiceId = service.Id,
             PractitionerId = practitioner.Id,

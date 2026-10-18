@@ -10,6 +10,7 @@ backend/
       Enums/
       Exceptions/
       Rules.cs
+    GabineteFlow.Scheduling/ # Coordenação de marcações e regras de disponibilidade
     GabineteFlow.Application/
       Abstractions/
       Dtos/
@@ -37,7 +38,8 @@ backend/
 ## Responsabilidades
 
 - **Domain** não referencia projetos nem pacotes externos. As entidades têm setters privados, construtores validados e métodos de alteração que preservam invariantes. Construtores privados sem parâmetros permitem materialização pelo EF. `DomainException` identifica entradas inválidas; as restantes exceções permitem distinguir ausência, conflito, versão obsoleta e indisponibilidade da integração.
-- **Application** referencia apenas Domain. `ClinicApplication` coordena os casos de uso através de `IClinicRepository` e `IXdIntegrationService`, recebe o relógio por injeção e devolve records imutáveis. `ClinicMappers` contém conversões explícitas. As validações que dependem apenas do pedido são executadas antes do acesso ao repositório.
+- **Scheduling** referencia apenas Domain. Coordena criação, reagendamento, estados e consultas de agenda através de `IAppointmentRepository`, e contém as regras semanais de disponibilidade e ausências. Não contém infraestrutura nem integrações XD. Contratos e garantias em [SCHEDULING.md](SCHEDULING.md).
+- **Application** referencia Domain e Scheduling. `ClinicApplication` coordena os casos de uso através de `IClinicRepository` e `IXdIntegrationService`, delega a coordenação de marcações em Scheduling, recebe o relógio por injeção e devolve records imutáveis. `ClinicMappers` contém conversões explícitas. As validações que dependem apenas do pedido são executadas antes do acesso ao repositório.
 - **Infrastructure** referencia Application e Domain. `ClinicRepository` mantém transações, auditoria, idempotência, isolamento por gabinete e controlo de concorrência. Cada entidade tem uma classe `IEntityTypeConfiguration`; o contexto aplica-as pelo assembly. `AddInfrastructureServices` regista o contexto, repositório, adaptador XD, autenticação e relógio. Identity e MySqlConnector ficam nesta camada.
 - **Api** contém controllers que delegam nos serviços. A interpretação de cabeçalhos HTTP, ETags, localização de recursos e políticas de autorização fica nos controllers. `ExcecoesMiddleware` converte exceções em Problem Details: 400, 404, 409, 412, 503 ou 500, sem expor detalhes internos em falhas inesperadas. `Program.cs` configura DI, segurança, arranque, health checks e pipeline.
 

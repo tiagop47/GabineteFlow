@@ -48,5 +48,7 @@ public sealed record CashReconciliationReport(
     decimal XdTotal,
     IReadOnlyList<XdMethodTotal> XdTotalsByMethod,
     decimal Difference,
-    IReadOnlyList<string> Discrepancies
+    IReadOnlyList<string> Discrepancies,
+    IReadOnlyList<XdEmployeeDailyTotal>? XdTotalsByEmployee = null
 );
+

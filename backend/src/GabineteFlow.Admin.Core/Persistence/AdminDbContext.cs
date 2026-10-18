@@ -12,7 +12,13 @@ public sealed class OperationalClinic(Guid id, string name, string timeZone)
 
 public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : DbContext(options)
 {
+    public DbSet<PlatformAdministrator> PlatformAdministrators => Set<PlatformAdministrator>();
     public DbSet<Organization> Organizations => Set<Organization>();
+
+    public DbSet<GabineteFlow.Admin.Core.Safety.CommunicationReservation> CommunicationReservations =>
+        Set<GabineteFlow.Admin.Core.Safety.CommunicationReservation>();
+
+    public DbSet<OrganizationLeader> OrganizationLeaders => Set<OrganizationLeader>();
     public DbSet<Establishment> Establishments => Set<Establishment>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<SubscriptionModule> SubscriptionModules => Set<SubscriptionModule>();
@@ -22,9 +28,47 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
     public DbSet<EstablishmentIntegration> EstablishmentIntegrations => Set<EstablishmentIntegration>();
     public DbSet<OperationalClinic> OperationalClinics => Set<OperationalClinic>();
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ProtectHistory();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+        SaveChangesAsync(true, cancellationToken);
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        ProtectHistory();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void ProtectHistory()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is SubscriptionModule module && module.Active &&
+                (entry.State is EntityState.Added or EntityState.Modified)
+                && (module.Scope != GabineteFlow.Admin.Domain.Enums.ModuleScope.Organization ||
+                    module.EstablishmentId is not null))
+                throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+                    "Os módulos ativos só podem pertencer à organização inteira.");
+            if (entry.Entity is CommercialAuditEntry && entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+                    "A auditoria é imutável: não pode ser alterada nem eliminada.");
+            // Current integration mappings are replaced explicitly; their previous values
+            // are retained in commercial audit by the application service in the same transaction.
+            if (entry.State == EntityState.Deleted && entry.Entity is not EstablishmentIntegration)
+                throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+                    "A eliminação física de registos não é permitida. Desative ou arquive para conservar a rastreabilidade.");
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         base.OnModelCreating(model);
+        model.HasPostgresExtension("btree_gist");
         model.ApplyConfigurationsFromAssembly(typeof(AdminDbContext).Assembly);
     }
 }

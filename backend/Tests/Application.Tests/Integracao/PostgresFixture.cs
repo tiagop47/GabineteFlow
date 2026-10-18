@@ -21,7 +21,7 @@ public sealed class PostgresFactAttribute : FactAttribute
 {
     public PostgresFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_POSTGRES")))
+        if (string.IsNullOrWhiteSpace(TestPostgres.ConnectionString))
             Skip =
                 "Configure GABINETEFLOW_TEST_POSTGRES para PostgreSQL de testes (permissão CREATE DATABASE).";
     }
@@ -31,7 +31,7 @@ public sealed class TestXd : IXdIntegrationService
 {
     public Guid ConnectionId { get; } = Guid.NewGuid();
     public bool Unavailable { get; set; }
-    public XdCapabilities Capabilities => new(true, true, true);
+    public XdCapabilities Capabilities => new(true, true, false);
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,
@@ -57,11 +57,18 @@ public sealed class TestXd : IXdIntegrationService
         string? phone,
         string? taxNumber,
         CancellationToken ct
-    ) =>
-        Task.FromResult(new XdCustomer(999, "999", name, taxNumber, email, phone, false));
+    ) => Task.FromResult(new XdCustomer(999, "999", name, taxNumber, email, phone, false));
 
     public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
+
+    public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<XdEmployee>>([]);
+
+    public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
+        DateOnly date,
+        CancellationToken ct
+    ) => Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
 }
 
 public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : WebApplicationFactory<Program>
@@ -69,6 +76,7 @@ public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : Web
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.UseSetting("Tenancy:Enabled", "false");
         builder.UseSetting("Setup:InitializeOnStart", "false");
         builder.UseSetting("Clinic:Id", clinic.ToString());
         builder.UseSetting("ConnectionStrings:Clinic", connection);
@@ -94,7 +102,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        admin = Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_POSTGRES");
+        admin = TestPostgres.ConnectionString;
         if (string.IsNullOrWhiteSpace(admin))
             return;
         database = "gabineteflow_test_" + Guid.NewGuid().ToString("N");

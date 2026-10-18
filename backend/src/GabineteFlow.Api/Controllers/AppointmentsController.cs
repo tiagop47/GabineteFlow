@@ -1,3 +1,4 @@
+using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -11,9 +12,22 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/appointments")]
 [Authorize(Policy = "Clinic")]
-public sealed class AppointmentsController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+public sealed class AppointmentsController(IClinicApplicationService service, ClinicContext context,
+    GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null) : ControllerBase
 {
+    [HttpGet("patient-options")]
+    [EmployeeAccess(EmployeeOperation.Read)]
+    public async Task<IActionResult> PatientOptions([FromQuery] string? query, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2) return Ok(Array.Empty<object>());
+        var patients = await service.SearchPatientsAsync(context.ClinicId, query, 1, ct);
+        return Ok(patients.Where(x => x.Active).Take(20).Select(x => new
+        {
+            x.Id, x.Name, x.Active, email = (string?)null, phone = (string?)null, taxNumber = (string?)null
+        }));
+    }
     [HttpPost]
+    [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
     public async Task<IActionResult> Schedule(ScheduleAppointment request, CancellationToken ct)
     {
         var created = await service.ScheduleAsync(
@@ -24,40 +38,59 @@ public sealed class AppointmentsController(IClinicApplicationService service, Cl
         );
         SetVersion(created.Appointment.Version);
         Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
+        object view = access?.OwnAgendaOnly == true ? PersonalView(created.Appointment) : created.Appointment;
         return created.Replayed
-            ? Ok(created.Appointment)
-            : Created($"/api/appointments/{created.Appointment.Id}", created.Appointment);
+            ? Ok(view)
+            : Created($"/api/appointments/{created.Appointment.Id}", view);
     }
 
     [HttpGet("{id:guid}")]
+    [EmployeeAccess(EmployeeOperation.Read)]
     public async Task<IActionResult> Get(Guid id, [FromQuery] bool? enrichXd, CancellationToken ct)
     {
-        var result = await service.GetAppointmentAsync(context.ClinicId, id, enrichXd ?? false, ct);
+        var result = await service.GetAppointmentAsync(context.ClinicId, id, access?.OwnAgendaOnly != true && (enrichXd ?? false), ct);
         SetVersion(result.Appointment.Version);
-        return Ok(result);
+        return access?.OwnAgendaOnly == true
+            ? Ok(new { appointment = PersonalView(result.Appointment), xd = new { status = "NotAvailable", customer = (object?)null, lastVerifiedAt = (DateTimeOffset?)null } })
+            : Ok(result);
     }
 
     [HttpGet]
+    [EmployeeAccess(EmployeeOperation.Read)]
     public async Task<IActionResult> List(
         [FromQuery] string from,
         [FromQuery] string to,
         [FromQuery] Guid? patientId,
         CancellationToken ct
-    ) => Ok(await service.ListAppointmentsAsync(context.ClinicId, from, to, patientId, ct));
+    )
+    {
+        var items = await service.ListAppointmentsAsync(context.ClinicId, from, to, patientId, ct);
+        return access?.OwnAgendaOnly == true ? Ok(items.Select(PersonalView)) : Ok(items);
+    }
+
+    private static object PersonalView(AppointmentView item) => new
+    {
+        item.Id, item.PatientId, item.PatientName, item.ServiceId, item.ServiceName,
+        item.PractitionerId, item.PractitionerName, item.StartsAt, item.EndsAt, item.Status, item.Version
+    };
 
     [HttpPost("{id:guid}/confirm")]
+    [EmployeeAccess(EmployeeOperation.ManageOwn)]
     public Task<IActionResult> Confirm(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.Confirmed, ct);
 
     [HttpPost("{id:guid}/complete")]
+    [EmployeeAccess(EmployeeOperation.ManageOwn)]
     public Task<IActionResult> Complete(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.Completed, ct);
 
     [HttpPost("{id:guid}/cancel")]
+    [EmployeeAccess(EmployeeOperation.ManageOwn)]
     public Task<IActionResult> Cancel(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.Cancelled, ct);
 
     [HttpPost("{id:guid}/no-show")]
+    [EmployeeAccess(EmployeeOperation.ManageOwn)]
     public Task<IActionResult> NoShow(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.NoShow, ct);
 
@@ -65,15 +98,16 @@ public sealed class AppointmentsController(IClinicApplicationService service, Cl
     {
         var result = await service.TransitionAsync(context, id, Version(), status, ct);
         SetVersion(result.Version);
-        return Ok(result);
+        return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
 
     [HttpPost("{id:guid}/reschedule")]
+    [EmployeeAccess(EmployeeOperation.ManageOwn)]
     public async Task<IActionResult> Reschedule(Guid id, RescheduleAppointment request, CancellationToken ct)
     {
         var result = await service.RescheduleAsync(context, id, Version(), request, ct);
         SetVersion(result.Version);
-        return Ok(result);
+        return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
 
     private void SetVersion(int version) => Response.Headers.ETag = $"\"{version}\"";

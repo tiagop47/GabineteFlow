@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import {
+  CatalogType,
   Appointment,
   AppointmentDetails,
   Booking,
@@ -22,10 +23,46 @@ import {
   ClinicalRecord,
   CreateClinicalRecord,
   UpdateClinicalRecord,
+  PatientAppointmentHistoryItem,
 } from './models';
 @Injectable({ providedIn: 'root' })
 export class ClinicApi {
   private readonly http = inject(HttpClient);
+  updatePatient(patient: Patient, value: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber'>) {
+    return this.http.put<Patient>(`/api/patients/${patient.id}`, {
+      ...value,
+      version: patient.version,
+    });
+  }
+  updateService(
+    service: Service,
+    value: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId'>,
+  ) {
+    return this.http.put<Service>(`/api/services/${service.id}`, {
+      ...value,
+      version: service.version,
+    });
+  }
+  updatePractitioner(practitioner: Practitioner, value: Pick<Practitioner, 'name' | 'typeId'>) {
+    return this.http.put<Practitioner>(`/api/practitioners/${practitioner.id}`, {
+      ...value,
+      version: practitioner.version,
+    });
+  }
+  catalogTypes() {
+    return this.http.get<CatalogType[]>('/api/catalog-types');
+  }
+  saveCatalogType(
+    value: { kind: CatalogType['kind']; name: string },
+    original: CatalogType | null,
+  ) {
+    return original
+      ? this.http.put<CatalogType>(`/api/catalog-types/${original.id}`, {
+          name: value.name,
+          version: original.version,
+        })
+      : this.http.post<CatalogType>('/api/catalog-types', value);
+  }
   patientsPage(query: string, page: number, pageSize: number) {
     return this.http.get<PagedResult<Patient>>('/api/patients/page', {
       params: { query, page, pageSize },
@@ -54,8 +91,17 @@ export class ClinicApi {
   patients(query = '', page = 1) {
     return this.http.get<Patient[]>('/api/patients', { params: { query, page } });
   }
+  bookingPatients(query: string) {
+    return this.http.get<Patient[]>('/api/appointments/patient-options', { params: { query } });
+  }
   patient(id: string) {
     return this.http.get<Patient>(`/api/patients/${id}`);
+  }
+  patientAppointmentHistory(patientId: string, page = 1, pageSize = 20) {
+    return this.http.get<PagedResult<PatientAppointmentHistoryItem>>(
+      `/api/patients/${patientId}/appointments`,
+      { params: { page, pageSize } },
+    );
   }
   createPatient(patient: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber'>) {
     return this.http.post<Patient>('/api/patients', patient);
@@ -66,11 +112,11 @@ export class ClinicApi {
   practitioners() {
     return this.http.get<Practitioner[]>('/api/practitioners');
   }
-  createService(service: Pick<Service, 'name' | 'durationMinutes' | 'price'>) {
+  createService(service: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId'>) {
     return this.http.post<Service>('/api/services', service);
   }
-  createPractitioner(name: string) {
-    return this.http.post<Practitioner>('/api/practitioners', { name });
+  createPractitioner(name: string, typeId: string | null = null) {
+    return this.http.post<Practitioner>('/api/practitioners', { name, typeId });
   }
   appointments(from: string, to: string, patientId?: string) {
     return this.http.get<Appointment[]>('/api/appointments', {
@@ -141,6 +187,9 @@ export class ClinicApi {
     return this.http.post<ClinicalRecord>(`/api/patients/${patientId}/clinical-records`, record);
   }
   updateClinicalRecord(patientId: string, recordId: string, record: UpdateClinicalRecord) {
-    return this.http.put<ClinicalRecord>(`/api/patients/${patientId}/clinical-records/${recordId}`, record);
+    return this.http.put<ClinicalRecord>(
+      `/api/patients/${patientId}/clinical-records/${recordId}`,
+      record,
+    );
   }
 }

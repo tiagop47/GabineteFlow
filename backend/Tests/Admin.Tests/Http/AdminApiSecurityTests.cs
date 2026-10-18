@@ -17,6 +17,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Admin.Tests.Http;
 
@@ -25,9 +27,28 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     public const string TestUsername = "admin@gabineteflow.com";
     public const string TestPassword = "CorrectHorseBatteryStaple123!";
     public InMemoryAdminRepository Repository { get; } = new();
+    private readonly string server = TestPostgres.ConnectionString
+        ?? throw new InvalidOperationException("Set GABINETEFLOW_TEST_POSTGRES for isolated authentication tests.");
+    private readonly string database = "gabineteflow_admin_auth_" + Guid.NewGuid().ToString("N");
+    private bool dropped;
+    public string DatabaseConnection => new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
 
-    public AdminApiFixture()
+    public AdminApiFixture() : this(true) { }
+
+    internal AdminApiFixture(bool seed)
     {
+        using var root = new NpgsqlConnection(server);
+        root.Open();
+        using var command = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", root);
+        command.ExecuteNonQuery();
+        using var db = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(DatabaseConnection).Options);
+        db.Database.Migrate();
+        if (seed)
+        {
+            db.PlatformAdministrators.Add(new PlatformAdministrator { Username = TestUsername, NormalizedUsername = TestUsername.ToUpperInvariant(),
+                PasswordHash = new PasswordHasher<string>().HashPassword(PlatformOwnerCredentials.OwnerId, TestPassword) });
+            db.SaveChanges();
+        }
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.HandleCookies = true;
     }
@@ -40,18 +61,23 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
         );
 
         builder.UseEnvironment("Development");
+        builder.ConfigureLogging(logging => logging.ClearProviders());
         builder.ConfigureAppConfiguration((_, config) =>
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["PlatformOwner:Username"] = TestUsername,
                 ["PlatformOwner:PasswordHash"] = passwordHash,
-                ["ConnectionStrings:Admin"] = "Host=localhost;Database=fake_admin;Username=fake",
+                ["ConnectionStrings:Admin"] = DatabaseConnection,
+                ["Setup:InitializeOnStart"] = "false",
             });
         });
 
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<AdminDbContext>();
+            services.RemoveAll<DbContextOptions<AdminDbContext>>();
+            services.AddDbContext<AdminDbContext>(options => options.UseNpgsql(DatabaseConnection));
             // Replace repository with in-memory fake to avoid requiring live PostgreSQL
             services.RemoveAll<IAdminRepository>();
             services.AddSingleton<IAdminRepository>(Repository);
@@ -71,6 +97,17 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
             HandleCookies = true,
             BaseAddress = new Uri("https://localhost")
         });
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing || dropped) return;
+        dropped = true;
+        using var root = new NpgsqlConnection(server);
+        root.Open();
+        using var command = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", root);
+        command.ExecuteNonQuery();
+    }
 }
 
 public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
@@ -173,7 +210,7 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         var meResponse = await client.GetAsync("/admin/api/auth/me");
         Assert.Equal(HttpStatusCode.OK, meResponse.StatusCode);
         var meJson = await meResponse.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(PlatformOwnerCredentials.OwnerId, meJson.GetProperty("id").GetString());
+        Assert.True(Guid.TryParse(meJson.GetProperty("id").GetString(), out _));
         Assert.Equal(AdminApiFixture.TestUsername, meJson.GetProperty("name").GetString());
 
         // 4. Mutating request WITHOUT CSRF token fails with 400 Bad Request
@@ -220,6 +257,37 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
 
         // 7. Subsequent request to /admin/api/auth/me fails with 401
+        var afterLogout = await client.GetAsync("/admin/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+    }
+
+    [Fact]
+    public async Task Post_admin_logout_page_signs_out_and_redirects_to_login()
+    {
+        using var client = _factory.CreateHttpsClient();
+
+        // 1. Fetch CSRF token
+        var csrfResponse = await client.GetAsync("/admin/api/auth/csrf");
+        var csrfJson = await csrfResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var csrfToken = csrfJson.GetProperty("token").GetString()!;
+
+        // 2. Login
+        var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
+        {
+            Content = JsonContent.Create(new AuthController.LoginRequest(
+                AdminApiFixture.TestUsername,
+                AdminApiFixture.TestPassword
+            ))
+        };
+        loginMsg.Headers.Add("X-CSRF-TOKEN", csrfToken);
+        var loginResponse = await client.SendAsync(loginMsg);
+        Assert.Equal(HttpStatusCode.NoContent, loginResponse.StatusCode);
+
+        // 3. Post to /admin/logout
+        var logoutResponse = await client.PostAsync("/admin/logout", new StringContent(""));
+        Assert.True(logoutResponse.IsSuccessStatusCode || logoutResponse.StatusCode == HttpStatusCode.Redirect);
+
+        // 4. Verify session is cleared: /admin/api/auth/me returns 401
         var afterLogout = await client.GetAsync("/admin/api/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
     }

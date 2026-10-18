@@ -6,5 +6,12 @@ public sealed record SessionView(
     IReadOnlyList<string> Roles,
     Guid ClinicId,
     string ClinicName,
-    string TimeZone
+    string TimeZone,
+    IReadOnlyList<string>? ActiveModules = null,
+    Guid? OrganizationId = null,
+    string OrganizationRole = "Member",
+    Guid? StaffMemberId = null,
+    Guid? PractitionerId = null,
+    IReadOnlyList<string>? Capabilities = null,
+    bool StaffProfileRequired = false
 );

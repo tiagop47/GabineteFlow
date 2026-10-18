@@ -28,13 +28,14 @@ public sealed class AuthController(PlatformOwnerCredentials credentials) : Contr
     [EnableRateLimiting("admin-login")]
     public async Task<IActionResult> Login(LoginRequest request)
     {
-        if (!credentials.Verify(request.Username, request.Password)) return Unauthorized();
+        var account = await credentials.AuthenticateAsync(request.Username, request.Password, HttpContext.RequestAborted);
+        if (account is null) return Unauthorized();
         var identity = new ClaimsIdentity(new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, PlatformOwnerCredentials.OwnerId),
-            new Claim(ClaimTypes.Name, credentials.Username),
+            new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
+            new Claim(ClaimTypes.Name, account.Username),
             new Claim(ClaimTypes.Role, PlatformOwnerCredentials.Scheme),
-            new Claim("owner_stamp", credentials.Stamp),
+            new Claim("owner_stamp", PlatformOwnerCredentials.Stamp(account)),
         }, PlatformOwnerCredentials.Scheme);
         await HttpContext.SignInAsync(PlatformOwnerCredentials.Scheme, new ClaimsPrincipal(identity),
             new AuthenticationProperties { IsPersistent = false, AllowRefresh = false });

@@ -9,6 +9,7 @@ describe('Segurança HTTP', () => {
   const router = { navigate: vi.fn(), url: '/agenda' };
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([apiInterceptor])),
@@ -82,16 +83,91 @@ describe('Segurança HTTP', () => {
     expect(directory.request.headers.has('X-Establishment-Id')).toBe(false);
     directory.flush([]);
   });
-  it('abandona o contexto operacional quando a subscrição é suspensa sem repetir o pedido', () => {
+  it.each([
+    'SubscriptionRestricted',
+    'ModuleNotLicensed',
+    'EstablishmentAccessDenied',
+    'EstablishmentSelectionRequired',
+  ])('mantém a sessão e apresenta o erro na página para %s', (code) => {
+    const session = TestBed.inject(Session);
+    const user = {
+      id: 'u',
+      name: 'nome',
+      roles: ['Admin'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    };
+    session.user.set(user);
+    session.selectEstablishment('c');
+    const failed = vi.fn();
+    http.get('/api/patients').subscribe({ error: failed });
+    requests.expectOne('/api/patients').flush({ code }, { status: 403, statusText: 'Forbidden' });
+    expect(session.user()).toBe(user);
+    expect(session.establishmentId()).toBe('c');
+    expect(sessionStorage.getItem('gabineteflow.establishment')).toBe('c');
+    expect(session.selectionRequired()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed.mock.calls[0][0].error.code).toBe(code);
+    requests.expectNone('/api/patients');
+  });
+  it.each(['EstablishmentSelectionRequired'])('pede uma nova seleção para %s', (code) => {
     const session = TestBed.inject(Session);
     http.get('/api/patients').subscribe({ error: () => undefined });
-    requests
-      .expectOne('/api/patients')
-      .flush({ code: 'SubscriptionRestricted' }, { status: 403, statusText: 'Forbidden' });
+    requests.expectOne('/api/patients').flush({ code }, { status: 403, statusText: 'Forbidden' });
     expect(session.user()).toBeNull();
     expect(session.selectionRequired()).toBe(true);
     expect(router.navigate).toHaveBeenCalledWith(['/estabelecimentos']);
     requests.expectNone('/api/patients');
+  });
+  it.each([401, 403])('ignora falhas atrasadas de um estabelecimento anterior (%s)', (status) => {
+    const session = TestBed.inject(Session);
+    session.selectEstablishment('old');
+    http.get('/api/patients').subscribe({ error: () => undefined });
+    const previous = requests.expectOne('/api/patients');
+    session.selectEstablishment('new');
+    previous.flush({ code: 'EstablishmentSelectionRequired' }, { status, statusText: 'Denied' });
+    expect(session.establishmentId()).toBe('new');
+    expect(session.selectionRequired()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+  it('guarda o estabelecimento escolhido automaticamente pelo servidor ao restaurar a sessão', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const pending = auth.restore();
+    requests.expectOne('/api/auth/me').flush({
+      id: 'u',
+      name: 'Ana',
+      roles: ['Admin'],
+      clinicId: 'auto',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    expect(await pending).toBe(true);
+    expect(session.establishmentId()).toBe('auto');
+    expect(sessionStorage.getItem('gabineteflow.establishment')).toBe('auto');
+    http.get('/api/patients').subscribe();
+    const next = requests.expectOne('/api/patients');
+    expect(next.request.headers.get('X-Establishment-Id')).toBe('auto');
+    next.flush([]);
+  });
+  it('mostra o nome do operador sem expor um GUID nem atribuir registos de outro utilizador', () => {
+    const session = TestBed.inject(Session);
+    const id = '180e7555-f7a9-4d9b-b908-5590dfb51029';
+    session.user.set({
+      id,
+      name: 'Ana',
+      roles: ['Admin'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    expect(session.operatorName(id)).toBe('Ana');
+    expect(session.operatorName('280e7555-f7a9-4d9b-b908-5590dfb51029')).toBe(
+      'Operador não identificado',
+    );
+    expect(session.operatorName('Receção')).toBe('Receção');
   });
   it('só aceita o contexto depois de o servidor confirmar a seleção', async () => {
     const auth = TestBed.inject(Auth);
@@ -122,5 +198,31 @@ describe('Segurança HTTP', () => {
     expect(session.user()).toBeNull();
     expect(session.establishmentId()).toBeNull();
     expect(sessionStorage.getItem('gabineteflow.establishment')).toBeNull();
+  });
+  it('preserva o gabinete anterior quando a troca é recusada pela subscrição', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const user = { id: 'u', name: 'Ana', roles: ['Admin'], clinicId: 'active', clinicName: 'Ativo', timeZone: 'Europe/Lisbon' };
+    session.user.set(user); session.selectEstablishment('active');
+    const pending = auth.selectEstablishment('expired').catch(() => undefined);
+    requests.expectOne('/api/auth/me').flush({ code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' }, { status: 403, statusText: 'Forbidden' });
+    await pending;
+    expect(session.user()).toBe(user);
+    expect(session.establishmentId()).toBe('active');
+  });
+  it('recupera de um predefinido com subscrição restrita escolhendo apenas opção autorizada', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    session.setDefaultEstablishment('expired');
+    const pending = auth.restore();
+    requests.expectOne('/api/auth/me').flush({ code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' }, { status: 403, statusText: 'Forbidden' });
+    const directory = await vi.waitFor(() => requests.expectOne('/api/auth/establishments'));
+    directory.flush([{ id: 'active', organizationId: 'org', organizationName: 'Empresa', name: 'Ativo' }]);
+    const selection = await vi.waitFor(() => requests.expectOne('/api/auth/me'));
+    expect(selection.request.headers.get('X-Establishment-Id')).toBe('active');
+    selection.flush({ id: 'u', roles: ['Admin'], clinicId: 'active', clinicName: 'Ativo', timeZone: 'Europe/Lisbon' });
+    expect(await pending).toBe(true);
+    expect(session.defaultEstablishmentId()).toBe('active');
+    expect(session.user()?.clinicId).toBe('active');
   });
 });

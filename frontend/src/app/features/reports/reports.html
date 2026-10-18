@@ -1,3 +1,56 @@
+@if (error()) {
+  <p class="error no-print" role="alert">{{ error() }}</p>
+}
+@if (!session.hasModule('Reports')) {
+  <div class="panel module-upgrade-card">
+    <div class="upgrade-header">
+      <span class="upgrade-badge">MÓDULO ADICIONAL</span>
+      <h2>Pacote de Relatórios & Auditoria Clínica</h2>
+      <p class="lead">O módulo de relatórios avançados, fecho de caixa cego e conferência fiscal não se encontra ativo na subscrição deste espaço de trabalho.</p>
+    </div>
+
+    <div class="upgrade-grid">
+      <div class="upgrade-item">
+        <div class="icon-circle"><gf-icon name="wallet" /></div>
+        <div>
+          <h3>Fecho de Caixa Cego com Dupla Conferência</h3>
+          <p>Obriga a contagem física de numerário, multibanco e MBWay sem exibição prévia dos valores do sistema, evitando quebras e discrepâncias de caixa.</p>
+        </div>
+      </div>
+
+      <div class="upgrade-item">
+        <div class="icon-circle"><gf-icon name="chart" /></div>
+        <div>
+          <h3>Reconciliação Fiscal com XD Software</h3>
+          <p>Cruzamento automático dos valores recebidos na clínica com a faturação real emitida no XD, discriminado por método de pagamento e por colaborador.</p>
+        </div>
+      </div>
+
+      <div class="upgrade-item">
+        <div class="icon-circle"><gf-icon name="people" /></div>
+        <div>
+          <h3>Produtividade Clínica e Vendas</h3>
+          <p>Métricas de faturação total, número de consultas concluídas, taxa de comparência e valor médio por profissional e serviço.</p>
+        </div>
+      </div>
+
+      <div class="upgrade-item">
+        <div class="icon-circle"><gf-icon name="printer" /></div>
+        <div>
+          <h3>Impressão A4 e Talão Térmico de 80mm</h3>
+          <p>Emissão de folhas oficiais A4 para arquivo e talões térmicos diretos de 80mm prontos para anexar ao envelope de caixa físico.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="upgrade-footer">
+      <div class="status-box">
+        <strong>Como ativar este módulo?</strong>
+        <p>Este pacote é modular e pode ser adicionado ou removido a qualquer momento no <strong>Portal de Administração</strong> (gestão de subscrições da organização), ou solicitando a ativação à equipa comercial.</p>
+      </div>
+    </div>
+  </div>
+} @else {
 <div class="reports-header no-print">
   <div>
     <span class="eyebrow">AUDITORIA & GESTÃO DA CLÍNICA</span>
@@ -147,7 +200,7 @@
           <p style="margin: 0.25rem 0 0; font-size: 0.875rem;">
             Diferença Total Global (Dinheiro + TPA + MBWay):
             <strong>{{ res.totalDifference >= 0 ? '+' : '' }}{{ res.totalDifference | number: '1.2-2' }} €</strong>
-            · Operador: <strong>{{ res.closedBy }}</strong>
+            · Operador: <strong>{{ session.operatorName(res.closedBy) }}</strong>
             · Registado a: <strong>{{ res.closedAt | date: 'dd/MM/yyyy HH:mm' }}</strong>
           </p>
           @if (res.notes) {
@@ -226,7 +279,7 @@
       <div class="signature-row">
         <div class="signature-box">
           <p style="margin: 0;"><strong>Operador de Caixa</strong></p>
-          <p style="margin: 0.25rem 0 0; color: #6b7280;">{{ res.closedBy }}</p>
+          <p style="margin: 0.25rem 0 0; color: #6b7280;">{{ session.operatorName(res.closedBy) }}</p>
         </div>
         <div class="signature-box">
           <p style="margin: 0;"><strong>Gerência / Contabilidade</strong></p>
@@ -393,4 +446,5 @@
     [reconciliation]="res.reconciliation"
     (closed)="showThermalClose.set(false)"
   />
+}
 }

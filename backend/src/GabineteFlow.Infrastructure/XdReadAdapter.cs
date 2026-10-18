@@ -14,22 +14,26 @@ namespace GabineteFlow.Infrastructure;
 
 public sealed class XdOptions
 {
-    public string? ConnectionId { get; set; }
-    public string ConnectionString { get; set; } = "";
-    public string? Host { get; set; }
-    public int Port { get; set; } = 3308;
-    public string Database { get; set; } = "xd";
-    public string? User { get; set; }
-    public string? Password { get; set; }
-    public string? CustomerEntityType { get; set; }
+    public string? ConnectionId { get; init; }
+    public string ConnectionString { get; init; } = "";
+    public string? Host { get; init; }
+    public int Port { get; init; } = 3308;
+    public string Database { get; init; } = "xd";
+    public string? User { get; init; }
+    public string? Password { get; init; }
+    public string? CustomerEntityType { get; init; }
 
     public string BuildConnectionString()
     {
         if (!string.IsNullOrWhiteSpace(ConnectionString))
+        {
             return ConnectionString.Trim();
+        }
 
         if (string.IsNullOrWhiteSpace(Host) || string.IsNullOrWhiteSpace(User))
+        {
             return "";
+        }
 
         var builder = new MySqlConnectionStringBuilder
         {
@@ -51,6 +55,7 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
 {
     private readonly XdOptions settings = options.Value;
     private string EffectiveConnectionString => settings.BuildConnectionString();
+
     private int EffectiveCustomerEntityType =>
         int.TryParse(settings.CustomerEntityType, out var type) ? type : 0;
 
@@ -95,13 +100,13 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
         );
 
     public async Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
-        (
-            await ReadAsync(
-                $"SELECT {Columns} FROM entities WHERE EntityType = @type AND Id = @id LIMIT 1",
-                cmd => cmd.Parameters.AddWithValue("@id", id),
-                ct
-            )
-        ).SingleOrDefault();
+    (
+        await ReadAsync(
+            $"SELECT {Columns} FROM entities WHERE EntityType = @type AND Id = @id LIMIT 1",
+            cmd => cmd.Parameters.AddWithValue("@id", id),
+            ct
+        )
+    ).SingleOrDefault();
 
     public async Task<XdCustomer> CreateCustomerAsync(
         string name,
@@ -133,14 +138,17 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
                 transaction
             );
             var nextKeyObj = await nextKeyCmd.ExecuteScalarAsync(ct);
-            var nextKey = Convert.ToInt64(nextKeyObj).ToString();
+            var nextKey = Convert.ToInt64(nextKeyObj)
+                .ToString();
 
-            var entityGuid = Guid.NewGuid().ToString();
-            var syncGuid = Guid.NewGuid().ToString();
+            var entityGuid = Guid.NewGuid()
+                .ToString();
+            var syncGuid = Guid.NewGuid()
+                .ToString();
 
             var insertSql = @"
                 INSERT INTO entities (
-                    KeyId, EntityType, Name, Vat, Email1, ContactEmail, Phone1, MobilePhone1, 
+                    KeyId, EntityType, Name, Vat, Email1, ContactEmail, Phone1, MobilePhone1,
                     Country, IdentificationIssuerCountry, EntityGuid, SyncGuid, Inactive
                 ) VALUES (
                     @keyId, @type, @name, @vat, @email, @email, @phone, @phone,
@@ -225,6 +233,7 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
                         )
                     );
             }
+
             await transaction.CommitAsync(ct);
             logger.LogInformation(
                 "XD read succeeded connection={ConnectionId} durationMs={DurationMs}",
@@ -243,7 +252,8 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
             logger.LogWarning(
                 "XD read failed connection={ConnectionId} errorType={ErrorType} durationMs={DurationMs}",
                 ConnectionId,
-                ex.GetType().Name,
+                ex.GetType()
+                    .Name,
                 timer.ElapsedMilliseconds
             );
             throw new XdUnavailableException();
@@ -253,7 +263,7 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
     public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
     {
         if (!Configured)
-            return [];
+            throw new XdNotConfiguredException();
         try
         {
             var builder = new MySqlConnectionStringBuilder(EffectiveConnectionString)
@@ -268,16 +278,18 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
             await using var transaction = await connection.BeginTransactionAsync(ct);
 
             var sql = @"
-                SELECT 
+                SELECT
                     COALESCE(p.Description, 'Outro') AS MethodName,
-                    SUM(d.Total) AS Total
-                FROM documents d
-                LEFT JOIN paymenttypes p ON d.PaymentTypeId = p.Id
-                WHERE DATE(d.DocDate) = @date AND d.Inactive = 0
+                    COALESCE(SUM(d.Total), 0) AS Total
+                FROM documentsheaders d
+                LEFT JOIN xconfigpaymenttypes p ON d.PaymentType = p.Id
+                WHERE d.CreationDate >= @date AND d.CreationDate < @until AND d.Deleted = 0
                 GROUP BY p.Description";
 
             await using var command = new MySqlCommand(sql, connection, transaction);
-            command.Parameters.AddWithValue("@date", date.ToString("yyyy-MM-dd"));
+            command.Parameters.AddWithValue("@date", date.ToDateTime(TimeOnly.MinValue));
+            command.Parameters.AddWithValue("@until", date.AddDays(1)
+                .ToDateTime(TimeOnly.MinValue));
 
             var list = new List<XdMethodTotal>();
             await using var reader = await command.ExecuteReaderAsync(ct);
@@ -287,13 +299,138 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
                 var total = reader.IsDBNull(1) ? 0m : reader.GetDecimal(1);
                 list.Add(new XdMethodTotal(method, total));
             }
+
+            await reader.DisposeAsync();
             await transaction.CommitAsync(ct);
             return list;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug(ex, "XD GetDailyTotals skipped or not available in this installation.");
-            return [];
+            logger.LogWarning("XD totals unavailable connection={ConnectionId} errorType={ErrorType}", ConnectionId, ex
+                .GetType()
+                .Name);
+            throw new XdUnavailableException();
+        }
+    }
+
+    public async Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct)
+    {
+        if (!Configured)
+            throw new XdNotConfiguredException();
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            var builder = new MySqlConnectionStringBuilder(EffectiveConnectionString)
+            {
+                ConnectionTimeout = 3,
+                DefaultCommandTimeout = 3,
+            };
+            await using var connection = new MySqlConnection(builder.ConnectionString);
+            await connection.OpenAsync(ct);
+            await using (var mode = new MySqlCommand("SET TRANSACTION READ ONLY", connection))
+                await mode.ExecuteNonQueryAsync(ct);
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+
+            var sql =
+                "SELECT Id, COALESCE(NULLIF(SalesKeyId, ''), CAST(Id AS CHAR)), Name, Inactive FROM users WHERE Inactive = 0 ORDER BY Id";
+            await using var command = new MySqlCommand(sql, connection, transaction);
+            var list = new List<XdEmployee>();
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                list.Add(new XdEmployee(
+                    reader.GetInt32(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetBoolean(3)
+                ));
+            }
+
+            await reader.DisposeAsync();
+            await transaction.CommitAsync(ct);
+            logger.LogInformation("XD employees read succeeded count={Count} durationMs={DurationMs}", list.Count,
+                timer.ElapsedMilliseconds);
+            return list;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("XD employees read failed connection={ConnectionId} errorType={ErrorType}", ConnectionId,
+                ex.GetType()
+                    .Name);
+            throw new XdUnavailableException();
+        }
+    }
+
+    public async Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(DateOnly date,
+        CancellationToken ct)
+    {
+        if (!Configured)
+            throw new XdNotConfiguredException();
+        try
+        {
+            var builder = new MySqlConnectionStringBuilder(EffectiveConnectionString)
+            {
+                ConnectionTimeout = 3,
+                DefaultCommandTimeout = 3,
+            };
+            await using var connection = new MySqlConnection(builder.ConnectionString);
+            await connection.OpenAsync(ct);
+            await using (var mode = new MySqlCommand("SET TRANSACTION READ ONLY", connection))
+                await mode.ExecuteNonQueryAsync(ct);
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+
+            var sql = @"
+                SELECT
+                    COALESCE(d.CreationUserId, 0) AS EmployeeId,
+                    COALESCE(u.Name, 'Sem Colaborador') AS EmployeeName,
+                    COALESCE(p.Description, 'Outro') AS MethodName,
+                    COALESCE(SUM(d.Total), 0) AS Total
+                FROM documentsheaders d
+                LEFT JOIN users u ON d.CreationUserId = u.Id
+                LEFT JOIN xconfigpaymenttypes p ON d.PaymentType = p.Id
+                WHERE d.CreationDate >= @date AND d.CreationDate < @until AND d.Deleted = 0
+                GROUP BY d.CreationUserId, u.Name, p.Description";
+
+            await using var command = new MySqlCommand(sql, connection, transaction);
+            command.Parameters.AddWithValue("@date", date.ToDateTime(TimeOnly.MinValue));
+            command.Parameters.AddWithValue("@until", date.AddDays(1)
+                .ToDateTime(TimeOnly.MinValue));
+
+            var map = new Dictionary<int, (string Name, List<XdEmployeeMethodTotal> Methods)>();
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var empId = reader.GetInt32(0);
+                var empName = reader.GetString(1);
+                var method = reader.GetString(2);
+                var total = reader.GetDecimal(3);
+
+                if (!map.TryGetValue(empId, out var entry))
+                {
+                    entry = (empName, new List<XdEmployeeMethodTotal>());
+                    map[empId] = entry;
+                }
+
+                entry.Methods.Add(new XdEmployeeMethodTotal(method, total));
+            }
+
+            await reader.DisposeAsync();
+            await transaction.CommitAsync(ct);
+
+            return map.Select(kv => new XdEmployeeDailyTotal(
+                    kv.Key,
+                    kv.Value.Name,
+                    kv.Value.Methods.Sum(m => m.Total),
+                    kv.Value.Methods
+                ))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("XD employee totals unavailable connection={ConnectionId} errorType={ErrorType}",
+                ConnectionId, ex.GetType()
+                    .Name);
+            throw new XdUnavailableException();
         }
     }
 }

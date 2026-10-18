@@ -2,11 +2,12 @@ namespace GabineteFlow.Application.Dtos;
 
 public sealed record PatientView(
     Guid Id,
-    Guid ClinicId,
+    Guid OrganizationId,
     string Name,
     string? Email,
     string? Phone,
     string? TaxNumber,
     bool Active,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    int Version = 1
 );

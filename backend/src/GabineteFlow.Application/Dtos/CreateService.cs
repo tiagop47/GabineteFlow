@@ -1,3 +1,3 @@
 namespace GabineteFlow.Application.Dtos;
 
-public sealed record CreateService(string Name, int DurationMinutes, decimal Price);
+public sealed record CreateService(string Name, int DurationMinutes, decimal Price, Guid? TypeId = null);

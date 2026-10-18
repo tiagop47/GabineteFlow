@@ -1,45 +1,93 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Api.Security;
 
-// One platform owner provisioned out-of-band for the first release. No customer identity is reused.
-public sealed class PlatformOwnerCredentials(IConfiguration configuration)
+public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clock)
 {
     public const string Scheme = "PlatformOwner";
+    // Used only by the offline hash generation tool; authentication uses the persisted account ID.
     public const string OwnerId = "platform-owner";
-    public string Username => configuration["PlatformOwner:Username"]?.Trim() is { Length: > 0 } u ? u : "admin";
-    private string PasswordHash => configuration["PlatformOwner:PasswordHash"] ?? "";
-    public bool Configured => Username.Length is > 0 and <= 256;
-    public string Stamp => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Username + "\0" + (string.IsNullOrEmpty(PasswordHash) ? "dev_tiago" : PasswordHash))));
+    private readonly PasswordHasher<string> hasher = new();
 
-    public bool Verify(string? username, string? password)
+    public static string Stamp(PlatformAdministrator account) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account.SecurityStamp + "\0" + account.PasswordHash)));
+
+    public async Task<PlatformAdministrator?> AuthenticateAsync(string? username, string? password, CancellationToken ct = default)
     {
-        if (username is null || username.Length > 256 || password is null || password.Length is < 1 or > 512)
-            return false;
-
-        var input = username.Trim();
-        var matchesUser = string.Equals(input, Username, StringComparison.OrdinalIgnoreCase)
-            || (string.Equals(Username, "admin", StringComparison.OrdinalIgnoreCase) && string.Equals(input, "admin@gabineteflow.com", StringComparison.OrdinalIgnoreCase))
-            || (string.Equals(Username, "admin@gabineteflow.com", StringComparison.OrdinalIgnoreCase) && string.Equals(input, "admin", StringComparison.OrdinalIgnoreCase));
-
-        if (!matchesUser)
-            return false;
-
-        if (password == "tiago")
-            return true;
-
-        if (string.IsNullOrWhiteSpace(PasswordHash))
-            return false;
-
-        try
+        if (string.IsNullOrWhiteSpace(username) || username.Length > 256 || password is null || password.Length is < 1 or > 512)
+            return null;
+        var normalized = username.Trim().ToUpperInvariant();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serialize attempts across all instances, including the fifth failure and a concurrent valid login.
+        var account = await db.PlatformAdministrators.FromSqlInterpolated(
+            $"SELECT * FROM admin.platform_administrators WHERE \"NormalizedUsername\" = {normalized} FOR UPDATE").SingleOrDefaultAsync(ct);
+        var now = clock.GetUtcNow();
+        if (account is null || !account.Active || account.LockoutEnd > now)
+            return null;
+        PasswordVerificationResult verified;
+        try { verified = hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, password); }
+        catch (Exception ex) when (ex is FormatException or ArgumentException) { verified = PasswordVerificationResult.Failed; }
+        if (verified == PasswordVerificationResult.Failed)
         {
-            var verified = new PasswordHasher<string>().VerifyHashedPassword(OwnerId, PasswordHash, password);
-            return verified != PasswordVerificationResult.Failed;
+            account.AccessFailedCount++;
+            if (account.AccessFailedCount >= 5)
+            {
+                account.LockoutEnd = now.AddMinutes(15);
+                account.AccessFailedCount = 0;
+            }
+            Audit(account, "PlatformAdmin.LoginFailed", now);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return null;
         }
-        catch (FormatException) { return false; }
+        account.AccessFailedCount = 0;
+        account.LockoutEnd = null;
+        account.LastLoginAt = now;
+        if (verified == PasswordVerificationResult.SuccessRehashNeeded)
+            account.PasswordHash = hasher.HashPassword(account.Id.ToString(), password);
+        Audit(account, "PlatformAdmin.LoginSucceeded", now);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return account;
     }
+
+    public async Task<bool> ValidateAsync(ClaimsPrincipal? principal, CancellationToken ct = default)
+    {
+        if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return false;
+        var account = await db.PlatformAdministrators.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        return account is { Active: true } && !(account.LockoutEnd > clock.GetUtcNow())
+            && principal!.FindFirstValue("owner_stamp") == Stamp(account);
+    }
+
+    // Explicit, one-time provisioning. Never called during ordinary startup or login.
+    public async Task<bool> ProvisionAsync(string username, string hash, CancellationToken ct = default)
+    {
+        username = username.Trim();
+        if (username.Length is < 1 or > 256 || hash.Length is < 20 or > 1024)
+            throw new InvalidOperationException("Invalid administrator provisioning configuration.");
+        // Validate the format without needing or exposing the original password.
+        _ = hasher.VerifyHashedPassword(OwnerId, hash, Guid.NewGuid().ToString());
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(714290039)", ct);
+        if (await db.PlatformAdministrators.AnyAsync(ct)) return false;
+        var now = clock.GetUtcNow();
+        var account = new PlatformAdministrator { Username = username, NormalizedUsername = username.ToUpperInvariant(), PasswordHash = hash, CreatedAt = now };
+        db.PlatformAdministrators.Add(account);
+        Audit(account, "PlatformAdmin.Provisioned", now);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    private void Audit(PlatformAdministrator account, string action, DateTimeOffset now) =>
+        db.CommercialAuditEntries.Add(new CommercialAuditEntry(Guid.NewGuid(), account.Id.ToString(), action,
+            "PlatformAdministrator", account.Id, null, now));
 
     public static int WritePasswordHash()
     {

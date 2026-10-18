@@ -14,6 +14,8 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     public List<SubscriptionModule> SubscriptionModules { get; } = [];
     public List<EstablishmentAccess> EstablishmentAccesses { get; } = [];
     public List<CommercialAuditEntry> CommercialAuditEntries { get; } = [];
+    public List<IntegrationConnection> IntegrationConnections { get; } = [];
+    public List<EstablishmentIntegration> EstablishmentIntegrations { get; } = [];
 
     // Organizations
     public Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
@@ -185,6 +187,65 @@ public sealed class InMemoryAdminRepository : IAdminRepository
             .Select(a => new CommercialAuditView(a.Id, a.ActorId, a.Action, a.TargetType, a.TargetId, a.Details, a.CreatedAt))
             .ToList();
         return Task.FromResult<IReadOnlyList<CommercialAuditView>>(list);
+    }
+
+    // Integrations
+    public Task<IReadOnlyList<IntegrationConnection>> ListIntegrationsByOrganizationAsync(Guid organizationId, CancellationToken ct)
+    {
+        var list = IntegrationConnections
+            .Where(i => i.OrganizationId == organizationId)
+            .OrderBy(i => i.Name)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<IntegrationConnection>>(list);
+    }
+
+    public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(IntegrationConnections.FirstOrDefault(i => i.Id == id));
+
+    public Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(Guid establishmentId, CancellationToken ct)
+    {
+        var map = EstablishmentIntegrations.FirstOrDefault(m => m.EstablishmentId == establishmentId);
+        if (map is null) return Task.FromResult<IntegrationConnection?>(null);
+        return Task.FromResult(IntegrationConnections.FirstOrDefault(i => i.Id == map.IntegrationConnectionId && i.Status != "Archived"));
+    }
+
+    public Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
+    {
+        IntegrationConnections.Add(connection);
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
+    {
+        var idx = IntegrationConnections.FindIndex(i => i.Id == connection.Id);
+        if (idx >= 0) IntegrationConnections[idx] = connection;
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct)
+    {
+        IntegrationConnections.FirstOrDefault(i => i.Id == id)?.Archive();
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(Guid integrationId, CancellationToken ct)
+    {
+        var list = EstablishmentIntegrations
+            .Where(m => m.IntegrationConnectionId == integrationId)
+            .Select(m => m.EstablishmentId)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<Guid>>(list);
+    }
+
+    public Task SetEstablishmentIntegrationsAsync(Guid integrationId, IEnumerable<Guid> establishmentIds, CancellationToken ct)
+    {
+        EstablishmentIntegrations.RemoveAll(m => m.IntegrationConnectionId == integrationId);
+        foreach (var estId in establishmentIds.Distinct())
+        {
+            EstablishmentIntegrations.RemoveAll(m => m.EstablishmentId == estId);
+            EstablishmentIntegrations.Add(new EstablishmentIntegration(estId, integrationId));
+        }
+        return Task.CompletedTask;
     }
 
     public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> operation, CancellationToken ct) =>

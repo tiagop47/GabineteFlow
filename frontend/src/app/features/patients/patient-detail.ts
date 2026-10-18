@@ -16,6 +16,7 @@ import {
   ClinicalRecord,
   CLINICAL_RECORD_TYPE_LABELS,
   Patient,
+  PatientAppointmentHistoryItem,
 } from '../../core/models';
 import {
   addDays,
@@ -31,6 +32,7 @@ import { Icon } from '../../shared/icon';
 import { StatusBadge } from '../../shared/status-badge';
 import { BookingEditor } from '../agenda/booking-editor';
 import { AppointmentDetail } from '../agenda/appointment-detail';
+import { PatientEditor } from './patient-editor';
 import { ClinicalRecordEditor } from './clinical-record-editor';
 
 @Component({
@@ -42,6 +44,7 @@ import { ClinicalRecordEditor } from './clinical-record-editor';
     BookingEditor,
     AppointmentDetail,
     ClinicalRecordEditor,
+    PatientEditor,
   ],
   templateUrl: './patient-detail.html',
   styleUrls: ['./patient-detail.css'],
@@ -53,7 +56,7 @@ export class PatientDetail {
   protected readonly session = inject(Session);
 
   protected readonly patient = signal<Patient | null>(null);
-  protected readonly appointments = signal<Appointment[]>([]);
+  protected readonly appointmentHistory = signal<PatientAppointmentHistoryItem[]>([]);
   protected readonly records = signal<ClinicalRecord[]>([]);
 
   protected readonly activeTab = signal<'clinical' | 'appointments'>('clinical');
@@ -73,6 +76,11 @@ export class PatientDetail {
       .toLocaleString('pt-PT', { month: 'long', year: 'numeric' }),
   );
 
+  protected readonly patientEditor = signal(false);
+  protected patientSaved(patient: Patient): void {
+    this.patient.set(patient);
+    this.patientEditor.set(false);
+  }
   protected readonly editor = signal(false);
   protected readonly recordEditor = signal(false);
   protected readonly editingRecord = signal<ClinicalRecord | null>(null);
@@ -102,14 +110,12 @@ export class PatientDetail {
     });
 
     effect((onCleanup) => {
-      const month = Temporal.PlainYearMonth.from(this.month());
-      const range = dayRange(`${month.toString()}-01`, month.daysInMonth, this.session.timeZone());
       this.refresh();
       this.loading.set(true);
       this.error.set('');
-      const sub = this.api.appointments(range.from, range.to, this.id()).subscribe({
-        next: (a) => {
-          this.appointments.set(a);
+      const sub = this.api.patientAppointmentHistory(this.id()).subscribe({
+        next: (res) => {
+          this.appointmentHistory.set(res.items);
           this.loading.set(false);
         },
         error: (e) => {
