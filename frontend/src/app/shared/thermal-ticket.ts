@@ -1,4 +1,18 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  HostListener,
+  OnInit,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ClinicApi } from '../core/clinic-api';
 import { CommonModule } from '@angular/common';
 import {
   CashRegisterSummary,
@@ -14,21 +28,26 @@ import { Icon } from './icon';
   imports: [CommonModule, Dialog, Icon],
   template: `
     <gf-dialog [title]="ticketTitle()" (closed)="closed.emit()">
-      <div class="ticket-actions no-print mb-3 d-flex gap-2 justify-content-end">
+      <div class="ticket-actions no-print">
         <button
           type="button"
-          class="btn btn-primary d-inline-flex align-items-center gap-2"
+          class="primary"
+          [disabled]="paperWidthMm() === null || preparing()"
           (click)="print()"
         >
           <gf-icon name="printer" /> Imprimir Talão
         </button>
-        <button type="button" class="btn btn-outline-secondary" (click)="closed.emit()">
-          Fechar
-        </button>
+        <button type="button" class="secondary" (click)="closed.emit()">Fechar</button>
       </div>
+      @if (paperWidthMm() === null && !printError()) {
+        <p class="no-print" role="status">A carregar formato do gabinete…</p>
+      }
+      @if (printError()) {
+        <p class="alert no-print" role="alert">{{ printError() }}</p>
+      }
 
       <!-- Thermal Receipt Preview (80mm / 58mm style) -->
-      <div class="thermal-receipt-container">
+      <div class="thermal-receipt-container" [style.--ticket-width]="(paperWidthMm() ?? 80) + 'mm'">
         <div class="thermal-receipt" id="printable-ticket">
           <div class="receipt-header">
             <div class="receipt-clinic">{{ clinicName() }}</div>
@@ -157,6 +176,13 @@ import { Icon } from './icon';
   `,
   styles: [
     `
+      .ticket-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
       .thermal-receipt-container {
         display: flex;
         justify-content: center;
@@ -166,14 +192,16 @@ import { Icon } from './icon';
       }
       .thermal-receipt {
         background: #fff;
-        width: 76mm;
-        max-width: 100%;
-        padding: 6mm 4mm;
+        width: var(--ticket-width, 80mm);
+        max-width: none;
+        box-sizing: border-box;
+        padding: 2mm;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
         font-family: 'Courier New', Courier, monospace;
-        font-size: 13px;
+        font-size: 12px;
         line-height: 1.3;
         color: #000;
+        overflow-wrap: anywhere;
       }
       .receipt-header,
       .receipt-footer {
@@ -246,7 +274,7 @@ import { Icon } from './icon';
         }
         .thermal-receipt {
           position: static;
-          width: 72mm !important;
+          width: var(--ticket-width, 80mm) !important;
           box-shadow: none !important;
           padding: 2mm !important;
           font-size: 12px !important;
@@ -259,7 +287,62 @@ import { Icon } from './icon';
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ThermalTicket {
+export class ThermalTicket implements OnInit {
+  private readonly api = inject(ClinicApi);
+  private readonly element = inject(ElementRef<HTMLElement>);
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly paperWidthMm = signal<number | null>(null);
+  protected readonly preparing = signal(false);
+  protected readonly printError = signal('');
+  private pageStyle: HTMLStyleElement | null = null;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.pageStyle?.remove());
+  }
+
+  ngOnInit(): void {
+    this.api
+      .workspace()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (workspace) => {
+          const width = workspace.ticketWidthMm ?? 80;
+          if (!Number.isInteger(width) || width < 40 || width > 210) {
+            this.printError.set(
+              'O formato do talão deste gabinete é inválido. Corrija-o em Configuração.',
+            );
+            return;
+          }
+          this.paperWidthMm.set(width);
+        },
+        error: () =>
+          this.printError.set(
+            'Não foi possível carregar o formato do gabinete. Feche e volte a abrir o talão.',
+          ),
+      });
+  }
+
+  @HostListener('window:beforeprint')
+  protected preparePage(): void {
+    const width = this.paperWidthMm();
+    const ticket = this.element.nativeElement.querySelector(
+      '#printable-ticket',
+    ) as HTMLElement | null;
+    if (width === null || !ticket) return;
+    // Measure at the same physical width, padding and typography used by print media.
+    ticket.style.setProperty('--ticket-width', `${width}mm`);
+    const height = Math.max(
+      20,
+      Math.ceil(
+        (Math.max(ticket.scrollHeight, ticket.getBoundingClientRect().height) * 25.4) / 96,
+      ) + 2,
+    );
+    this.pageStyle ??= this.document.createElement('style');
+    this.pageStyle.textContent = `@page thermal-ticket { size: ${width}mm ${height}mm; margin: 0; }
+      @media print { gf-thermal-ticket dialog[open] { width: ${width}mm !important; max-width: none !important; } }`;
+    if (!this.pageStyle.isConnected) this.document.head.append(this.pageStyle);
+  }
   readonly type = input.required<'payment' | 'cash-close'>();
   readonly clinicName = input.required<string>();
   readonly date = input.required<string>();
@@ -286,7 +369,16 @@ export class ThermalTicket {
     return PAYMENT_METHOD_LABELS[this.paymentMethod()] || this.paymentMethod();
   }
 
-  print() {
-    window.print();
+  async print(): Promise<void> {
+    if (this.paperWidthMm() === null || this.preparing()) return;
+    this.preparing.set(true);
+    try {
+      await this.document.fonts?.ready;
+      if (this.destroyRef.destroyed) return;
+      this.preparePage();
+      window.print();
+    } finally {
+      this.preparing.set(false);
+    }
   }
 }

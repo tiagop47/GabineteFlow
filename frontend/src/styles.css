@@ -1,11 +1,84 @@
 @import './styles-components.css';
 @import './responsive.css';
 
-/* Printing crosses component boundaries: remove the surrounding page and
-   reset the native modal so the entire receipt can flow across printed pages. */
+/* GabineteFlow Global Print Stylesheet: Clean A4 Output & Receipts */
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 15mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Completely suppress application chrome, navigation, headers, footers and action bars */
+  .skip-link,
+  .sidebar,
+  aside.sidebar,
+  .brand-row,
+  .sidebar-bottom,
+  .topbar,
+  header.topbar,
+  .app-footer,
+  footer.app-footer,
+  .no-print,
+  .cash-actions,
+  .tab-nav,
+  .reports-header,
+  .blind-box,
+  .toolbar,
+  .form-actions {
+    display: none !important;
+  }
+
+  /* Expand layout containers so printed reports flow naturally across pages */
+  .app-layout {
+    display: block !important;
+    width: 100% !important;
+    min-height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .workspace {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  main,
+  main#main {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .panel {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  /* Dedicated 80mm Thermal Receipt overrides when printing ticket */
   @page thermal-ticket {
-    size: auto;
     margin: 0;
   }
 
@@ -58,10 +131,11 @@
 }
 
 :root {
+  /* Brand palette (UI-GUIDELINES.md §3); legacy names until every screen uses tokens.css. */
   --green: #285548;
   --green-dark: #1e4339;
   --ink: #243b32;
-  --muted: #606d62;
+  --muted: #5b685d;
   --line: #e3e7dc;
   --paper: #fffefa;
   --canvas: #f6f7f1;
@@ -242,7 +316,19 @@ label {
   font-size: 12px;
   font-weight: 600;
 }
-input,
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]),
+label:has(> div > input[type="checkbox"]),
+label:has(> div > input[type="radio"]),
+label.inline,
+label.inline-label,
+label.checkbox-label {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 500;
+  cursor: pointer;
+}
+input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
   width: 100%;
@@ -254,7 +340,15 @@ textarea {
   padding: 11px 12px;
   font-size: 13px;
 }
-input::placeholder,
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  accent-color: #18181b;
+  cursor: pointer;
+}
+input:not([type="checkbox"]):not([type="radio"])::placeholder,
 textarea::placeholder {
   color: #92998e;
 }

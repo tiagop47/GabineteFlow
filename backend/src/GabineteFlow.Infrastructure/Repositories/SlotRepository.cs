@@ -16,8 +16,14 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var duration = await db.Services.Where(x => x.ClinicId == clinic && x.Id == serviceId && x.Active).Select(x => (int?)x.DurationMinutes).SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
         var schedule = await db.PractitionerAvailability.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitionerId, ct);
         var zone = schedule?.TimeZone ?? await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
-        var link = await db.PractitionerStaffLinks.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitionerId, ct);
-        var staff = link is null ? null : await db.StaffMembers.AsNoTracking().SingleAsync(x => x.Id == link.StaffMemberId && x.OrganizationId == link.OrganizationId, ct);
+        var staff = await (
+            from link in db.PractitionerStaffLinks.AsNoTracking()
+            where link.ClinicId == clinic && link.PractitionerId == practitionerId
+            join s in db.StaffMembers.AsNoTracking()
+                on new { link.OrganizationId, Id = link.StaffMemberId }
+                equals new { s.OrganizationId, s.Id }
+            select s
+        ).SingleOrDefaultAsync(ct);
         if (staff is { Active: false }) return new([], zone, false);
         var buffer = staff?.TransferBufferMinutes ?? 0;
         var paddedFrom = from.AddMinutes(-buffer);
@@ -26,7 +32,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var organizationId = staff?.OrganizationId;
         var busy = await db.Appointments.AsNoTracking().Where(x =>
             (x.ClinicId == clinic && x.PractitionerId == practitionerId || staffId.HasValue && x.StaffMemberId == staffId && x.StaffOrganizationId == organizationId)
-            && x.StartsAt < paddedTo && x.EndsAt > paddedFrom
+            && x.StartsAt < paddedTo && x.StartsAt > paddedFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+            && x.EndsAt > paddedFrom
             && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed || x.Status == AppointmentStatus.Completed))
             .Select(x => new { x.ClinicId, x.StartsAt, x.EndsAt }).ToListAsync(ct);
         var result = new List<AvailableSlot>();

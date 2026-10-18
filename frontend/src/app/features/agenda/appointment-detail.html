@@ -5,13 +5,26 @@
   <div class="detail-title">
     <div>
       <h3>{{ details.appointment.serviceName }}</h3>
-      @if (session.can('Patients.Manage')) {<a [routerLink]="['/pacientes', details.appointment.patientId]" (click)="closed.emit()"
+      @if (session.can('Patients.Manage')) {<a
+        [routerLink]="['/pacientes', details.appointment.patientId]"
+        (click)="closed.emit()"
         >{{ details.appointment.patientName }}</a
       >} @else {<span>{{ details.appointment.patientName }}</span>}
     </div>
     <gf-status [status]="details.appointment.status" />
   </div>
   <dl class="details-grid">
+    <div>
+      <dt>Contacto do paciente</dt>
+      <dd>
+        @if (details.contact?.phone; as phone) {<a [href]="'tel:' + phone">{{ phone }}</a>} @else
+        {<span>Telefone não indicado</span>} @if (details.contact?.email; as email) {<a
+          class="block"
+          [href]="'mailto:' + email"
+          >{{ email }}</a
+        >}
+      </dd>
+    </div>
     <div>
       <dt>Data</dt>
       <dd>{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone()), true) }}</dd>
@@ -27,34 +40,40 @@
       <dt>Profissional</dt>
       <dd>{{ details.appointment.practitionerName }}</dd>
     </div>
-    @if (session.can('Finance.Read')) {<div>
+    @if (session.can('Finance.Read')) {
+    <div>
       <dt>Valor previsto</dt>
       <dd>{{ euros(details.appointment.expectedPrice ?? 0) }}</dd>
-    </div>}
+    </div>
+    }
   </dl>
   @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
   <p class="notes">{{ details.appointment.administrativeNotes }}</p>
-  }
-  @if (!session.ownAgendaOnly()) {<div class="integration-note">
+  } @if (!session.ownAgendaOnly()) {
+  <div class="integration-note">
     <strong>Ligação ao XD</strong>
     <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
     @if (details.xd.customer; as customer) {
     <p>{{ customer.name }} · {{ customer.key }}</p>
     }<span class="help">A faturação é efetuada no XD.</span>
   </div>
-  }
-  @if (session.can('Appointments.Manage')) {
-  @if (paying()) {
+  } @if (session.can('Finance.Read') && details.payment; as payment) {
+  <div
+    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
+    role="status"
+  >
+    <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
+    <p class="my-2">O recebimento desta consulta já está guardado.</p>
+    <button class="secondary" [disabled]="busy()" (click)="reprintPayment()">
+      Reimprimir talão
+    </button>
+  </div>
+  } @if (session.can('Appointments.Manage')) { @if (paying()) {
   <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
     <h3>Registar Pagamento</h3>
     <div class="form-grid">
       <label
-        >Valor (€)<input
-          type="number"
-          step="0.01"
-          min="0.01"
-          formControlName="amount"
-          required
+        >Valor (€)<input type="number" step="0.01" min="0.01" formControlName="amount" required
       /></label>
       <label
         >Método de Pagamento<select formControlName="method" required>
@@ -82,10 +101,14 @@
       </button>
     </div>
   </form>
-  } @else if (details.appointment.status === 'Scheduled' || details.appointment.status === 'Confirmed') {
-  @if (rescheduling()) {
+  } @else if (details.appointment.status === 'Scheduled' || details.appointment.status ===
+  'Confirmed') { @if (rescheduling()) {
   <form [formGroup]="form" (ngSubmit)="reschedule()">
     <h3>Novo horário</h3>
+    <p class="help">
+      Pode reagendar para fora do horário habitual. Os conflitos de paciente e profissional
+      continuam a ser verificados.
+    </p>
     <div class="form-grid">
       <label>Data e hora<input type="datetime-local" formControlName="startsAt" required /></label
       ><label
@@ -120,16 +143,23 @@
   </div>
   } @else {
   <div class="action-grid">
-    @if (details.appointment.status === 'Scheduled') {
-    <button class="primary" (click)="confirming.set('confirm')">Confirmar presença</button> }
-    @if (session.can('Finance.Read')) {<button class="secondary" (click)="startPayment()">💰 Registar Pagamento</button>}
-    <button
+    @if (!details.appointment.attendance || details.appointment.attendance === 'Expected') {
+    <button class="secondary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
+      Registar chegada
+    </button>
+    } @else if (details.appointment.attendance === 'Arrived') {
+    <button class="secondary" [disabled]="busy()" (click)="recordAttendance('InService')">
+      Iniciar atendimento
+    </button>
+    } @if (details.appointment.status === 'Scheduled') {
+    <button class="primary" (click)="confirming.set('confirm')">Confirmar presença</button> } @if
+    (session.can('Finance.Read') && !details.payment) {<button
       class="secondary"
-      (click)="rescheduling.set(true)"
+      (click)="startPayment()"
     >
-      Reagendar</button
-    >@if (started()) {
-    <button class="secondary" (click)="confirming.set('complete')">Concluir consulta</button
+      💰 Registar Pagamento</button
+    >} <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started())
+    { <button class="secondary" (click)="confirming.set('complete')">Concluir consulta</button
     ><button class="secondary" (click)="confirming.set('no-show')">Registar falta</button> }<button
       class="danger-button"
       (click)="confirming.set('cancel')"
@@ -137,19 +167,22 @@
       Cancelar marcação
     </button>
   </div>
-  } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read')) {
+  } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read') &&
+  !details.payment) {
   <div class="action-grid">
     <button class="primary" type="button" (click)="startPayment()">
       💰 Registar Pagamento & Emitir Talão
     </button>
   </div>
-  } }
-  } @if (error()) {
+  } } } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
   <button class="text-button" [disabled]="busy()" (click)="reload()">
     Atualizar dados da marcação
   </button>
   }
+@if (!loading() && data(); as own) { @if (!session.isAdmin() && (session.user()?.roles ?? []).includes('Practitioner')) {
+<gf-own-clinical-records [patientId]="own.appointment.patientId" [practitionerId]="own.appointment.practitionerId" />
+} }
 </gf-dialog>
 
 @if (session.can('Finance.Read') && paymentTicket(); as ticket) {
@@ -157,12 +190,12 @@
   type="payment"
   [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
   [date]="ticket.date"
-  [operator]="session.user()?.name || 'Operador'"
+  [operator]="ticket.operator"
   [patientName]="ticket.patientName"
   [serviceName]="ticket.serviceName"
   [amount]="ticket.amount"
   [paymentMethod]="ticket.paymentMethod"
   [notes]="ticket.notes"
-  (closed)="paymentTicket.set(null)"
+  (closed)="closePaymentTicket()"
 />
 }

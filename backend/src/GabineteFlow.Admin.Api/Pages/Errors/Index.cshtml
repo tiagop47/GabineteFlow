@@ -1,0 +1,441 @@
+@page "/admin/errors"
+@model GabineteFlow.Admin.Api.Pages.Errors.IndexModel
+@{
+    ViewData["Title"] = "Diagnóstico de Erros Internos";
+}
+
+<div class="space-y-8">
+    <!-- Header -->
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-zinc-200">
+        <div>
+            <div class="flex items-center space-x-3">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-950 text-white">
+                    Diagnóstico
+                </span>
+                <span class="text-xs font-medium text-zinc-500 uppercase tracking-wider">
+                    Self-Contained Engine
+                </span>
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight text-zinc-950 mt-1">
+                Erros Internos & Exceções
+            </h1>
+            <p class="text-sm text-zinc-500 mt-0.5">
+                Registo nativo de falhas de execução, exceções não tratadas e códigos 500 sem dependência de serviços externos.
+            </p>
+        </div>
+
+        <div class="flex items-center space-x-3">
+            @if (Model.Summary.UnresolvedCount > 0)
+            {
+                <form method="post" asp-page-handler="ResolveAll" onsubmit="return confirm('Tem a certeza que deseja marcar TODOS os erros pendentes como resolvidos?');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="onlyUnresolved" value="@Model.OnlyUnresolved.ToString().ToLowerInvariant()" />
+                    <input type="hidden" name="search" value="@Model.Search" />
+                    <input type="hidden" name="pageNumber" value="@Model.CurrentPage" />
+                    <button type="submit" class="inline-flex items-center px-3.5 py-2 border border-zinc-300 text-xs font-semibold rounded-lg text-zinc-900 bg-white hover:bg-zinc-50 transition shadow-sm">
+                        <svg class="w-4 h-4 mr-1.5 text-zinc-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                        </svg>
+                        Resolver Todos (@Model.Summary.UnresolvedCount)
+                    </button>
+                </form>
+            }
+
+            @if (Model.Summary.TotalCount > Model.Summary.UnresolvedCount)
+            {
+                <form method="post" asp-page-handler="ClearResolved" onsubmit="return confirm('Deseja eliminar definitivamente os erros que já foram resolvidos?');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="onlyUnresolved" value="@Model.OnlyUnresolved.ToString().ToLowerInvariant()" />
+                    <input type="hidden" name="search" value="@Model.Search" />
+                    <input type="hidden" name="pageNumber" value="@Model.CurrentPage" />
+                    <button type="submit" class="inline-flex items-center px-3.5 py-2 border border-zinc-200 text-xs font-semibold rounded-lg text-zinc-500 bg-zinc-50 hover:bg-zinc-100 hover:text-zinc-900 transition">
+                        <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Limpar Resolvidos
+                    </button>
+                </form>
+            }
+        </div>
+    </div>
+
+    <!-- Summary KPI Quadrados (2 colunas em ecrãs médios, Hetzner-grade) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Card 1: Erros Pendentes -->
+        <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold tracking-wider text-zinc-500 uppercase">Erros Pendentes</span>
+                <span class="w-2.5 h-2.5 rounded-full @(Model.Summary.UnresolvedCount > 0 ? "bg-zinc-950" : "bg-zinc-300")"></span>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between">
+                <span class="text-3xl font-extrabold text-zinc-950 tracking-tight">@Model.Summary.UnresolvedCount</span>
+                <span class="text-xs font-medium text-zinc-500">requerem atenção</span>
+            </div>
+        </div>
+
+        <!-- Card 2: Últimas 24 Horas -->
+        <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold tracking-wider text-zinc-500 uppercase">Últimas 24h</span>
+                <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between">
+                <span class="text-3xl font-extrabold text-zinc-950 tracking-tight">@Model.Summary.Last24HoursCount</span>
+                <span class="text-xs font-medium text-zinc-500">novos incidentes</span>
+            </div>
+        </div>
+
+        <!-- Card 3: Total Registado -->
+        <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold tracking-wider text-zinc-500 uppercase">Total Histórico</span>
+                <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                </svg>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between">
+                <span class="text-3xl font-extrabold text-zinc-950 tracking-tight">@Model.Summary.TotalCount</span>
+                <span class="text-xs font-medium text-zinc-500">na base de dados</span>
+            </div>
+        </div>
+
+        <!-- Card 4: Último Incidente -->
+        <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold tracking-wider text-zinc-500 uppercase">Último Incidente</span>
+                <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+            </div>
+            <div class="mt-3">
+                @if (Model.Summary.LastIncidentAt.HasValue)
+                {
+                    <span class="text-base font-bold text-zinc-950 block">
+                        @Model.Summary.LastIncidentAt.Value.ToString("dd/MM/yyyy HH:mm:ss")
+                    </span>
+                    <span class="text-xs text-zinc-500">UTC: @Model.Summary.LastIncidentAt.Value.ToString("HH:mm:ss 'Z'")</span>
+                }
+                else
+                {
+                    <span class="text-base font-bold text-zinc-400 block">Nenhum registo</span>
+                    <span class="text-xs text-zinc-400">sistema estável</span>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Filtros de Pesquisa e Estado -->
+    <div class="bg-white border border-zinc-200 rounded-xl p-4 shadow-sm">
+        <form method="get" class="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+            <div class="flex-1 relative">
+                <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <svg class="h-4 w-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </div>
+                <input type="text"
+                       name="search"
+                       value="@Model.Search"
+                       placeholder="Pesquisar por mensagem, rota, tipo de exceção ou traceId..."
+                       class="block w-full pl-9 pr-3 py-2 border border-zinc-300 rounded-lg text-sm bg-white placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-950 focus:border-zinc-950" />
+            </div>
+
+            <div class="flex items-center space-x-2">
+                <select name="onlyUnresolved"
+                        class="block py-2 px-3 border border-zinc-300 bg-white rounded-lg text-sm font-medium text-zinc-800 focus:outline-none focus:ring-1 focus:ring-zinc-950 focus:border-zinc-950">
+                    <option value="true" selected="@(Model.OnlyUnresolved ? "selected" : null)">Apenas Não Resolvidos</option>
+                    <option value="false" selected="@(!Model.OnlyUnresolved ? "selected" : null)">Todos os Incidentes</option>
+                </select>
+
+                <button type="submit"
+                        class="px-4 py-2 border border-zinc-950 text-sm font-medium rounded-lg text-white bg-zinc-950 hover:bg-zinc-800 transition shadow-sm">
+                    Filtrar
+                </button>
+
+                @if (!string.IsNullOrWhiteSpace(Model.Search) || !Model.OnlyUnresolved)
+                {
+                    <a href="/admin/errors"
+                       class="px-3 py-2 border border-zinc-200 text-sm font-medium rounded-lg text-zinc-600 bg-zinc-50 hover:bg-zinc-100 transition">
+                        Limpar
+                    </a>
+                }
+            </div>
+        </form>
+    </div>
+
+    <!-- Se houver um erro selecionado para inspeção profunda -->
+    @if (Model.SelectedError is { } sel)
+    {
+        <div class="bg-white border-2 border-zinc-950 rounded-xl p-6 shadow-md space-y-6">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-zinc-200">
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <span class="px-2 py-0.5 rounded text-xs font-mono font-bold @(sel.StatusCode >= 500 ? "bg-zinc-950 text-white" : "bg-zinc-200 text-zinc-800")">
+                            HTTP @sel.StatusCode
+                        </span>
+                        <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-zinc-100 text-zinc-800 border border-zinc-200">
+                            @sel.HttpMethod @sel.Path
+                        </span>
+                        <span class="px-2 py-0.5 rounded-full text-xs font-medium @(sel.IsResolved ? "bg-zinc-100 text-zinc-600 border border-zinc-200" : "bg-zinc-950 text-white")">
+                            @(sel.IsResolved ? "Resolvido" : "Pendente")
+                        </span>
+                    </div>
+                    <h2 class="text-lg font-bold text-zinc-950 mt-2 font-mono break-all">
+                        @sel.ExceptionType
+                    </h2>
+                    <p class="text-sm text-zinc-700 mt-1 font-sans">
+                        @sel.Message
+                    </p>
+                </div>
+
+                <div class="flex items-center space-x-2 shrink-0">
+                    @if (!sel.IsResolved)
+                    {
+                        <form method="post" asp-page-handler="Resolve" class="flex items-center space-x-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@sel.Id" />
+                            <input type="text" name="notes" placeholder="Notas da resolução (opcional)..." class="text-xs px-3 py-1.5 border border-zinc-300 rounded-lg focus:outline-none focus:border-zinc-950 w-56" />
+                            <button type="submit" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-zinc-950 text-white hover:bg-zinc-800 transition">
+                                Resolver
+                            </button>
+                        </form>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page-handler="Reopen">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@sel.Id" />
+                            <button type="submit" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-zinc-300 text-zinc-800 bg-white hover:bg-zinc-50 transition">
+                                Reabrir
+                            </button>
+                        </form>
+                    }
+
+                    <a href="@Url.Page("/Errors/Index", new { onlyUnresolved = Model.OnlyUnresolved, search = Model.Search, pageNumber = Model.CurrentPage })"
+                       class="px-3 py-1.5 text-xs font-medium rounded-lg text-zinc-500 hover:text-zinc-950 border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 transition">
+                        Fechar Painel
+                    </a>
+                </div>
+            </div>
+
+            <!-- Metadados da Requisição -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div class="p-3 bg-zinc-50 rounded-lg border border-zinc-200 space-y-1">
+                    <span class="text-zinc-400 font-medium block">Timestamp & Rastreio</span>
+                    <p class="text-zinc-900 font-semibold">@sel.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss 'UTC'")</p>
+                    <p class="text-zinc-500 font-mono text-[11px] truncate" title="@sel.TraceId">TraceId: @(sel.TraceId ?? "n/a")</p>
+                    <p class="text-zinc-400 font-mono text-[10px]">ID: @sel.Id</p>
+                </div>
+
+                <div class="p-3 bg-zinc-50 rounded-lg border border-zinc-200 space-y-1">
+                    <span class="text-zinc-400 font-medium block">Origem & Utilizador</span>
+                    <p class="text-zinc-900 font-semibold truncate" title="@sel.UserId">User: @(sel.UserId ?? "Anónimo / Sistema")</p>
+                    <p class="text-zinc-500 font-mono text-[11px]">Org: @(sel.OrganizationId?.ToString() ?? "Geral / Plataforma")</p>
+                    <p class="text-zinc-400 font-mono text-[10px]">IP: @(sel.IpAddress ?? "desconhecido")</p>
+                </div>
+
+                <div class="p-3 bg-zinc-50 rounded-lg border border-zinc-200 space-y-1">
+                    <span class="text-zinc-400 font-medium block">Estado de Resolução</span>
+                    @if (sel.IsResolved)
+                    {
+                        <p class="text-zinc-900 font-semibold">Resolvido por @(sel.ResolvedBy ?? "Admin")</p>
+                        <p class="text-zinc-500">@sel.ResolvedAt?.ToString("dd/MM/yyyy HH:mm:ss")</p>
+                        @if (!string.IsNullOrWhiteSpace(sel.ResolutionNotes))
+                        {
+                            <p class="text-zinc-600 italic text-[11px]">Nota: @sel.ResolutionNotes</p>
+                        }
+                    }
+                    else
+                    {
+                        <p class="text-zinc-950 font-bold">Incidente Ativo</p>
+                        <p class="text-zinc-500">Aguardando análise e resolução</p>
+                    }
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(sel.UserAgent))
+            {
+                <div class="text-xs text-zinc-500 bg-zinc-50 p-2.5 rounded-lg border border-zinc-200 font-mono truncate" title="@sel.UserAgent">
+                    <span class="text-zinc-400 select-none">User-Agent: </span>@sel.UserAgent
+                </div>
+            }
+
+            <!-- Stack Trace -->
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold text-zinc-700 tracking-wider uppercase">Stack Trace & Call Stack</span>
+                    <span class="text-[11px] text-zinc-400">Pode clicar no bloco para selecionar tudo</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(sel.StackTrace))
+                {
+                    <pre class="bg-zinc-950 text-zinc-100 p-4 rounded-xl font-mono text-xs overflow-x-auto leading-relaxed border border-zinc-800 select-all max-h-96">@sel.StackTrace</pre>
+                }
+                else
+                {
+                    <div class="p-4 bg-zinc-50 border border-zinc-200 rounded-xl text-xs text-zinc-500 italic">
+                        Sem stack trace associado para este registo.
+                    </div>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Tabela de Incidentes -->
+    <div class="bg-white border border-zinc-200 rounded-xl overflow-hidden shadow-sm">
+        <div class="px-6 py-4 border-b border-zinc-200 flex items-center justify-between">
+            <h2 class="text-sm font-bold text-zinc-950 uppercase tracking-wider">
+                Registo de Falhas (@Model.TotalCount registos)
+            </h2>
+            <span class="text-xs text-zinc-500 font-mono">
+                Página @Model.CurrentPage de @Model.TotalPages
+            </span>
+        </div>
+
+        @if (Model.Errors.Count == 0)
+        {
+            <div class="p-12 text-center space-y-3">
+                <div class="w-12 h-12 rounded-full bg-zinc-100 border border-zinc-200 mx-auto flex items-center justify-center text-zinc-400">
+                    <svg class="w-6 h-6 text-zinc-950" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                    </svg>
+                </div>
+                <h3 class="text-base font-bold text-zinc-950">Sem incidentes registados</h3>
+                <p class="text-xs text-zinc-500 max-w-sm mx-auto">
+                    Não foram encontrados registos de erro para os filtros selecionados. O ecossistema está operacional.
+                </p>
+            </div>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-zinc-50 border-b border-zinc-200 text-zinc-500 font-semibold uppercase tracking-wider">
+                            <th class="py-3 px-4">Data / Hora</th>
+                            <th class="py-3 px-4">Método & Rota</th>
+                            <th class="py-3 px-4">Código</th>
+                            <th class="py-3 px-4">Exceção / Mensagem</th>
+                            <th class="py-3 px-4 text-center">Estado</th>
+                            <th class="py-3 px-4 text-right">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-zinc-200">
+                        @foreach (var err in Model.Errors)
+                        {
+                            var isSelected = Model.DetailId == err.Id;
+                            <tr class="hover:bg-zinc-50 transition @(isSelected ? "bg-zinc-100 font-medium" : "")">
+                                <td class="py-3 px-4 whitespace-nowrap text-zinc-600 font-mono">
+                                    @err.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss")
+                                </td>
+                                <td class="py-3 px-4">
+                                    <div class="flex items-center space-x-1.5 font-mono">
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-zinc-200 text-zinc-800">
+                                            @err.HttpMethod
+                                        </span>
+                                        <span class="text-zinc-900 truncate max-w-xs font-semibold" title="@err.Path">
+                                            @err.Path
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="py-3 px-4 whitespace-nowrap">
+                                    <span class="px-2 py-0.5 rounded font-mono font-bold text-[11px] @(err.StatusCode >= 500 ? "bg-zinc-950 text-white" : "bg-zinc-100 text-zinc-800 border border-zinc-300")">
+                                        @err.StatusCode
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 max-w-md">
+                                    <span class="font-mono text-zinc-950 font-bold block truncate" title="@err.ExceptionType">
+                                        @err.ExceptionType
+                                    </span>
+                                    <span class="text-zinc-500 block truncate" title="@err.Message">
+                                        @err.Message
+                                    </span>
+                                </td>
+                                <td class="py-3 px-4 text-center whitespace-nowrap">
+                                    @if (err.IsResolved)
+                                    {
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-100 text-zinc-600 border border-zinc-200">
+                                            Resolvido
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-950 text-white">
+                                            Pendente
+                                        </span>
+                                    }
+                                </td>
+                                <td class="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                                    <a href="@Url.Page("/Errors/Index", new { detailId = err.Id, onlyUnresolved = Model.OnlyUnresolved, search = Model.Search, pageNumber = Model.CurrentPage })"
+                                       class="inline-flex items-center px-2.5 py-1 border border-zinc-300 rounded text-[11px] font-semibold text-zinc-800 bg-white hover:bg-zinc-100 transition">
+                                        Inspecionar
+                                    </a>
+
+                                    @if (!err.IsResolved)
+                                    {
+                                        <form method="post" asp-page-handler="Resolve" class="inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@err.Id" />
+                                            <button type="submit" class="inline-flex items-center px-2.5 py-1 rounded text-[11px] font-bold bg-zinc-950 text-white hover:bg-zinc-800 transition">
+                                                Resolver
+                                            </button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-page-handler="Reopen" class="inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="id" value="@err.Id" />
+                                            <button type="submit" class="inline-flex items-center px-2.5 py-1 border border-zinc-200 rounded text-[11px] font-medium text-zinc-500 bg-zinc-50 hover:bg-zinc-100 transition">
+                                                Reabrir
+                                            </button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Paginação -->
+            @if (Model.TotalPages > 1)
+            {
+                <div class="px-6 py-4 bg-zinc-50 border-t border-zinc-200 flex items-center justify-between text-xs">
+                    <div>
+                        <span class="text-zinc-500">Mostrando</span>
+                        <span class="font-semibold text-zinc-900">@(((Model.CurrentPage - 1) * Model.PageSize) + 1)</span>
+                        <span class="text-zinc-500">a</span>
+                        <span class="font-semibold text-zinc-900">@(Math.Min(Model.CurrentPage * Model.PageSize, Model.TotalCount))</span>
+                        <span class="text-zinc-500">de</span>
+                        <span class="font-semibold text-zinc-900">@Model.TotalCount</span>
+                        <span class="text-zinc-500">incidentes</span>
+                    </div>
+
+                    <div class="flex items-center space-x-1.5">
+                        @if (Model.CurrentPage > 1)
+                        {
+                            <a href="@Url.Page("/Errors/Index", new { pageNumber = Model.CurrentPage - 1, onlyUnresolved = Model.OnlyUnresolved, search = Model.Search })"
+                               class="px-2.5 py-1 border border-zinc-300 rounded bg-white text-zinc-700 hover:bg-zinc-100 transition">
+                                Anterior
+                            </a>
+                        }
+
+                        <span class="px-3 py-1 font-semibold text-zinc-950 bg-white border border-zinc-300 rounded">
+                            @Model.CurrentPage
+                        </span>
+
+                        @if (Model.CurrentPage < Model.TotalPages)
+                        {
+                            <a href="@Url.Page("/Errors/Index", new { pageNumber = Model.CurrentPage + 1, onlyUnresolved = Model.OnlyUnresolved, search = Model.Search })"
+                               class="px-2.5 py-1 border border-zinc-300 rounded bg-white text-zinc-700 hover:bg-zinc-100 transition">
+                                Seguinte
+                            </a>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</div>

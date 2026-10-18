@@ -10,6 +10,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
+import { PatientPrivacy } from './patient-privacy';
 import { Session } from '../../core/auth';
 import {
   Appointment,
@@ -38,6 +39,7 @@ import { ClinicalRecordEditor } from './clinical-record-editor';
 @Component({
   selector: 'gf-patient-detail',
   imports: [
+    PatientPrivacy,
     RouterLink,
     Icon,
     StatusBadge,

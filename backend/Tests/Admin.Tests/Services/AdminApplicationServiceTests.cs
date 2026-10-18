@@ -60,6 +60,7 @@ public sealed class AdminApplicationServiceTests
 
         var modules = await repo.ListModulesAsync(sub.Id, CancellationToken.None);
         Assert.Contains(modules, m => m.ModuleCode == "Core" && m.Active);
+        Assert.DoesNotContain(modules, m => m.ModuleCode == "SmartScheduling");
     }
 
     [Fact]

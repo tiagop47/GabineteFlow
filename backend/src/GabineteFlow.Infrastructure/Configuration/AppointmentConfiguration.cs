@@ -14,6 +14,13 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.ServiceName).HasMaxLength(100);
         builder.Property(x => x.AdministrativeNotes).HasMaxLength(1000);
         builder.Property(x => x.Version).IsConcurrencyToken();
+        builder.Property(x => x.PaymentRecorded).HasDefaultValue(false);
+        builder.Property(x => x.Attendance).HasMaxLength(20).HasDefaultValue("Expected");
+        builder.Property(x => x.Origin).HasMaxLength(20).HasDefaultValue("Staff");
+        builder.Property(x => x.PendingApproval).HasDefaultValue(false);
+        // Reception queue of online requests to accept or decline.
+        builder.HasIndex(x => new { x.ClinicId, x.StartsAt }).HasFilter("\"PendingApproval\"")
+            .HasDatabaseName("IX_Appointments_PendingOnline");
         builder.HasOne<StaffMember>().WithMany()
             .HasForeignKey(x => new { x.StaffOrganizationId, x.StaffMemberId })
             .HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -21,6 +28,8 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
             .HasForeignKey(x => new { x.StaffOrganizationId, x.ClinicId })
             .HasPrincipalKey(x => new { x.OrganizationId, x.ClinicId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.StaffOrganizationId, x.StaffMemberId, x.StartsAt });
+        // Organization-wide month counts (communications summary, admin metrics).
+        builder.HasIndex(x => new { x.OrganizationId, x.StartsAt });
         OrganizationPatientConfiguration.Configure(builder);
         builder
             .HasOne<Service>()
@@ -50,6 +59,8 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         {
             t.HasCheckConstraint("appointment_interval", "\"EndsAt\" > \"StartsAt\"");
             t.HasCheckConstraint("appointment_price", "\"ExpectedPrice\" >= 0");
+            t.HasCheckConstraint("appointment_attendance", "\"Attendance\" IN ('Expected','Arrived','InService')");
+            t.HasCheckConstraint("appointment_origin", "\"Origin\" IN ('Staff','Online') AND (NOT \"PendingApproval\" OR \"Origin\" = 'Online')");
             t.HasCheckConstraint("appointment_staff_pair", "(\"StaffOrganizationId\" IS NULL) = (\"StaffMemberId\" IS NULL)");
             t.HasCheckConstraint(
                 "appointment_status",

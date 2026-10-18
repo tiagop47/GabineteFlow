@@ -1,0 +1,39 @@
+/* Design tokens: the only colours, radii and shadows features may use (docs/UI-GUIDELINES.md §3).
+   Tailwind generates utilities from them (bg-surface, text-muted, border-line, rounded-lg, …). */
+@theme static {
+  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+
+  --color-brand-50: #f1f6f3;
+  --color-brand-100: #dfeae4;
+  --color-brand-200: #c0d6ca;
+  --color-brand-500: #4a8371;
+  --color-brand-600: #346a5a;
+  --color-brand-700: #285548;
+  --color-brand-800: #1e4339;
+  --color-brand-900: #16322b;
+
+  --color-canvas: #f6f7f1;
+  --color-surface: #fffefa;
+  --color-subtle: #eef1e8;
+  --color-line: #e3e7dc;
+  /* Control boundaries (inputs, selects, checkboxes): ≥3:1 on surface/canvas, WCAG 1.4.11. */
+  --color-line-strong: #848f85;
+  --color-ink: #243b32;
+  --color-muted: #5b685d;
+
+  --color-success: #16735a;
+  --color-success-soft: #e6f4ee;
+  --color-warning: #9a6200;
+  --color-warning-soft: #fdf3dc;
+  --color-danger: #9e4339;
+  --color-danger-soft: #f9e9e6;
+  --color-info: #2f5f8a;
+  --color-info-soft: #e8f0f7;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-card: 0 1px 2px rgb(36 59 50 / 0.06);
+  --shadow-overlay: 0 12px 32px rgb(36 59 50 / 0.18);
+}

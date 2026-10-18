@@ -11,10 +11,11 @@ import { Icon } from '../../shared/icon';
 import { errorMessage } from '../../core/errors';
 import { PatientEditor } from './patient-editor';
 import { XdImport } from './xd-import';
+import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-patients',
-  imports: [ReactiveFormsModule, RouterLink, Icon, PatientEditor, XdImport, Pagination],
+  imports: [ReactiveFormsModule, RouterLink, Icon, PatientEditor, XdImport, Pagination, PageHeader],
   templateUrl: './patients.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

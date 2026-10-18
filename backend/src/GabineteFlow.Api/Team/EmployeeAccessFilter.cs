@@ -56,6 +56,8 @@ public sealed class EmployeeAccessFilter(ActiveStaffProfileResolver profiles, Cl
         {
             EmployeeOperation.Read or EmployeeOperation.ReadOwnAvailability => read,
             EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn => HttpMethods.IsPost(action.HttpContext.Request.Method),
+            EmployeeOperation.OwnPatientsClinical => read || HttpMethods.IsPost(action.HttpContext.Request.Method)
+                || HttpMethods.IsPut(action.HttpContext.Request.Method),
             _ => false
         };
         if (!allowed)

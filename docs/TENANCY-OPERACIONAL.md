@@ -53,6 +53,19 @@ O middleware coloca `TenantExecutionContext` nas features do pedido e deriva Cli
 
 Na primeira fatia, Core protege todas as rotas operacionais, incluindo leituras. A suspensão não concede automaticamente acesso de leitura a pacientes a um gestor. Recuperação comercial deve ocorrer nos endpoints administrativos próprios. Este middleware não protege chamadas diretas de processos em segundo plano: futuros workers devem resolver direitos antes de executar cada ação.
 
+## Isolamento de dados entre organizações
+
+O isolamento já não depende de cada consulta lembrar-se do `Where`. Existem duas barreiras com o mesmo âmbito (a organização do pedido):
+
+1. **Filtros globais EF** (`ApplicationDbContext.ApplyTenantFilters`, filtro nomeado `Tenant`). Tabelas com `OrganizationId` filtram por esse valor; tabelas só com `ClinicId` filtram pelos gabinetes da organização em `ClinicOrganizations`. Uma consulta nova sem filtro manual continua limitada à organização atual.
+2. **Row-level security PostgreSQL** (migration `TenantRowLevelSecurity`). `TenantSessionInterceptor` publica `app.organization_id`/`app.tenant_bypass` em cada ligação. As políticas protegem também SQL manual e `IgnoreQueryFilters`. `ClinicOrganizations` fica sem RLS: contém só identificadores e é escrita pelo provisionamento administrativo.
+
+`TenantDataScope` decide o âmbito: `TenantExecutionContext` (modo multi-tenant) ou `LegacyTenantScope` (modo gabinete único, resolvido por `LegacyTenantScopeMiddleware`). Um pedido HTTP sem tenant resolvido não vê linhas de tenant (fail-closed). Código fora de pedidos HTTP (CLI, arranque, testes) corre como sistema. Exceções explícitas usam `BeginSystem()` (recuperação de conta anónima); futuros workers devem usar `BeginOrganization(id)` antes de cada ação.
+
+**Ativação do RLS:** proprietários de tabelas e superusers ignoram RLS. A instalação VPS (`deploy/vps`) já liga a API com `gabineteflow_app` através de `permissoes-runtime.sh`, por isso as duas barreiras estão ativas. Em desenvolvimento, no Windows e em `docker-compose.prod.yml`/`deploy/local` a API continua com o proprietário: só os filtros EF estão ativos. Noutros ambientes, para ativar a segunda barreira, executar `deploy/vps/app-runtime-role.sql` como administrador após as migrations, criar um LOGIN dedicado no grupo `gabineteflow_runtime` e usá-lo em `ConnectionStrings:Clinic`; as migrations continuam com o proprietário. `ConnectionStrings:Admin` não deve usar este papel.
+
+**Entidades novas:** qualquer tabela com `ClinicId`/`OrganizationId` tem de ser registada em `ApplyTenantFilters` e ter política RLS na sua migration. `TenantIsolationTests` falha se faltar um dos dois, e inclui um varrimento de todos os endpoints `/api` de uma organização contra os identificadores de outra.
+
 ## XD e integração administrativa
 
 No modo multi-tenant a configuração XD global é deliberadamente desativada, incluindo sincronização implícita durante pesquisas/criação de pacientes. Um adaptador futuro terá de resolver ligações autorizadas por organização/estabelecimento antes de reativar estas operações.

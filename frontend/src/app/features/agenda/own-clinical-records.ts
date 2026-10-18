@@ -1,0 +1,75 @@
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { firstValueFrom } from 'rxjs';
+import { ClinicApi } from '../../core/clinic-api';
+import { errorMessage } from '../../core/errors';
+import { ClinicalRecord } from '../../core/models';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
+
+/** Clinical records of the patient of a practitioner's own appointment. The server limits the list to patients
+ * the practitioner treats and hides colleagues' confidential notes; only the practitioner's records are editable. */
+@Component({
+  selector: 'gf-own-clinical-records',
+  imports: [DatePipe, ClinicalRecordEditor, ...UI_PRIMITIVES],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="mt-4 flex flex-col gap-3 border-t border-line pt-4" aria-labelledby="own-clinical-title">
+      <div class="flex items-center justify-between gap-2">
+        <h4 id="own-clinical-title" class="m-0 text-sm font-semibold">Registos clínicos</h4>
+        <button gfButton variant="secondary" (click)="edit(null)">Novo registo</button>
+      </div>
+      @if (error()) {
+        <gf-alert tone="danger">{{ error() }}</gf-alert>
+      }
+      @for (record of records(); track record.id) {
+        <article class="rounded-sm border border-line p-3 text-sm">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <strong>{{ record.title }}</strong>
+            <span class="text-xs text-muted">{{ record.recordedAt | date: 'short' }} · {{ record.practitionerName }}{{ record.isConfidential ? ' · confidencial' : '' }}</span>
+          </div>
+          <p class="m-0 mt-1 whitespace-pre-wrap">{{ record.notes }}</p>
+          @if (record.practitionerId === practitionerId()) {
+            <button gfButton variant="quiet" class="mt-1" (click)="edit(record)">Editar</button>
+          }
+        </article>
+      } @empty {
+        <gf-empty-state title="Sem registos clínicos" />
+      }
+    </section>
+    @if (editing() !== undefined) {
+      <gf-clinical-record-editor [patientId]="patientId()" [initialRecord]="editing() ?? null" (closed)="editing.set(undefined)" (saved)="saved()" />
+    }
+  `,
+})
+export class OwnClinicalRecords {
+  private readonly api = inject(ClinicApi);
+  readonly patientId = input.required<string>();
+  readonly practitionerId = input.required<string>();
+  protected readonly records = signal<ClinicalRecord[]>([]);
+  protected readonly error = signal<string | null>(null);
+  /** undefined = closed; null = new record. */
+  protected readonly editing = signal<ClinicalRecord | null | undefined>(undefined);
+
+  constructor() {
+    effect(() => void this.load(this.patientId()));
+  }
+
+  protected edit(record: ClinicalRecord | null): void {
+    this.editing.set(record);
+  }
+
+  protected saved(): void {
+    this.editing.set(undefined);
+    void this.load(this.patientId());
+  }
+
+  private async load(patientId: string): Promise<void> {
+    this.error.set(null);
+    try {
+      this.records.set(await firstValueFrom(this.api.clinicalTimeline(patientId)));
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    }
+  }
+}

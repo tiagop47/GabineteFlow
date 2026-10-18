@@ -42,6 +42,7 @@ import { PatientEditor } from '../patients/patient-editor';
 export class BookingEditor implements OnInit {
   readonly local = input.required<string>();
   readonly initialPatient = input<Patient>();
+  readonly initialPractitioner = input<string>('');
   readonly closed = output<void>();
   readonly saved = output<void>();
   private readonly api = inject(ClinicApi);
@@ -85,6 +86,8 @@ export class BookingEditor implements OnInit {
         next: (data) => {
           this.services.set(data.services.filter((s) => s.active));
           this.practitioners.set(data.practitioners.filter((p) => p.active));
+          if (this.practitioners().some((p) => p.id === this.initialPractitioner()))
+            this.form.controls.practitionerId.setValue(this.initialPractitioner());
           if (this.practitioners().length === 1)
             this.form.controls.practitionerId.setValue(this.practitioners()[0].id);
           this.loading.set(false);
@@ -101,7 +104,10 @@ export class BookingEditor implements OnInit {
         distinctUntilChanged(),
         tap(() => this.searchError.set('')),
         switchMap((query) =>
-          (this.session.ownAgendaOnly() ? this.api.bookingPatients(query) : this.api.patients(query)).pipe(
+          (this.session.ownAgendaOnly()
+            ? this.api.bookingPatients(query)
+            : this.api.patients(query)
+          ).pipe(
             catchError((e) => {
               this.searchError.set(errorMessage(e));
               return of([]);

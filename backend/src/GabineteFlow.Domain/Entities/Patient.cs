@@ -50,4 +50,16 @@ public sealed class Patient
     }
 
     public void Deactivate() => Active = false;
+
+    /// <summary>Right to erasure: identifying data removed; the row stays so legally retained
+    /// clinical and financial records keep a (now anonymous) owner.</summary>
+    public void Anonymize(string placeholderName)
+    {
+        Name = Rules.Text(placeholderName, 100, "Nome");
+        Email = null;
+        Phone = null;
+        TaxNumber = null;
+        Active = false;
+        Version++;
+    }
 }

@@ -1,4 +1,5 @@
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Infrastructure.Communications;
 using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -24,7 +25,10 @@ public static class DependencyInjection
             o.UseNpgsql(connection);
         });
         services.TryAddSingleton(TimeProvider.System);
+        services.AddHttpContextAccessor();
+        services.AddScoped<Tenancy.TenantDataScope>();
         services.AddScoped<IClinicRepository, ClinicRepository>();
+        services.AddScoped<GabineteFlow.Scheduling.Abstractions.ITeamAgendaReader, TeamAgendaReader>();
         services.AddScoped<GabineteFlow.Scheduling.Abstractions.AgendaAccessContext>();
         services.AddScoped<GabineteFlow.Scheduling.Abstractions.ISlotRepository, SlotRepository>();
         services.AddScoped<
@@ -35,8 +39,19 @@ public static class DependencyInjection
         services.AddScoped<IXdIntegrationService, XdReadAdapter>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<ICommunicationsRepository, CommunicationsRepository>();
+        services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
+        services.AddScoped<IMessageTemplateRepository, MessageTemplateRepository>();
+        services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();
         services.AddScoped<IAccountRecoveryService, Services.AccountRecoveryService>();
         services.AddScoped<ActiveStaffProfileResolver>();
+
+        // Comunicações & Transactional Outbox
+        services.AddHttpClient();
+        services.AddSingleton<ISmsClient, USendItSmsClient>();
+        services.AddSingleton<IEmailClient, MailgunEmailClient>();
+        // Delivery remains disabled; never start the draft dispatcher automatically.
+        services.AddScoped<OutboxProcessorService>();
+
         return services;
     }
 }

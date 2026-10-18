@@ -32,7 +32,7 @@ public static class ClinicMappers
     public static PractitionerView ToDto(this Practitioner entity) =>
         new(entity.Id, entity.ClinicId, entity.Name, entity.Active, entity.TypeId, entity.Version);
 
-    public static WorkspaceView ToDto(this Clinic entity) => new(entity.Id, entity.Name, entity.TimeZone);
+    public static WorkspaceView ToDto(this Clinic entity) => new(entity.Id, entity.Name, entity.TimeZone, entity.TicketWidthMm);
 
     public static AppointmentView ToDto(
         this Appointment entity,
@@ -52,7 +52,10 @@ public static class ClinicMappers
             entity.ExpectedPrice,
             entity.Status,
             entity.Version,
-            entity.AdministrativeNotes
+            entity.AdministrativeNotes,
+            entity.Attendance,
+            entity.Origin,
+            entity.PendingApproval
         );
 
     public static ClinicalRecordView ToDto(this ClinicalRecord entity) =>

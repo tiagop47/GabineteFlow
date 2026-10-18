@@ -35,7 +35,8 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         ClinicContext context,
         ScheduleAppointment request,
         string key,
-        CancellationToken ct
+        CancellationToken ct,
+        bool onlineRequest = false
     )
     {
         Rules.Identifier(request.PatientId, "Paciente");
@@ -75,6 +76,9 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             request.ExpectedPrice,
             request.AdministrativeNotes
         );
+        // Online requests hold the slot like any booking, under the same overlap constraints, until accepted.
+        if (onlineRequest)
+            appointment.MarkOnlineRequest();
         return await store.AddAppointmentAsync(appointment, context, key, hash, ct);
     }
 
@@ -97,6 +101,13 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             $"Appointment.{target}",
             ct
         );
+    }
+
+    public Task<AppointmentView> ApproveOnlineAsync(ClinicContext context, Guid id, int version, CancellationToken ct)
+    {
+        ValidateVersion(id, version);
+        return store.UpdateAppointmentAsync(context, id, version, a => a.ApproveOnlineRequest(),
+            "Appointment.OnlineApproved", ct);
     }
 
     public Task<AppointmentView> RescheduleAsync(

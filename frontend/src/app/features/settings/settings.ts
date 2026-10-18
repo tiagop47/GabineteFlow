@@ -24,9 +24,20 @@ export class Settings {
   protected readonly session = inject(Session);
   protected readonly workspace = signal<Workspace | null>(null);
   protected readonly savingWorkspace = signal(false);
+  protected readonly ticketPreset = signal('80');
+  protected setTicketPreset(value: string): void {
+    this.ticketPreset.set(value);
+    if (value !== 'custom') this.workspaceForm.controls.ticketWidthMm.setValue(Number(value));
+  }
+  private resetWorkspace(workspace: Workspace): void {
+    const width = workspace.ticketWidthMm ?? 80;
+    this.workspaceForm.reset({ name: workspace.name, timeZone: workspace.timeZone, ticketWidthMm: width });
+    this.ticketPreset.set(width === 58 || width === 80 ? String(width) : 'custom');
+  }
   protected readonly workspaceForm = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     timeZone: ['Europe/Lisbon', Validators.required],
+    ticketWidthMm: [80, [Validators.required, Validators.min(40), Validators.max(210), Validators.pattern(/^\d+$/)]],
   });
   protected async saveWorkspace(): Promise<void> {
     const original = this.workspace();
@@ -40,7 +51,7 @@ export class Settings {
         this.api.updateWorkspace(this.workspaceForm.getRawValue(), original),
       );
       this.workspace.set(workspace);
-      this.workspaceForm.reset({ name: workspace.name, timeZone: workspace.timeZone });
+      this.resetWorkspace(workspace);
       this.session.user.update((user) =>
         user ? { ...user, clinicName: workspace.name, timeZone: workspace.timeZone } : null,
       );
@@ -223,7 +234,7 @@ export class Settings {
       .subscribe({
         next: (workspace) => {
           this.workspace.set(workspace);
-          this.workspaceForm.reset({ name: workspace.name, timeZone: workspace.timeZone });
+          this.resetWorkspace(workspace);
           this.loading.set(false);
         },
         error: (e) => {

@@ -1,16 +1,25 @@
 using System.IO;
 using System.Text.Json;
 using GabineteFlow.Admin.Api.Middleware;
+using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace GabineteFlow.Admin.Tests.Middleware;
 
 public sealed class AdminExceptionHandlerTests
 {
-    private readonly AdminExceptionHandler handler = new(NullLogger<AdminExceptionHandler>.Instance);
+    private readonly Mock<IPlatformErrorService> errorService = new();
+    private readonly AdminExceptionHandler handler;
+
+    public AdminExceptionHandlerTests()
+    {
+        handler = new(NullLogger<AdminExceptionHandler>.Instance);
+    }
 
     [Theory]
     [InlineData(typeof(AdminNotFoundException), StatusCodes.Status404NotFound)]
@@ -18,18 +27,28 @@ public sealed class AdminExceptionHandlerTests
     [InlineData(typeof(SubscriptionLimitExceededException), StatusCodes.Status409Conflict)]
     [InlineData(typeof(AdminDomainException), StatusCodes.Status400BadRequest)]
     [InlineData(typeof(InvalidOperationException), StatusCodes.Status500InternalServerError)]
-    public async Task Handler_maps_known_exceptions_to_correct_status_codes(Type exceptionType, int expectedStatus)
+    public async Task Handler_maps_known_exceptions_to_correct_status_codes(
+        Type exceptionType,
+        int expectedStatus
+    )
     {
+        using var services = new ServiceCollection().AddSingleton(errorService.Object).BuildServiceProvider();
         var context = new DefaultHttpContext();
+        context.RequestServices = services;
         context.Response.Body = new MemoryStream();
 
         Exception ex = exceptionType switch
         {
-            _ when exceptionType == typeof(AdminNotFoundException) => new AdminNotFoundException("Item não encontrado"),
+            _ when exceptionType == typeof(AdminNotFoundException) => new AdminNotFoundException(
+                "Item não encontrado"
+            ),
             _ when exceptionType == typeof(AdminConflictException) => new AdminConflictException("Conflito"),
-            _ when exceptionType == typeof(SubscriptionLimitExceededException) => new SubscriptionLimitExceededException("Limite"),
-            _ when exceptionType == typeof(AdminDomainException) => new AdminDomainException("Invariante violada"),
-            _ => new InvalidOperationException("Falha interna qualquer")
+            _ when exceptionType == typeof(SubscriptionLimitExceededException) =>
+                new SubscriptionLimitExceededException("Limite"),
+            _ when exceptionType == typeof(AdminDomainException) => new AdminDomainException(
+                "Invariante violada"
+            ),
+            _ => new InvalidOperationException("Falha interna qualquer"),
         };
 
         var handled = await handler.TryHandleAsync(context, ex, default);
@@ -48,7 +67,10 @@ public sealed class AdminExceptionHandlerTests
 
         if (expectedStatus == StatusCodes.Status500InternalServerError)
         {
-            Assert.Equal("Ocorreu um erro interno inesperado no processamento da operação.", root.GetProperty("detail").GetString());
+            Assert.Equal(
+                "Ocorreu um erro interno inesperado no processamento da operação.",
+                root.GetProperty("detail").GetString()
+            );
         }
     }
 

@@ -253,4 +253,24 @@ public sealed class InMemoryAdminRepository : IAdminRepository
 
     public Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct) =>
         operation();
+
+    public Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(CancellationToken ct) =>
+        Task.FromResult<(long DatabaseSizeBytes, int ActiveConnections)>((1024 * 1024 * 10, 3));
+
+    public Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(Guid? organizationId, int days, CancellationToken ct)
+    {
+        var list = new List<DailyMetricPointView>();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        for (var i = days - 1; i >= 0; i--)
+        {
+            var date = today.AddDays(-i);
+            list.Add(new DailyMetricPointView(date, 5, 2, 1, 10, 4));
+        }
+        return Task.FromResult<IReadOnlyList<DailyMetricPointView>>(list);
+    }
+
+    public Dictionary<Guid, OrganizationActivityView> Activity { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(DateTimeOffset now, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, OrganizationActivityView>>(Activity);
 }

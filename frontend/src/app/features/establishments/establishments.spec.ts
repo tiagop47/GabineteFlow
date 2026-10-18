@@ -35,7 +35,7 @@ describe('Escolha de organização e gabinete', () => {
     await fixture.whenStable();
     expect(auth.clearContext).toHaveBeenCalledOnce();
     expect(auth.selectEstablishment).toHaveBeenCalledWith('a');
-    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/hoje']));
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/agenda']));
   });
 
   it('distingue gabinetes com o mesmo nome pertencentes a organizações diferentes', async () => {

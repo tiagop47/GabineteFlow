@@ -88,10 +88,7 @@ public sealed class ControllerTests
     {
         using var factory = new ControllerFactory();
         using var client = factory.Client();
-        var summary = await client.GetFromJsonAsync<JsonElement>("/api/communications/summary");
-        Assert.False(summary.GetProperty("sendingEnabled").GetBoolean());
-        Assert.Equal("Disabled", summary.GetProperty("mode").GetString());
-        Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsAvailable").ValueKind);
+        // The summary reads the database (no fallback zeros); its explicit status is checked in MessageTemplateTests.
         client.DefaultRequestHeaders.Remove("X-Test-Role");
         client.DefaultRequestHeaders.Add("X-Test-Role", "Reception");
         using var response = await Send(client, "/api/communications/send-test", new
@@ -359,6 +356,10 @@ public sealed class ControllerTests
                 services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);
+                var ownership = new Mock<GabineteFlow.Api.Tenancy.ILegacyClinicOrganizationResolver>();
+                ownership.Setup(x => x.ResolveAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(ClinicId);
+                services.RemoveAll<GabineteFlow.Api.Tenancy.ILegacyClinicOrganizationResolver>();
+                services.AddSingleton(ownership.Object);
                 services
                     .AddAuthentication(o =>
                     {

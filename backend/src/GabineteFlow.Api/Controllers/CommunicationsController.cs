@@ -1,4 +1,3 @@
-using GabineteFlow.Admin.Core.Safety;
 using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -13,9 +12,25 @@ namespace GabineteFlow.Api.Controllers;
 [RequireModule("Communications")]
 public sealed class CommunicationsController(
     ICommunicationsApplicationService communications,
+    IMessageTemplateRepository templates,
     ClinicContext context
 ) : ControllerBase
 {
+    // Message templates live in the database; the page only edits them.
+    [HttpGet("templates")]
+    public async Task<IActionResult> GetTemplates(CancellationToken ct) =>
+        Ok(await templates.ListAsync(context.ClinicId, ct));
+
+    [HttpPost("templates")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> CreateTemplate([FromBody] SaveMessageTemplate request, CancellationToken ct) =>
+        StatusCode(201, await templates.CreateAsync(context, request, ct));
+
+    [HttpPut("templates/{id:guid}")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> UpdateTemplate(Guid id, [FromBody] SaveMessageTemplate request, CancellationToken ct) =>
+        Ok(await templates.UpdateAsync(context, id, request, ct));
+
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary(CancellationToken ct) =>
         Ok(await communications.GetSummaryAsync(context.ClinicId, ct));
@@ -34,8 +49,7 @@ public sealed class CommunicationsController(
     public IActionResult SendTest([FromBody] SendTestMessageRequest request)
     {
         return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "Envios desativados",
-            detail: ExternalCommunicationSafety.DisabledMessage,
-            extensions: new Dictionary<string, object?> { ["code"] = ExternalCommunicationSafety.DisabledCode });
+            title: "Envios desativados", detail: CommunicationDeliveryPolicy.DisabledMessage,
+            extensions: new Dictionary<string, object?> { ["code"] = CommunicationDeliveryPolicy.DisabledCode });
     }
 }

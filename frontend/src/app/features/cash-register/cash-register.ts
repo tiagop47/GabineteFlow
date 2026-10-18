@@ -20,10 +20,11 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHOD_OPTIONS,
 } from '../../core/models';
+import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-cash-register',
-  imports: [CommonModule, ReactiveFormsModule, Dialog, Icon, ThermalTicket],
+  imports: [CommonModule, ReactiveFormsModule, Dialog, Icon, ThermalTicket, PageHeader],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

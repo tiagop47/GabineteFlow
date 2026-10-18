@@ -416,7 +416,7 @@
     <gf-icon name="settings" />
   </div>
   <p class="help">
-    Este é o espaço que reúne os seus pacientes, profissionais, serviços e marcações.
+    Configure este espaço de trabalho e a sua impressão. Os pacientes pertencem à organização e são partilhados entre os seus gabinetes.
   </p>
   <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
     <div class="form-actions">
@@ -441,14 +441,23 @@
           <option value="UTC">UTC</option>
         </select></label
       >
+      <label>Formato do talão<select #ticketFormat [value]="ticketPreset()" (change)="setTicketPreset(ticketFormat.value)">
+        <option value="80">Rolo de 80 mm</option>
+        <option value="58">Rolo de 58 mm</option>
+        <option value="custom">Largura personalizada</option>
+      </select></label>
+      @if (ticketPreset() === 'custom') {
+        <label>Largura do talão (mm)<input type="number" formControlName="ticketWidthMm" min="40" max="210" step="1" required /></label>
+      }
     </fieldset>
     <p class="help">
       O fuso define as horas apresentadas na agenda. A alteração mantém o instante das marcações
       existentes, mas pode mudar a hora apresentada.
+      A largura de impressão é própria deste gabinete; a altura do talão adapta-se ao conteúdo.
     </p>
     @if (workspaceForm.touched && workspaceForm.invalid) {
     <p class="field-error" role="alert">
-      Indique um nome com até 100 caracteres e um fuso horário.
+      Indique um nome com até 100 caracteres, um fuso horário e uma largura inteira entre 40 e 210 mm.
     </p>
     }
   </form>

@@ -1,0 +1,133 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  Directive,
+  ElementRef,
+  inject,
+  input,
+} from '@angular/core';
+
+const focus =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700';
+
+/** Native controls retain keyboard, form, disabled and link semantics. */
+@Directive({
+  selector: 'button[gfButton], a[gfButton]',
+  host: { '[class]': 'classes()', '[attr.type]': 'isButton ? type() : null' },
+})
+export class UiButton {
+  protected readonly isButton = inject(ElementRef<HTMLElement>).nativeElement.tagName === 'BUTTON';
+  readonly type = input<'button' | 'submit' | 'reset'>('button');
+  readonly variant = input<'primary' | 'secondary' | 'danger' | 'quiet'>('secondary');
+  readonly layout = input<'inline' | 'stack'>('inline');
+  protected readonly classes = computed(
+    () =>
+      `inline-flex min-h-10 gap-2 rounded-sm border px-3 py-2 text-sm font-semibold no-underline disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start text-left whitespace-normal' : 'items-center justify-center'} ${
+        {
+          primary: 'border-brand-700 bg-brand-700 text-white hover:bg-brand-800',
+          secondary: 'border-line bg-surface text-ink hover:bg-subtle',
+          danger: 'border-danger bg-danger-soft text-danger hover:bg-surface',
+          quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle',
+        }[this.variant()]
+      }`,
+  );
+}
+
+@Directive({
+  selector: 'input[gfField], select[gfField], textarea[gfField]',
+  host: {
+    // line-strong: a control boundary needs 3:1 (WCAG 1.4.11); 16px text avoids the iOS zoom on focus.
+    class: `min-h-10 w-full rounded-sm border border-line-strong bg-surface px-3 py-2 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
+  },
+})
+export class UiField {}
+
+@Directive({
+  selector: '[gfCard]',
+  host: { class: 'min-w-0 rounded-md border border-line bg-surface text-ink' },
+})
+export class UiCard {}
+
+@Component({
+  selector: 'gf-badge',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'inline-flex' },
+  template: `<span [class]="classes()"><ng-content /></span>`,
+})
+export class UiBadge {
+  readonly tone = input<'neutral' | 'success' | 'warning' | 'danger' | 'info'>('neutral');
+  protected readonly classes = computed(
+    () =>
+      `inline-flex items-center rounded-sm px-2 py-1 text-xs font-medium ${
+        {
+          neutral: 'bg-subtle text-ink',
+          success: 'bg-success-soft text-success',
+          warning: 'bg-warning-soft text-warning',
+          danger: 'bg-danger-soft text-danger',
+          info: 'bg-info-soft text-info',
+        }[this.tone()]
+      }`,
+  );
+}
+
+@Component({
+  selector: 'gf-empty-state',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block p-6 text-center text-sm text-muted' },
+  template: `<p class="m-0 font-semibold text-ink">{{ title() }}</p>
+    @if (description()) {
+      <p class="mt-2 mb-0">{{ description() }}</p>
+    }
+    <ng-content />`,
+})
+export class UiEmptyState {
+  readonly title = input.required<string>();
+  readonly description = input<string>();
+}
+
+@Component({
+  selector: 'gf-alert',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
+  template: `<div [attr.role]="tone() === 'danger' ? 'alert' : 'status'" [class]="classes()">
+    <ng-content />
+  </div>`,
+})
+export class UiAlert {
+  readonly tone = input<'info' | 'success' | 'warning' | 'danger'>('info');
+  protected readonly classes = computed(
+    () =>
+      `rounded-sm border p-3 text-sm ${
+        {
+          info: 'border-info bg-info-soft text-info',
+          success: 'border-success bg-success-soft text-success',
+          warning: 'border-warning bg-warning-soft text-warning',
+          danger: 'border-danger bg-danger-soft text-danger',
+        }[this.tone()]
+      }`,
+  );
+}
+
+@Directive({
+  selector: 'table[gfTable]',
+  host: {
+    class:
+      'w-full border-collapse text-left text-sm text-ink [&_th]:border-b [&_th]:border-line [&_th]:bg-subtle [&_th]:p-3 [&_th]:font-semibold [&_td]:border-b [&_td]:border-line [&_td]:p-3',
+  },
+})
+export class UiTable {}
+
+@Directive({ selector: '[gfGrid]', host: { class: 'grid min-w-0' } })
+export class UiGrid {}
+
+export const UI_PRIMITIVES = [
+  UiButton,
+  UiField,
+  UiCard,
+  UiBadge,
+  UiEmptyState,
+  UiAlert,
+  UiTable,
+  UiGrid,
+] as const;

@@ -271,4 +271,13 @@ public interface IAdminRepository
     /// <param name="operation">Ação assíncrona a executar.</param>
     /// <param name="ct">Token de cancelamento da operação.</param>
     Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct);
+
+    // =========================================================================
+    // Telemetria Operacional da Base de Dados e Séries Históricas
+    // =========================================================================
+
+    Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(CancellationToken ct);
+    Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(Guid? organizationId, int days, CancellationToken ct);
+    Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(DateTimeOffset now, CancellationToken ct);
 }
+

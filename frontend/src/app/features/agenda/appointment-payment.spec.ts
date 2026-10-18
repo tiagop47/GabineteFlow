@@ -1,0 +1,109 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
+import { Session } from '../../core/auth';
+import { ClinicApi } from '../../core/clinic-api';
+import { Dialog } from '../../shared/dialog';
+import { AppointmentDetail } from './appointment-detail';
+
+describe('Recebimento da consulta', () => {
+  const appointment = {
+    id: 'appointment',
+    patientId: 'patient',
+    patientName: 'Ana',
+    serviceName: 'Consulta',
+    practitionerName: 'Miguel',
+    startsAt: '2026-10-15T08:00:00Z',
+    endsAt: '2026-10-15T08:45:00Z',
+    expectedPrice: 35,
+    status: 'Scheduled',
+    version: 1,
+  };
+  const payment = {
+    id: 'receipt',
+    appointmentId: 'appointment',
+    patientId: 'patient',
+    type: 'Income',
+    amount: 35,
+    method: 'Cash',
+    description: 'Consulta',
+    createdAt: '2026-10-18T19:00:00Z',
+    createdBy: 'admin',
+  };
+  const details = {
+    appointment,
+    contact: { phone: '912345678', email: 'ana@example.invalid' },
+    xd: { status: 'NotLinked', customer: null },
+  };
+  const api = {
+    appointment: vi.fn(),
+    addCashMovement: vi.fn(),
+    workspace: () =>
+      of({ id: 'clinic', name: 'Principal', timeZone: 'Europe/Lisbon', ticketWidthMm: 80 }),
+  };
+  beforeEach(() => {
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    api.appointment.mockReset().mockReturnValue(of(details));
+    api.addCashMovement.mockReset().mockReturnValue(of(payment));
+    TestBed.configureTestingModule({
+      imports: [AppointmentDetail],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'admin',
+      name: 'Admin',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Principal',
+      timeZone: 'Europe/Lisbon',
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Finance.Read'],
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+  function mount() {
+    const fixture = TestBed.createComponent(AppointmentDetail);
+    fixture.componentRef.setInput('id', 'appointment');
+    fixture.detectChanges();
+    return fixture;
+  }
+  it('mostra contactos e preserva o recebimento depois de fechar e reimprimir o talão', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    expect(fixture.nativeElement.querySelector('a[href="tel:912345678"]')).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('a[href="mailto:ana@example.invalid"]'),
+    ).not.toBeNull();
+    component.startPayment();
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('gf-thermal-ticket')).not.toBeNull();
+    component.closePaymentTicket();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('gf-thermal-ticket')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Pagamento registado');
+    component.startPayment();
+    await component.submitPayment();
+    component.reprintPayment();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('gf-thermal-ticket')).not.toBeNull();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+  });
+  it('reconcilia o pagamento de outro operador após conflito e impede nova submissão', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    api.addCashMovement.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 409, error: { title: 'Pagamento já registado' } }),
+      ),
+    );
+    api.appointment.mockReturnValue(of({ ...details, payment }));
+    component.startPayment();
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Reimprimir talão');
+    component.startPayment();
+    await component.submitPayment();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+  });
+});

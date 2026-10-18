@@ -45,6 +45,7 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
         Ok(await service.GetSessionAsync(context, ct));
 
     [HttpGet("establishments")]
+    [GabineteFlow.Api.Tenancy.RequireLegacyTenantScope]
     [Authorize]
     [EmployeeAccess(EmployeeOperation.Session)]
     public async Task<IActionResult> Establishments([FromServices] IConfiguration configuration, CancellationToken ct)

@@ -28,7 +28,7 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     public const string TestPassword = "CorrectHorseBatteryStaple123!";
     public InMemoryAdminRepository Repository { get; } = new();
     private readonly string server = TestPostgres.ConnectionString
-        ?? throw new InvalidOperationException("Set GABINETEFLOW_TEST_POSTGRES for isolated authentication tests.");
+        ?? throw new InvalidOperationException("Configure GABINETEFLOW_TEST_POSTGRES or POSTGRES_PASSWORD in the repository .env for isolated authentication tests.");
     private readonly string database = "gabineteflow_admin_auth_" + Guid.NewGuid().ToString("N");
     private bool dropped;
     public string DatabaseConnection => new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
@@ -82,12 +82,7 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
             services.RemoveAll<IAdminRepository>();
             services.AddSingleton<IAdminRepository>(Repository);
 
-            // Re-register AdminApplicationService using singleton repository
-            services.RemoveAll<AdminApplicationService>();
-            services.AddScoped(sp => new AdminApplicationService(
-                Repository,
-                sp.GetRequiredService<TimeProvider>()
-            ));
+            // Keep production service registrations so HTTP tests also exercise facade/service DI.
         });
     }
 

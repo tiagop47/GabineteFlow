@@ -50,7 +50,9 @@ npm test
 npm run build
 ```
 
-O E2E usa Edge instalado, API com interface publicada e PostgreSQL de teste. Cria dados e deixa-os nessa base; nunca executar numa base de produção. Preparar uma conta Admin de teste pelo bootstrap e configurar:
+O E2E usa Edge instalado, API com interface publicada e PostgreSQL de teste. Para preparar e limpar automaticamente uma base e API descartáveis com credenciais geradas, execute na raiz `python scripts/testes_e2e.py` (ou `scripts/Testes.ps1 -Todos` para todas as suites). Requer Python, Node, Edge e o PostgreSQL local do compose, com POSTGRES_PASSWORD no .env; não altera contas ou dados da aplicação local.
+
+Também é possível usar manualmente um ambiente de testes existente. Nesse modo os dados ficam nessa base; nunca executar numa base de produção. Preparar uma conta Admin de teste pelo bootstrap e configurar:
 
 ```powershell
 $env:GF_E2E_URL = 'https://localhost:7247'

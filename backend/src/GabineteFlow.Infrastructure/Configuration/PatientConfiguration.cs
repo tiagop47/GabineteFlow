@@ -16,6 +16,11 @@ public sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.Property(x => x.Phone).HasMaxLength(30);
         builder.Property(x => x.TaxNumber).HasMaxLength(30);
         builder.HasIndex(x => new { x.OrganizationId, x.Name });
+        // ILIKE '%…%' cannot use a btree: trigram indexes keep the search fast with millions of patients.
+        builder.HasIndex(x => x.Name).HasDatabaseName("IX_Patients_Name_trgm").HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => x.Phone).HasDatabaseName("IX_Patients_Phone_trgm").HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => x.TaxNumber).HasDatabaseName("IX_Patients_TaxNumber_trgm").HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => new { x.OrganizationId, x.CreatedAt });
         builder.HasIndex(x => new { x.OrganizationId, x.TaxNumber }).IsUnique().HasFilter("\"TaxNumber\" IS NOT NULL");
         builder.ToTable(t => t.HasCheckConstraint("patient_tax_normalized",
             "\"TaxNumber\" IS NULL OR (\"TaxNumber\" <> '' AND \"TaxNumber\" = upper(regexp_replace(\"TaxNumber\", '[[:space:]./-]', '', 'g')))"));

@@ -1,13 +1,27 @@
 namespace GabineteFlow.Application.Dtos;
 
+/// <summary>Real records used to preview a message; null when the clinic has none (never invented values).</summary>
 public sealed record CommunicationsPreviewContextDto(
-    string NomePaciente,
-    string EmailPaciente,
-    string TelefonePaciente,
-    string Servico,
-    string Profissional,
+    string? NomePaciente,
+    string? EmailPaciente,
+    string? TelefonePaciente,
+    string? Servico,
+    string? Profissional,
     string NomeGabinete
 );
+
+public sealed record MessageTemplateView(
+    Guid Id,
+    string Name,
+    string Channel,
+    string? Subject,
+    string Body,
+    bool Active,
+    int Version,
+    DateTimeOffset UpdatedAt
+);
+
+public sealed record SaveMessageTemplate(string Name, string Channel, string? Subject, string Body, bool Active = true, int Version = 0);
 
 public sealed record CommunicationsSummaryDto(
     Guid ClinicId,
@@ -51,3 +65,21 @@ public sealed record CommunicationCampaignDto(
 );
 
 public sealed record SendTestMessageRequest(string Channel, string Recipient, string Message);
+
+public sealed record OutboxMessageDto(
+    Guid Id,
+    Guid ClinicId,
+    Guid OrganizationId,
+    string Channel,
+    string Recipient,
+    string? RecipientName,
+    string? Subject,
+    string Content,
+    string EventKey,
+    string MessageType,
+    string Status,
+    int AttemptCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? DeliveredAt,
+    string? LastError
+);

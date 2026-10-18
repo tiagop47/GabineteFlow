@@ -1,5 +1,17 @@
 # Módulo de horários e marcações
 
+## Agenda partilhada e vista por funcionário (18/10/2026)
+
+A vista diária apresenta todos os profissionais ativos do gabinete lado a lado, de 00:00 a 24:00 em passos de 15 minutos, com cabeçalho e horas fixos e scroll horizontal. Profissionais inativos com marcações no intervalo continuam visíveis como histórico. Contas sem perfil de agenda não representam um recurso marcável. Marcações canceladas e sobreposições apenas visuais usam faixas próprias dentro da coluna, sem ocultar consultas ativas. O resumo de receção identifica hora, cliente, serviço, funcionário e estado. Pesquisa por nome sem acentos ou telefone normalizado destaca a marcação e desloca a grelha até ao resultado; a tabela mostra os resultados correspondentes.
+
+`GET /api/agenda/team?from=<ISO-offset>&to=<ISO-offset>` devolve `{ resources, appointments }` para o gabinete autorizado na sessão. Permite até 8 dias (inclui semana local com mudança de hora); mais de 5000 marcações pede um intervalo menor, sem truncar silenciosamente. Projeção partilhada inclui nome/telefone do cliente, serviço, profissional, instantes, estado, presença e versão; exclui preços, notas administrativas, NIF, email, ficha clínica e XD. Requer autenticação, contexto autorizado e, para funcionário, perfil ativo no gabinete. Não recebe ClinicId/OrganizationId do corpo/query e não alarga os endpoints de detalhe/pacientes. A capacidade `Agenda.ReadBoard` permite ao funcionário esta leitura partilhada; `Agenda.ReadTeam` conserva a gestão existente de líder/receção. Funcionário mantém mutações exclusivamente próprias; colegas abrem apenas resumo local. Atualização periódica de 60 segundos, suspensa durante diálogos, sem chamadas a fornecedores externos.
+
+`POST /api/appointments/{id}/attendance` recebe `{ state: "Arrived" | "InService" }`, CSRF e `If-Match`. Presença progride `Expected → Arrived → InService`, apenas em Scheduled/Confirmed, com incremento de versão e auditoria `Appointment.AttendanceChanged` na mesma transação. Reagendar repõe Expected. Estado comercial/ocupação mantém-se: chegada e atendimento não libertam o recurso. Funcionário só altera as próprias consultas; líder/receção podem gerir as do gabinete. Versão obsoleta: 412; transição inválida: 400; consulta de colega pelo funcionário: 404.
+
+**Diagnóstico de concorrência:** as exclusões PostgreSQL já usam `(ClinicId, PractitionerId, intervalo)`, `(StaffOrganizationId, StaffMemberId, intervalo)` e, independentemente, `(OrganizationId, PatientId, intervalo)`. Não existe exclusão global apenas de hora no schema versionado. Dois colaboradores/clientes distintos são permitidos à mesma hora; o mesmo cliente continua impedido de duas consultas simultâneas. Mensagens de conflito passam a identificar cliente ou funcionário, evitando a ambiguidade anterior. Mantêm-se locks distribuídos, idempotência, buffers entre gabinetes e fronteira de organização. Não foi criado um parâmetro para ultrapassar sobreposições reais.
+
+Migration operacional `TeamAgendaAttendance` acrescenta Attendance com default Expected e CHECK. Aplicar antes de executar a nova API; não aplicada automaticamente à base de utilização. A UI usa as primitivas partilhadas de `shared/ui/primitives.ts`, os tokens verdes e Tailwind; não depende de CSS visual específico da Agenda. Impressão e configurações de largura não são alteradas por este lote.
+
 `backend/src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj` é um módulo interno da aplicação. Referencia apenas Domain e não depende de ASP.NET, EF, Identity ou integrações externas. Contém a coordenação das marcações (`AppointmentApplication`), o contrato `IAppointmentRepository` e as regras de disponibilidade (`PractitionerAvailability`).
 
 Application referencia Scheduling e mantém os métodos públicos de `ClinicApplication` como fachada. Os DTOs de marcação foram movidos para Scheduling, conservando o namespace CLR anterior por compatibilidade. Os endpoints, payloads e chaves de idempotência existentes mantêm-se. As entidades operacionais existentes continuam em Domain; persistência, locks e auditoria continuam em Infrastructure, na mesma transação da marcação.
@@ -8,9 +20,11 @@ Application referencia Scheduling e mantém os métodos públicos de `ClinicAppl
 
 Em **Configuração → Profissionais → Horário**, um administrador autorizado do gabinete pode definir vários intervalos por dia, pausas entre intervalos e ausências de dia inteiro. Os horários usam o fuso horário do gabinete no momento da gravação; esse fuso fica guardado com o horário. Há um preenchimento rápido para dias úteis, 09–13 e 14–18.
 
-A restrição é explícita: sem horário configurado ou com `enforced=false`, mantém-se o comportamento anterior. Com `enforced=true`, dias sem intervalos ficam fechados, assim como as datas de ausência. Um horário ativo sem intervalos fecha toda a disponibilidade. Para atravessar a meia-noite, definir intervalos em ambos os dias; `endMinute=1440` representa o fim do dia.
+O horário é uma referência habitual do profissional, não o horário de funcionamento do gabinete. `enforced=true` limita as sugestões automáticas de vagas aos intervalos configurados e exclui datas de ausência; com `enforced=false` ou sem horário, as sugestões não têm esse filtro. Um horário ativo sem intervalos deixa de sugerir vagas. Para atravessar a meia-noite, definir intervalos em ambos os dias; `endMinute=1440` representa o fim do dia.
 
-Uma alteração que torne incompatível uma marcação Scheduled/Confirmed ainda não terminada é recusada com 409. A marcação e o horário anterior mantêm-se. Não há cancelamentos ou reagendamentos automáticos. Marcações concluídas, canceladas ou faltas não bloqueiam alterações de disponibilidade futura.
+Criação e reagendamento manuais podem usar horas extra, pausas ou dias fora da disponibilidade habitual, incluindo datas de ausência, após o operador combinar a exceção com o profissional. Não é necessário desativar o horário para toda a agenda. A operação fica registada com `Appointment.OutsideUsualHours`, ator, marcação e instante na mesma transação da alteração. A auditoria de criação/reagendamento continua a existir; repetição idempotente não duplica registos. Permanecem as restrições de profissional ativo, agenda própria, empresa/gabinete, sobreposição de paciente/profissional e deslocação entre gabinetes.
+
+Alterar o horário habitual preserva todas as marcações existentes, mesmo que fiquem fora dos novos intervalos. Não há cancelamentos ou reagendamentos automáticos. Uma versão obsoleta continua a devolver 412; dados inválidos devolvem 400.
 
 ## Contrato HTTP
 
@@ -29,11 +43,11 @@ PUT exige CSRF e a versão obtida por GET, incluindo 0 para a primeira gravaçã
 
 Criações adquirem locks transacionais PostgreSQL na ordem: intenção idempotente → profissional → paciente. Alterações de marcação adquirem profissional → paciente. Alterações de disponibilidade adquirem o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
 
-Assim, fechar um horário enquanto chega uma marcação incompatível só permite um vencedor: se a marcação gravar primeiro, a alteração de horário é recusada; se o horário gravar primeiro, a marcação é recusada. Uma tentativa recusada não deixa auditoria nem dados parcialmente gravados. As exclusões PostgreSQL de paciente/profissional continuam a ser a garantia final contra sobreposição; não foram substituídas por uma consulta prévia de disponibilidade.
+Uma alteração de horário habitual e uma marcação manual podem ambas ser gravadas; o lock define a ordem e a avaliação de horas extra usa a configuração então vigente. Uma falha de gravação reverte também a auditoria. As exclusões PostgreSQL de paciente/profissional continuam a ser a garantia final contra sobreposição; não foram substituídas por uma consulta prévia de disponibilidade.
 
 As regras verificam todo o intervalo em instantes UTC, incluindo pausas, meia-noite e a hora repetida na mudança de hora de Lisboa. Horas locais inexistentes/ambíguas continuam a ser tratadas pelo editor existente, e a API de marcações exige offset explícito.
 
-Os locks e a exclusão são por gabinete e identificador de profissional/paciente. Ainda é necessário criar uma identidade partilhada de colaborador para impedir sobreposição da mesma pessoa registada em gabinetes diferentes. A ligação conta↔colaborador, a agenda pessoal e o papel de líder ao nível da organização são trabalho separado; este módulo não os implementa.
+Além dos locks de profissional por gabinete, paciente e colaborador têm coordenação partilhada na organização. A ligação conta↔colaborador e `StaffConcurrency` preservam a agenda pessoal e impedem sobreposições/deslocações impossíveis entre gabinetes. Permitir horas extra não permite ultrapassar estes conflitos reais.
 
 ## Migração e verificação
 

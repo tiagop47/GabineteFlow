@@ -16,6 +16,13 @@ export const routes: Routes = [
       import('./features/establishments/establishments').then((m) => m.Establishments),
   },
   {
+    // Public booking page: anonymous, outside the authenticated shell.
+    path: 'marcar/:slug',
+    title: 'Marcação online',
+    loadComponent: () =>
+      import('./features/online-booking/public-booking').then((m) => m.PublicBooking),
+  },
+  {
     path: 'entrar',
     title: 'Entrar · GabineteFlow',
     loadComponent: () => import('./features/login/login').then((m) => m.Login),
@@ -26,24 +33,24 @@ export const routes: Routes = [
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
       {
-        path: 'funcionarios', title: 'Funcionários · GabineteFlow', canActivate: [teamManager], data: { mode: 'employees' },
+        path: 'funcionarios', title: 'Funcionários · GabineteFlow', canActivate: [teamManager], runGuardsAndResolvers: 'always', data: { mode: 'employees' },
         loadComponent: () => import('./features/team/team').then(m => m.Team),
       },
       {
-        path: 'gabinetes', title: 'Gabinetes · GabineteFlow', canActivate: [teamManager], data: { mode: 'establishments' },
+        path: 'gabinetes', title: 'Gabinetes · GabineteFlow', canActivate: [teamManager], runGuardsAndResolvers: 'always', data: { mode: 'establishments' },
         loadComponent: () => import('./features/team/team').then(m => m.Team),
       },
       {
-        path: 'horarios', title: 'Horários · GabineteFlow', canActivate: [permitted('Availability.Manage')],
+        path: 'horarios', title: 'Horários · GabineteFlow', runGuardsAndResolvers: 'always', canActivate: [permitted('Availability.Manage')],
         loadComponent: () => import('./features/availability/schedules').then(m => m.Schedules),
       },
       {
         path: 'equipa',
         title: 'Funcionários · GabineteFlow',
-        canActivate: [teamManager],
+        canActivate: [teamManager], runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/team/team').then((m) => m.Team),
       },
-      { path: '', pathMatch: 'full', redirectTo: 'hoje' },
+      { path: '', pathMatch: 'full', redirectTo: 'agenda' },
       {
         path: 'meu-gabinete', title: 'O meu gabinete · GabineteFlow',
         loadComponent: () => import('./features/personal/personal').then(m => m.Personal),
@@ -55,57 +62,62 @@ export const routes: Routes = [
       },
       {
         path: 'hoje',
-        canActivate: [agendaReader],
-        title: 'Hoje · GabineteFlow',
-        data: { today: true },
-        loadComponent: () => import('./features/agenda/agenda').then((m) => m.Agenda),
+        pathMatch: 'full',
+        redirectTo: 'agenda',
       },
       {
         path: 'agenda',
-        canActivate: [agendaReader],
+        canActivate: [agendaReader], runGuardsAndResolvers: 'always',
         title: 'Agenda · GabineteFlow',
         loadComponent: () => import('./features/agenda/agenda').then((m) => m.Agenda),
       },
       {
         path: 'pacientes',
-        canActivate: [permitted('Patients.Manage')],
+        runGuardsAndResolvers: 'always', canActivate: [permitted('Patients.Manage')],
         title: 'Pacientes · GabineteFlow',
         loadComponent: () => import('./features/patients/patients').then((m) => m.Patients),
       },
       {
         path: 'pacientes/:id',
-        canActivate: [permitted('Patients.Manage')],
+        runGuardsAndResolvers: 'always', canActivate: [permitted('Patients.Manage')],
         title: 'Ficha do paciente · GabineteFlow',
         loadComponent: () =>
           import('./features/patients/patient-detail').then((m) => m.PatientDetail),
       },
       {
         path: 'caixa',
-        canActivate: [permitted('Finance.Read')],
-        title: 'Caixa & Reconciliação · GabineteFlow',
+        runGuardsAndResolvers: 'always', canActivate: [permitted('Finance.Read')],
+        title: 'Caixa · GabineteFlow',
         loadComponent: () =>
           import('./features/cash-register/cash-register').then((m) => m.CashRegister),
       },
       {
         path: 'relatorios',
-        canActivate: [permitted('Finance.Read')],
-        title: 'Módulo de Relatórios · GabineteFlow',
+        runGuardsAndResolvers: 'always', canActivate: [permitted('Finance.Read')],
+        title: 'Relatórios · GabineteFlow',
         loadComponent: () => import('./features/reports/reports').then((m) => m.Reports),
       },
       {
         path: 'comunicacoes',
-        canActivate: [permitted('Communications.Manage')],
-        title: 'Comunicações & Campanhas · GabineteFlow',
+        runGuardsAndResolvers: 'always', canActivate: [permitted('Communications.Manage')],
+        title: 'Comunicações · GabineteFlow',
         loadComponent: () =>
           import('./features/communications/communications').then((m) => m.Communications),
       },
       {
+        path: 'marcacao-online',
+        title: 'Marcação online · GabineteFlow',
+        canActivate: [administrator],
+        loadComponent: () =>
+          import('./features/online-booking/online-booking-settings').then((m) => m.OnlineBookingSettingsPage),
+      },
+      {
         path: 'configuracao',
         title: 'Configuração · GabineteFlow',
-        canActivate: [administrator],
+        canActivate: [administrator], runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/settings/settings').then((m) => m.Settings),
       },
     ],
   },
-  { path: '**', redirectTo: 'hoje' },
+  { path: '**', redirectTo: 'agenda' },
 ];

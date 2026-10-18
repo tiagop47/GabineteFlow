@@ -35,6 +35,7 @@ public static class AdminDependencyInjection
         var connectionString =
             builder.Configuration.GetConnectionString("Admin")
             ?? builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? builder.Configuration.GetConnectionString("Clinic")
             ?? builder.Configuration["Postgres:ConnectionString"];
 
         if (string.IsNullOrWhiteSpace(connectionString) && builder.Environment.IsDevelopment())
@@ -83,7 +84,12 @@ public static class AdminDependencyInjection
     {
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IAdminRepository, AdminRepository>();
+        builder.Services.AddScoped<SubscriptionAdminService>();
+        builder.Services.AddScoped<IntegrationAdminService>();
         builder.Services.AddScoped<AdminApplicationService>();
+        builder.Services.AddScoped<BackupAdministrationService>();
+        builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
+        builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
         builder.Services.AddScoped<GabineteFlow.Admin.Core.Safety.CommunicationRecipientGuard>();
         builder.Services.AddScoped<ITenantEntitlementService, TenantEntitlementService>();
     }
@@ -187,16 +193,26 @@ public static class AdminDependencyInjection
             options.AddPolicy(
                 "admin-login",
                 http =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                {
+                    if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+                    {
+                        return RateLimitPartition.GetNoLimiter("no-limit-login-get");
+                    }
+
+                    var limit = builder.Environment.IsDevelopment() ? 120 : 15;
+                    var clientKey = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+                    return RateLimitPartition.GetFixedWindowLimiter(
+                        clientKey,
                         _ =>
                             new()
                             {
-                                PermitLimit = 5,
-                                Window = TimeSpan.FromMinutes(5),
+                                PermitLimit = limit,
+                                Window = TimeSpan.FromMinutes(1),
                                 QueueLimit = 0,
                             }
-                    )
+                    );
+                }
             );
         });
     }
@@ -257,16 +273,24 @@ public static class AdminDependencyInjection
         if (!app.Environment.IsDevelopment())
             app.UseHsts();
         app.UseHttpsRedirection();
-        app.UseStaticFiles();
         app.Use(
             async (http, next) =>
             {
-                http.Response.Headers.CacheControl = "no-cache, no-store";
-                http.Response.Headers.Pragma = "no-cache";
-                http.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                var headers = http.Response.Headers;
+                headers.CacheControl = "no-cache, no-store";
+                headers.Pragma = "no-cache";
+                headers.XContentTypeOptions = "nosniff";
+                // The pages use the Tailwind CDN and inline scripts; nothing else may load or frame them.
+                headers.ContentSecurityPolicy =
+                    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline'; "
+                    + "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+                headers.XFrameOptions = "DENY";
+                headers["Referrer-Policy"] = "no-referrer";
+                headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
                 await next();
             }
         );
+        app.UseStaticFiles();
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();

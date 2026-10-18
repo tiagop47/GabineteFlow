@@ -13,18 +13,17 @@
   <p role="status">A carregar horário…</p>
   } @if (schedule(); as value) {
   <p>
-    Horas no fuso {{ value.timeZone }}. As alterações aplicam-se a novas marcações e reagendamentos.
+    Horas no fuso {{ value.timeZone }}. Este é o horário habitual do profissional.
   </p>
   <form (ngSubmit)="save()">
     <fieldset [disabled]="saving()">
       <legend>Disponibilidade semanal</legend>
       <label class="check"
-        ><input type="checkbox" name="enforced" [(ngModel)]="enforced" /> Restringir marcações a
-        este horário</label
+        ><input type="checkbox" name="enforced" [(ngModel)]="enforced" /> Usar este horário nas sugestões de vagas</label
       >
       <p class="help">
-        Com a restrição ativa, dias sem intervalos ficam indisponíveis. Desativada, o horário e as
-        ausências não bloqueiam marcações.
+        As sugestões respeitam os intervalos e ausências definidos. Pode criar ou reagendar
+        marcações manualmente fora do horário habitual, por exemplo para horas extra.
       </p>
       <div class="actions">
         <button type="button" class="secondary" (click)="useWeekdays()">
@@ -111,8 +110,8 @@
       </ul>
     </fieldset>
     <p class="help">
-      Se o novo horário entrar em conflito com consultas futuras, a gravação é recusada. As
-      consultas existentes mantêm-se.
+      Alterar o horário habitual não cancela nem altera consultas existentes. As marcações
+      manuais continuam a verificar conflitos de paciente e profissional.
     </p>
     <button type="submit" class="primary" [disabled]="saving()">
       {{ saving() ? 'A guardar…' : 'Guardar horário' }}

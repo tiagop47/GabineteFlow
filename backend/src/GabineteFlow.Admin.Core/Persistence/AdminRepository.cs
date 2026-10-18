@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace GabineteFlow.Admin.Core.Persistence;
 
@@ -387,4 +388,113 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             await tx.CommitAsync(ct);
         });
     }
+
+    public async Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(CancellationToken ct)
+    {
+        await using var cmd = await CommandAsync("""
+            SELECT COALESCE(pg_database_size(current_database()), 0)::bigint,
+                   (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database());
+            """, ct);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        await reader.ReadAsync(ct);
+        return (reader.GetInt64(0), reader.GetInt32(1));
+    }
+
+    // The clinic tables live in the same database as the admin schema. Errors are not swallowed:
+    // a broken query must show as an error, never as a quiet series of zeros.
+    public async Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(Guid? organizationId, int days, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var first = today.AddDays(1 - days);
+        var since = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var until = since.AddDays(days);
+        const string sql = """
+            WITH scope AS (SELECT "ClinicId", "OrganizationId" FROM "ClinicOrganizations"
+                           WHERE @org IS NULL OR "OrganizationId" = @org),
+            appts AS (SELECT ("StartsAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "Appointments"
+                      WHERE "StartsAt" >= @since AND "StartsAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
+            patients AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "Patients"
+                         WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
+            cash AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "CashMovements"
+                     WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
+            outbox AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM outbox_messages
+                       WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
+            audits AS (SELECT (a."At" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "AuditEntries" a
+                       JOIN scope s ON s."ClinicId" = a."ClinicId"
+                       WHERE a."At" >= @since AND a."At" < @until GROUP BY 1)
+            SELECT day::date, COALESCE(appts.n, 0), COALESCE(patients.n, 0), COALESCE(cash.n, 0), COALESCE(outbox.n, 0), COALESCE(audits.n, 0)
+            FROM generate_series(@first::date, @first::date + (@days - 1), interval '1 day') AS day
+            LEFT JOIN appts ON appts.d = day::date
+            LEFT JOIN patients ON patients.d = day::date
+            LEFT JOIN cash ON cash.d = day::date
+            LEFT JOIN outbox ON outbox.d = day::date
+            LEFT JOIN audits ON audits.d = day::date
+            ORDER BY 1;
+            """;
+        var points = new List<DailyMetricPointView>(days);
+        await using var command = await CommandAsync(sql, ct);
+        Add(command, "org", organizationId is { } id && id != Guid.Empty ? id : null, NpgsqlTypes.NpgsqlDbType.Uuid);
+        Add(command, "since", since, NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        Add(command, "until", until, NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        Add(command, "first", first, NpgsqlTypes.NpgsqlDbType.Date);
+        Add(command, "days", days, NpgsqlTypes.NpgsqlDbType.Integer);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            points.Add(new(
+                DateOnly.FromDateTime(reader.GetDateTime(0)),
+                reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5)));
+        return points;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var utc = now.ToUniversalTime();
+        var month = new DateTimeOffset(utc.Year, utc.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        const string sql = """
+            WITH appts AS (SELECT "OrganizationId" AS o, count(*)::int AS n FROM "Appointments"
+                           WHERE "StartsAt" >= @month AND "StartsAt" < @nextMonth GROUP BY 1),
+            messages AS (SELECT "OrganizationId" AS o,
+                                count(*) FILTER (WHERE "Channel" = 'sms')::int AS sms,
+                                count(*) FILTER (WHERE "Channel" = 'email')::int AS email
+                         FROM outbox_messages WHERE "Status" = 2 AND "DeliveredAt" >= @month GROUP BY 1),
+            audits AS (SELECT c."OrganizationId" AS o,
+                              count(DISTINCT (a."At" AT TIME ZONE 'UTC')::date)::int AS days,
+                              count(*) FILTER (WHERE a."At" >= @week)::int AS week,
+                              max(a."At") AS last
+                       FROM "AuditEntries" a JOIN "ClinicOrganizations" c ON c."ClinicId" = a."ClinicId"
+                       WHERE a."At" >= @month30 GROUP BY 1)
+            SELECT o, COALESCE(max(n), 0), COALESCE(max(sms), 0), COALESCE(max(email), 0), COALESCE(max(days), 0), COALESCE(max(week), 0), max(last)
+            FROM (SELECT o, n, NULL::int AS sms, NULL::int AS email, NULL::int AS days, NULL::int AS week, NULL::timestamptz AS last FROM appts
+                  UNION ALL SELECT o, NULL, sms, email, NULL, NULL, NULL FROM messages
+                  UNION ALL SELECT o, NULL, NULL, NULL, days, week, last FROM audits) per_source
+            GROUP BY o;
+            """;
+        var result = new Dictionary<Guid, OrganizationActivityView>();
+        await using var command = await CommandAsync(sql, ct);
+        Add(command, "month", month, NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        Add(command, "nextMonth", month.AddMonths(1), NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        Add(command, "week", utc.AddDays(-7), NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        Add(command, "month30", utc.AddDays(-30), NpgsqlTypes.NpgsqlDbType.TimestampTz);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            result[reader.GetGuid(0)] = new(
+                reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5),
+                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6));
+        return result;
+    }
+
+    private async Task<System.Data.Common.DbCommand> CommandAsync(string sql, CancellationToken ct)
+    {
+        var connection = db.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await db.Database.OpenConnectionAsync(ct);
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        return command;
+    }
+
+    private static void Add(System.Data.Common.DbCommand command, string name, object? value, NpgsqlTypes.NpgsqlDbType type) =>
+        command.Parameters.Add(new Npgsql.NpgsqlParameter(name, type) { Value = value ?? DBNull.Value });
 }
+

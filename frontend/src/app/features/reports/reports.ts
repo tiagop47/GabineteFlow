@@ -17,10 +17,11 @@ import {
   ActivityReport,
   BlindCashCloseResult,
 } from '../../core/models';
+import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-reports',
-  imports: [CommonModule, ReactiveFormsModule, DatePipe, DecimalPipe, Icon, ThermalTicket],
+  imports: [CommonModule, ReactiveFormsModule, DatePipe, DecimalPipe, Icon, ThermalTicket, PageHeader],
   templateUrl: './reports.html',
   styleUrls: ['./reports.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

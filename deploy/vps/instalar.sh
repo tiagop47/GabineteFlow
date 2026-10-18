@@ -59,10 +59,13 @@ POSTGRES_PASSWORD=$(openssl rand -hex 32)
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=Gf!$(openssl rand -hex 20)A9
 DATA_PROTECTION_PASSWORD=$(openssl rand -hex 32)
+APP_DB_PASSWORD=$(openssl rand -hex 32)
 EOF
     first_install=true
 fi
 chmod 600 .env
+# Installations created before the runtime role existed get its password once; existing values are kept.
+grep -q '^APP_DB_PASSWORD=' .env || printf 'APP_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
 set -a
 . ./.env
 set +a
@@ -87,21 +90,19 @@ chmod 640 secrets/data-protection.pfx
 
 compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
 "${compose[@]}" config --quiet
-"${compose[@]}" build app
+"${compose[@]}" build app backup
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres
 if [[ $first_install != true ]]; then
     bash "$directory/backup.sh"
 fi
-"${compose[@]}" stop proxy app
+"${compose[@]}" stop proxy app backup
 "${compose[@]}" run --rm --no-deps --no-build migrate
+bash "$directory/permissoes-runtime.sh"
 "${compose[@]}" run --rm --no-deps --no-build initialize
-"${compose[@]}" up -d app proxy
+"${compose[@]}" up -d app proxy backup
 
-# A single scheduled entry is replaced on updates, never duplicated.
-printf '#!/usr/bin/env bash\nexec /bin/bash %q\n' "$directory/backup.sh" > /usr/local/sbin/gabineteflow-backup
-chmod 700 /usr/local/sbin/gabineteflow-backup
-printf '0 3 * * * root /usr/local/sbin/gabineteflow-backup\n' > /etc/cron.d/gabineteflow
-chmod 644 /etc/cron.d/gabineteflow
+# Scheduled backups run in the backup service, configured in the Admin panel; remove the former cron entry.
+rm -f /etc/cron.d/gabineteflow /usr/local/sbin/gabineteflow-backup
 
 echo 'A aguardar HTTPS publico (ate 2 minutos)...'
 ready=false
@@ -117,7 +118,6 @@ if [[ $ready != true ]]; then
     echo 'cd deploy/vps && sudo docker compose logs --tail 100 proxy app' >&2
     exit 1
 fi
-bash "$directory/backup.sh"
 printf '\nGabineteFlow disponivel: https://%s\n' "$DOMAIN"
 if [[ $first_install == true ]]; then
     printf 'Utilizador inicial: %s\nPassword inicial: %s\n' "$ADMIN_USERNAME" "$ADMIN_PASSWORD"
@@ -125,4 +125,5 @@ else
     echo 'As contas e passwords existentes foram conservadas.'
 fi
 echo 'Credenciais de instalacao guardadas em deploy/vps/.env (acesso root).'
-echo 'Backup diario as 03:00, hora da VPS. Conserve tambem uma copia fora deste servidor.'
+echo 'Backup diario pelo servico backup (03:00 Europe/Lisbon por omissao): a primeira copia local e feita ao arrancar.'
+echo 'Para copias cifradas fora da VPS, configure destinos SFTP e a chave age no painel Admin, em Backups.'

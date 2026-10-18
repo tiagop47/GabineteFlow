@@ -151,6 +151,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         var clinic = new Clinic(context.ClinicId, request.Name, request.TimeZone);
+        if (request.TicketWidthMm is int width) clinic.UpdateTicketWidth(width);
         return store.UpdateWorkspaceAsync(
             context,
             request with
@@ -468,7 +469,9 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
                 }
         }
 
-        return new(appointment, info);
+        var patient = await store.GetPatientAsync(clinic, appointment.PatientId, ct) ?? throw new NotFoundException();
+        var payment = await store.GetAppointmentPaymentAsync(clinic, id, ct);
+        return new(appointment, info, new(patient.Phone, patient.Email), payment);
     }
 
     public Task<AppointmentView> TransitionAsync(

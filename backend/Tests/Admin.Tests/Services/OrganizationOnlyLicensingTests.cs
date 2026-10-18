@@ -14,17 +14,20 @@ namespace GabineteFlow.Admin.Tests.Services;
 public sealed class OrganizationOnlyLicensingTests
 {
     [Theory]
-    [InlineData(ModuleScope.Establishment, false)]
-    [InlineData(ModuleScope.Establishment, true)]
-    [InlineData(ModuleScope.Organization, true)]
-    public async Task Workspace_licensing_is_rejected_in_domain_and_service_before_any_write(ModuleScope scope, bool supplyWorkspace)
+    [InlineData(ModuleScope.Establishment, false, "Reports")]
+    [InlineData(ModuleScope.Establishment, true, "Reports")]
+    [InlineData(ModuleScope.Organization, true, "Reports")]
+    [InlineData(ModuleScope.Establishment, false, "SmartScheduling")]
+    [InlineData(ModuleScope.Establishment, true, "SmartScheduling")]
+    [InlineData(ModuleScope.Organization, true, "SmartScheduling")]
+    public async Task Workspace_licensing_is_rejected_in_domain_and_service_before_any_write(ModuleScope scope, bool supplyWorkspace, string moduleCode)
     {
         Guid? workspace = supplyWorkspace ? Guid.NewGuid() : null;
-        Assert.Throws<AdminDomainException>(() => new SubscriptionModule(Guid.NewGuid(), Guid.NewGuid(), "Reports", scope, workspace, DateTimeOffset.UtcNow));
+        Assert.Throws<AdminDomainException>(() => new SubscriptionModule(Guid.NewGuid(), Guid.NewGuid(), moduleCode, scope, workspace, DateTimeOffset.UtcNow));
         var repository = new Mock<IAdminRepository>(MockBehavior.Strict);
         var service = new AdminApplicationService(repository.Object, TimeProvider.System);
         await Assert.ThrowsAsync<AdminDomainException>(() => service.AssignModuleAsync("operator", Guid.NewGuid(),
-            new AssignModuleRequest("Reports", scope, workspace), default));
+            new AssignModuleRequest(moduleCode, scope, workspace), default));
         repository.VerifyNoOtherCalls();
     }
 

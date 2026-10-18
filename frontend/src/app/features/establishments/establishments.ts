@@ -46,7 +46,7 @@ export class Establishments {
     try {
       await this.auth.selectEstablishment(id);
       this.session.setDefaultEstablishment(id);
-      await this.router.navigate(['/hoje']);
+      await this.router.navigate(['/agenda']);
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

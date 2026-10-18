@@ -218,9 +218,15 @@ Sem configuração: capacidades desativadas e operações XD devolvem 503, não 
 $env:GABINETEFLOW_TEST_POSTGRES = 'Host=localhost;Port=55432;Database=postgres;Username=gabineteflow;Password=SUBSTITUIR'
 Set-Location C:\projects\GabineteFlow\backend
 powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\Testes.ps1
+# Todas as suites, incluindo Angular e ponta a ponta com Edge:
+powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\Testes.ps1 -Todos
 ```
 
 O script compila a solução e executa todos os projetos de testes numa pasta própria (`.local/tests`), sem substituir DLLs bloqueadas pelas APIs em execução. Se a variável não estiver definida, usa o PostgreSQL local do compose, obtendo a palavra-passe do `.env`; sem ambas as configurações, termina com instruções. Não inicia nem termina APIs.
+
+Cada execução usa artefactos próprios dentro de `.local/tests/<id>`, evitando colisões entre builds paralelos. Com `-Todos`, executa ainda os testes Angular e os dois cenários Playwright: requer Node, Python, Edge e o PostgreSQL local do compose. Apenas essa etapa inicia uma API isolada numa porta temporária e uma base descartável, terminando a instância e eliminando a base no final; integrações XD/SMS/email permanecem desativadas.
+
+A resolução da ligação pertence aos próprios projetos de testes, pelo que `dotnet test` direto e execução pela IDE usam a mesma configuração: variável explícita primeiro, depois `.env` do repositório apenas para o servidor local. Não são lidas ligações da aplicação ou de produção. O PostgreSQL precisa de estar disponível; cada fixture continua a trabalhar numa base descartável própria.
 
 As fixtures criam bases descartáveis com nomes únicos, aplicam migrations, testam HTTP/Identity/PostgreSQL e eliminam apenas essas bases. Nunca usar credenciais XD nesta variável. Os testes HTTP do Admin também exigem PostgreSQL. CI fornece PostgreSQL e executa todos. Para compilar diretamente a solução em `bin/obj`, parar primeiro as APIs nos respetivos terminais; o Windows não permite substituir os executáveis/DLLs em utilização.
 

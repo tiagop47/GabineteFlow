@@ -1,6 +1,11 @@
 namespace GabineteFlow.Api.Team;
 
-public enum EmployeeOperation { Session, Read, ScheduleOwn, ManageOwn, ReadOwnAvailability }
+public enum EmployeeOperation
+{
+    Session, Read, ScheduleOwn, ManageOwn, ReadOwnAvailability,
+    /// <summary>Clinical records of the practitioner's own patients (read, add, edit own); scoped in PatientPrivacyService.</summary>
+    OwnPatientsClinical,
+}
 
 // Method-only metadata: a new action never inherits access from its controller.
 [AttributeUsage(AttributeTargets.Method, Inherited = false)]

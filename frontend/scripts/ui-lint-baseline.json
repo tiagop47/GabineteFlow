@@ -1,0 +1,21 @@
+{
+  "features/availability/availability-editor.css: cor hexadecimal": 1,
+  "features/cash-register/cash-register.css: cor hexadecimal": 28,
+  "features/cash-register/cash-register.css: font-family": 1,
+  "features/cash-register/cash-register.html: cor hexadecimal": 5,
+  "features/login/login.css: cor hexadecimal": 5,
+  "features/login/login.css: font-size em px": 7,
+  "features/login/login.css: font-family": 1,
+  "features/patients/clinical-record-editor.css: cor hexadecimal": 2,
+  "features/patients/patient-detail.css: cor hexadecimal": 19,
+  "features/patients/patient-detail.css: font-size em px": 9,
+  "features/patients/patients.html: cor hexadecimal": 2,
+  "features/reports/reports.css: cor hexadecimal": 4,
+  "features/reports/reports.css: font-family": 2,
+  "features/reports/reports.html: cor hexadecimal": 17,
+  "features/settings/settings.css: cor hexadecimal": 18,
+  "features/settings/settings.css: font-size em px": 9,
+  "features/settings/settings.css: font-family": 1,
+  "features/team/team.css: cor hexadecimal": 12,
+  "shared/thermal-ticket.ts: cor hexadecimal": 3
+}

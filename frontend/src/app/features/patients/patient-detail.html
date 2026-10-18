@@ -238,6 +238,8 @@
   (closed)="recordEditor.set(false)"
   (saved)="recordSaved()"
 />
+} @if (session.isAdmin()) {
+<gf-patient-privacy [patient]="p" (changed)="reload()" />
 } } @else {
 <p class="loading" role="status">A carregar ficha…</p>
 } @if (detail(); as appointmentId) {

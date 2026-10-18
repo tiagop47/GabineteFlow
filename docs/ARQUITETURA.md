@@ -11,6 +11,7 @@ backend/
       Exceptions/
       Rules.cs
     GabineteFlow.Scheduling/ # Coordenação de marcações e regras de disponibilidade
+      SmartScheduling/ # Agenda Inteligente, módulo comercial opcional no mesmo projeto
     GabineteFlow.Application/
       Abstractions/
       Dtos/
@@ -36,6 +37,8 @@ backend/
 ```
 
 ## Responsabilidades
+
+- **SmartScheduling** é uma área dentro de Scheduling e contém o motor de correspondência de lista de espera da Agenda Inteligente. Partilha o assembly Scheduling; licença por organização e permissões individuais são verificadas separadamente. Esta entrega prepara a base, sem API pública, persistência de lista ou envios. Fronteiras, contratos e critérios para novos projetos em [MODULOS.md](MODULOS.md).
 
 - **Domain** não referencia projetos nem pacotes externos. As entidades têm setters privados, construtores validados e métodos de alteração que preservam invariantes. Construtores privados sem parâmetros permitem materialização pelo EF. `DomainException` identifica entradas inválidas; as restantes exceções permitem distinguir ausência, conflito, versão obsoleta e indisponibilidade da integração.
 - **Scheduling** referencia apenas Domain. Coordena criação, reagendamento, estados e consultas de agenda através de `IAppointmentRepository`, e contém as regras semanais de disponibilidade e ausências. Não contém infraestrutura nem integrações XD. Contratos e garantias em [SCHEDULING.md](SCHEDULING.md).

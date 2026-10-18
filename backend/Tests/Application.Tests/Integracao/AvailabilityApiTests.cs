@@ -65,7 +65,7 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
         };
 
     [PostgresFact]
-    public async Task Enforces_hours_absences_versions_roles_and_clinic_scope()
+    public async Task Manual_overtime_is_audited_while_conflicts_versions_roles_and_clinic_scope_remain_enforced()
     {
         var seed = await Seed();
         using var client = await Login();
@@ -85,7 +85,16 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
             Booking(seed, "2030-01-07T08:00:00Z"),
             Guid.NewGuid().ToString()
         );
-        Assert.Equal(HttpStatusCode.Conflict, outside.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, outside.StatusCode);
+        var outsideId = (await outside.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var overlap = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(seed, "2030-01-07T08:15:00Z"),
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.Conflict, overlap.StatusCode);
         using var absent = await Send(
             client,
             HttpMethod.Post,
@@ -93,7 +102,7 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
             Booking(seed, "2030-01-14T09:00:00Z"),
             Guid.NewGuid().ToString()
         );
-        Assert.Equal(HttpStatusCode.Conflict, absent.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, absent.StatusCode);
         using var inside = await Send(
             client,
             HttpMethod.Post,
@@ -107,18 +116,38 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
             client,
             HttpMethod.Post,
             $"/api/appointments/{appointment}/reschedule",
-            new { startsAt = "2030-01-07T08:00:00Z", durationMinutes = 45 },
+            new { startsAt = "2030-01-07T07:00:00Z", durationMinutes = 45 },
             version: "\"1\""
         );
-        Assert.Equal(HttpStatusCode.Conflict, reschedule.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, reschedule.StatusCode);
         using var close = await Send(
             client,
             HttpMethod.Put,
             path,
             new AvailabilityDefinition(true, [], [], 1)
         );
-        Assert.Equal(HttpStatusCode.Conflict, close.StatusCode);
-        Assert.Equal(1, (await client.GetFromJsonAsync<AvailabilityView>(path))!.Version);
+        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        Assert.Equal(2, (await client.GetFromJsonAsync<AvailabilityView>(path))!.Version);
+        using var slotsResponse = await client.GetAsync(
+            $"/api/availability/slots?practitionerId={seed.Practitioner}&serviceId={seed.Service}&from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z"
+        );
+        Assert.True(slotsResponse.IsSuccessStatusCode, await slotsResponse.Content.ReadAsStringAsync());
+        var slots = await slotsResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(slots.GetProperty("items").EnumerateArray());
+        await using (var auditScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = auditScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var audits = await db
+                .AuditEntries.Where(entry => entry.Action == "Appointment.OutsideUsualHours")
+                .ToListAsync();
+            Assert.Single(audits, entry => entry.ResourceId == outsideId);
+            Assert.Single(audits, entry => entry.ResourceId == appointment);
+            Assert.All(audits, entry => Assert.False(string.IsNullOrWhiteSpace(entry.ActorId)));
+            Assert.Equal(
+                3,
+                await db.Appointments.CountAsync(entry => entry.PractitionerId == seed.Practitioner)
+            );
+        }
         using var reception = await Login("reception");
         Assert.Equal(HttpStatusCode.Forbidden, (await reception.GetAsync(path)).StatusCode);
         using var denied = await Send(
@@ -148,7 +177,7 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
     }
 
     [PostgresFact]
-    public async Task Concurrent_schedule_change_and_booking_cannot_both_succeed_when_incompatible()
+    public async Task Concurrent_usual_schedule_change_and_manual_booking_preserve_both_intentions()
     {
         var seed = await Seed();
         using var bookingClient = await Login();
@@ -164,8 +193,7 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
             ),
             Send(scheduleClient, HttpMethod.Put, path, new AvailabilityDefinition(true, [], [], 0))
         );
-        Assert.Single(results, response => response.IsSuccessStatusCode);
-        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+        Assert.All(results, response => Assert.True(response.IsSuccessStatusCode));
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var schedule = await db
@@ -175,7 +203,8 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
             .Appointments.AsNoTracking()
             .Where(x => x.PractitionerId == seed.Practitioner)
             .ToListAsync();
-        Assert.False(schedule?.Enforced == true && bookings.Count > 0);
+        Assert.True(schedule?.Enforced);
+        Assert.Single(bookings);
         foreach (var result in results)
             result.Dispose();
     }

@@ -12,6 +12,8 @@ public sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<Id
         builder.Property(x => x.Key).HasMaxLength(100);
         builder.Property(x => x.ActorId).HasMaxLength(450);
         builder.Property(x => x.RequestHash).HasMaxLength(64);
+        builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        builder.HasIndex(x => x.CreatedAt);
         builder
             .HasIndex(x => new
             {

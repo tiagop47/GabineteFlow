@@ -25,13 +25,14 @@ import {
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
 import { ThermalTicket } from '../../shared/thermal-ticket';
-import { PaymentMethod, PAYMENT_METHOD_OPTIONS } from '../../core/models';
+import { CashMovement, PaymentMethod, PAYMENT_METHOD_OPTIONS } from '../../core/models';
+import { OwnClinicalRecords } from './own-clinical-records';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
 @Component({
   selector: 'gf-appointment-detail',
-  imports: [Dialog, StatusBadge, RouterLink, ReactiveFormsModule, ThermalTicket],
+  imports: [Dialog, StatusBadge, RouterLink, ReactiveFormsModule, ThermalTicket, OwnClinicalRecords],
   templateUrl: './appointment-detail.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -56,6 +57,7 @@ export class AppointmentDetail {
     paymentMethod: PaymentMethod;
     notes: string;
     date: string;
+    operator: string;
   } | null>(null);
   protected readonly paymentMethodOptions = PAYMENT_METHOD_OPTIONS;
   protected readonly euros = euros;
@@ -119,6 +121,22 @@ export class AppointmentDetail {
   reload(): void {
     this.refresh.update((value) => value + 1);
   }
+  async recordAttendance(state: 'Arrived' | 'InService'): Promise<void> {
+    if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const appointment = await firstValueFrom(
+        this.api.attendance(this.data()!.appointment, state),
+      );
+      this.data.update((data) => (data ? { ...data, appointment } : data));
+      this.changed.emit();
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
   async action(action: Action): Promise<void> {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
@@ -138,7 +156,13 @@ export class AppointmentDetail {
   }
   async reschedule(): Promise<void> {
     this.form.markAllAsTouched();
-    if (!this.session.can('Appointments.Manage') || this.busy() || this.form.invalid || !this.data()) return;
+    if (
+      !this.session.can('Appointments.Manage') ||
+      this.busy() ||
+      this.form.invalid ||
+      !this.data()
+    )
+      return;
     this.error.set('');
     try {
       const values = this.form.getRawValue();
@@ -160,7 +184,7 @@ export class AppointmentDetail {
   startPayment(): void {
     if (!this.session.can('Finance.Read')) return;
     const appt = this.data()?.appointment;
-    if (!appt) return;
+    if (!appt || this.data()?.payment || this.busy()) return;
     this.paymentForm.patchValue({
       amount: appt.expectedPrice ?? 0,
       method: 'Cash',
@@ -175,13 +199,20 @@ export class AppointmentDetail {
 
   async submitPayment(): Promise<void> {
     this.paymentForm.markAllAsTouched();
-    if (!this.session.can('Finance.Read') || this.busy() || this.paymentForm.invalid || !this.data()) return;
+    if (
+      !this.session.can('Finance.Read') ||
+      this.busy() ||
+      this.data()?.payment ||
+      this.paymentForm.invalid ||
+      !this.data()
+    )
+      return;
     this.error.set('');
     this.busy.set(true);
     try {
       const val = this.paymentForm.getRawValue();
       const appt = this.data()!.appointment;
-      await firstValueFrom(
+      const payment = await firstValueFrom(
         this.api.addCashMovement({
           type: 'Income',
           amount: val.amount,
@@ -191,20 +222,44 @@ export class AppointmentDetail {
           description: val.notes || `Consulta: ${appt.serviceName}`,
         }),
       );
-      this.paymentTicket.set({
-        patientName: appt.patientName,
-        serviceName: appt.serviceName,
-        amount: val.amount,
-        paymentMethod: val.method,
-        notes: val.notes,
-        date: new Date().toLocaleString('pt-PT'),
-      });
+      this.data.update((data) => (data ? { ...data, payment } : data));
+      this.showPaymentTicket(payment);
       this.paying.set(false);
       this.changed.emit();
     } catch (error) {
       this.error.set(errorMessage(error));
+      // A lost response or a competing operator may already have committed the receipt.
+      try {
+        const data = await firstValueFrom(this.api.appointment(this.id()));
+        this.data.set(data);
+        if (data.payment) this.paying.set(false);
+      } catch {
+        /* Keep the original payment error when reconciliation is unavailable. */
+      }
     } finally {
       this.busy.set(false);
     }
+  }
+  closePaymentTicket(): void {
+    this.paymentTicket.set(null);
+    this.paying.set(false);
+  }
+  reprintPayment(): void {
+    const payment = this.data()?.payment;
+    if (this.session.can('Finance.Read') && payment) this.showPaymentTicket(payment);
+  }
+  private showPaymentTicket(payment: CashMovement): void {
+    const appointment = this.data()!.appointment;
+    this.paymentTicket.set({
+      patientName: appointment.patientName,
+      serviceName: appointment.serviceName,
+      amount: payment.amount,
+      paymentMethod: payment.method,
+      notes: payment.description,
+      date: new Date(payment.createdAt).toLocaleString('pt-PT', {
+        timeZone: this.session.timeZone(),
+      }),
+      operator: this.session.operatorName(payment.createdBy),
+    });
   }
 }

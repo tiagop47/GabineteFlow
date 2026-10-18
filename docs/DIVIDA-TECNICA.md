@@ -22,6 +22,14 @@ Validação executada: suite Application com 161 testes aprovados, suite Admin c
 
 ## Trabalho seguinte por prioridade
 
+### Refatoração de legibilidade — 2026-10-18
+
+`AdminApplicationService` passa a fachada compatível para os consumidores existentes. Os casos de uso de subscrições e módulos vivem em `SubscriptionAdminService`; listagem/configuração/validação/arquivo de integrações e respetiva auditoria vivem em `IntegrationAdminService`. O host injeta os serviços scoped; o construtor de dois argumentos mantém compatibilidade com chamadas diretas existentes. A fixture HTTP utiliza os registos reais dos serviços, substituindo apenas o repositório, para não esconder erros de DI.
+
+Esta extração preserva os DTOs, limites de utilizadores, âmbito organizacional das licenças, fronteiras transacionais, retenção e bloqueios de custos. Testes de isolamento das integrações cobrem XD, USendit e Mailgun, tanto para associação a gabinete de outra empresa como para edição de ligação de outra empresa. Não foram adicionados projetos, migrations ou transportes.
+
+Restam oportunidades concretas: separar organizações/acessos e métricas da fachada, reduzir duplicação entre configurações de fornecedores e eliminar consultas repetidas nas projeções de integrações. `GetPlatformMetricsAsync` ainda calcula contagens de consultas/SMS/email com fatores estáticos por gabinete; não são contagens reais de consumo e precisam de contrato e implementação próprios. Não alterar esses números silenciosamente durante a extração de serviços.
+
 1. **Segurança de contas:** mudança de password pelo próprio administrador, política de credenciais de produção, MFA e gestão de contas administrativas. Não redefinir passwords silenciosamente. Recuperação operacional por email depende de confirmação de endereços e integração autorizada; envios continuam bloqueados.
 2. **Propriedade dos dados:** confirmar a correspondência comercial dos gabinetes após a fusão local descrita em LICENCIAMENTO-ORGANIZACAO.md. Não inferir a empresa por nomes/NIFs de demonstração. Qualquer reparação exige backup, revisão de conflitos e auditoria.
 3. **Autorização:** consolidar capacidades e políticas de Admin/Receção/Líder e os contratos frontend, preservando a fronteira entre licenciamento organizacional e acesso individual. O lote atual centraliza apenas o perfil ativo e a política de entrada dos funcionários.

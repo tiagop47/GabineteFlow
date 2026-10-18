@@ -1,5 +1,4 @@
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Availability;
@@ -34,14 +33,23 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
             ct
         );
 
+    private async Task<string> ResolveTimeZoneAsync(
+        Guid clinic,
+        Guid practitioner,
+        bool requireActive,
+        CancellationToken ct
+    ) =>
+        await (
+            from p in db.Practitioners.AsNoTracking()
+            where p.ClinicId == clinic && p.Id == practitioner && (!requireActive || p.Active)
+            from c in db.Clinics.AsNoTracking()
+            where c.Id == clinic
+            select c.TimeZone
+        ).SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+
     public async Task<AvailabilityView> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct)
     {
-        var zone =
-            await db
-                .Practitioners.Where(x => x.ClinicId == clinic && x.Id == practitioner)
-                .Join(db.Clinics, x => x.ClinicId, x => x.Id, (_, c) => c.TimeZone)
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
+        var zone = await ResolveTimeZoneAsync(clinic, practitioner, requireActive: false, ct);
         var schedule = await db
             .PractitionerAvailability.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct);
@@ -57,12 +65,7 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, context.ClinicId, practitioner, ct);
-        var zone =
-            await db
-                .Practitioners.Where(x => x.ClinicId == context.ClinicId && x.Id == practitioner && x.Active)
-                .Join(db.Clinics, x => x.ClinicId, x => x.Id, (_, c) => c.TimeZone)
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
+        var zone = await ResolveTimeZoneAsync(context.ClinicId, practitioner, requireActive: true, ct);
         var schedule = await db.PractitionerAvailability.SingleOrDefaultAsync(
             x => x.ClinicId == context.ClinicId && x.PractitionerId == practitioner,
             ct
@@ -76,21 +79,6 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
             schedule.Apply(zone, definition);
 
         var now = clock.GetUtcNow();
-        var bookings = db
-            .Appointments.AsNoTracking()
-            .Where(x =>
-                x.ClinicId == context.ClinicId
-                && x.PractitionerId == practitioner
-                && x.EndsAt > now
-                && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
-            );
-        await foreach (var booking in bookings.AsAsyncEnumerable()
-                           .WithCancellation(ct))
-            if (!schedule.Allows(booking.StartsAt, booking.EndsAt))
-                throw new ConflictException(
-                    "Existem marcações fora do novo horário. Reagende ou cancele essas marcações antes de alterar a disponibilidade."
-                );
-
         db.AuditEntries.Add(
             new(context.ClinicId, context.ActorId, "Availability.Updated", practitioner, now)
         );
@@ -99,7 +87,7 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         return schedule.ToView();
     }
 
-    internal static async Task EnsureAvailableAsync(
+    internal static async Task<bool> IsWithinUsualHoursAsync(
         ApplicationDbContext db,
         Guid clinic,
         Guid practitioner,
@@ -111,9 +99,6 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         var schedule = await db
             .PractitionerAvailability.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct);
-        if (schedule is not null && !schedule.Allows(start, end))
-            throw new ConflictException(
-                "A marcação está fora do horário do profissional ou coincide com uma ausência."
-            );
+        return schedule is null || schedule.Allows(start, end);
     }
 }
