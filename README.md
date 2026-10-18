@@ -36,8 +36,6 @@ Este arranque destina-se a uso local no proprio computador, usa o modo Developme
 
 A compilacao .NET usa uma pasta nova em `.local/windows/build/` em cada instalacao, para evitar conflitos de permissoes ou ficheiros bloqueados nas pastas `obj`/`bin` do Visual Studio.
 
-Para popular a aplicacao local com dados ficticios de demonstracao, com a API em execucao e Python instalado, execute `python scripts/Popular-Demo.py`. Cria 6 servicos, 4 profissionais, 18 pacientes e ate 70 marcacoes entre anteontem e os proximos quatro dias. Reutiliza os registos Demo existentes, ignora horarios em conflito e conserva os restantes dados. Usa as credenciais iniciais locais (ou pede credenciais se o ficheiro nao existir) e aceita o certificado de desenvolvimento exclusivamente em `https://localhost:7240`. Resumo em `.local/demo-resumo.json`.
-
 Primeira vertical slice da plataforma operacional para gabinetes. ASP.NET Core 10, PostgreSQL 18, EF Core 10 e integração XD exclusivamente de leitura. O XD mantém responsabilidade pela faturação.
 
 ## Estrutura

@@ -89,7 +89,23 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.Equal(4, booked.Distinct().Count());
     }
 
-    private async Task<Setup> Configure(int practitioners)
+    [PostgresFact]
+    public async Task Summer_time_local_day_is_searched_in_UTC_and_preserves_local_working_hours()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var summer = Enumerable.Range(1, 179).Select(today.AddDays)
+            .First(day => zone.GetUtcOffset(day.ToDateTime(new TimeOnly(12, 0))) != TimeSpan.Zero);
+        var s = await Configure(practitioners: 1, specificDay: summer);
+        using var visitor = Anonymous();
+        var starts = await Slots(visitor, s, s.Practitioners[0]);
+        Assert.NotEmpty(starts);
+        Assert.All(starts, start => Assert.Equal(TimeSpan.Zero, start.Offset));
+        Assert.Equal(new TimeOnly(9, 0), TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(starts[0], zone).DateTime));
+        Assert.All(starts, start => Assert.Equal(summer, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(start, zone).DateTime)));
+    }
+
+    private async Task<Setup> Configure(int practitioners, DateOnly? specificDay = null)
     {
         var staff = fixture.Client();
         Assert.Equal(HttpStatusCode.NoContent,
@@ -107,12 +123,13 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         // A Monday at least a week ahead, inside the 180-day window.
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday) day = day.AddDays(1);
+        day = specificDay ?? day;
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
         {
             people[i] = await Created(await Send(staff, HttpMethod.Post, "/api/practitioners", new { name = $"Online {i} {marker}" }));
             using var hours = await Send(staff, HttpMethod.Put, $"/api/practitioners/{people[i]}/availability",
-                new AvailabilityDefinition(true, [new WeeklyWindow(1, 9 * 60, 12 * 60)], [], 0));
+                new AvailabilityDefinition(true, [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)], [], 0));
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
         }
         var slug = "teste-" + marker;

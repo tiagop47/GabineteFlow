@@ -92,3 +92,8 @@ deploy/vps/.install.lock
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# Registos de compilação (um binlog guarda variáveis de ambiente da máquina)
+*.binlog
+/build.log
+/msbuild.log

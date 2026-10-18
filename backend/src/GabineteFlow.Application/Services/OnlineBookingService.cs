@@ -83,7 +83,9 @@ public sealed partial class OnlineBookingService(
         var result = new List<PublicSlot>();
         foreach (var practitioner in practitioners)
         {
-            var found = await slots.SearchAsync(target.ClinicId, practitioner.Id, serviceId, Align(from), to, StepMinutes, ct);
+            // Local day boundaries carry the clinic's DST offset; PostgreSQL parameters must be UTC.
+            var found = await slots.SearchAsync(target.ClinicId, practitioner.Id, serviceId,
+                Align(from).ToUniversalTime(), to.ToUniversalTime(), StepMinutes, ct);
             result.AddRange(found.Items.Select(s => new PublicSlot(practitioner.Id, practitioner.Name, s.StartsAt, s.EndsAt)));
         }
         return result.OrderBy(s => s.StartsAt).ThenBy(s => s.PractitionerName).ToList();

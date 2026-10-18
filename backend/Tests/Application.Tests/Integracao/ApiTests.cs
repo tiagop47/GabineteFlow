@@ -54,7 +54,9 @@ public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFi
                 )
         );
         Assert.Single(results, response => response.StatusCode == HttpStatusCode.Created);
-        Assert.Equal(4, results.Count(response => response.StatusCode == HttpStatusCode.Conflict));
+        var outcomes = string.Join(" | ", await Task.WhenAll(results.Select(async response =>
+            $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}")));
+        Assert.True(results.Count(response => response.StatusCode == HttpStatusCode.Conflict) == 4, outcomes);
         foreach (var response in results)
             response.Dispose();
         var details = await secondClient.GetFromJsonAsync<JsonElement>(
