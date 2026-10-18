@@ -1,27 +1,34 @@
 <a class="skip-link" href="#main">Saltar para o conteúdo</a>
 <div class="app-layout">
-  <aside class="sidebar">
+  @if (navOpen()) {
+  <button
+    type="button"
+    class="nav-backdrop"
+    aria-label="Fechar menu"
+    tabindex="-1"
+    (click)="closeNav()"
+  ></button>
+  }
+  <aside id="main-navigation" class="sidebar" [class.open]="navOpen()">
     <div class="brand-row">
-      <a class="brand" routerLink="/hoje"
+      <a class="brand" routerLink="/agenda"
         ><span class="brand-mark">+</span
         ><span
-          >gabinete<span class="brand-light">flow</span><small>MAIS TEMPO PARA CUIDAR</small></span
+          >gabinete<span class="brand-light">flow</span><small>Mais tempo para cuidar</small></span
         ></a
-      ><button
-        class="icon-button mobile-logout"
-        aria-label="Terminar sessão"
-        [disabled]="busy()"
-        (click)="logout()"
       >
-        <gf-icon name="logout" />
+      <button
+        type="button"
+        class="icon-button menu-button"
+        aria-label="Fechar menu"
+        (click)="closeNav()"
+      >
+        <gf-icon name="close" />
       </button>
     </div>
-    <nav aria-label="Navegação principal">
-      <span class="nav-heading">O SEU DIA A DIA</span>
+    <nav #navigation aria-label="Navegação principal">
+      <span class="nav-heading">O seu dia a dia</span>
       @if (session.canReadAgenda()) {
-      <a routerLink="/hoje" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="sun" />Hoje</a
-      >
       <a routerLink="/agenda" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="calendar" />{{ session.ownAgendaOnly() ? 'A minha agenda' : 'Agenda' }}</a
       >
@@ -33,44 +40,49 @@
       <a routerLink="/pacientes" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="people" />Pacientes</a
       >
-      }
-      @if (session.can('Finance.Read')) {
+      } @if (session.can('Finance.Read')) {
       <a routerLink="/caixa" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="wallet" />Caixa</a
       >
       <a routerLink="/relatorios" routerLinkActive="active" ariaCurrentWhenActive="page">
         <gf-icon name="chart" /><span>Relatórios</span>
         @if (!session.hasModule('Reports')) {
-          <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
+        <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
         }
       </a>
-      }
-      @if (session.can('Communications.Manage')) {
+      } @if (session.can('Communications.Manage')) {
       <a routerLink="/comunicacoes" routerLinkActive="active" ariaCurrentWhenActive="page">
         <gf-icon name="message" /><span>Comunicações</span>
         @if (!session.hasModule('Communications')) {
-          <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
+        <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
         }
       </a>
       } @else {
       <a routerLink="/minhas-comunicacoes" routerLinkActive="active" ariaCurrentWhenActive="page">
         <gf-icon name="message" />Os meus avisos
       </a>
-      }
-      @if (session.canManageTeam() || session.can('Availability.Manage')) {
-        <span class="nav-heading settings-heading">GESTÃO</span>
-        @if (session.canManageTeam()) {
-          <a routerLink="/funcionarios" routerLinkActive="active" ariaCurrentWhenActive="page"><gf-icon name="people" />Funcionários</a>
-          <a routerLink="/gabinetes" routerLinkActive="active" ariaCurrentWhenActive="page"><gf-icon name="settings" />Gabinetes</a>
-        }
-        @if (session.can('Availability.Manage')) {
-          <a routerLink="/horarios" routerLinkActive="active" ariaCurrentWhenActive="page"><gf-icon name="calendar" />Horários</a>
-        }
-      }
-      @if (session.isAdmin()) { <span class="nav-heading settings-heading">O SEU GABINETE</span
+      } @if (session.canManageTeam() || session.can('Availability.Manage')) {
+      <span class="nav-heading settings-heading">Gestão</span>
+      @if (session.canManageTeam()) {
+      <a routerLink="/funcionarios" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="people" />Funcionários</a
+      >
+      <a routerLink="/gabinetes" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="settings" />Gabinetes</a
+      >
+      } @if (session.can('Availability.Manage')) {
+      <a routerLink="/horarios" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="calendar" />Horários</a
+      >
+      } } @if (session.isAdmin()) { <span class="nav-heading settings-heading">O seu gabinete</span
       ><a routerLink="/configuracao" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="settings" />Configuração</a
       >
+      @if (session.hasModule('OnlineBooking')) {
+        <a routerLink="/marcacao-online" routerLinkActive="active" ariaCurrentWhenActive="page"
+          ><gf-icon name="link" />Marcação online</a
+        >
+      }
       }
     </nav>
     <div class="sidebar-bottom">
@@ -80,10 +92,7 @@
       </div>
       <div class="user-block">
         <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
-        <div>
-          <strong>{{ session.user()?.name }}</strong
-          ><small>{{ roleLabel() }}</small>
-        </div>
+        <div><strong>{{ session.user()?.name }}</strong><small>{{ roleLabel() }}</small></div>
         <button
           class="icon-button"
           aria-label="Terminar sessão"
@@ -97,95 +106,114 @@
   </aside>
   <div class="workspace">
     <header class="topbar">
-      <div class="topbar-establishment-switcher">
+      <div class="topbar-start">
         <button
+          #menuButton
           type="button"
-          class="establishment-switcher-btn"
-          [class.open]="isSwitcherOpen()"
-          (click)="toggleSwitcher($event)"
-          [disabled]="switching()"
-          aria-haspopup="listbox"
-          [attr.aria-expanded]="isSwitcherOpen()"
-          title="Alternar gabinete de trabalho"
+          class="icon-button menu-button"
+          aria-label="Abrir menu"
+          aria-controls="main-navigation"
+          [attr.aria-expanded]="navOpen()"
+          (click)="openNav()"
         >
-          <span class="establishment-icon-badge">
-            <gf-icon name="building" />
-          </span>
-          <div class="establishment-meta">
-            <span class="establishment-label">Espaço de trabalho</span>
-            <span class="establishment-name">{{ session.user()?.clinicName || 'O seu gabinete' }}</span>
-          </div>
-          <span class="establishment-chevron" [class.rotated]="isSwitcherOpen()">
-            <gf-icon name="chevronDown" />
-          </span>
+          <gf-icon name="menu" />
         </button>
+        <div class="topbar-establishment-switcher">
+          <button
+            type="button"
+            class="establishment-switcher-btn"
+            [class.open]="isSwitcherOpen()"
+            (click)="toggleSwitcher($event)"
+            [disabled]="switching()"
+            aria-haspopup="listbox"
+            [attr.aria-expanded]="isSwitcherOpen()"
+            title="Alternar gabinete de trabalho"
+          >
+            <span class="establishment-icon-badge">
+              <gf-icon name="building" />
+            </span>
+            <div class="establishment-meta">
+              <span class="establishment-label">Espaço de trabalho</span>
+              <span class="establishment-name"
+                >{{ session.user()?.clinicName || 'O seu gabinete' }}</span
+              >
+            </div>
+            <span class="establishment-chevron" [class.rotated]="isSwitcherOpen()">
+              <gf-icon name="chevronDown" />
+            </span>
+          </button>
 
-        @if (isSwitcherOpen()) {
+          @if (isSwitcherOpen()) {
           <div class="establishment-dropdown" role="listbox">
             <div class="dropdown-header">
               <span class="dropdown-title">Gabinetes disponíveis</span>
-              <small class="dropdown-subtitle">Selecione para alternar · Defina o padrão para entrar no login</small>
+              <small class="dropdown-subtitle"
+                >Selecione para alternar · Defina o padrão para entrar no login</small
+              >
             </div>
 
             <div class="dropdown-list">
               @if (loadingEstablishments()) {
-                <div class="dropdown-status">A carregar gabinetes...</div>
+              <div class="dropdown-status">A carregar gabinetes...</div>
               } @else if (establishments().length === 0) {
-                <div class="dropdown-status">Apenas 1 gabinete associado.</div>
-              } @else {
-                @for (est of establishments(); track est.id) {
-                  <div
-                    class="dropdown-item"
-                    [class.selected]="est.id === session.user()?.clinicId"
-                    (click)="switchEstablishment(est.id)"
-                    role="option"
-                    [attr.aria-selected]="est.id === session.user()?.clinicId"
-                  >
-                    <div class="dropdown-item-info">
-                      <div class="dropdown-item-name-row">
-                        <span class="dropdown-item-name">{{ est.name }}</span>
-                        @if (est.id === session.defaultEstablishmentId()) {
-                          <span class="default-badge" title="Gabinete onde entra automaticamente ao iniciar sessão">★ Predefinido</span>
-                        }
-                      </div>
-                      @if (est.organizationName) {
-                        <span class="dropdown-item-org">{{ est.organizationName }}</span>
-                      }
-                    </div>
-
-                    <div class="dropdown-item-actions">
-                      @if (est.id !== session.defaultEstablishmentId()) {
-                        <button
-                          type="button"
-                          class="make-default-btn"
-                          (click)="setDefaultEstablishment(est.id, $event)"
-                          title="Definir este gabinete como predefinido para entrar sempre aqui ao fazer login"
-                        >
-                          <gf-icon name="star" /> Predefinir
-                        </button>
-                      }
-                      @if (est.id === session.user()?.clinicId) {
-                        <span class="current-badge" title="Gabinete ativo na sessão">
-                          <gf-icon name="check" />
-                        </span>
-                      }
-                    </div>
+              <div class="dropdown-status">Apenas 1 gabinete associado.</div>
+              } @else { @for (est of establishments(); track est.id) {
+              <div
+                class="dropdown-item"
+                [class.selected]="est.id === session.user()?.clinicId"
+                (click)="switchEstablishment(est.id)"
+                (keydown.enter)="$event.target === $event.currentTarget && switchEstablishment(est.id)"
+                tabindex="0"
+                role="option"
+                [attr.aria-selected]="est.id === session.user()?.clinicId"
+              >
+                <div class="dropdown-item-info">
+                  <div class="dropdown-item-name-row">
+                    <span class="dropdown-item-name">{{ est.name }}</span>
+                    @if (est.id === session.defaultEstablishmentId()) {
+                    <span
+                      class="default-badge"
+                      title="Gabinete onde entra automaticamente ao iniciar sessão"
+                      >★ Predefinido</span
+                    >
+                    }
                   </div>
-                }
-              }
+                  @if (est.organizationName) {
+                  <span class="dropdown-item-org">{{ est.organizationName }}</span>
+                  }
+                </div>
+
+                <div class="dropdown-item-actions">
+                  @if (est.id !== session.defaultEstablishmentId()) {
+                  <button
+                    type="button"
+                    class="make-default-btn"
+                    (click)="setDefaultEstablishment(est.id, $event)"
+                    title="Definir este gabinete como predefinido para entrar sempre aqui ao fazer login"
+                  >
+                    <gf-icon name="star" /> Predefinir
+                  </button>
+                  } @if (est.id === session.user()?.clinicId) {
+                  <span class="current-badge" title="Gabinete ativo na sessão">
+                    <gf-icon name="check" />
+                  </span>
+                  }
+                </div>
+              </div>
+              } }
             </div>
 
             @if (session.canManageTeam()) {
-              <div class="dropdown-footer">
-                <a routerLink="/gabinetes" (click)="closeSwitcher()">
-                  <gf-icon name="plus" />Gerir / Criar novo gabinete
-                </a>
-              </div>
+            <div class="dropdown-footer">
+              <a routerLink="/gabinetes" (click)="closeSwitcher()">
+                <gf-icon name="plus" />Gerir / Criar novo gabinete
+              </a>
+            </div>
             }
           </div>
-        }
+          }
+        </div>
       </div>
-
       <div class="topbar-context">
         <span class="user-role" aria-label="Tipo de utilizador">{{ roleLabel() }}</span>
         <span class="timezone">{{ session.timeZone() }}</span>
@@ -194,7 +222,10 @@
     <main id="main" tabindex="-1">
       @if (error()) {
       <p class="alert" role="alert">{{ error() }}</p>
-      }<router-outlet />
+      }
+      @for (slot of activeEstablishmentSlots(); track slot.id) {
+      <router-outlet />
+      }
     </main>
     <footer class="app-footer">GabineteFlow <span>Organizar. Acompanhar. Cuidar.</span></footer>
   </div>

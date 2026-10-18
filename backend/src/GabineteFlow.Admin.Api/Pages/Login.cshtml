@@ -5,18 +5,18 @@
     Layout = "_Layout";
 }
 
-<div class="max-w-md mx-auto my-12 bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+<div class="max-w-md mx-auto my-12 bg-white rounded-xl shadow-sm border border-zinc-300 p-8">
     <div class="text-center mb-8">
-        <div class="w-12 h-12 bg-emerald-500 rounded-xl flex items-center justify-center text-slate-950 font-black text-xl mx-auto mb-3 shadow-md shadow-emerald-500/20">
+        <div class="w-12 h-12 bg-black rounded-lg flex items-center justify-center text-white font-mono font-bold text-lg mx-auto mb-3">
             GF
         </div>
-        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Platform Admin</h1>
-        <p class="text-sm text-slate-500 mt-1">Gestão central de organizações, módulos e subscrições</p>
+        <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Platform Admin</h1>
+        <p class="text-sm text-zinc-500 mt-1">Gestão central de organizações, módulos e subscrições</p>
     </div>
 
     @if (!ViewData.ModelState.IsValid)
     {
-        <div class="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
+        <div class="mb-6 p-4 rounded-lg bg-zinc-100 border border-zinc-400 text-zinc-900 font-mono text-xs">
             @foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
             {
                 <p>@error.ErrorMessage</p>
@@ -27,21 +27,21 @@
     <form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="space-y-4">
         @Html.AntiForgeryToken()
         <div>
-            <label asp-for="Username" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Utilizador / Email</label>
+            <label asp-for="Username" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Utilizador / Email</label>
             <input asp-for="Username" type="text" autocomplete="username" required autofocus
-                   class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm"
+                   class="w-full px-3.5 py-2.5 rounded-lg border border-zinc-300 text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-black focus:border-black text-sm"
                    placeholder="admin@gabineteflow.com" />
         </div>
 
         <div>
-            <label asp-for="Password" class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Palavra-passe</label>
+            <label asp-for="Password" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Palavra-passe</label>
             <input asp-for="Password" type="password" autocomplete="current-password" required
-                   class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-sm"
+                   class="w-full px-3.5 py-2.5 rounded-lg border border-zinc-300 text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-black focus:border-black text-sm"
                    placeholder="••••••••••••" />
         </div>
 
         <button type="submit"
-                class="w-full mt-2 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center">
+                class="w-full mt-2 py-2.5 px-4 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center">
             Entrar no Painel Central
         </button>
     </form>

@@ -11,6 +11,213 @@ namespace GabineteFlow.Application.Tests.Integracao;
 public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [PostgresFact]
+    public async Task Appointment_receipt_is_atomic_unique_and_persists_across_sessions_with_contact()
+    {
+        var seed = await Seed();
+        using var client = seed.Client;
+        using var updated = await Send(
+            client,
+            $"/api/patients/{seed.Patient}",
+            new
+            {
+                name = "Paciente com contacto",
+                phone = "912345678",
+                email = "patient@example.invalid",
+                version = 1,
+            },
+            method: HttpMethod.Put
+        );
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var appointment = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(seed.Patient, seed.Service, seed.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        using var secondClient = await Login();
+        var body = new
+        {
+            appointmentId = appointment,
+            patientId = seed.Patient,
+            type = "Income",
+            method = "Cash",
+            amount = 35,
+            description = "Recebimento da consulta",
+        };
+        var results = await Task.WhenAll(
+            Enumerable
+                .Range(0, 5)
+                .Select(index =>
+                    Send(index % 2 == 0 ? client : secondClient, "/api/cash-register/movements", body)
+                )
+        );
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Equal(4, results.Count(response => response.StatusCode == HttpStatusCode.Conflict));
+        foreach (var response in results)
+            response.Dispose();
+        var details = await secondClient.GetFromJsonAsync<JsonElement>(
+            $"/api/appointments/{appointment}?enrichXd=false"
+        );
+        Assert.Equal("912345678", details.GetProperty("contact").GetProperty("phone").GetString());
+        Assert.Equal(
+            "patient@example.invalid",
+            details.GetProperty("contact").GetProperty("email").GetString()
+        );
+        Assert.Equal(35, details.GetProperty("payment").GetProperty("amount").GetDecimal());
+        using var repeated = await Send(secondClient, "/api/cash-register/movements", body);
+        Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.True((await db.Appointments.SingleAsync(x => x.Id == appointment)).PaymentRecorded);
+        var movement = Assert.Single(
+            await db.CashMovements.Where(x => x.AppointmentId == appointment).ToListAsync()
+        );
+        Assert.Single(
+            await db
+                .AuditEntries.Where(x => x.ResourceId == movement.Id && x.Action == "CashMovement.Created")
+                .ToListAsync()
+        );
+        using var foreign = await Send(
+            client,
+            "/api/cash-register/movements",
+            new
+            {
+                appointmentId = Guid.NewGuid(),
+                type = "Income",
+                method = "Cash",
+                amount = 35,
+                description = "Invalid appointment",
+            }
+        );
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Failed_receipt_rolls_back_the_payment_marker_and_can_be_retried()
+    {
+        var seed = await Seed();
+        using var client = seed.Client;
+        var appointment = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(seed.Patient, seed.Service, seed.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        const string constraint = "test_payment_rollback";
+        await db.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE \"CashMovements\" ADD CONSTRAINT \"test_payment_rollback\" CHECK (\"Description\" <> 'test_payment_rollback')"
+        );
+        try
+        {
+            using var failed = await Send(
+                client,
+                "/api/cash-register/movements",
+                new
+                {
+                    appointmentId = appointment,
+                    patientId = seed.Patient,
+                    type = "Income",
+                    method = "Cash",
+                    amount = 35,
+                    description = constraint,
+                }
+            );
+            Assert.True((int)failed.StatusCode >= 400);
+            Assert.False(
+                (await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == appointment)).PaymentRecorded
+            );
+            Assert.Empty(await db.CashMovements.Where(x => x.AppointmentId == appointment).ToListAsync());
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE \"CashMovements\" DROP CONSTRAINT \"test_payment_rollback\""
+            );
+        }
+        using var retry = await Send(
+            client,
+            "/api/cash-register/movements",
+            new
+            {
+                appointmentId = appointment,
+                patientId = seed.Patient,
+                type = "Income",
+                method = "Cash",
+                amount = 35,
+                description = "Retry after rolled back save",
+            }
+        );
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Payment_backfill_preserves_legacy_duplicate_movements_and_blocks_further_receipts()
+    {
+        var seed = await Seed();
+        using var client = seed.Client;
+        var appointment = await Created(
+            await Send(
+                client,
+                "/api/appointments",
+                Booking(seed.Patient, seed.Service, seed.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        );
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        // Legacy input deliberately bypasses today's API guard; the migration must retain the entire ledger.
+        db.CashMovements.AddRange(
+            Enumerable
+                .Range(0, 2)
+                .Select(index =>
+                    CashMovement.Create(
+                        fixture.ClinicId,
+                        GabineteFlow.Domain.Enums.CashMovementType.Income,
+                        GabineteFlow.Domain.Enums.PaymentMethod.Cash,
+                        35,
+                        "Legacy receipt",
+                        "legacy-operator",
+                        DateTimeOffset.UtcNow.AddMinutes(index),
+                        appointment,
+                        seed.Patient
+                    )
+                )
+        );
+        await db.SaveChangesAsync();
+        var migration = new GabineteFlow.Infrastructure.Migrations.AppointmentPaymentRecorded();
+        var backfill = migration
+            .UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>()
+            .Single()
+            .Sql;
+        await db.Database.ExecuteSqlRawAsync(backfill);
+        Assert.True(
+            (await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == appointment)).PaymentRecorded
+        );
+        Assert.Equal(2, await db.CashMovements.CountAsync(x => x.AppointmentId == appointment));
+        using var blocked = await Send(
+            client,
+            "/api/cash-register/movements",
+            new
+            {
+                appointmentId = appointment,
+                patientId = seed.Patient,
+                type = "Income",
+                method = "Cash",
+                amount = 35,
+                description = "Must not duplicate legacy payment",
+            }
+        );
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal(2, await db.CashMovements.CountAsync(x => x.AppointmentId == appointment));
+    }
+
+    [PostgresFact]
     public async Task Session_exposes_clinic_timezone_and_unknown_api_is_not_spa_html()
     {
         using var client = await Login();

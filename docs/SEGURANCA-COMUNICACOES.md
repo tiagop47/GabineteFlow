@@ -2,7 +2,13 @@
 
 ## Contrato desta entrega
 
-Envios reais de SMS/email estão bloqueados em todos os ambientes, incluindo produção. Configurar gateways, credenciais ou contratar o módulo não ativa envios. `Communications:Mode` só aceita `Disabled`; qualquer outro valor impede o arranque. Não existe implementação de transporte, worker de envio, fila ou repetição automática nesta entrega.
+Envios reais de SMS/email estão bloqueados em todos os ambientes, incluindo produção. Configurar gateways, credenciais ou contratar o módulo não ativa envios. `Communications:Mode` só aceita `Disabled`; qualquer outro valor impede o arranque. Existe um rascunho de outbox e adaptadores de fornecedores, sem processamento automático nem permissão para enfileirar ou enviar.
+
+`CommunicationDeliveryPolicy` mantém o bloqueio independente da configuração: o repositório recusa enqueue antes de escrever, os adaptadores devolvem falha sem criar cliente HTTP e o worker devolve zero antes de abrir scope ou consultar mensagens. O worker não está registado como serviço alojado. Não devolver sucesso simulado nem um identificador de entrega quando não houve envio.
+
+O esquema da outbox tem unicidade de organização/canal/evento, FK composta para organização/gabinete e filtro EF/RLS por organização. A unicidade não substitui o cooldown de destinatário: eventos diferentes continuam a exigir a reserva persistente descrita abaixo. A migration `OutboxIntegrity` complementa `TransactionalOutbox`; nenhuma deve ser aplicada à BD de utilização como parte da execução dos testes.
+
+O algoritmo de envio/retry existente no rascunho permanece inacessível e não está aprovado para ativação: não integra ainda a reserva por destinatário, orçamento e reconciliação de resultados ambíguos. Uma futura implementação tem de abrir `TenantDataScope.BeginOrganization` para cada organização antes de ler ou alterar as suas mensagens; contexto sem pedido HTTP é contexto de sistema.
 
 `POST /api/communications/send-test` exige Admin do gabinete, sessão, módulo e CSRF; devolve 503 com `code=communications_disabled`, sem criar mensagem, evento, fila ou identificador de envio. Pedidos repetidos, concorrentes e provenientes de eventos não podem originar um envio. Não repetir automaticamente esta resposta. `GET /api/communications/summary` indica explicitamente o bloqueio; saldos e contagens de fornecedores não consultados são nulos.
 

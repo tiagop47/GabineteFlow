@@ -1,0 +1,11 @@
+@model List<GabineteFlow.Admin.Api.ViewComponents.OperationalAlertsViewComponent.Alert>
+@if (Model.Count > 0)
+{
+    <div role="alert" class="mb-6 p-4 rounded-xl border border-zinc-950 bg-zinc-100 text-zinc-950 text-sm space-y-1">
+        <strong class="block">Requer atenção</strong>
+        @foreach (var alert in Model)
+        {
+            <a class="block underline" href="@alert.Link">@alert.Message</a>
+        }
+    </div>
+}

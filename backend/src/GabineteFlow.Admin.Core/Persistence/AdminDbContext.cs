@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Configuration;
 using GabineteFlow.Admin.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,6 +28,10 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
     public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
     public DbSet<EstablishmentIntegration> EstablishmentIntegrations => Set<EstablishmentIntegration>();
     public DbSet<OperationalClinic> OperationalClinics => Set<OperationalClinic>();
+    public DbSet<BackupPolicy> BackupPolicies => Set<BackupPolicy>();
+    public DbSet<BackupDestination> BackupDestinations => Set<BackupDestination>();
+    public DbSet<BackupRun> BackupRuns => Set<BackupRun>();
+    public DbSet<PlatformError> PlatformErrors => Set<PlatformError>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -59,7 +64,7 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
                     "A auditoria é imutável: não pode ser alterada nem eliminada.");
             // Current integration mappings are replaced explicitly; their previous values
             // are retained in commercial audit by the application service in the same transaction.
-            if (entry.State == EntityState.Deleted && entry.Entity is not EstablishmentIntegration)
+            if (entry.State == EntityState.Deleted && entry.Entity is not EstablishmentIntegration && entry.Entity is not PlatformError)
                 throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
                     "A eliminação física de registos não é permitida. Desative ou arquive para conservar a rastreabilidade.");
         }
@@ -69,6 +74,22 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
     {
         base.OnModelCreating(model);
         model.HasPostgresExtension("btree_gist");
-        model.ApplyConfigurationsFromAssembly(typeof(AdminDbContext).Assembly);
+
+        model.ApplyConfiguration(new PlatformAdministratorConfiguration());
+        model.ApplyConfiguration(new OrganizationConfiguration());
+        model.ApplyConfiguration(new OrganizationLeaderConfiguration());
+        model.ApplyConfiguration(new EstablishmentConfiguration());
+        model.ApplyConfiguration(new SubscriptionConfiguration());
+        model.ApplyConfiguration(new SubscriptionModuleConfiguration());
+        model.ApplyConfiguration(new EstablishmentAccessConfiguration());
+        model.ApplyConfiguration(new CommercialAuditEntryConfiguration());
+        model.ApplyConfiguration(new IntegrationConnectionConfiguration());
+        model.ApplyConfiguration(new EstablishmentIntegrationConfiguration());
+        model.ApplyConfiguration(new OperationalClinicConfiguration());
+        model.ApplyConfiguration(new CommunicationReservationConfiguration());
+        model.ApplyConfiguration(new BackupPolicyConfiguration());
+        model.ApplyConfiguration(new BackupDestinationConfiguration());
+        model.ApplyConfiguration(new BackupRunConfiguration());
+        model.ApplyConfiguration(new PlatformErrorConfiguration());
     }
 }

@@ -11,7 +11,8 @@ public sealed class AccountRecoveryService(
     ApplicationDbContext db,
     UserManager<AppUser> users,
     SignInManager<AppUser> signIn,
-    TimeProvider clock
+    TimeProvider clock,
+    Tenancy.TenantDataScope tenantScope
 ) : IAccountRecoveryService
 {
     public async Task<AccountResetResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct)
@@ -26,6 +27,8 @@ public sealed class AccountRecoveryService(
             return AccountResetResult.Invalid("A ligação é inválida ou expirou.");
         }
 
+        // Anonymous request: no tenant is resolved, but the audit belongs to the user's own clinic.
+        using var system = tenantScope.BeginSystem();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var user = await db.Users.FromSqlInterpolated(
             $"SELECT * FROM \"AspNetUsers\" WHERE \"Id\" = {request.UserId} FOR UPDATE"

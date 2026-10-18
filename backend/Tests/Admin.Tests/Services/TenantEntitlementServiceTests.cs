@@ -150,8 +150,10 @@ public sealed class TenantEntitlementServiceTests
         Assert.Null(resolution.Context);
     }
 
-    [Fact]
-    public async Task ResolveContext_OrganizationModulesApplyToAllItsWorkspaces()
+    [Theory]
+    [InlineData("Communications")]
+    [InlineData("SmartScheduling")]
+    public async Task ResolveContext_OrganizationModulesApplyToAllItsWorkspaces(string moduleCode)
     {
         var repo = new InMemoryAdminRepository();
         var service = new TenantEntitlementService(repo, _clock);
@@ -164,7 +166,7 @@ public sealed class TenantEntitlementServiceTests
         // Core is global to organization
         var modCore = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, _now);
         // Communications belongs to the company and applies to every internal workspace.
-        var modComm = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Communications", ModuleScope.Organization, null, _now);
+        var modComm = new SubscriptionModule(Guid.NewGuid(), sub.Id, moduleCode, ModuleScope.Organization, null, _now);
 
         var access1 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est1.Id, "user-porto", EstablishmentRole.Admin, _now);
         var access2 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est2.Id, "user-braga", EstablishmentRole.Admin, _now);
@@ -180,11 +182,21 @@ public sealed class TenantEntitlementServiceTests
 
         Assert.Equal(TenantResolutionStatus.Authorized, resPorto.Status);
         Assert.Contains("Core", resPorto.Context!.ActiveModules);
-        Assert.Contains("Communications", resPorto.Context!.ActiveModules);
+        Assert.Contains(moduleCode, resPorto.Context!.ActiveModules);
 
         Assert.Equal(TenantResolutionStatus.Authorized, resBraga.Status);
         Assert.Contains("Core", resBraga.Context!.ActiveModules);
-        Assert.Contains("Communications", resBraga.Context!.ActiveModules);
+        Assert.Contains(moduleCode, resBraga.Context!.ActiveModules);
+
+        await new AdminApplicationService(repo, _clock).RevokeModuleAsync("operator", org.Id, moduleCode, null, default);
+        foreach (var (user, workspace) in new[] { ("user-porto", est1.Id), ("user-braga", est2.Id) })
+        {
+            var revoked = await service.ResolveContextAsync(user, workspace, default);
+            Assert.Equal(TenantResolutionStatus.Authorized, revoked.Status);
+            Assert.Contains("Core", revoked.Context!.ActiveModules);
+            Assert.DoesNotContain(moduleCode, revoked.Context.ActiveModules);
+        }
+        Assert.Contains(repo.SubscriptionModules, module => module.Id == modComm.Id && !module.Active);
     }
 
     [Fact]

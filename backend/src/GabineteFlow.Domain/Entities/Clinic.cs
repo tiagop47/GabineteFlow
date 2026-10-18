@@ -13,6 +13,16 @@ public sealed class Clinic
     public Guid Id { get; private set; }
     public string Name { get; private set; } = "";
     public string TimeZone { get; private set; } = "Europe/Lisbon";
+    public int TicketWidthMm { get; private set; } = 80;
+
+    public void UpdateTicketWidth(int widthMm)
+    {
+        if (widthMm is < 40 or > 210)
+            throw new GabineteFlow.Domain.Exceptions.DomainException(
+                "A largura do talão deve estar entre 40 e 210 mm."
+            );
+        TicketWidthMm = widthMm;
+    }
 
     public void Update(string name, string timeZone)
     {

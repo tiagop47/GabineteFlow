@@ -1,604 +1,191 @@
 @if (!session.hasModule('Communications')) {
-  <div class="panel module-upgrade-card">
-    <div class="upgrade-header">
-      <span class="upgrade-badge">MÓDULO ADICIONAL</span>
-      <h2>Automação de Comunicações, SMS & Lembretes Anti-No-Show</h2>
-      <p class="lead">
-        Reduza faltas de pacientes, automatize lembretes e envie comunicações diretas por SMS e Email.
-      </p>
-    </div>
-
-    <div class="upgrade-grid">
-      <div class="upgrade-item">
-        <div class="icon-circle"><gf-icon name="smartphone" /></div>
-        <div>
-          <h3>Lembretes Automáticos Anti-Falta (SMS 24h)</h3>
-          <p>Disparo automático de lembretes com link para o paciente confirmar presença num toque.</p>
-        </div>
-      </div>
-
-      <div class="upgrade-item">
-        <div class="icon-circle"><gf-icon name="sparkles" /></div>
-        <div>
-          <h3>Campanhas & Avisos Segmentados</h3>
-          <p>Filtros para avisar grupos específicos de pacientes com contacto ativo.</p>
-        </div>
-      </div>
-
-      <div class="upgrade-item">
-        <div class="icon-circle"><gf-icon name="message" /></div>
-        <div>
-          <h3>Editor de Modelos</h3>
-          <p>Criação de mensagens reutilizáveis com tags dinâmicas para nome, data, hora e profissional.</p>
-        </div>
-      </div>
-
-      <div class="upgrade-item">
-        <div class="icon-circle"><gf-icon name="chart" /></div>
-        <div>
-          <h3>Métricas Reais de Comparência</h3>
-          <p>Acompanhe a taxa de comparência e confirmações diretamente da agenda clínica.</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="upgrade-footer">
-      <div class="status-box">
-        <strong>Ativação do Módulo</strong>
-        <p>Este módulo é ativado ao nível da organização na gestão administrativa central.</p>
-      </div>
-    </div>
+  <div class="mx-auto max-w-3xl space-y-4">
+    <gf-page-header title="Comunicações" description="Módulo adicional: modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email." />
+    <gf-alert tone="info">Este módulo é ativado ao nível da organização, na gestão administrativa central.</gf-alert>
   </div>
-}
+} @else {
+  <div class="mx-auto max-w-6xl space-y-6">
+    <gf-page-header title="Comunicações" description="Modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email." />
 
-@if (session.hasModule('Communications')) {
-  <div class="comms-header">
-    <div class="header-left">
-      <div class="title-with-badge">
-        <h1>Comunicações & Automação</h1>
-        <span class="active-badge">MÓDULO ATIVO</span>
-      </div>
-      <p class="subtitle">
-        Lembretes automáticos por SMS/Email, confirmação de consultas e campanhas da clínica.
-      </p>
-    </div>
-
-    <div class="header-right">
-      <button class="primary-button new-camp-btn" (click)="showNewCampaignModal.set(true)">
-        <gf-icon name="plus" />
-        <span>Nova Campanha</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- KPI Chips Bar com Dados Reais da Base de Dados -->
-  <div class="kpi-strip">
-    <div class="kpi-card">
-      <div class="kpi-icon-wrap sms-wrap"><gf-icon name="smartphone" /></div>
-      <div class="kpi-info">
-        <span class="kpi-value">{{ summary()?.patientsWithPhone ?? 0 }}</span>
-        <span class="kpi-label">Pacientes com Telemóvel Registado</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-icon-wrap email-wrap"><gf-icon name="mail" /></div>
-      <div class="kpi-info">
-        <span class="kpi-value">{{ summary()?.patientsWithEmail ?? 0 }}</span>
-        <span class="kpi-label">Pacientes com Email Registado</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-icon-wrap success-wrap"><gf-icon name="check" /></div>
-      <div class="kpi-info">
-        <span class="kpi-value">{{ summary()?.attendanceRate != null ? summary()?.attendanceRate + '%' : '—' }}</span>
-        <span class="kpi-label">Taxa Real de Comparência</span>
-      </div>
-    </div>
-
-    <div class="kpi-card">
-      <div class="kpi-icon-wrap boost-wrap"><gf-icon name="sparkles" /></div>
-      <div class="kpi-info">
-        <span class="kpi-value">{{ summary()?.confirmedAppointments ?? 0 }}</span>
-        <span class="kpi-label">Consultas Confirmadas na Agenda</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Feedback Toast -->
-  @if (feedbackMessage()) {
-    <div class="toast-banner">
-      <gf-icon name="check" />
-      <span>{{ feedbackMessage() }}</span>
-    </div>
-  }
-
-  <!-- Tab Navigation -->
-  <nav class="subnav-tabs" aria-label="Abas de comunicações">
-    <button
-      class="tab-btn"
-      [class.active]="activeTab() === 'templates'"
-      (click)="activeTab.set('templates')"
-    >
-      <gf-icon name="message" />
-      <span>Templates & Live Mockup</span>
-    </button>
-    <button
-      class="tab-btn"
-      [class.active]="activeTab() === 'reminders'"
-      (click)="activeTab.set('reminders')"
-    >
-      <gf-icon name="bell" />
-      <span>Lembretes Anti-No-Show</span>
-    </button>
-    <button
-      class="tab-btn"
-      [class.active]="activeTab() === 'campaigns'"
-      (click)="activeTab.set('campaigns')"
-    >
-      <gf-icon name="sparkles" />
-      <span>Campanhas & Segmentação</span>
-    </button>
-    <button
-      class="tab-btn"
-      [class.active]="activeTab() === 'logs'"
-      (click)="activeTab.set('logs')"
-    >
-      <gf-icon name="fileText" />
-      <span>Histórico de Envios</span>
-    </button>
-  </nav>
-
-  <!-- TAB 1: TEMPLATES & LIVE SMARTPHONE MOCKUP -->
-  @if (activeTab() === 'templates') {
-    <div class="templates-split-view">
-      <!-- Left: Editor & Template Selector -->
-      <div class="editor-column">
-        <div class="panel">
-          <div class="panel-header-row">
-            <div>
-              <h3>Modelos de Mensagem</h3>
-              <p class="panel-desc">Selecione um template ou personalize o texto com variáveis dinâmicas.</p>
-            </div>
-            <div class="channel-toggle">
-              <button
-                type="button"
-                class="channel-btn"
-                [class.active]="currentChannel() === 'sms'"
-                (click)="currentChannel.set('sms')"
-              >
-                <gf-icon name="smartphone" /> SMS
-              </button>
-              <button
-                type="button"
-                class="channel-btn"
-                [class.active]="currentChannel() === 'email'"
-                (click)="currentChannel.set('email')"
-              >
-                <gf-icon name="mail" /> Email
-              </button>
-            </div>
-          </div>
-
-          <!-- Template Pills -->
-          <div class="template-pills">
-            @for (tpl of templates(); track tpl.id) {
-              <button
-                type="button"
-                class="pill-btn"
-                [class.selected]="selectedTemplateId() === tpl.id"
-                (click)="selectTemplate(tpl)"
-              >
-                <span class="pill-dot" [class.email-dot]="tpl.channel === 'email'"></span>
-                {{ tpl.name }}
-              </button>
-            }
-          </div>
-
-          <!-- Email Subject (if email) -->
-          @if (currentChannel() === 'email') {
-            <div class="field-group">
-              <label for="emailSubject">Assunto do Email</label>
-              <input
-                id="emailSubject"
-                type="text"
-                class="text-input"
-                [value]="currentSubject()"
-                (input)="onSubjectInput($event)"
-              />
-            </div>
-          }
-
-          <!-- Message Body -->
-          <div class="field-group">
-            <div class="label-row">
-              <label for="templateBody">Corpo da Mensagem</label>
-              @if (currentChannel() === 'sms') {
-                <span class="sms-counter" [class.warning]="charCount() > 160">
-                  {{ charCount() }} / 160 caracteres · <strong>{{ smsCredits() }} crédito(s)</strong>
-                </span>
-              }
-            </div>
-            <textarea
-              id="templateBody"
-              rows="6"
-              class="text-area"
-              [value]="currentBody()"
-              (input)="onBodyInput($event)"
-            ></textarea>
-          </div>
-
-          <!-- Tags Helper -->
-          <div class="placeholders-strip">
-            <span class="placeholders-label">Inserir variável:</span>
-            <div class="tags-container">
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('nome_paciente')">+ Nome Paciente</button>
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('data_consulta')">+ Data Consulta</button>
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('hora_consulta')">+ Hora</button>
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('profissional')">+ Profissional</button>
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('servico')">+ Serviço</button>
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('link_confirmar')">+ Link Confirmação</button>
-              <button type="button" class="tag-chip" (click)="insertPlaceholder('nome_gabinete')">+ Gabinete</button>
-            </div>
-          </div>
-
-          <div class="editor-actions">
-            <button class="secondary-button" type="button" (click)="saveTemplate()">
-              Guardar Template
-            </button>
-            <button class="primary-button" type="button" (click)="simulateSend()">
-              <gf-icon name="send" />
-              <span>Enviar Teste Agora</span>
-            </button>
-          </div>
+    @if (summary(); as s) {
+      @if (!s.sendingEnabled) {
+        <gf-alert tone="warning">O envio de SMS e email está desligado nesta instalação. Nenhuma mensagem é enviada a pacientes.</gf-alert>
+      }
+      <dl class="m-0 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div gfCard class="p-4">
+          <dt class="text-xs text-muted">Pacientes com telemóvel</dt>
+          <dd class="m-0 mt-1 text-xl font-semibold">{{ s.patientsWithPhone }} <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span></dd>
         </div>
-      </div>
-
-      <!-- Right: Interactive Smartphone & Email Preview -->
-      <div class="mockup-column">
-        <div class="device-container">
-          <div class="device-label-bar">
-            <span>Simulação em Tempo Real</span>
-            <span class="recipient-tag">Destinatário: {{ sampleData.nome_paciente }}</span>
-          </div>
-
-          @if (currentChannel() === 'sms') {
-            <!-- Realistic Smartphone Frame -->
-            <div class="phone-frame">
-              <div class="phone-notch">
-                <span class="speaker"></span>
-                <span class="camera"></span>
-              </div>
-              <div class="phone-status-bar">
-                <span>09:41</span>
-                <div class="status-icons">
-                  <span>5G</span>
-                  <span class="battery-icon"></span>
-                </div>
-              </div>
-
-              <div class="phone-header">
-                <div class="sender-avatar">GF</div>
-                <div class="sender-meta">
-                  <span class="sender-title">GabineteFlow</span>
-                  <span class="sender-subtitle">SMS de Consulta</span>
-                </div>
-              </div>
-
-              <div class="phone-chat-area">
-                <div class="sms-timestamp">Hoje 09:41</div>
-
-                <div class="sms-bubble incoming">
-                  <p class="bubble-text">{{ resolvedPreviewText() }}</p>
-                  <span class="bubble-time">09:41</span>
-                </div>
-
-                <div class="link-preview-box">
-                  <div class="link-favicon">✓</div>
-                  <div class="link-info">
-                    <span class="link-title">Confirmar Presença na Consulta</span>
-                    <span class="link-url">{{ sampleData.link_confirmar }}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="phone-home-indicator"></div>
-            </div>
-          }
-
-          @if (currentChannel() === 'email') {
-            <!-- Clean Desktop/Tablet Email Preview -->
-            <div class="email-mockup">
-              <div class="email-header-bar">
-                <div class="email-circle red"></div>
-                <div class="email-circle yellow"></div>
-                <div class="email-circle green"></div>
-                <span class="email-app-title">Correio · GabineteFlow Notificações</span>
-              </div>
-              <div class="email-envelope-info">
-                <div class="envelope-row">
-                  <span class="meta-label">De:</span>
-                  <span class="meta-val">GabineteFlow &lt;notificacoes&#64;gabineteflow.com&gt;</span>
-                </div>
-                <div class="envelope-row">
-                  <span class="meta-label">Para:</span>
-                  <span class="meta-val">{{ sampleData.nome_paciente }} &lt;maria.silva&#64;email.pt&gt;</span>
-                </div>
-                <div class="envelope-row">
-                  <span class="meta-label">Assunto:</span>
-                  <strong class="meta-val highlight-subject">{{ currentSubject() }}</strong>
-                </div>
-              </div>
-              <div class="email-body-content">
-                <div class="email-clinic-brand">
-                  <span class="brand-badge">{{ sampleData.nome_gabinete }}</span>
-                </div>
-                <div class="email-text-box">
-                  {{ resolvedPreviewText() }}
-                </div>
-                <div class="email-cta-box">
-                  <a class="email-button" [href]="sampleData.link_confirmar" target="_blank" (click)="$event.preventDefault()">
-                    Confirmar a Minha Presença na Consulta
-                  </a>
-                </div>
-              </div>
-            </div>
-          }
+        <div gfCard class="p-4">
+          <dt class="text-xs text-muted">Pacientes com email</dt>
+          <dd class="m-0 mt-1 text-xl font-semibold">{{ s.patientsWithEmail }} <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span></dd>
         </div>
-      </div>
-    </div>
-  }
-
-  <!-- TAB 2: LEMBRETES AUTOMÁTICOS -->
-  @if (activeTab() === 'reminders') {
-    <div class="panel">
-      <div class="panel-header-row">
-        <div>
-          <h3>Regras de Automação de Consultas (Anti No-Show)</h3>
-          <p class="panel-desc">Envio programado para garantir a presença dos seus pacientes.</p>
+        <div gfCard class="p-4">
+          <dt class="text-xs text-muted">Taxa de comparência</dt>
+          <dd class="m-0 mt-1 text-xl font-semibold">{{ s.attendanceRate === null ? '—' : s.attendanceRate + '%' }}</dd>
         </div>
-      </div>
-
-      <div class="automations-list">
-        @for (rule of automations(); track rule.id) {
-          <div class="automation-card" [class.enabled]="rule.enabled">
-            <div class="auto-icon" [class.email-icon]="rule.channel === 'email'">
-              <gf-icon [name]="rule.channel === 'email' ? 'mail' : 'smartphone'" />
-            </div>
-            <div class="auto-content">
-              <div class="auto-title-row">
-                <h4>{{ rule.title }}</h4>
-                <span class="timing-badge">{{ rule.timing }}</span>
-              </div>
-              <p class="auto-desc">{{ rule.description }}</p>
-            </div>
-            <div class="auto-toggle-wrap">
-              <label class="switch">
-                <input
-                  type="checkbox"
-                  [checked]="rule.enabled"
-                  (change)="toggleRule(rule.id)"
-                />
-                <span class="slider"></span>
-              </label>
-              <span class="toggle-status">{{ rule.enabled ? 'Ativo' : 'Desativado' }}</span>
-            </div>
-          </div>
-        }
-      </div>
-    </div>
-  }
-
-  <!-- TAB 3: CAMPANHAS & SEGMENTAÇÃO -->
-  @if (activeTab() === 'campaigns') {
-    <div class="panel">
-      <div class="panel-header-row">
-        <div>
-          <h3>Campanhas Ativas & Realizadas</h3>
-          <p class="panel-desc">Comunicações e notificações enviadas em lote aos pacientes.</p>
+        <div gfCard class="p-4">
+          <dt class="text-xs text-muted">Enviados este mês</dt>
+          <dd class="m-0 mt-1 text-xl font-semibold">{{ s.smsSentMonth }} SMS · {{ s.emailsSentMonth }} email</dd>
         </div>
-        <button class="primary-button" (click)="showNewCampaignModal.set(true)">
-          <gf-icon name="plus" />
-          <span>Criar Campanha</span>
+      </dl>
+    }
+
+    @if (error()) {
+      <gf-alert tone="danger">{{ error() }}</gf-alert>
+    }
+
+    <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
+      @for (tab of tabs; track tab.id) {
+        <button gfButton [variant]="activeTab() === tab.id ? 'primary' : 'quiet'" [attr.aria-current]="activeTab() === tab.id ? 'page' : null" (click)="activeTab.set(tab.id)">
+          {{ tab.label }}
         </button>
-      </div>
-
-      @if (campaigns().length === 0) {
-        <div class="empty-state-card">
-          <div class="empty-state-icon"><gf-icon name="sparkles" /></div>
-          <h4>Nenhuma campanha criada</h4>
-          <p>Crie uma campanha segmentada para comunicar avisos ou ofertas aos pacientes da clínica.</p>
-          <button class="primary-button" (click)="showNewCampaignModal.set(true)">
-            <gf-icon name="plus" />
-            <span>Criar Primeira Campanha</span>
-          </button>
-        </div>
-      } @else {
-        <div class="table-responsive">
-          <table class="styled-table">
-            <thead>
-              <tr>
-                <th>Nome da Campanha</th>
-                <th>Público-Alvo / Filtro</th>
-                <th>Canal</th>
-                <th>Destinatários</th>
-                <th>Data de Envio</th>
-                <th>Taxa de Retorno</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (camp of campaigns(); track camp.id) {
-                <tr>
-                  <td class="font-semibold">{{ camp.title }}</td>
-                  <td><span class="segment-pill">{{ camp.segment }}</span></td>
-                  <td>
-                    <span class="channel-pill" [class.both]="camp.channel === 'both'">
-                      {{ camp.channel.toUpperCase() }}
-                    </span>
-                  </td>
-                  <td><strong>{{ camp.audienceCount }}</strong> pessoas</td>
-                  <td>{{ camp.sentDate }}</td>
-                  <td>
-                    @if (camp.conversionRate) {
-                      <span class="conversion-pill">{{ camp.conversionRate }}</span>
-                    } @else {
-                      <span class="muted">-</span>
-                    }
-                  </td>
-                  <td>
-                    <span class="status-badge" [class.sent]="camp.status === 'sent'" [class.scheduled]="camp.status === 'scheduled'">
-                      {{ camp.status === 'sent' ? 'Concluída' : 'Agendada' }}
-                    </span>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
       }
-    </div>
-  }
+    </nav>
 
-  <!-- TAB 4: HISTÓRICO & LOGS -->
-  @if (activeTab() === 'logs') {
-    <div class="panel">
-      <div class="panel-header-row">
-        <div>
-          <h3>Registo em Tempo Real de Envios</h3>
-          <p class="panel-desc">Auditoria detalhada de cada SMS e Email processado pela plataforma.</p>
-        </div>
-        @if (logs().length > 0) {
-          <div class="logs-stats">
-            <span class="stat-bubble">{{ logs().length }} envios registados</span>
+    @if (loading()) {
+      <p class="text-sm text-muted" role="status">A carregar…</p>
+    } @else {
+      @switch (activeTab()) {
+        @case ('templates') {
+          <div class="grid items-start gap-6 md:grid-cols-12">
+            <div gfCard class="p-4 md:col-span-4">
+              <div class="mb-3 flex items-center justify-between gap-2">
+                <h2 class="m-0 text-sm font-semibold">Modelos</h2>
+                @if (session.isAdmin()) {
+                  <button gfButton variant="secondary" (click)="edit(null)">Novo modelo</button>
+                }
+              </div>
+              <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                @for (template of templates(); track template.id) {
+                  <li>
+                    <button gfButton layout="stack" class="w-full" [variant]="editing()?.id === template.id ? 'primary' : 'quiet'" (click)="edit(template)">
+                      <span>{{ template.name }}</span>
+                      <span class="text-xs font-normal">{{ template.channel === 'sms' ? 'SMS' : 'Email' }}{{ template.active ? '' : ' · inativo' }}</span>
+                    </button>
+                  </li>
+                } @empty {
+                  <li><gf-empty-state title="Ainda não há modelos" description="Crie o primeiro modelo de mensagem do gabinete." /></li>
+                }
+              </ul>
+            </div>
+
+            <form gfCard class="flex flex-col gap-4 p-4 md:col-span-8" [formGroup]="form" (ngSubmit)="save()">
+              <h2 class="m-0 text-sm font-semibold">{{ editing() ? 'Editar modelo' : 'Novo modelo' }}</h2>
+              <div class="grid gap-4 sm:grid-cols-3">
+                <label class="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
+                  Nome
+                  <input gfField formControlName="name" maxlength="100" [readOnly]="!session.isAdmin()" />
+                </label>
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                  Canal
+                  <select gfField formControlName="channel" [attr.disabled]="session.isAdmin() ? null : true">
+                    <option value="sms">SMS</option>
+                    <option value="email">Email</option>
+                  </select>
+                </label>
+              </div>
+              @if (isEmail()) {
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                  Assunto
+                  <input gfField formControlName="subject" maxlength="150" [readOnly]="!session.isAdmin()" />
+                </label>
+              }
+              <label class="flex flex-col gap-1 text-sm font-medium">
+                Texto da mensagem
+                <textarea gfField rows="6" formControlName="body" aria-describedby="body-help" [readOnly]="!session.isAdmin()"></textarea>
+                <span id="body-help" class="text-xs font-normal text-muted">
+                  {{ form.controls.body.value.length }} caracteres
+                  @if (!isEmail()) {
+                    · {{ smsParts() }} SMS
+                  }
+                </span>
+              </label>
+              @if (session.isAdmin()) {
+                <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+                  Inserir variável:
+                  @for (tag of placeholders; track tag.key) {
+                    <button gfButton variant="secondary" (click)="insert(tag.key)">{{ tag.label }}</button>
+                  }
+                </div>
+                <label class="flex flex-row items-center gap-2 text-sm">
+                  <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" />
+                  Modelo ativo
+                </label>
+              }
+
+              <section aria-labelledby="preview-title" class="rounded-sm border border-line bg-subtle p-3">
+                <h3 id="preview-title" class="m-0 mb-2 text-xs font-semibold text-muted">Pré-visualização com dados do gabinete</h3>
+                <p class="m-0 text-sm whitespace-pre-wrap">{{ preview() || '—' }}</p>
+                <p class="m-0 mt-2 text-xs text-muted">As variáveis sem dados reais ficam visíveis; a data e a hora são preenchidas no envio de cada consulta.</p>
+              </section>
+
+              @if (notice()) {
+                <gf-alert tone="success">{{ notice() }}</gf-alert>
+              }
+              @if (session.isAdmin()) {
+                <div class="flex justify-end">
+                  <button gfButton variant="primary" type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'A guardar…' : 'Guardar modelo' }}</button>
+                </div>
+              }
+            </form>
           </div>
         }
-      </div>
-
-      @if (logs().length === 0) {
-        <div class="empty-state-card">
-          <div class="empty-state-icon"><gf-icon name="fileText" /></div>
-          <h4>Sem histórico de envios</h4>
-          <p>Ainda não foram disparadas mensagens automáticas ou campanhas para este gabinete. O registo de entregas em tempo real surgirá aqui.</p>
-        </div>
-      } @else {
-        <div class="table-responsive">
-          <table class="styled-table">
-            <thead>
-              <tr>
-                <th>Data / Hora</th>
-                <th>Destinatário</th>
-                <th>Contacto</th>
-                <th>Canal</th>
-                <th>Tipo</th>
-                <th>Pré-visualização</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (log of logs(); track log.id) {
-                <tr>
-                  <td class="text-nowrap">{{ log.sentAt }}</td>
-                  <td class="font-semibold">{{ log.recipientName }}</td>
-                  <td class="font-mono text-xs">{{ log.recipientContact }}</td>
-                  <td>
-                    <span class="channel-pill">{{ log.channel.toUpperCase() }}</span>
-                  </td>
-                  <td><span class="type-pill">{{ log.type }}</span></td>
-                  <td class="preview-cell" [title]="log.preview">{{ log.preview }}</td>
-                  <td>
-                    <span class="status-pill" [class.confirmed]="log.status === 'confirmed'" [class.delivered]="log.status === 'delivered'">
-                      {{ log.status === 'confirmed' ? '✓ Confirmado' : 'Entregue' }}
-                    </span>
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-    </div>
-  }
-
-  <!-- MODAL: NOVA CAMPANHA -->
-  @if (showNewCampaignModal()) {
-    <div class="modal-backdrop" (click)="showNewCampaignModal.set(false)">
-      <div class="modal-window" (click)="$event.stopPropagation()">
-        <div class="modal-header">
-          <div class="modal-title-group">
-            <div class="modal-icon"><gf-icon name="sparkles" /></div>
-            <div>
-              <h3>Criar Nova Campanha de Comunicação</h3>
-              <p class="modal-subtitle">Selecione o segmento de pacientes, canal e mensagem.</p>
-            </div>
-          </div>
-          <button type="button" class="close-btn" (click)="showNewCampaignModal.set(false)">
-            <gf-icon name="close" />
-          </button>
-        </div>
-
-        <form [formGroup]="newCampaignForm" (ngSubmit)="submitNewCampaign()" class="modal-form">
-          <div class="form-group">
-            <label for="campTitle">Título Interno da Campanha</label>
-            <input
-              id="campTitle"
-              type="text"
-              class="text-input"
-              formControlName="title"
-              placeholder="Ex: Reativação Outono - 15% Desconto"
+        @case ('reminders') {
+          <div gfCard class="p-4">
+            <gf-empty-state
+              title="Lembretes automáticos indisponíveis"
+              description="Os lembretes antes da consulta exigem o envio de SMS ou email, que está desligado nesta instalação. Nenhuma regra está ativa."
             />
           </div>
-
-          <div class="form-grid-2">
-            <div class="form-group">
-              <label for="campSegment">Público-Alvo / Segmento</label>
-              <select id="campSegment" class="select-input" formControlName="segment">
-                <option value="inactive-3m">Pacientes sem consultas há 3 meses (64)</option>
-                <option value="birthday">Aniversariantes deste mês (14)</option>
-                <option value="all-active">Todos os pacientes ativos (110)</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="campChannel">Canal de Envio</label>
-              <select id="campChannel" class="select-input" formControlName="channel">
-                <option value="sms">SMS (Mais direto - 98% abertura)</option>
-                <option value="email">Email (Mais detalhado com imagem)</option>
-                <option value="both">Ambos (SMS + Email complementar)</option>
-              </select>
-            </div>
+        }
+        @case ('campaigns') {
+          <div gfCard class="overflow-x-auto">
+            @if (campaigns().length) {
+              <table gfTable>
+                <thead><tr><th>Campanha</th><th>Público</th><th>Canal</th><th>Destinatários</th><th>Data</th><th>Estado</th></tr></thead>
+                <tbody>
+                  @for (campaign of campaigns(); track campaign.id) {
+                    <tr>
+                      <td>{{ campaign.title }}</td>
+                      <td>{{ campaign.segment }}</td>
+                      <td>{{ campaign.channel }}</td>
+                      <td>{{ campaign.audienceCount }}</td>
+                      <td>{{ campaign.sentDate ? (campaign.sentDate | date: 'short') : '—' }}</td>
+                      <td>{{ campaign.status }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <gf-empty-state title="Sem campanhas" description="A criação de campanhas está desligada enquanto o envio de mensagens estiver bloqueado." />
+            }
           </div>
-
-          <div class="form-group">
-            <label for="campMessage">Mensagem da Campanha</label>
-            <textarea
-              id="campMessage"
-              rows="4"
-              class="text-area"
-              formControlName="message"
-            ></textarea>
-            <small class="field-hint">Pode usar as tags <code>{{'{{nome_paciente}}'}}</code> e <code>{{'{{nome_gabinete}}'}}</code></small>
+        }
+        @case ('logs') {
+          <div gfCard class="overflow-x-auto">
+            @if (logs().length) {
+              <table gfTable>
+                <thead><tr><th>Data</th><th>Destinatário</th><th>Contacto</th><th>Canal</th><th>Tipo</th><th>Estado</th></tr></thead>
+                <tbody>
+                  @for (log of logs(); track log.id) {
+                    <tr>
+                      <td class="whitespace-nowrap">{{ log.sentAt | date: 'short' }}</td>
+                      <td>{{ log.recipientName }}</td>
+                      <td class="font-mono text-xs">{{ log.recipientContact }}</td>
+                      <td>{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
+                      <td>{{ log.type ?? '—' }}</td>
+                      <td><gf-badge [tone]="status[log.status].tone">{{ status[log.status].label }}</gf-badge></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <gf-empty-state title="Sem envios registados" description="Os últimos 50 envios deste gabinete aparecem aqui." />
+            }
           </div>
-
-          <div class="checkbox-row">
-            <label class="custom-checkbox">
-              <input type="checkbox" formControlName="sendImmediately" />
-              <span>Disparar envio imediatamente após criação</span>
-            </label>
-          </div>
-
-          <div class="modal-actions">
-            <button type="button" class="secondary-button" (click)="showNewCampaignModal.set(false)">
-              Cancelar
-            </button>
-            <button type="submit" class="primary-button" [disabled]="newCampaignForm.invalid">
-              <gf-icon name="send" />
-              <span>Lançar Campanha</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  }
+        }
+      }
+    }
+  </div>
 }

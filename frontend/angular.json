@@ -15,7 +15,7 @@
             "browser": "src/main.ts",
             "index": "src/index.html",
             "tsConfig": "tsconfig.app.json",
-            "styles": ["src/styles.css"],
+            "styles": ["src/styles.css", "src/tailwind.css"],
             "outputPath": "dist/web",
             "assets": [
               {
@@ -39,7 +39,8 @@
                   "maximumError": "30kB"
                 }
               ],
-              "outputHashing": "all"
+              "outputHashing": "all",
+              "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": true }
             },
             "development": {
               "optimization": false,

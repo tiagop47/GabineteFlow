@@ -4,30 +4,32 @@
     ViewData["Title"] = "Gestão de Subscrições & Módulos";
 }
 
-<div class="space-y-6">
-    <div>
-        <h1 class="text-2xl font-bold tracking-tight text-slate-900">Subscrições & Licenciamento Modular</h1>
-        <p class="text-sm text-slate-500">Um contrato por empresa. Os módulos e o limite de utilizadores aplicam-se a todos os seus gabinetes.</p>
+<div class="space-y-6 max-w-7xl mx-auto">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight text-black font-mono">SUBSCRIÇÕES & LICENCIAMENTO MODULAR</h1>
+            <p class="text-xs text-zinc-500 font-sans mt-0.5">Um contrato por empresa cliente. Os módulos e limites de utilizadores aplicam-se uniformemente a todos os seus gabinetes.</p>
+        </div>
     </div>
 
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="bg-white border border-zinc-200 overflow-hidden">
         <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-sm">
+            <table class="w-full text-left border-collapse font-mono text-xs">
                 <thead>
-                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-600">
-                        <th class="py-3.5 px-4">Cliente / Organização</th>
-                        <th class="py-3.5 px-4">Estado da Subscrição</th>
-                        <th class="py-3.5 px-4">Validade / Renovação</th>
-                        <th class="py-3.5 px-4">Utilizadores Ativos</th>
-                        <th class="py-3.5 px-4">Módulos Licenciados</th>
+                    <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+                        <th class="py-3 px-4">CLIENTE / ORGANIZAÇÃO</th>
+                        <th class="py-3 px-4">ESTADO</th>
+                        <th class="py-3 px-4">VALIDADE / PERÍODO</th>
+                        <th class="py-3 px-4">UTILIZADORES ATIVOS</th>
+                        <th class="py-3 px-4">MÓDULOS LICENCIADOS</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-slate-700">
+                <tbody class="divide-y divide-zinc-100 text-zinc-700">
                     @if (Model.Items.Count == 0)
                     {
                         <tr>
-                            <td colspan="5" class="py-12 text-center text-slate-400">
-                                Nenhuma subscrição ativa encontrada.
+                            <td colspan="5" class="py-12 text-center text-zinc-400 font-sans text-sm">
+                                Nenhuma subscrição ativa encontrada na plataforma.
                             </td>
                         </tr>
                     }
@@ -37,112 +39,146 @@
                         var hasEmail = item.Modules.Any(m => m.ModuleCode.Equals("Email", StringComparison.OrdinalIgnoreCase) && m.Active);
                         var hasSms = item.Modules.Any(m => m.ModuleCode.Equals("Sms", StringComparison.OrdinalIgnoreCase) && m.Active);
                         var hasXd = item.Modules.Any(m => m.ModuleCode.Equals("XdSync", StringComparison.OrdinalIgnoreCase) && m.Active);
+                        var hasSmartScheduling = item.Modules.Any(m => m.ModuleCode.Equals("SmartScheduling", StringComparison.OrdinalIgnoreCase) && m.Active);
+                        var hasOnlineBooking = item.Modules.Any(m => m.ModuleCode.Equals("OnlineBooking", StringComparison.OrdinalIgnoreCase) && m.Active);
 
-                        <tr class="hover:bg-slate-50/80 transition-colors">
-                            <td class="py-3.5 px-4">
-                                <div class="font-medium text-slate-900">@item.Organization.LegalName</div>
-                                <div class="text-xs text-slate-400">NIF: @(item.Organization.VatNumber ?? "—")</div>
+                        <tr class="hover:bg-zinc-50 transition-colors">
+                            <td class="py-3 px-4">
+                                <div class="font-bold text-black font-mono">@item.Organization.LegalName</div>
+                                <div class="text-[10px] text-zinc-400">NIF: @(item.Organization.VatNumber ?? "—")</div>
                             </td>
-                            <td class="py-3.5 px-4">
+                            <td class="py-3 px-4">
                                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active)
                                 {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">
-                                        Ativa
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-black text-white">
+                                        ATIVA
                                     </span>
                                 }
                                 else if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial)
                                 {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-sky-100 text-sky-800">
-                                        Trial
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
+                                        TRIAL
                                     </span>
                                 }
                                 else if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended)
                                 {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-rose-100 text-rose-800" title="@item.Subscription.SuspensionReason">
-                                        Suspensa
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-200 text-black border border-zinc-400" title="@item.Subscription.SuspensionReason">
+                                        SUSPENSA
                                     </span>
                                 }
                                 else
                                 {
-                                    <span class="text-xs font-semibold">@(item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Cancelled ? "Cancelada" : "Pagamento pendente")</span>
+                                    <span class="text-[10px] font-mono uppercase text-zinc-500">@(item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Cancelled ? "CANCELADA" : "PENDENTE")</span>
                                 }
                             </td>
-                            <td class="py-3.5 px-4 text-xs text-slate-600">
+                            <td class="py-3 px-4 text-zinc-600">
                                 @item.Subscription.CurrentPeriodEnd.ToString("dd/MM/yyyy")
                             </td>
-                            <td class="py-3.5 px-4 text-xs text-slate-600">
-                                Até @item.Subscription.MaxActiveUsers utilizadores
+                            <td class="py-3 px-4 text-zinc-600">
+                                ATÉ @item.Subscription.MaxActiveUsers USERS
                             </td>
-                            <td class="py-3.5 px-4">
+                            <td class="py-3 px-4">
                                 <div class="flex items-center flex-wrap gap-1.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                        Core
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
+                                        CORE
                                     </span>
 
-                                        <!-- Módulo Relatórios -->
-                                        <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                            <input type="hidden" name="moduleCode" value="Reports" />
-                                            <input type="hidden" name="activate" value="@(hasReports ? "false" : "true")" />
-                                            <button type="submit"
-                                                    title="@(hasReports ? "Clique para desativar Relatórios" : "Clique para ativar Relatórios")"
-                                                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border transition
-                                                    @(hasReports
-                                                        ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
-                                                        : "bg-slate-50 text-slate-400 border-dashed border-slate-300 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300")">
-                                                @(hasReports ? "✓ Relatórios" : "+ Relatórios")
-                                            </button>
-                                        </form>
+                                    <!-- Agenda Inteligente (piloto) -->
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="SmartScheduling" />
+                                        <input type="hidden" name="activate" value="@(hasSmartScheduling ? "false" : "true")" />
+                                        <button type="submit"
+                                                title="Licença piloto da Agenda Inteligente para toda a empresa."
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
+                                                @(hasSmartScheduling
+                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
+                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
+                                            @(hasSmartScheduling ? "✓ AGENDA INTELIGENTE" : "+ AGENDA INTELIGENTE")
+                                        </button>
+                                    </form>
 
-                                        <!-- Módulo Email -->
-                                        <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                            <input type="hidden" name="moduleCode" value="Email" />
-                                            <input type="hidden" name="activate" value="@(hasEmail ? "false" : "true")" />
-                                            <button type="submit"
-                                                    title="@(hasEmail ? "Clique para desativar Email" : "Clique para ativar Email")"
-                                                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border transition
-                                                    @(hasEmail
-                                                        ? "bg-amber-50 text-amber-700 border-amber-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
-                                                        : "bg-slate-50 text-slate-400 border-dashed border-slate-300 hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300")">
-                                                @(hasEmail ? "✓ Email" : "+ Email")
-                                            </button>
-                                        </form>
+                                    <!-- Módulo Marcação online -->
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="OnlineBooking" />
+                                        <input type="hidden" name="activate" value="@(hasOnlineBooking ? "false" : "true")" />
+                                        <button type="submit"
+                                                title="@(hasOnlineBooking ? "Desativar Marcação online" : "Ativar Marcação online (página pública com aprovação pela receção)")"
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
+                                                @(hasOnlineBooking
+                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
+                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
+                                            @(hasOnlineBooking ? "✓ MARCAÇÃO ONLINE" : "+ MARCAÇÃO ONLINE")
+                                        </button>
+                                    </form>
 
-                                        <!-- Módulo SMS -->
-                                        <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                            <input type="hidden" name="moduleCode" value="Sms" />
-                                            <input type="hidden" name="activate" value="@(hasSms ? "false" : "true")" />
-                                            <button type="submit"
-                                                    title="@(hasSms ? "Clique para desativar SMS" : "Clique para ativar SMS")"
-                                                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border transition
-                                                    @(hasSms
-                                                        ? "bg-purple-50 text-purple-700 border-purple-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
-                                                        : "bg-slate-50 text-slate-400 border-dashed border-slate-300 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-300")">
-                                                @(hasSms ? "✓ SMS" : "+ SMS")
-                                            </button>
-                                        </form>
+                                    <!-- Módulo Relatórios -->
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="Reports" />
+                                        <input type="hidden" name="activate" value="@(hasReports ? "false" : "true")" />
+                                        <button type="submit"
+                                                title="@(hasReports ? "Desativar Relatórios" : "Ativar Relatórios")"
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
+                                                @(hasReports
+                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
+                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
+                                            @(hasReports ? "✓ RELATÓRIOS" : "+ RELATÓRIOS")
+                                        </button>
+                                    </form>
 
-                                        <!-- Módulo XD Sync -->
-                                        <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                            <input type="hidden" name="moduleCode" value="XdSync" />
-                                            <input type="hidden" name="activate" value="@(hasXd ? "false" : "true")" />
-                                            <button type="submit"
-                                                    title="@(hasXd ? "Clique para desativar Integração XD" : "Clique para ativar Integração XD")"
-                                                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border transition
-                                                    @(hasXd
-                                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200"
-                                                        : "bg-slate-50 text-slate-400 border-dashed border-slate-300 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300")">
-                                                @(hasXd ? "✓ XD" : "+ XD")
-                                            </button>
-                                        </form>
-                                    </div>
+                                    <!-- Módulo Email -->
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="Email" />
+                                        <input type="hidden" name="activate" value="@(hasEmail ? "false" : "true")" />
+                                        <button type="submit"
+                                                title="@(hasEmail ? "Desativar Email" : "Ativar Email")"
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
+                                                @(hasEmail
+                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
+                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
+                                            @(hasEmail ? "✓ EMAIL" : "+ EMAIL")
+                                        </button>
+                                    </form>
+
+                                    <!-- Módulo SMS -->
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="Sms" />
+                                        <input type="hidden" name="activate" value="@(hasSms ? "false" : "true")" />
+                                        <button type="submit"
+                                                title="@(hasSms ? "Desativar SMS" : "Ativar SMS")"
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
+                                                @(hasSms
+                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
+                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
+                                            @(hasSms ? "✓ SMS" : "+ SMS")
+                                        </button>
+                                    </form>
+
+                                    <!-- Módulo XD Sync -->
+                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                        <input type="hidden" name="moduleCode" value="XdSync" />
+                                        <input type="hidden" name="activate" value="@(hasXd ? "false" : "true")" />
+                                        <button type="submit"
+                                                title="@(hasXd ? "Desativar XD" : "Ativar XD")"
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
+                                                @(hasXd
+                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
+                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
+                                            @(hasXd ? "✓ XD FATURAÇÃO" : "+ XD FATURAÇÃO")
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     }

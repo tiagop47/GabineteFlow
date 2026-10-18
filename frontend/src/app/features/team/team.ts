@@ -5,10 +5,11 @@ import { ActivatedRoute } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
 import { CreatedEstablishment, TeamApi, TeamAssignment, TeamMember } from '../../core/team-api';
 import { errorMessage } from '../../core/errors';
+import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-team',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PageHeader],
   templateUrl: './team.html',
   styleUrl: './team.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

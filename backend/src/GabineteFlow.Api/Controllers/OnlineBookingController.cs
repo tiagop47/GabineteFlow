@@ -1,0 +1,51 @@
+using GabineteFlow.Api.Tenancy;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Exceptions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GabineteFlow.Api.Controllers;
+
+/// <summary>Clinic side of online booking: the page configuration (Admin) and accepting pending requests
+/// (Admin and Reception; employees are denied by the employee filter because no action carries EmployeeAccess).
+/// Declining a request uses the ordinary appointment cancel.</summary>
+[ApiController]
+[Route("api/online-booking")]
+[RequireModule(OnlineBookingModule.Code)]
+public sealed class OnlineBookingController(OnlineBookingService booking, ClinicContext context) : ControllerBase
+{
+    [HttpGet("settings")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Settings(CancellationToken ct) =>
+        await booking.GetSettingsAsync(context.ClinicId, ct) is { } settings ? Ok(settings) : NoContent();
+
+    [HttpPut("settings")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Save([FromBody] SaveOnlineBookingSettings request, CancellationToken ct) =>
+        Ok(await booking.SaveSettingsAsync(context, request, ct));
+
+    [HttpGet("requests")]
+    [Authorize(Policy = "Clinic")]
+    public async Task<IActionResult> Pending(CancellationToken ct)
+    {
+        if (!User.IsInRole("Admin") && !User.IsInRole("Reception"))
+            throw new NotFoundException();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.ListPendingAsync(context.ClinicId, ct));
+    }
+
+    [HttpPost("requests/{id:guid}/approve")]
+    [Authorize(Policy = "Clinic")]
+    public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
+    {
+        var value = Request.Headers.IfMatch.ToString().Trim('"');
+        if (!int.TryParse(value, out var version))
+            return Problem(statusCode: 428, title: "Indique a versão da marcação no cabeçalho If-Match.");
+        if (!User.IsInRole("Admin") && !User.IsInRole("Reception"))
+            throw new NotFoundException();
+        var result = await booking.ApproveAsync(context, id, version, ct);
+        Response.Headers.ETag = $"\"{result.Version}\"";
+        return Ok(result);
+    }
+}

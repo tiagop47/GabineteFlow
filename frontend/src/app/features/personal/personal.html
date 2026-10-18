@@ -1,0 +1,109 @@
+@if (communications) {
+<gf-page-header
+  title="Os meus avisos"
+  description="Comunicações internas dirigidas a si no gabinete selecionado."
+/>
+<section gfCard>
+  <gf-empty-state
+    title="Avisos internos ainda indisponíveis"
+    description="Os avisos internos ainda não estão disponíveis neste gabinete."
+  />
+  <p class="px-6 pb-4 text-sm text-muted">
+    Os envios de SMS e email permanecem bloqueados por segurança.
+  </p>
+</section>
+} @else {
+<gf-page-header
+  title="O meu gabinete"
+  description="Os seus acessos, horário e ferramentas de trabalho neste espaço."
+>
+  <a actions gfButton routerLink="/estabelecimentos">Trocar de gabinete</a>
+</gf-page-header>
+<section gfCard class="mb-4 p-4 md:p-6" aria-label="Espaço de trabalho atual">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <p class="m-0 text-sm text-muted">Espaço de trabalho</p>
+      <h2 class="mt-1 mb-0 text-xl font-semibold">{{ session.user()?.clinicName }}</h2>
+    </div>
+    <gf-badge>{{ role() }}</gf-badge>
+  </div>
+  <dl class="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-3">
+    <div>
+      <dt class="text-muted">A sua conta</dt>
+      <dd class="m-0 mt-1">{{ session.user()?.name }}</dd>
+    </div>
+    <div>
+      <dt class="text-muted">Horas apresentadas em</dt>
+      <dd class="m-0 mt-1">{{ session.timeZone() }}</dd>
+    </div>
+    <div>
+      <dt class="text-muted">Marcações</dt>
+      <dd class="m-0 mt-1">
+        {{ session.can('Appointments.Manage') ? (session.ownAgendaOnly() ? 'Gere as suas consultas'
+        : 'Gere as consultas da equipa') : 'Consulta conforme o seu acesso' }}
+      </dd>
+    </div>
+  </dl>
+</section>
+@if (session.user()?.staffProfileRequired) {
+<gf-alert tone="warning" class="mb-4"
+  >Peça ao líder da empresa para associar a sua conta a um profissional ativo neste
+  gabinete.</gf-alert
+>
+} @if (actions().length) {
+<section class="mb-6" aria-labelledby="work-actions">
+  <h2 id="work-actions" class="mb-3 text-base font-semibold">Trabalhar neste gabinete</h2>
+  <div gfGrid class="gap-3 sm:grid-cols-2">
+    @for (action of actions(); track action.path) {
+    <a gfButton layout="stack" class="w-full" [routerLink]="action.path"
+      ><strong>{{ action.title }}</strong
+      ><span class="text-sm font-normal text-muted">{{ action.description }}</span></a
+    >
+    }
+  </div>
+</section>
+} @if (management().length) {
+<section class="mb-6" aria-labelledby="management-actions">
+  <h2 id="management-actions" class="mb-3 text-base font-semibold">Gerir o gabinete e a equipa</h2>
+  <div gfGrid class="gap-3 sm:grid-cols-2">
+    @for (action of management(); track action.path) {
+    <a gfButton layout="stack" class="w-full" [routerLink]="action.path"
+      ><strong>{{ action.title }}</strong
+      ><span class="text-sm font-normal text-muted">{{ action.description }}</span></a
+    >
+    }
+  </div>
+</section>
+} @if (scheduleLoading()) {
+<p role="status" class="text-sm text-muted">A carregar o seu horário…</p>
+} @if (scheduleError()) {<gf-alert tone="warning"
+  >Não foi possível consultar o seu horário. {{ scheduleError() }}</gf-alert
+>} @if (schedule(); as availability) {
+<section gfCard class="p-4 md:p-6" aria-labelledby="my-schedule">
+  <h2 id="my-schedule" class="m-0 text-base font-semibold">O meu horário habitual</h2>
+  <p class="mt-2 text-sm text-muted">
+    Referência para sugestões de vagas. Pode combinar marcações fora deste horário. Horas em {{
+    availability.timeZone }}.
+  </p>
+  @if (availability.windows.length) {
+  <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+    @for (day of week(); track day.name) {
+    <div class="border-b border-line pb-2">
+      <dt class="font-semibold">{{ day.name }}</dt>
+      <dd class="m-0 mt-1">
+        @for (window of day.windows; track window.startMinute) {<span class="mr-3 inline-block"
+          >{{ minute(window.startMinute) }}–{{ minute(window.endMinute) }}</span
+        >} @empty {<span class="text-muted">Sem intervalo definido</span>}
+      </dd>
+    </div>
+    }
+  </dl>
+  } @else {
+  <p class="text-sm text-muted">Ainda não tem intervalos habituais definidos neste gabinete.</p>
+  } @if (absences().length) {
+  <p class="text-sm"><strong>Próximas ausências:</strong> {{ absences().join(' · ') }}</p>
+  } @if (session.can('Availability.Manage')) {<a gfButton class="mt-3" routerLink="/horarios"
+    >Gerir horários</a
+  >}
+</section>
+} }

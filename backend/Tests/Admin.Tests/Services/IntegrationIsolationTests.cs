@@ -10,10 +10,15 @@ namespace GabineteFlow.Admin.Tests.Services;
 public sealed class IntegrationIsolationTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, IntegrationProvider.Xd)]
+    [InlineData(true, IntegrationProvider.Xd)]
+    [InlineData(false, IntegrationProvider.USendit)]
+    [InlineData(true, IntegrationProvider.USendit)]
+    [InlineData(false, IntegrationProvider.Mailgun)]
+    [InlineData(true, IntegrationProvider.Mailgun)]
     public async Task Cannot_assign_another_organizations_establishment_or_edit_its_connection(
-        bool editForeignConnection
+        bool editForeignConnection,
+        IntegrationProvider provider
     )
     {
         var now = DateTimeOffset.UtcNow;
@@ -26,7 +31,7 @@ public sealed class IntegrationIsolationTests
             Guid.NewGuid(),
             orgB.Id,
             "B connection",
-            IntegrationProvider.Xd,
+            provider,
             "original",
             now
         );
@@ -36,16 +41,51 @@ public sealed class IntegrationIsolationTests
         repository.EstablishmentIntegrations.Add(new(estB.Id, connection.Id));
         var service = new AdminApplicationService(repository, TimeProvider.System);
 
-        await Assert.ThrowsAsync<AdminConflictException>(() =>
-            service.ConfigureXdIntegrationAsync(
-                "operator",
-                orgA.Id,
-                editForeignConnection ? connection.Id : null,
-                new ConfigureXdIntegrationRequest("Updated", "localhost", 3306, "xd", "reader", "test", 1),
-                [editForeignConnection ? estA.Id : estB.Id],
-                default
-            )
-        );
+        Task Configure() =>
+            provider switch
+            {
+                IntegrationProvider.Xd => service.ConfigureXdIntegrationAsync(
+                    "operator",
+                    orgA.Id,
+                    editForeignConnection ? connection.Id : null,
+                    new ConfigureXdIntegrationRequest(
+                        "Updated",
+                        "localhost",
+                        3306,
+                        "xd",
+                        "reader",
+                        "test",
+                        1
+                    ),
+                    [editForeignConnection ? estA.Id : estB.Id],
+                    default
+                ),
+                IntegrationProvider.USendit => service.ConfigureUSenditIntegrationAsync(
+                    "operator",
+                    orgA.Id,
+                    editForeignConnection ? connection.Id : null,
+                    new ConfigureUSenditIntegrationRequest("Updated", "unused-key", "unused-user", "Clinic"),
+                    [editForeignConnection ? estA.Id : estB.Id],
+                    default
+                ),
+                IntegrationProvider.Mailgun => service.ConfigureMailgunIntegrationAsync(
+                    "operator",
+                    orgA.Id,
+                    editForeignConnection ? connection.Id : null,
+                    new ConfigureMailgunIntegrationRequest(
+                        "Updated",
+                        "unused-key",
+                        "example.invalid",
+                        "EU",
+                        "nobody@example.invalid",
+                        "Clinic"
+                    ),
+                    [editForeignConnection ? estA.Id : estB.Id],
+                    default
+                ),
+                _ => throw new InvalidOperationException("Unexpected provider"),
+            };
+        await Assert.ThrowsAsync<AdminConflictException>(Configure);
 
         Assert.Same(connection, Assert.Single(repository.IntegrationConnections));
         Assert.Equal("original", connection.EncryptedConfiguration);

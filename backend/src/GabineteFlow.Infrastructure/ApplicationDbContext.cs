@@ -1,13 +1,23 @@
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure.Configuration;
+using GabineteFlow.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure;
 
-public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, TenantDataScope? tenantScope = null)
     : IdentityDbContext<AppUser>(options)
 {
+    public const string TenantFilter = "Tenant";
+
+    /// <summary>Organization whose rows this context may see; null = system (no tenant filter),
+    /// Guid.Empty = no tenant. A context created without a scope (CLI, design time) is system.</summary>
+    public Guid? TenantOrganizationId => tenantScope is null ? null : tenantScope.OrganizationId;
+
+    internal string? AppliedTenantSession { get; set; }
+
     public DbSet<CatalogType> CatalogTypes => Set<CatalogType>();
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
     public DbSet<ClinicOrganization> ClinicOrganizations => Set<ClinicOrganization>();
@@ -24,6 +34,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
+    public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
+    public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
@@ -65,10 +78,73 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         }
     }
 
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.AddInterceptors(TenantSessionInterceptor.Instance);
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         base.OnModelCreating(model);
         model.HasPostgresExtension("btree_gist");
-        model.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
+        // Substring search of patients ("%ana%") by name, phone and NIF.
+        model.HasPostgresExtension("pg_trgm");
+
+        model.ApplyConfiguration(new AppUserConfiguration());
+        model.ApplyConfiguration(new ClinicConfiguration());
+        model.ApplyConfiguration(new ClinicOrganizationConfiguration());
+        model.ApplyConfiguration(new StaffMemberConfiguration());
+        model.ApplyConfiguration(new PractitionerStaffLinkConfiguration());
+        model.ApplyConfiguration(new PractitionerConfiguration());
+        model.ApplyConfiguration(new ServiceConfiguration());
+        model.ApplyConfiguration(new PractitionerAvailabilityConfiguration());
+        model.ApplyConfiguration(new PatientConfiguration());
+        model.ApplyConfiguration(new AppointmentConfiguration());
+        model.ApplyConfiguration(new CatalogTypeConfiguration());
+        model.ApplyConfiguration(new ClinicalRecordConfiguration());
+        model.ApplyConfiguration(new CashMovementConfiguration());
+        model.ApplyConfiguration(new ExternalCustomerReferenceConfiguration());
+        model.ApplyConfiguration(new AuditEntryConfiguration());
+        model.ApplyConfiguration(new IdempotencyRecordConfiguration());
+        model.ApplyConfiguration(new OutboxMessageConfiguration());
+        model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
+        model.ApplyConfiguration(new MessageTemplateConfiguration());
+
+        ApplyTenantFilters(model);
     }
+
+    // Every tenant-owned entity must be listed here; ModelTests fails when one is missing.
+    // The same scope is enforced by PostgreSQL row-level security (migration TenantRowLevelSecurity).
+    private void ApplyTenantFilters(ModelBuilder model)
+    {
+        model.Entity<ClinicOrganization>().HasQueryFilter(TenantFilter,
+            x => TenantOrganizationId == null || x.OrganizationId == TenantOrganizationId);
+        model.Entity<Clinic>().HasQueryFilter(TenantFilter,
+            x => TenantOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == x.Id));
+
+        OrganizationOwned<Patient>(model);
+        OrganizationOwned<StaffMember>(model);
+        OrganizationOwned<PractitionerStaffLink>(model);
+        OrganizationOwned<Appointment>(model);
+        OrganizationOwned<CashMovement>(model);
+        OrganizationOwned<ClinicalRecord>(model);
+        OrganizationOwned<ExternalCustomerReference>(model);
+        OrganizationOwned<OutboxMessage>(model);
+
+        ClinicOwned<Service>(model);
+        ClinicOwned<Practitioner>(model);
+        ClinicOwned<CatalogType>(model);
+        ClinicOwned<AuditEntry>(model);
+        ClinicOwned<IdempotencyRecord>(model);
+        ClinicOwned<OnlineBookingSettings>(model);
+        ClinicOwned<MessageTemplate>(model);
+        ClinicOwned<GabineteFlow.Scheduling.Availability.PractitionerAvailability>(model);
+    }
+
+    private void OrganizationOwned<T>(ModelBuilder model) where T : class =>
+        model.Entity<T>().HasQueryFilter(TenantFilter,
+            x => TenantOrganizationId == null || EF.Property<Guid>(x, "OrganizationId") == TenantOrganizationId);
+
+    // ClinicOrganizations is itself filtered, so this only matches clinics of the current organization.
+    private void ClinicOwned<T>(ModelBuilder model) where T : class =>
+        model.Entity<T>().HasQueryFilter(TenantFilter,
+            x => TenantOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == EF.Property<Guid>(x, "ClinicId")));
 }

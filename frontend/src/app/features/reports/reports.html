@@ -51,33 +51,22 @@
     </div>
   </div>
 } @else {
-<div class="reports-header no-print">
-  <div>
-    <span class="eyebrow">AUDITORIA & GESTÃO DA CLÍNICA</span>
-    <h1>Módulo de Relatórios</h1>
-    <p class="subtle">Conferência de fecho de caixa cego, conciliação fiscal XD e análise de produtividade clínica.</p>
-    <div class="module-badges">
-      <span class="module-pill active">● Caixa & Auditoria XD</span>
-      <span class="module-pill active">● Produção Clínica</span>
-      <span class="module-pill">◌ Faturação Avançada</span>
-    </div>
-  </div>
-
-  <div class="cash-actions">
+<gf-page-header class="no-print" title="Relatórios" description="Fecho de caixa cego, conferência com o XD e produtividade por profissional.">
+  <div actions class="cash-actions">
     @if (activeTab() === 'cash-close') {
       <button type="button" class="secondary" (click)="openThermalClose()">
-        <gf-icon name="printer" /> Talão Térmico (80mm)
+        <gf-icon name="printer" /> Talão térmico (80 mm)
       </button>
       <button type="button" class="primary" (click)="printA4()">
-        <gf-icon name="printer" /> Imprimir Relatório Oficial (A4)
+        <gf-icon name="printer" /> Imprimir relatório de fecho (A4)
       </button>
     } @else {
       <button type="button" class="primary" (click)="printA4()">
-        <gf-icon name="printer" /> Imprimir Relatório de Atividade (A4)
+        <gf-icon name="printer" /> Imprimir relatório de atividade (A4)
       </button>
     }
   </div>
-</div>
+</gf-page-header>
 
 <!-- Tabs Navigation -->
 <div class="tab-nav no-print">
@@ -101,10 +90,10 @@
 
 <!-- Printable Official Header for A4 Export -->
 <div class="print-only" style="margin-bottom: 2rem;">
-  <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000; padding-bottom: 1rem;">
+  <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #09090b; padding-bottom: 1rem;">
     <div>
-      <h1 style="margin: 0; font-size: 1.5rem;">{{ session.user()?.clinicName || 'GabineteFlow' }}</h1>
-      <p style="margin: 0.25rem 0 0; color: #4b5563; font-size: 0.875rem;">
+      <h1 style="margin: 0; font-size: 1.5rem; color: #09090b;">{{ session.user()?.clinicName || 'GabineteFlow' }}</h1>
+      <p style="margin: 0.25rem 0 0; color: #71717a; font-size: 0.875rem;">
         {{ activeTab() === 'cash-close' ? 'Relatório Oficial de Fecho de Caixa & Reconciliação Fiscal' : 'Relatório de Atividade & Produção Clínica' }}
       </p>
     </div>
@@ -228,7 +217,7 @@
             <td class="num"><strong>{{ res.countedCash | number: '1.2-2' }} €</strong></td>
             <td class="num">{{ res.expectedCash | number: '1.2-2' }} €</td>
             <td class="num">{{ getXdMethodAmount('Dinheiro') | number: '1.2-2' }} €</td>
-            <td class="num" [style.color]="res.cashDifference < 0 ? '#dc2626' : (res.cashDifference > 0 ? '#2563eb' : '#059669')">
+            <td class="num">
               <strong>{{ res.cashDifference >= 0 ? '+' : '' }}{{ res.cashDifference | number: '1.2-2' }} €</strong>
             </td>
           </tr>
@@ -257,19 +246,19 @@
       </table>
 
       <!-- Auditoria com Faturação XD -->
-      <div style="margin-top: 1.5rem; padding: 1rem; background: #f9fafb; border-radius: 8px;">
-        <h4 style="margin: 0 0 0.5rem;">Auditoria de Faturação com o XD Software</h4>
+      <div style="margin-top: 1.5rem; padding: 1rem; background: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 8px;">
+        <h4 style="margin: 0 0 0.5rem; color: #09090b;">Auditoria de Faturação com o XD Software</h4>
         @if (res.reconciliation.xdConnected) {
-          <p style="margin: 0; font-size: 0.875rem; color: #374151;">
+          <p style="margin: 0; font-size: 0.875rem; color: #09090b;">
             Base de dados do XD ligada e sincronizada. Total de documentos fiscais emitidos no dia: <strong>{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</strong>.
           </p>
           @for (disc of res.reconciliation.discrepancies; track disc) {
-            <p style="margin: 0.25rem 0 0; font-size: 0.875rem; color: #b45309;">
+            <p style="margin: 0.25rem 0 0; font-size: 0.875rem; color: #09090b; font-weight: 600;">
               ⚠ {{ disc }}
             </p>
           }
         } @else {
-          <p style="margin: 0; font-size: 0.875rem; color: #dc2626;">
+          <p style="margin: 0; font-size: 0.875rem; color: #09090b; font-weight: 600;">
             ⚠ Não foi possível obter totais do XD para este dia.
           </p>
         }
@@ -279,11 +268,11 @@
       <div class="signature-row">
         <div class="signature-box">
           <p style="margin: 0;"><strong>Operador de Caixa</strong></p>
-          <p style="margin: 0.25rem 0 0; color: #6b7280;">{{ session.operatorName(res.closedBy) }}</p>
+          <p style="margin: 0.25rem 0 0; color: #71717a;">{{ session.operatorName(res.closedBy) }}</p>
         </div>
         <div class="signature-box">
           <p style="margin: 0;"><strong>Gerência / Contabilidade</strong></p>
-          <p style="margin: 0.25rem 0 0; color: #6b7280;">Visto de Auditoria</p>
+          <p style="margin: 0.25rem 0 0; color: #71717a;">Visto de Auditoria</p>
         </div>
       </div>
     }
@@ -333,7 +322,7 @@
 
         <div class="kpi-card">
           <span class="kpi-label">Faturação Concluída</span>
-          <span class="kpi-value" style="color: #1a7f64;">{{ act.totalCompletedRevenue | number: '1.2-2' }} €</span>
+          <span class="kpi-value">{{ act.totalCompletedRevenue | number: '1.2-2' }} €</span>
           <span class="kpi-sub">Valor de consultas já realizadas</span>
         </div>
 
@@ -351,7 +340,7 @@
       </div>
 
       <!-- Tabela por Profissional -->
-      <h3 style="margin: 2rem 0 0.5rem;">Desempenho por Profissional de Saúde</h3>
+      <h3 style="margin: 2rem 0 0.5rem; color: #09090b;">Desempenho por Profissional de Saúde</h3>
       <table class="report-table">
         <thead>
           <tr>
@@ -370,8 +359,8 @@
               <td><strong>{{ p.practitionerName }}</strong></td>
               <td class="num">{{ p.totalAppointments }}</td>
               <td class="num">{{ p.completedAppointments }}</td>
-              <td class="num" [style.color]="p.noShowAppointments > 0 ? '#dc2626' : 'inherit'">{{ p.noShowAppointments }}</td>
-              <td class="num" style="color: #1a7f64; font-weight: 600;">{{ p.completedRevenue | number: '1.2-2' }} €</td>
+              <td class="num" [style.fontWeight]="p.noShowAppointments > 0 ? '700' : 'normal'">{{ p.noShowAppointments }}</td>
+              <td class="num" style="font-weight: 600;">{{ p.completedRevenue | number: '1.2-2' }} €</td>
               <td class="num">{{ p.expectedRevenue | number: '1.2-2' }} €</td>
               <td class="num">
                 {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) * 100 | number: '1.1-1') : '0.0' }}%
@@ -379,7 +368,7 @@
             </tr>
           } @empty {
             <tr>
-              <td colspan="7" style="text-align: center; color: #6b7280; padding: 2rem;">
+              <td colspan="7" style="text-align: center; color: #71717a; padding: 2rem;">
                 Nenhuma marcação encontrada no período selecionado.
               </td>
             </tr>
@@ -388,7 +377,7 @@
       </table>
 
       <!-- Tabela por Serviço -->
-      <h3 style="margin: 2rem 0 0.5rem;">Desempenho por Tipo de Serviço</h3>
+      <h3 style="margin: 2rem 0 0.5rem; color: #09090b;">Desempenho por Tipo de Serviço</h3>
       <table class="report-table">
         <thead>
           <tr>
@@ -405,14 +394,14 @@
               <td><strong>{{ s.serviceName }}</strong></td>
               <td class="num">{{ s.totalAppointments }}</td>
               <td class="num">{{ s.completedAppointments }}</td>
-              <td class="num" style="color: #1a7f64; font-weight: 600;">{{ s.completedRevenue | number: '1.2-2' }} €</td>
+              <td class="num" style="font-weight: 600;">{{ s.completedRevenue | number: '1.2-2' }} €</td>
               <td class="num">
                 {{ s.completedAppointments > 0 ? (s.completedRevenue / s.completedAppointments | number: '1.2-2') : '0.00' }} €
               </td>
             </tr>
           } @empty {
             <tr>
-              <td colspan="5" style="text-align: center; color: #6b7280; padding: 2rem;">
+              <td colspan="5" style="text-align: center; color: #71717a; padding: 2rem;">
                 Nenhum serviço registado no período selecionado.
               </td>
             </tr>
@@ -424,11 +413,11 @@
       <div class="signature-row">
         <div class="signature-box">
           <p style="margin: 0;"><strong>Direção Clínica</strong></p>
-          <p style="margin: 0.25rem 0 0; color: #6b7280;">Aprovação de Atividade</p>
+          <p style="margin: 0.25rem 0 0; color: #71717a;">Aprovação de Atividade</p>
         </div>
         <div class="signature-box">
           <p style="margin: 0;"><strong>Administração / Gerência</strong></p>
-          <p style="margin: 0.25rem 0 0; color: #6b7280;">Visto de Auditoria</p>
+          <p style="margin: 0.25rem 0 0; color: #71717a;">Visto de Auditoria</p>
         </div>
       </div>
     }

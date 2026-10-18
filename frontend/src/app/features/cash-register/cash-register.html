@@ -1,32 +1,25 @@
-<div class="cash-header">
-  <div>
-    <span class="eyebrow">CONTROLO OPERACIONAL & AUDITORIA</span>
-    <h1>Caixa & Reconciliação XD</h1>
-    <p class="subtle">
-      Registo de entradas e saídas físicas da clínica e conferência direta com a faturação do XD.
-    </p>
-  </div>
-
-  <div class="cash-actions">
+<gf-page-header title="Caixa" description="Entradas e saídas do dia e conferência com a faturação do XD.">
+  <div actions class="cash-actions">
     <div class="date-selector">
       <gf-icon name="calendar" />
       <input type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
     </div>
 
-    <button type="button" class="secondary" (click)="openManualModal()">
-      <gf-icon name="plus" /> Registar Movimento
+    <button type="button" class="secondary" aria-label="Registar movimento" (click)="openManualModal()">
+      <gf-icon name="plus" /> Registar movimento
     </button>
 
     <button
       type="button"
       class="primary"
+      aria-label="Fecho de caixa"
       [disabled]="loading() || !summary()"
       (click)="openCloseTicket()"
     >
-      <gf-icon name="printer" /> Fecho de Caixa
+      <gf-icon name="printer" /> Fecho de caixa
     </button>
   </div>
-</div>
+</gf-page-header>
 
 @if (notice()) {
 <p class="success" role="status">{{ notice() }}</p>

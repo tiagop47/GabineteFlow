@@ -5,130 +5,132 @@
     ViewData["Title"] = "Integrações & Gateways";
 }
 
-<div class="space-y-8">
-    <div class="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900" role="status">
-        Envios de SMS e email bloqueados por segurança. Guardar credenciais não ativa envios. A validação é apenas local e não consulta fornecedores nem saldos.
+<div class="space-y-6 max-w-7xl mx-auto">
+    <!-- Aviso de Segurança em Preto e Branco -->
+    <div class="p-4 bg-zinc-100 border border-zinc-300 font-mono text-xs text-zinc-900" role="status">
+        [AVISO DE SEGURANÇA]: Envios de SMS e email bloqueados por proteção administrativa. Guardar credenciais não ativa envios reais até validação dos gateways.
     </div>
+
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Integrações & Gateways</h1>
-            <p class="text-sm text-slate-500">Gestão central de API Keys e ligações: Faturação XD, Gateway SMS (USendit) e Gateway Email (Mailgun)</p>
+            <h1 class="text-2xl font-bold tracking-tight text-black font-mono">INTEGRAÇÕES & GATEWAYS</h1>
+            <p class="text-xs text-zinc-500 font-sans mt-0.5">Gestão central de API Keys e ligações: Faturação XD (MariaDB), Gateway SMS (USendIt) e Gateway Email (Mailgun)</p>
         </div>
     </div>
 
     <!-- Active Connections Table -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h2 class="text-base font-semibold text-slate-900">Ligações & Gateways Ativos</h2>
-            <span class="text-xs text-slate-500 font-medium">@Model.Integrations.Count ligações registadas</span>
+    <div class="bg-white border border-zinc-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-zinc-200 flex items-center justify-between">
+            <h2 class="font-mono text-xs font-bold text-black uppercase tracking-wider">Ligações & Gateways Ativos</h2>
+            <span class="font-mono text-xs text-zinc-500">@Model.Integrations.Count ligações registadas</span>
         </div>
         <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-sm">
+            <table class="w-full text-left border-collapse font-mono text-xs">
                 <thead>
-                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-600">
-                        <th class="py-3.5 px-4">Provedor</th>
-                        <th class="py-3.5 px-4">Nome da Ligação</th>
-                        <th class="py-3.5 px-4">Organização</th>
-                        <th class="py-3.5 px-4">Detalhes Técnicos / API</th>
-                        <th class="py-3.5 px-4">Estabelecimentos</th>
-                        <th class="py-3.5 px-4">Estado</th>
-                        <th class="py-3.5 px-4 text-right">Ações</th>
+                    <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+                        <th class="py-3 px-4">PROVEDOR</th>
+                        <th class="py-3 px-4">NOME DA LIGAÇÃO</th>
+                        <th class="py-3 px-4">ORGANIZAÇÃO</th>
+                        <th class="py-3 px-4">DETALHES TÉCNICOS / API</th>
+                        <th class="py-3 px-4">ESTABELECIMENTOS</th>
+                        <th class="py-3 px-4">ESTADO</th>
+                        <th class="py-3 px-4 text-right">AÇÕES</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-slate-700">
+                <tbody class="divide-y divide-zinc-100 text-zinc-700">
                     @if (Model.Integrations.Count == 0)
                     {
                         <tr>
-                            <td colspan="7" class="py-12 text-center text-slate-400">
+                            <td colspan="7" class="py-12 text-center text-zinc-400 font-sans text-sm">
                                 Nenhum gateway ou ligação configurada ainda. Utilize os formulários abaixo para associar as API Keys da USendit, Mailgun ou servidor XD.
                             </td>
                         </tr>
                     }
                     @foreach (var item in Model.Integrations)
                     {
-                        <tr class="hover:bg-slate-50/80 transition">
-                            <td class="py-4 px-4">
+                        <tr class="hover:bg-zinc-50 transition-colors">
+                            <td class="py-3 px-4">
                                 @if (item.Provider == IntegrationProvider.USendit)
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                        📱 SMS · USendit
+                                    <span class="inline-flex items-center px-2 py-0.5 border border-zinc-300 text-[11px] font-bold uppercase bg-zinc-100 text-black">
+                                        SMS · USENDIT
                                     </span>
                                 }
                                 else if (item.Provider == IntegrationProvider.Mailgun)
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-300">
-                                        ✉️ Email · Mailgun
+                                    <span class="inline-flex items-center px-2 py-0.5 border border-zinc-300 text-[11px] font-bold uppercase bg-zinc-100 text-black">
+                                        EMAIL · MAILGUN
                                     </span>
                                 }
                                 else if (item.Provider == IntegrationProvider.Xd)
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-300">
-                                        💼 ERP · XD Software
+                                    <span class="inline-flex items-center px-2 py-0.5 border border-zinc-300 text-[11px] font-bold uppercase bg-zinc-100 text-black">
+                                        ERP · XD SOFTWARE
                                     </span>
                                 }
                                 else
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-300">
-                                        Personalizada
+                                    <span class="inline-flex items-center px-2 py-0.5 border border-zinc-300 text-[11px] font-bold uppercase bg-zinc-100 text-zinc-700">
+                                        PERSONALIZADA
                                     </span>
                                 }
                             </td>
-                            <td class="py-4 px-4 font-semibold text-slate-900">
+                            <td class="py-3 px-4 font-bold text-black">
                                 @item.Name
                             </td>
-                            <td class="py-4 px-4 text-slate-600 font-medium">
+                            <td class="py-3 px-4 text-zinc-800">
                                 @item.OrganizationName
                             </td>
-                            <td class="py-4 px-4 text-xs font-mono text-slate-600">
+                            <td class="py-3 px-4 text-zinc-600">
                                 @(string.IsNullOrEmpty(item.ProviderDetail) ? $"{item.Host}:{item.Port} ({item.Database})" : item.ProviderDetail)
                             </td>
-                            <td class="py-4 px-4">
+                            <td class="py-3 px-4">
                                 <div class="flex flex-wrap gap-1">
                                     @if (item.AssignedEstablishmentNames.Count == 0)
                                     {
-                                        <span class="text-xs text-amber-600 font-medium bg-amber-50 px-2 py-0.5 rounded border border-amber-200">Todos / Nenhum restrito</span>
+                                        <span class="text-[10px] text-zinc-600 bg-zinc-100 px-2 py-0.5 border border-zinc-300 font-mono">TODOS / GERAL</span>
                                     }
                                     @foreach (var est in item.AssignedEstablishmentNames)
                                     {
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-800 border border-slate-200">
+                                        <span class="inline-flex items-center px-2 py-0.5 text-[10px] bg-zinc-100 text-black border border-zinc-300 font-mono">
                                             @est
                                         </span>
                                     }
                                 </div>
                             </td>
-                            <td class="py-4 px-4">
+                            <td class="py-3 px-4">
                                 @if (item.Status == "Archived")
                                 {
-                                    <span class="text-xs font-semibold">Arquivada · histórico conservado</span>
+                                    <span class="text-[10px] uppercase text-zinc-400">ARQUIVADA</span>
                                 }
                                 else if (item.Provider is IntegrationProvider.USendit or IntegrationProvider.Mailgun)
                                 {
-                                    <span class="text-xs font-semibold text-amber-800">Envios bloqueados</span>
+                                    <span class="text-[10px] uppercase font-bold text-zinc-600 bg-zinc-100 border border-zinc-300 px-2 py-0.5">DISPAROS BLOQUEADOS</span>
                                 }
                                 else if (item.Status == "Verified")
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                        ✓ Ativa & Verificada
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-black text-white">
+                                        ✓ VERIFICADA
                                     </span>
                                 }
                                 else if (item.Status == "Error")
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800 border border-rose-300" title="@item.LastError">
-                                        ⚠ Erro de Ligação
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-200 text-black border border-zinc-400" title="@item.LastError">
+                                        ⚠ ERRO
                                     </span>
                                 }
                                 else
                                 {
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-300">
-                                        Configurada
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
+                                        CONFIGURADA
                                     </span>
                                 }
                             </td>
-                            <td class="py-4 px-4 text-right">
+                            <td class="py-3 px-4 text-right">
                                 @if (item.Status != "Archived") {
                                 <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" onsubmit="return confirm('Arquivar esta ligação? Os registos e o histórico serão conservados.');" class="inline">
                                     @Html.AntiForgeryToken()
-                                    <button type="submit" class="text-xs text-rose-600 hover:text-rose-800 font-medium">Arquivar</button>
+                                    <button type="submit" class="text-xs text-zinc-500 hover:text-black underline font-mono">ARQUIVAR</button>
                                 </form>
                                 }
                             </td>
@@ -140,20 +142,20 @@
     </div>
 
     <!-- Configuration Forms Section with Tab Navigation -->
-    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" id="config-tabs-container">
-        <div class="border-b border-slate-200 bg-slate-50 px-6 py-4">
-            <h2 class="text-lg font-bold text-slate-900 mb-1">Configurar Gateway ou Ligação</h2>
-            <p class="text-xs text-slate-500 mb-4">Selecione o provedor que deseja parametrizar para a organização ou estabelecimentos:</p>
+    <div class="bg-white border border-zinc-200 overflow-hidden" id="config-tabs-container">
+        <div class="border-b border-zinc-200 bg-zinc-50 px-6 py-4">
+            <h2 class="font-mono text-sm font-bold text-black uppercase tracking-wider mb-1">Configurar Gateway ou Ligação</h2>
+            <p class="font-sans text-xs text-zinc-500 mb-4">Selecione o provedor para parametrizar a organização ou estabelecimentos:</p>
 
             <div class="flex flex-wrap gap-2" role="tablist">
-                <button type="button" onclick="switchTab('usendit')" id="tab-btn-usendit" class="px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 bg-emerald-600 text-white shadow-sm">
-                    <span>📱</span> USendit (SMS Portugal)
+                <button type="button" onclick="switchTab('usendit')" id="tab-btn-usendit" class="px-4 py-2 text-xs font-mono font-semibold transition border border-black bg-black text-white">
+                    USENDIT (SMS PORTUGAL)
                 </button>
-                <button type="button" onclick="switchTab('mailgun')" id="tab-btn-mailgun" class="px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 bg-white text-slate-700 hover:bg-slate-100 border border-slate-300">
-                    <span>✉️</span> Mailgun (Email Transacional)
+                <button type="button" onclick="switchTab('mailgun')" id="tab-btn-mailgun" class="px-4 py-2 text-xs font-mono font-medium transition border border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100">
+                    MAILGUN (EMAIL TRANSACIONAL)
                 </button>
-                <button type="button" onclick="switchTab('xd')" id="tab-btn-xd" class="px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 bg-white text-slate-700 hover:bg-slate-100 border border-slate-300">
-                    <span>💼</span> XD Software (Faturação)
+                <button type="button" onclick="switchTab('xd')" id="tab-btn-xd" class="px-4 py-2 text-xs font-mono font-medium transition border border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100">
+                    XD SOFTWARE (FATURAÇÃO)
                 </button>
             </div>
         </div>
@@ -161,25 +163,22 @@
         <div class="p-6 sm:p-8">
             <!-- 1. USENDIT SMS FORM -->
             <div id="tab-content-usendit" class="space-y-6">
-                <div class="flex items-start justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-sm">📱</span>
-                            <h3 class="text-base font-bold text-slate-900">USendit SMS Gateway — Envio de Lembretes & Campanhas SMS</h3>
-                        </div>
-                        <p class="text-xs text-slate-500 mt-1">Conecte o gateway SMS líder em Portugal. Permite envio de confirmações de consultas com sender personalizado alfanumérico.</p>
+                        <h3 class="font-mono text-sm font-bold text-black uppercase">USendit SMS Gateway — Envio de Lembretes & Campanhas SMS</h3>
+                        <p class="text-xs text-zinc-500 mt-1 font-sans">Conecte o gateway SMS líder em Portugal. Permite envio de confirmações de consultas com sender personalizado alfanumérico.</p>
                     </div>
-                    <span class="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded">Portugal / ANACOM Compliant</span>
+                    <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">PORTUGAL / ANACOM COMPLIANT</span>
                 </div>
 
-                <form method="post" asp-page-handler="SaveUSendit" class="space-y-6">
+                <form method="post" asp-page-handler="SaveUSendit" class="space-y-6 font-mono text-xs">
                     @Html.AntiForgeryToken()
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Organização Beneficiária *</label>
-                            <select asp-for="USenditOrganizationId" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" required>
-                                <option value="">-- Selecione a Organização --</option>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Organização Beneficiária *</label>
+                            <select asp-for="USenditOrganizationId" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required>
+                                <option value="">-- SELECIONE A ORGANIZAÇÃO --</option>
                                 @foreach (var org in Model.Organizations)
                                 {
                                     <option value="@org.Organization.Id">@org.Organization.LegalName</option>
@@ -188,60 +187,60 @@
                         </div>
 
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Nome Identificador da Ligação *</label>
-                            <input asp-for="USenditName" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Ex.: USendit - SMS GabineteFlow Central" required />
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome Identificador da Ligação *</label>
+                            <input asp-for="USenditName" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: USendit - SMS GabineteFlow Central" required />
                         </div>
                     </div>
 
                     <!-- API Keys & Credentials -->
-                    <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">Credenciais da Conta USendit</h4>
+                    <div class="bg-zinc-50 p-5 border border-zinc-200 space-y-4">
+                        <h4 class="text-[10px] font-bold uppercase tracking-wider text-black">Credenciais da Conta USendit</h4>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div class="md:col-span-2">
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">USendit API Key / Token de Acesso *</label>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">USendit API Key / Token de Acesso *</label>
                                 <div class="relative">
-                                    <input asp-for="USenditApiKey" id="usendit-api-key-input" type="password" class="w-full px-3 py-2 pr-10 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Chave de API gerada no portal USendit" required />
-                                    <button type="button" onclick="togglePasswordVisibility('usendit-api-key-input')" class="absolute inset-y-0 right-0 px-3 flex items-center text-xs text-slate-400 hover:text-slate-600">Ver</button>
+                                    <input asp-for="USenditApiKey" id="usendit-api-key-input" type="password" class="w-full px-3 py-2 pr-10 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Chave de API gerada no portal USendit" required />
+                                    <button type="button" onclick="togglePasswordVisibility('usendit-api-key-input')" class="absolute inset-y-0 right-0 px-3 flex items-center text-[10px] text-zinc-500 hover:text-black">VER</button>
                                 </div>
-                                <p class="text-[11px] text-slate-400 mt-1">Obtida em <a href="https://www.usendit.com" target="_blank" class="underline text-emerald-600 hover:text-emerald-800">usendit.com</a> &gt; Definições &gt; Chaves de API.</p>
+                                <p class="text-[10px] text-zinc-400 mt-1">Obtida em <a href="https://www.usendit.com" target="_blank" class="underline text-black font-semibold">usendit.com</a> &gt; Definições &gt; Chaves de API.</p>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Username / Utilizador (Opcional)</label>
-                                <input asp-for="USenditUsername" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Ex.: conta_clinica" />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Username / Utilizador (Opcional)</label>
+                                <input asp-for="USenditUsername" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: conta_clinica" />
                             </div>
                         </div>
 
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Nome do Remetente (Sender Name) *</label>
-                            <input asp-for="USenditSenderName" maxlength="11" class="w-full sm:w-72 px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" placeholder="Ex.: GabineteFlw" required />
-                            <p class="text-[11px] text-slate-400 mt-1">Máximo de 11 caracteres alfanuméricos. É o nome que surge no ecrã do smartphone do paciente.</p>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome do Remetente (Sender Name) *</label>
+                            <input asp-for="USenditSenderName" maxlength="11" class="w-full sm:w-72 px-3 py-2 border border-zinc-300 text-xs font-bold focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: GabineteFlw" required />
+                            <p class="text-[10px] text-zinc-400 mt-1">Máximo de 11 caracteres alfanuméricos. É o nome que surge no ecrã do smartphone do paciente.</p>
                         </div>
                     </div>
 
                     <!-- Establishments Assignment -->
                     <div>
-                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">Estabelecimentos com Acesso a este Gateway SMS</label>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                        <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-2">Estabelecimentos com Acesso a este Gateway SMS</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-4 bg-zinc-50 border border-zinc-200">
                             @foreach (var org in Model.Organizations)
                             {
                                 @foreach (var est in org.Establishments)
                                 {
-                                    <label class="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer">
-                                        <input type="checkbox" name="USenditSelectedEstablishmentIds" value="@est.Id" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" checked />
-                                        <span><strong>@est.Name</strong> <span class="text-xs text-slate-400">(@org.Organization.LegalName)</span></span>
+                                    <label class="flex items-center space-x-2 text-xs text-black cursor-pointer">
+                                        <input type="checkbox" name="USenditSelectedEstablishmentIds" value="@est.Id" class="rounded border-zinc-300 text-black focus:ring-black" checked />
+                                        <span><strong>@est.Name</strong> <span class="text-zinc-400">(@org.Organization.LegalName)</span></span>
                                     </label>
                                 }
                             }
                         </div>
                     </div>
 
-                    <div class="border-t border-slate-100 pt-5 flex items-center justify-between flex-wrap gap-3">
-                        <button type="submit" asp-page-handler="TestUSendit" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 font-semibold text-sm shadow-sm transition">
-                            Validar formato USendit (local)
+                    <div class="border-t border-zinc-200 pt-5 flex items-center justify-between flex-wrap gap-3">
+                        <button type="submit" asp-page-handler="TestUSendit" class="px-4 py-2 border border-zinc-300 text-black bg-white hover:bg-zinc-100 font-mono text-xs font-semibold transition">
+                            VALIDAR FORMATO USENDIT (LOCAL)
                         </button>
-                        <button type="submit" asp-page-handler="SaveUSendit" class="px-6 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition">
-                            Guardar configuração SMS
+                        <button type="submit" asp-page-handler="SaveUSendit" class="px-6 py-2.5 bg-black hover:bg-zinc-800 text-white font-mono text-xs font-semibold transition">
+                            GUARDAR CONFIGURAÇÃO SMS
                         </button>
                     </div>
                 </form>
@@ -249,25 +248,22 @@
 
             <!-- 2. MAILGUN EMAIL FORM -->
             <div id="tab-content-mailgun" class="space-y-6 hidden">
-                <div class="flex items-start justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-7 h-7 rounded-lg bg-sky-100 text-sky-800 flex items-center justify-center font-bold text-sm">✉️</span>
-                            <h3 class="text-base font-bold text-slate-900">Mailgun Email Gateway — Convocatórias, Confirmações & Faturação</h3>
-                        </div>
-                        <p class="text-xs text-slate-500 mt-1">Conecte a API de e-mails transacionais. Totalmente compatível com o RGPD através do endpoint europeu.</p>
+                        <h3 class="font-mono text-sm font-bold text-black uppercase">Mailgun Email Gateway — Convocatórias, Confirmações & Faturação</h3>
+                        <p class="text-xs text-zinc-500 mt-1 font-sans">Conecte a API de e-mails transacionais. Totalmente compatível com o RGPD através do endpoint europeu.</p>
                     </div>
-                    <span class="text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 px-2.5 py-1 rounded">RGPD EU Ready</span>
+                    <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">RGPD EU READY</span>
                 </div>
 
-                <form method="post" asp-page-handler="SaveMailgun" class="space-y-6">
+                <form method="post" asp-page-handler="SaveMailgun" class="space-y-6 font-mono text-xs">
                     @Html.AntiForgeryToken()
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Organização Beneficiária *</label>
-                            <select asp-for="MailgunOrganizationId" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500" required>
-                                <option value="">-- Selecione a Organização --</option>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Organização Beneficiária *</label>
+                            <select asp-for="MailgunOrganizationId" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required>
+                                <option value="">-- SELECIONE A ORGANIZAÇÃO --</option>
                                 @foreach (var org in Model.Organizations)
                                 {
                                     <option value="@org.Organization.Id">@org.Organization.LegalName</option>
@@ -276,73 +272,73 @@
                         </div>
 
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Nome Identificador da Ligação *</label>
-                            <input asp-for="MailgunName" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="Ex.: Mailgun - Notificações Oficiais" required />
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome Identificador da Ligação *</label>
+                            <input asp-for="MailgunName" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: Mailgun - Notificações Oficiais" required />
                         </div>
                     </div>
 
                     <!-- API Keys & Credentials -->
-                    <div class="bg-slate-50 p-5 rounded-xl border border-slate-200 space-y-4">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">Credenciais & Domínio Mailgun</h4>
+                    <div class="bg-zinc-50 p-5 border border-zinc-200 space-y-4">
+                        <h4 class="text-[10px] font-bold uppercase tracking-wider text-black">Credenciais & Domínio Mailgun</h4>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Mailgun Private API Key *</label>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Mailgun Private API Key *</label>
                                 <div class="relative">
-                                    <input asp-for="MailgunApiKey" id="mailgun-api-key-input" type="password" class="w-full px-3 py-2 pr-10 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="key-0123456789abcdef..." required />
-                                    <button type="button" onclick="togglePasswordVisibility('mailgun-api-key-input')" class="absolute inset-y-0 right-0 px-3 flex items-center text-xs text-slate-400 hover:text-slate-600">Ver</button>
+                                    <input asp-for="MailgunApiKey" id="mailgun-api-key-input" type="password" class="w-full px-3 py-2 pr-10 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="key-0123456789abcdef..." required />
+                                    <button type="button" onclick="togglePasswordVisibility('mailgun-api-key-input')" class="absolute inset-y-0 right-0 px-3 flex items-center text-[10px] text-zinc-500 hover:text-black">VER</button>
                                 </div>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Domínio Autorizado no Mailgun *</label>
-                                <input asp-for="MailgunDomain" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="mg.gabineteflow.pt" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Domínio Autorizado no Mailgun *</label>
+                                <input asp-for="MailgunDomain" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="mg.gabineteflow.pt" required />
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Região de Dados (RGPD) *</label>
-                                <select asp-for="MailgunRegion" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sky-500">
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Região de Dados (RGPD) *</label>
+                                <select asp-for="MailgunRegion" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black">
                                     <option value="EU">Europa (api.eu.mailgun.net) — Recomendado RGPD</option>
                                     <option value="US">Estados Unidos (api.mailgun.net)</option>
                                 </select>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">E-mail de Remetente Padrão *</label>
-                                <input asp-for="MailgunFromEmail" type="email" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="notificacoes@mg.gabineteflow.pt" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">E-mail de Remetente Padrão *</label>
+                                <input asp-for="MailgunFromEmail" type="email" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="notificacoes@mg.gabineteflow.pt" required />
                             </div>
 
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Nome do Remetente Padrão *</label>
-                                <input asp-for="MailgunFromName" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="GabineteFlow Notificações" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome do Remetente Padrão *</label>
+                                <input asp-for="MailgunFromName" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="GabineteFlow Notificações" required />
                             </div>
                         </div>
                     </div>
 
                     <!-- Establishments Assignment -->
                     <div>
-                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">Estabelecimentos com Acesso a este Gateway de Email</label>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                        <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-2">Estabelecimentos com Acesso a este Gateway de Email</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-4 bg-zinc-50 border border-zinc-200">
                             @foreach (var org in Model.Organizations)
                             {
                                 @foreach (var est in org.Establishments)
                                 {
-                                    <label class="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer">
-                                        <input type="checkbox" name="MailgunSelectedEstablishmentIds" value="@est.Id" class="rounded border-slate-300 text-sky-600 focus:ring-sky-500" checked />
-                                        <span><strong>@est.Name</strong> <span class="text-xs text-slate-400">(@org.Organization.LegalName)</span></span>
+                                    <label class="flex items-center space-x-2 text-xs text-black cursor-pointer">
+                                        <input type="checkbox" name="MailgunSelectedEstablishmentIds" value="@est.Id" class="rounded border-zinc-300 text-black focus:ring-black" checked />
+                                        <span><strong>@est.Name</strong> <span class="text-zinc-400">(@org.Organization.LegalName)</span></span>
                                     </label>
                                 }
                             }
                         </div>
                     </div>
 
-                    <div class="border-t border-slate-100 pt-5 flex items-center justify-between flex-wrap gap-3">
-                        <button type="submit" asp-page-handler="TestMailgun" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 font-semibold text-sm shadow-sm transition">
-                            Validar formato Mailgun (local)
+                    <div class="border-t border-zinc-200 pt-5 flex items-center justify-between flex-wrap gap-3">
+                        <button type="submit" asp-page-handler="TestMailgun" class="px-4 py-2 border border-zinc-300 text-black bg-white hover:bg-zinc-100 font-mono text-xs font-semibold transition">
+                            VALIDAR FORMATO MAILGUN (LOCAL)
                         </button>
-                        <button type="submit" asp-page-handler="SaveMailgun" class="px-6 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm shadow-sm transition">
-                            Guardar configuração email
+                        <button type="submit" asp-page-handler="SaveMailgun" class="px-6 py-2.5 bg-black hover:bg-zinc-800 text-white font-mono text-xs font-semibold transition">
+                            GUARDAR CONFIGURAÇÃO EMAIL
                         </button>
                     </div>
                 </form>
@@ -350,24 +346,21 @@
 
             <!-- 3. XD SOFTWARE ERP FORM -->
             <div id="tab-content-xd" class="space-y-6 hidden">
-                <div class="flex items-start justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-800 flex items-center justify-center font-bold text-sm">💼</span>
-                            <h3 class="text-base font-bold text-slate-900">XD Software — Faturação & Conferência de Caixa</h3>
-                        </div>
-                        <p class="text-xs text-slate-500 mt-1">Associe um servidor XD (MariaDB) aos estabelecimentos para habilitar a conferência de caixa e sincronização de clientes.</p>
+                        <h3 class="font-mono text-sm font-bold text-black uppercase">XD Software — Faturação & Conferência de Caixa</h3>
+                        <p class="text-xs text-zinc-500 mt-1 font-sans">Associe um servidor XD (MariaDB) aos estabelecimentos para habilitar a conferência de caixa e sincronização de clientes.</p>
                     </div>
-                    <span class="text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded">MariaDB / MySQL</span>
+                    <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">MARIADB / MYSQL</span>
                 </div>
 
-                <form method="post" asp-page-handler="Save" class="space-y-6">
+                <form method="post" asp-page-handler="Save" class="space-y-6 font-mono text-xs">
                     @Html.AntiForgeryToken()
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Organização *</label>
-                            <select asp-for="OrganizationId" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Organização *</label>
+                            <select asp-for="OrganizationId" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required>
                                 @foreach (var org in Model.Organizations)
                                 {
                                     <option value="@org.Organization.Id">@org.Organization.LegalName</option>
@@ -376,22 +369,22 @@
                         </div>
 
                         <div>
-                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Nome da Ligação *</label>
-                            <input asp-for="Name" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Ex.: XD Principal Gabinete" required />
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome da Ligação *</label>
+                            <input asp-for="Name" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: XD Principal Gabinete" required />
                         </div>
                     </div>
 
                     <!-- Establishments Assignment -->
-                    <div class="border-t border-slate-100 pt-5">
-                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2">Estabelecimentos Autorizados a usar esta ligação *</label>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-4 bg-slate-50 rounded-lg border border-slate-200">
+                    <div class="border-t border-zinc-200 pt-5">
+                        <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-2">Estabelecimentos Autorizados a usar esta ligação *</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-4 bg-zinc-50 border border-zinc-200">
                             @foreach (var org in Model.Organizations)
                             {
                                 @foreach (var est in org.Establishments)
                                 {
-                                    <label class="flex items-center space-x-2 text-sm text-slate-700 cursor-pointer">
-                                        <input type="checkbox" name="SelectedEstablishmentIds" value="@est.Id" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" checked />
-                                        <span><strong>@est.Name</strong> <span class="text-xs text-slate-400">(@org.Organization.LegalName)</span></span>
+                                    <label class="flex items-center space-x-2 text-xs text-black cursor-pointer">
+                                        <input type="checkbox" name="SelectedEstablishmentIds" value="@est.Id" class="rounded border-zinc-300 text-black focus:ring-black" checked />
+                                        <span><strong>@est.Name</strong> <span class="text-zinc-400">(@org.Organization.LegalName)</span></span>
                                     </label>
                                 }
                             }
@@ -399,35 +392,35 @@
                     </div>
 
                     <!-- Database connection parameters -->
-                    <div class="border-t border-slate-100 pt-5">
-                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 mb-4">Parâmetros de Ligação MariaDB / XD</h4>
+                    <div class="border-t border-zinc-200 pt-5">
+                        <h4 class="text-[10px] font-bold uppercase tracking-wider text-black mb-4">Parâmetros de Ligação MariaDB / XD</h4>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Host / IP *</label>
-                                <input asp-for="Host" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="127.0.0.1" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Host / IP *</label>
+                                <input asp-for="Host" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="127.0.0.1" required />
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Porta *</label>
-                                <input asp-for="Port" type="number" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="3308" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Porta *</label>
+                                <input asp-for="Port" type="number" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="3308" required />
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Base de Dados *</label>
-                                <input asp-for="Database" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="xd" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Base de Dados *</label>
+                                <input asp-for="Database" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="xd" required />
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Utilizador *</label>
-                                <input asp-for="DbUser" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="root" required />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Utilizador *</label>
+                                <input asp-for="DbUser" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="root" required />
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Password do Utilizador</label>
-                                <input asp-for="Password" type="password" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Password do MariaDB" />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Password do Utilizador</label>
+                                <input asp-for="Password" type="password" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Password do MariaDB" />
                             </div>
                             <div>
-                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Tipo de Entidade Cliente no XD</label>
-                                <select asp-for="CustomerEntityType" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Tipo de Entidade Cliente no XD</label>
+                                <select asp-for="CustomerEntityType" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black">
                                     <option value="0">0 — Clientes (Predefinição XD)</option>
                                     <option value="1">1 — Fornecedores</option>
                                 </select>
@@ -435,12 +428,12 @@
                         </div>
                     </div>
 
-                    <div class="border-t border-slate-100 pt-5 flex items-center justify-between flex-wrap gap-3">
-                        <button type="submit" asp-page-handler="Test" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-50 font-semibold text-sm shadow-sm transition">
-                            Testar Conexão ao XD
+                    <div class="border-t border-zinc-200 pt-5 flex items-center justify-between flex-wrap gap-3">
+                        <button type="submit" asp-page-handler="Test" class="px-4 py-2 border border-zinc-300 text-black bg-white hover:bg-zinc-100 font-mono text-xs font-semibold transition">
+                            TESTAR CONEXÃO AO XD
                         </button>
-                        <button type="submit" asp-page-handler="Save" class="px-6 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-sm transition">
-                            Guardar e Ativar Ligação XD
+                        <button type="submit" asp-page-handler="Save" class="px-6 py-2.5 bg-black hover:bg-zinc-800 text-white font-mono text-xs font-semibold transition">
+                            GUARDAR E ATIVAR LIGAÇÃO XD
                         </button>
                     </div>
                 </form>
@@ -459,11 +452,10 @@
 
             if (t === tab) {
                 content.classList.remove('hidden');
-                btn.className = 'px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 text-white shadow-sm ' + 
-                    (t === 'usendit' ? 'bg-emerald-600' : (t === 'mailgun' ? 'bg-sky-600' : 'bg-indigo-600'));
+                btn.className = 'px-4 py-2 text-xs font-mono font-semibold transition border border-black bg-black text-white';
             } else {
                 content.classList.add('hidden');
-                btn.className = 'px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 bg-white text-slate-700 hover:bg-slate-100 border border-slate-300';
+                btn.className = 'px-4 py-2 text-xs font-mono font-medium transition border border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100';
             }
         });
     }

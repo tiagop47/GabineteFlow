@@ -31,6 +31,7 @@ export interface Workspace {
   id: string;
   name: string;
   timeZone: string;
+  ticketWidthMm?: number;
 }
 export interface Patient {
   version?: number;
@@ -85,9 +86,21 @@ export interface Appointment {
   status: Status;
   version: number;
   administrativeNotes?: string | null;
+  attendance?: 'Expected' | 'Arrived' | 'InService';
+  patientPhone?: string | null;
+  /** 'Online' when it came from the public booking page. */
+  origin?: 'Staff' | 'Online';
+  /** Online request holding its slot until the reception accepts or declines it. */
+  pendingApproval?: boolean;
+}
+export interface TeamAgenda {
+  resources: Practitioner[];
+  appointments: Appointment[];
 }
 export interface AppointmentDetails {
   appointment: Appointment;
+  contact?: { phone: string | null; email: string | null } | null;
+  payment?: CashMovement | null;
   xd: { status: string; customer: XdCustomer | null; lastVerifiedAt: string | null };
 }
 export interface XdCustomer {
@@ -209,7 +222,6 @@ export interface CashReconciliationReport {
   discrepancies: string[];
   xdTotalsByEmployee?: XdEmployeeDailyTotal[];
 }
-
 
 export interface XdSyncResult {
   imported: number;

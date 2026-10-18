@@ -38,10 +38,15 @@ public static class Rules
         return text;
     }
 
+    /// <summary>Longest possible appointment. Overlap queries use it as a lower bound on StartsAt
+    /// (nothing starting earlier can still be running), which keeps them on an index range instead of
+    /// scanning every past appointment.</summary>
+    public const int MaxDurationMinutes = 480;
+
     public static void Duration(int minutes)
     {
-        if (minutes is < 5 or > 480)
-            throw new DomainException("A duração deve estar entre 5 e 480 minutos.");
+        if (minutes is < 5 or > MaxDurationMinutes)
+            throw new DomainException($"A duração deve estar entre 5 e {MaxDurationMinutes} minutos.");
     }
 
     public static void Price(decimal price)

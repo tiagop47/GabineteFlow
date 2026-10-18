@@ -69,7 +69,7 @@ describe('Horário do profissional', () => {
     });
   });
 
-  it('mostra o conflito e conserva os valores quando existem consultas incompatíveis', async () => {
+  it('mostra o conflito de versão e conserva os valores editados', async () => {
     api.get.mockReturnValue(
       of({
         ...initial,
@@ -82,8 +82,8 @@ describe('Horário do profissional', () => {
       throwError(
         () =>
           new HttpErrorResponse({
-            status: 409,
-            error: { title: 'Existem marcações fora do novo horário.' },
+            status: 412,
+            error: { title: 'O horário foi alterado por outro operador.' },
           }),
       ),
     );
@@ -94,7 +94,7 @@ describe('Horário do profissional', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(element.querySelector('[role="alert"]')?.textContent).toContain('Existem marcações');
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain('alterado por outra pessoa');
     });
     expect(
       (element.querySelector('.window-row input[type="time"]') as HTMLInputElement).value,

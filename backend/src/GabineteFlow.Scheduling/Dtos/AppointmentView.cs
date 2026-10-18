@@ -15,5 +15,8 @@ public sealed record AppointmentView(
     decimal ExpectedPrice,
     AppointmentStatus Status,
     int Version,
-    string? AdministrativeNotes
+    string? AdministrativeNotes,
+    string Attendance = "Expected",
+    string Origin = "Staff",
+    bool PendingApproval = false
 );

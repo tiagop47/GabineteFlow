@@ -1,4 +1,7 @@
-<header><span class="eyebrow">A SUA ORGANIZAÇÃO</span><h1>{{ mode === 'employees' ? 'Funcionários' : mode === 'establishments' ? 'Gabinetes' : 'Equipa e Gabinetes' }}</h1><p>Gira os gabinetes da sua empresa, crie contas e defina o papel de cada colaborador em cada espaço de trabalho.</p></header>
+<gf-page-header
+  [title]="mode === 'employees' ? 'Funcionários' : mode === 'establishments' ? 'Gabinetes' : 'Equipa e gabinetes'"
+  [description]="mode === 'employees' ? 'Contas de acesso e papel de cada pessoa em cada gabinete.' : mode === 'establishments' ? 'Gabinetes e espaços de trabalho da sua empresa.' : 'Gabinetes da empresa e papel de cada colaborador.'"
+/>
 @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
 @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
 

@@ -24,6 +24,7 @@ import {
   CreateClinicalRecord,
   UpdateClinicalRecord,
   PatientAppointmentHistoryItem,
+  TeamAgenda,
 } from './models';
 @Injectable({ providedIn: 'root' })
 export class ClinicApi {
@@ -81,11 +82,15 @@ export class ClinicApi {
   workspace() {
     return this.http.get<Workspace>('/api/workspace');
   }
-  updateWorkspace(value: Pick<Workspace, 'name' | 'timeZone'>, original: Workspace) {
+  updateWorkspace(
+    value: Pick<Workspace, 'name' | 'timeZone' | 'ticketWidthMm'>,
+    original: Workspace,
+  ) {
     return this.http.put<Workspace>('/api/workspace', {
       ...value,
       originalName: original.name,
       originalTimeZone: original.timeZone,
+      originalTicketWidthMm: original.ticketWidthMm ?? 80,
     });
   }
   patients(query = '', page = 1) {
@@ -122,6 +127,18 @@ export class ClinicApi {
     return this.http.get<Appointment[]>('/api/appointments', {
       params: { from, to, ...(patientId ? { patientId } : {}) },
     });
+  }
+  teamAgenda(from: string, to: string) {
+    return this.http.get<TeamAgenda>('/api/agenda/team', { params: { from, to } });
+  }
+  attendance(appointment: Appointment, state: 'Arrived' | 'InService') {
+    return this.http.post<Appointment>(
+      `/api/appointments/${appointment.id}/attendance`,
+      { state },
+      {
+        headers: { 'If-Match': `"${appointment.version}"` },
+      },
+    );
   }
   appointment(id: string) {
     return this.http.get<AppointmentDetails>(`/api/appointments/${id}`, {

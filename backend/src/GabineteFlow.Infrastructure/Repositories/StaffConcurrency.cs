@@ -38,6 +38,7 @@ public static class StaffConcurrency
         if (await db.Appointments.AsNoTracking().AnyAsync(x => x.Id != appointment.Id && x.StaffOrganizationId == staff.OrganizationId
             && x.StaffMemberId == staff.Id && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed || x.Status == AppointmentStatus.Completed)
             && x.StartsAt < (x.ClinicId == appointment.ClinicId ? to : travelTo)
+            && x.StartsAt > travelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
             && x.EndsAt > (x.ClinicId == appointment.ClinicId ? from : travelFrom), ct))
             throw new ConflictException("O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes.");
     }

@@ -47,7 +47,7 @@ public sealed class AuthenticationService(
         var clinic = await db.Clinics.AsNoTracking().SingleAsync(c => c.Id == context.ClinicId, ct);
         var activeModules = tenantMode && tenant?.ActiveModules is not null
             ? tenant.ActiveModules.ToList()
-            : new List<string> { "Core", "Reports", "Email", "Sms", "XdSync" };
+            : new List<string> { "Core", "Reports", "Email", "Sms", "XdSync", OnlineBookingModule.Code };
 
         var roles = tenantMode ? new List<string> { tenant!.UserRole } : (await users.GetRolesAsync(user)).ToList();
         var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant?.OrganizationId, ct);
@@ -60,7 +60,7 @@ public sealed class AuthenticationService(
         if (tenant?.OrganizationRole == "Leader") capabilities.Add("Team.Manage");
         var profileRequired = !admin && !reception && roles.Contains("Practitioner") && profile is null;
         if (!admin && !reception && profile is not null)
-            capabilities.AddRange(["Agenda.ReadOwn", "Appointments.Manage", "Availability.ReadOwn", "Slots.Search"]);
+            capabilities.AddRange(["Agenda.ReadOwn", "Agenda.ReadBoard", "Appointments.Manage", "Availability.ReadOwn", "Slots.Search"]);
         return new(
             user.Id,
             user.UserName,

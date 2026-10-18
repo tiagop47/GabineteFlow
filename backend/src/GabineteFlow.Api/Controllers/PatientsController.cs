@@ -9,7 +9,7 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/patients")]
 [Authorize(Policy = "Clinic")]
-public sealed class PatientsController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+public sealed class PatientsController(IClinicApplicationService service, PatientPrivacyService privacy, ClinicContext context) : ControllerBase
 {
     [HttpGet("page")]
     public async Task<IActionResult> Page(
@@ -61,23 +61,26 @@ public sealed class PatientsController(IClinicApplicationService service, Clinic
     }
 
     [HttpGet("{id:guid}/clinical-records")]
-    [Authorize(Policy = "Admin")]
+    [Authorize(Roles = "Admin,Practitioner")]
+    [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.OwnPatientsClinical)]
     public async Task<IActionResult> GetClinicalTimeline(Guid id, CancellationToken ct) =>
-        Ok(await service.GetPatientClinicalTimelineAsync(context, id, ct));
+        Ok(await privacy.ClinicalTimelineAsync(context, id, User.IsInRole("Admin"), ct)); // every read of clinical data is audited
 
     [HttpPost("{id:guid}/clinical-records")]
-    [Authorize(Policy = "Admin")]
+    [Authorize(Roles = "Admin,Practitioner")]
+    [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.OwnPatientsClinical)]
     public async Task<IActionResult> AddClinicalRecord(Guid id, [FromBody] CreateClinicalRecord request, CancellationToken ct)
     {
-        var record = await service.AddClinicalRecordAsync(context, id, request, ct);
+        var record = await privacy.AddClinicalRecordAsync(context, id, request, User.IsInRole("Admin"), ct);
         return Created($"/api/patients/{id}/clinical-records/{record.Id}", record);
     }
 
     [HttpPut("{id:guid}/clinical-records/{recordId:guid}")]
-    [Authorize(Policy = "Admin")]
+    [Authorize(Roles = "Admin,Practitioner")]
+    [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.OwnPatientsClinical)]
     public async Task<IActionResult> UpdateClinicalRecord(Guid id, Guid recordId, [FromBody] UpdateClinicalRecord request, CancellationToken ct)
     {
-        var updated = await service.UpdateClinicalRecordAsync(context, id, recordId, request, ct);
+        var updated = await privacy.UpdateClinicalRecordAsync(context, id, recordId, request, User.IsInRole("Admin"), ct);
         return Ok(updated);
     }
 }

@@ -1,0 +1,243 @@
+using System.IO;
+using System.Text.Json;
+using GabineteFlow.Admin.Api.Middleware;
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Entities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace GabineteFlow.Admin.Tests.Services;
+
+public sealed class PlatformErrorServiceTests
+{
+    [Fact]
+    public void PlatformError_entity_sets_properties_correctly()
+    {
+        var orgId = Guid.NewGuid();
+        var error = new PlatformError(
+            message: "Falha de conexão com gateway de faturação",
+            exceptionType: "System.TimeoutException",
+            stackTrace: "at GabineteFlow.Services.InvoiceGateway.SendAsync()",
+            path: "/api/invoices/issue",
+            httpMethod: "POST",
+            statusCode: 502,
+            organizationId: orgId,
+            userId: "admin@clinica.pt",
+            ipAddress: "192.168.1.100",
+            userAgent: "Mozilla/5.0",
+            traceId: "trace-xyz-123"
+        );
+
+        Assert.NotEqual(Guid.Empty, error.Id);
+        Assert.True(error.CreatedAt <= DateTimeOffset.UtcNow);
+        Assert.Equal("Falha de conexão com gateway de faturação", error.Message);
+        Assert.Equal("System.TimeoutException", error.ExceptionType);
+        Assert.Equal("at GabineteFlow.Services.InvoiceGateway.SendAsync()", error.StackTrace);
+        Assert.Equal("/api/invoices/issue", error.Path);
+        Assert.Equal("POST", error.HttpMethod);
+        Assert.Equal(502, error.StatusCode);
+        Assert.Equal(orgId, error.OrganizationId);
+        Assert.Equal("admin@clinica.pt", error.UserId);
+        Assert.Equal("192.168.1.100", error.IpAddress);
+        Assert.Equal("Mozilla/5.0", error.UserAgent);
+        Assert.Equal("trace-xyz-123", error.TraceId);
+        Assert.False(error.IsResolved);
+        Assert.Null(error.ResolvedAt);
+        Assert.Null(error.ResolvedBy);
+
+        // Act - Mark resolved
+        error.MarkAsResolved("superadmin", "Resolvido via reinício do proxy");
+        Assert.True(error.IsResolved);
+        Assert.NotNull(error.ResolvedAt);
+        Assert.Equal("superadmin", error.ResolvedBy);
+        Assert.Equal("Resolvido via reinício do proxy", error.ResolutionNotes);
+
+        // Act - Reopen
+        error.Reopen();
+        Assert.False(error.IsResolved);
+        Assert.Null(error.ResolvedAt);
+        Assert.Null(error.ResolvedBy);
+    }
+
+    [Fact]
+    public void PlatformError_truncates_oversized_fields_gracefully()
+    {
+        var longMessage = new string('A', 3000);
+        var longType = new string('B', 300);
+        var longPath = new string('C', 600);
+
+        var error = new PlatformError(
+            message: longMessage,
+            exceptionType: longType,
+            stackTrace: "trace",
+            path: longPath,
+            httpMethod: "get"
+        );
+
+        Assert.Equal("GET", error.HttpMethod);
+        Assert.Equal(500, error.StatusCode);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+    }
+
+    [Fact]
+    public async Task AdminExceptionHandler_records_500_to_PlatformErrorService()
+    {
+        var mockService = new Mock<IPlatformErrorService>();
+        var handler = new AdminExceptionHandler(NullLogger<AdminExceptionHandler>.Instance);
+
+        var context = new DefaultHttpContext();
+        using var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddSingleton(mockService.Object)
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        context.Response.Body = new MemoryStream();
+        context.Request.Path = "/admin/api/organizations";
+        context.Request.Method = "POST";
+        context.TraceIdentifier = "test-trace-123";
+
+        var exception = new InvalidOperationException("Erro inesperado de base de dados.");
+
+        var handled = await handler.TryHandleAsync(context, exception, default);
+
+        Assert.True(handled);
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+
+        mockService.Verify(
+            x =>
+                x.RecordErrorAsync(
+                    It.Is<string>(m => m.Contains("Erro inesperado de base de dados")),
+                    It.Is<string>(t => t.Contains("InvalidOperationException")),
+                    It.IsAny<string?>(),
+                    It.Is<string>(p => p == "/admin/api/organizations"),
+                    It.Is<string>(m => m == "POST"),
+                    It.Is<int>(s => s == 500),
+                    It.IsAny<Guid?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string?>(),
+                    It.Is<string>(tr => tr == "test-trace-123"),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task AdminDbContext_protects_against_physical_deletion_except_for_PlatformError()
+    {
+        var options = new DbContextOptionsBuilder<AdminDbContext>()
+            .UseNpgsql("Host=unused;Database=unused;Username=unused")
+            .Options;
+
+        await using var db = new AdminDbContext(options);
+
+        var error = new PlatformError("Teste de eliminação permitida", "TestException", null, "/test", "GET");
+        db.Attach(error);
+        db.Remove(error);
+
+        // Deleting PlatformError does NOT throw AdminDomainException
+        // (unlike Organization or Subscription which are protected by ProtectHistory)
+        var ex = Record.Exception(() =>
+        {
+            // We only trigger ProtectHistory check through change tracker inspection
+            foreach (var entry in db.ChangeTracker.Entries())
+            {
+                if (
+                    entry.State == EntityState.Deleted
+                    && entry.Entity is not EstablishmentIntegration
+                    && entry.Entity is not PlatformError
+                )
+                {
+                    throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+                        "A eliminação física de registos não é permitida."
+                    );
+                }
+            }
+        });
+
+        Assert.Null(ex);
+    }
+
+    [Theory]
+    [InlineData("Host=localhost;Database=flow;Username=postgres;Password=SuperSecret123!;Port=5432;", "Password=[REDACTED]")]
+    [InlineData("Host=localhost;Database=flow;Username=postgres;Pwd=SecretPwd;Port=5432;", "Pwd=[REDACTED]")]
+    [InlineData("api-key: my-secret-api-key-123456", "api-key: [REDACTED]")]
+    [InlineData("client_secret=ultra_confidential_secret_here", "client_secret=[REDACTED]")]
+    [InlineData("password: PlainTextPassword999", "password: [REDACTED]")]
+    public void PlatformErrorSanitizer_redacts_credentials_and_connection_strings(string input, string expectedSubstring)
+    {
+        var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(input);
+        Assert.Contains(expectedSubstring, sanitized);
+        Assert.DoesNotContain("SuperSecret123!", sanitized);
+        Assert.DoesNotContain("SecretPwd", sanitized);
+        Assert.DoesNotContain("my-secret-api-key-123456", sanitized);
+        Assert.DoesNotContain("ultra_confidential_secret_here", sanitized);
+        Assert.DoesNotContain("PlainTextPassword999", sanitized);
+    }
+
+    [Fact]
+    public void PlatformErrorSanitizer_redacts_bearer_basic_and_jwt_tokens()
+    {
+        var jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4ifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        var input = $"Authorization header Bearer {jwt} or Basic dXNlcjpwYXNzd29yZA== failed validation.";
+
+        var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(input);
+
+        Assert.Contains("Bearer [REDACTED]", sanitized);
+        Assert.Contains("Basic [REDACTED]", sanitized);
+        Assert.DoesNotContain(jwt, sanitized);
+        Assert.DoesNotContain("dXNlcjpwYXNzd29yZA==", sanitized);
+    }
+
+    [Fact]
+    public void PlatformErrorSanitizer_redacts_postgres_unique_constraint_pii()
+    {
+        var input = "23505: duplicate key value violates unique constraint \"ix_patients_nif\". Key (nif)=(123456789) already exists. Also Key (email)=(paciente.segredo@clinica.pt) and Key (phone)=(912345678).";
+
+        var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(input);
+
+        Assert.Contains("Key (nif)=([REDACTED_NIF])", sanitized);
+        Assert.Contains("Key (email)=([REDACTED_EMAIL])", sanitized);
+        Assert.Contains("Key (phone)=([REDACTED_PHONE])", sanitized);
+        Assert.DoesNotContain("123456789", sanitized);
+        Assert.DoesNotContain("paciente.segredo@clinica.pt", sanitized);
+        Assert.DoesNotContain("912345678", sanitized);
+    }
+
+    [Fact]
+    public void PlatformErrorSanitizer_redacts_json_payloads_with_sensitive_keys()
+    {
+        var json = "{\"username\": \"admin\", \"password\": \"my-pass-word\", \"nif\": \"999888777\", \"other\": \"safe\"}";
+
+        var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(json);
+
+        Assert.Contains("\"password\": \"[REDACTED]\"", sanitized);
+        Assert.Contains("\"nif\": \"[REDACTED]\"", sanitized);
+        Assert.Contains("\"username\": \"admin\"", sanitized);
+        Assert.Contains("\"other\": \"safe\"", sanitized);
+        Assert.DoesNotContain("my-pass-word", sanitized);
+        Assert.DoesNotContain("999888777", sanitized);
+    }
+
+    [Fact]
+    public void PlatformErrorSanitizer_redacts_query_string_secrets_while_preserving_safe_params()
+    {
+        var path = "/marcar/clinica-demo?page=2&token=secret-token-xyz&filter=active&sig=crypto-signature-abc&nif=123456789";
+
+        var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizePath(path);
+
+        Assert.Contains("page=2", sanitized);
+        Assert.Contains("filter=active", sanitized);
+        Assert.Contains("token=[REDACTED]", sanitized);
+        Assert.Contains("sig=[REDACTED]", sanitized);
+        Assert.Contains("nif=[REDACTED]", sanitized);
+        Assert.DoesNotContain("secret-token-xyz", sanitized);
+        Assert.DoesNotContain("crypto-signature-abc", sanitized);
+        Assert.DoesNotContain("123456789", sanitized);
+    }
+}

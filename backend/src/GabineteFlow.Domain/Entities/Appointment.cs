@@ -21,11 +21,15 @@ public sealed class Appointment : ClinicEntity
     {
         Rules.Identifier(organizationId, "Organização");
         Rules.Identifier(staffMemberId, "Colaborador");
-        if (StaffMemberId.HasValue && (StaffMemberId != staffMemberId || StaffOrganizationId != organizationId))
+        if (
+            StaffMemberId.HasValue
+            && (StaffMemberId != staffMemberId || StaffOrganizationId != organizationId)
+        )
             throw new DomainException("A identidade do colaborador da marcação não pode ser alterada.");
         StaffOrganizationId = organizationId;
         StaffMemberId = staffMemberId;
     }
+
     public DateTimeOffset StartsAt { get; private set; }
     public DateTimeOffset EndsAt { get; private set; }
     public decimal ExpectedPrice { get; private set; }
@@ -33,6 +37,45 @@ public sealed class Appointment : ClinicEntity
     public string? AdministrativeNotes { get; private set; }
     public AppointmentStatus Status { get; private set; }
     public int Version { get; private set; } = 1;
+    public bool PaymentRecorded { get; private set; }
+    public string Attendance { get; private set; } = "Expected";
+
+    /// <summary>"Staff" (created in the app) or "Online" (public booking page).</summary>
+    public string Origin { get; private set; } = "Staff";
+
+    /// <summary>Online request holding its slot until the reception accepts or cancels it.</summary>
+    public bool PendingApproval { get; private set; }
+
+    public void MarkOnlineRequest()
+    {
+        if (Version != 1 || Status != AppointmentStatus.Scheduled)
+            throw new DomainException("Só uma marcação nova pode ser um pedido online.");
+        Origin = "Online";
+        PendingApproval = true;
+    }
+
+    public void ApproveOnlineRequest()
+    {
+        if (!PendingApproval || Status != AppointmentStatus.Scheduled)
+            throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+        PendingApproval = false;
+        Version++;
+    }
+
+    public void RecordAttendance(string target)
+    {
+        if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
+            throw new DomainException("Só é possível registar presença em marcações ativas.");
+        if (PendingApproval)
+            throw new DomainException("Aceite primeiro o pedido online.");
+        if (
+            !(Attendance == "Expected" && target == "Arrived")
+            && !(Attendance == "Arrived" && target == "InService")
+        )
+            throw new DomainException("Transição de presença inválida.");
+        Attendance = target;
+        Version++;
+    }
 
     public static Appointment Schedule(
         Guid clinic,
@@ -45,11 +88,7 @@ public sealed class Appointment : ClinicEntity
         string? notes
     )
     {
-        if (
-            clinic == Guid.Empty
-            || service.ClinicId != clinic
-            || practitioner.ClinicId != clinic
-        )
+        if (clinic == Guid.Empty || service.ClinicId != clinic || practitioner.ClinicId != clinic)
             throw new DomainException("Os dados não pertencem ao gabinete.");
         if (!patient.Active || !service.Active || !practitioner.Active)
             throw new DomainException("Paciente, serviço e profissional devem estar ativos.");
@@ -82,6 +121,10 @@ public sealed class Appointment : ClinicEntity
             throw new DomainException("Transição de estado inválida.");
         if (target is AppointmentStatus.Completed or AppointmentStatus.NoShow && now < StartsAt)
             throw new DomainException("A consulta ainda não começou.");
+        // A pending online request can only be cancelled (declined); anything else needs acceptance first.
+        if (PendingApproval && target != AppointmentStatus.Cancelled)
+            throw new DomainException("Aceite primeiro o pedido online.");
+        PendingApproval = false;
         Status = target;
         Version++;
     }
@@ -94,6 +137,7 @@ public sealed class Appointment : ClinicEntity
         StartsAt = start.ToUniversalTime();
         EndsAt = StartsAt.AddMinutes(duration);
         Status = AppointmentStatus.Scheduled;
+        Attendance = "Expected";
         Version++;
     }
 }

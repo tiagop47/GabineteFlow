@@ -21,6 +21,12 @@ sudo sed -n '/^ADMIN_USERNAME=/p; /^ADMIN_PASSWORD=/p' deploy/vps/.env
 
 Estes valores sao para a criacao inicial; nao substituem uma password alterada posteriormente. Nao copie o `.env` de desenvolvimento para a VPS. A instalacao cria uma base nova; nao transfere os pacientes, marcacoes ou conta admin do computador local.
 
+## Contas PostgreSQL
+
+A API em execucao liga com `gabineteflow_app`, uma conta sem permissoes de schema e sujeita a row-level security: cada pedido so ve linhas da organizacao autenticada, mesmo que uma consulta da aplicacao se esqueca de filtrar. As migrations, a criacao do primeiro admin e o backup usam o proprietario `gabineteflow` (`POSTGRES_PASSWORD`). O instalador gera `APP_DB_PASSWORD` no `.env` (tambem em instalacoes antigas, uma unica vez) e executa `permissoes-runtime.sh` depois de cada migration. Esse script e idempotente: volte a executa-lo depois de um restauro.
+
+Esta instalacao e de gabinete unico (`Tenancy__Enabled=false` no Compose); o modo multiempresa exige provisionamento administrativo separado.
+
 ## Atualizar e operar
 
 Atualize os ficheiros do projeto, conservando `deploy/vps/.env`, `deploy/vps/secrets/`, `.local/` e os volumes Docker. Execute novamente:
@@ -39,6 +45,12 @@ sudo docker compose restart app
 ```
 
 Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na Internet; a API fica na rede Docker e PostgreSQL disponibiliza a porta `55432` exclusivamente no localhost da VPS, para administracao por SSH. A API aceita os cabecalhos HTTPS/IP apenas do IP fixo do proxy, para conservar cookies seguros, redirecionamentos e limite de login por cliente. A rede usa `172.30.74.0/24`: se colidir com uma rede existente, ajuste o subnet, ip_range, IP do proxy e `Proxy__KnownProxies__0` no Compose antes de instalar.
+
+## Saúde, retenção e alertas
+
+- `app` tem healthcheck em `/health/ready` (API a responder e PostgreSQL acessível); `docker compose ps` mostra `unhealthy` e o `proxy` só arranca com a app pronta. O Docker não reinicia sozinho um contentor `unhealthy`: ver `docker compose logs app`.
+- A API apaga em lotes, de 6 em 6 horas, chaves de idempotência com mais de 30 dias e mensagens do outbox entregues/falhadas com mais de 180 dias. A auditoria é mantida para sempre. Variáveis: `Retention__IdempotencyDays`, `Retention__OutboxDays`, `Retention__AuditDays` (0 = manter), `Retention__IntervalHours`, `Retention__Enabled`.
+- O painel Admin mostra em todas as páginas «Requer atenção» quando o agente de backup não dá sinal, quando não há cópia fora da VPS há mais de 36 h ou quando houve erros da aplicação nas últimas 24 h. O espaço em disco da VPS não é medido pelo painel (corre no computador, pelo túnel): `df -h` na VPS.
 
 ## Configurar ou trocar o IP do XD (noutra VPS ou servidor)
 
@@ -101,40 +113,68 @@ A password PostgreSQL da VPS e gerada na instalacao e e diferente da password de
 sudo sed -n '/^POSTGRES_PASSWORD=/p' deploy/vps/.env
 ```
 
-Teste o tunel e depois a ligacao no DBeaver. Se a porta local da VPS estiver ocupada, defina `POSTGRES_LOCAL_PORT=55433` no `.env`, execute novamente o instalador e use essa porta no separador Principal. Conserve a validacao da identidade SSH do servidor. A conta de base de dados atual tem permissoes administrativas; para investigacoes, prefira consultas de leitura e faca backup antes de correcoes.
+Teste o tunel e depois a ligacao no DBeaver. Se a porta local da VPS estiver ocupada, defina `POSTGRES_LOCAL_PORT=55433` no `.env`, execute novamente o instalador e use essa porta no separador Principal. Conserve a validacao da identidade SSH do servidor. A conta `gabineteflow` indicada acima e o proprietario, com permissoes administrativas e sem row-level security; para investigacoes, prefira consultas de leitura e faca backup antes de correcoes.
 
 Referencias: [tunel SSH no DBeaver](https://github.com/dbeaver/dbeaver/wiki/SSH-Configuration) e [publicacao de portas apenas em localhost no Docker](https://docs.docker.com/engine/network/port-publishing/).
 
 ## Backups e restauro
 
-O instalador configura backup diario as 03:00, na hora do servidor, com retencao de 30 dias em `deploy/vps/.local/backups/`. Para executar manualmente:
+O servico `backup` faz uma copia diaria (03:00 Europe/Lisbon por omissao, e uma ao arrancar) com o dump PostgreSQL, configuracao, certificado privado e chaves Data Protection, guardada em `deploy/vps/.local/backups/`. Tudo se configura no painel Admin, em **Backups**: hora, fuso, retencao local e remota, teste de restauro automatico, chaves de cifra e destinos SFTP (IP ou nome, porta, utilizador, pasta). O botao **Fazer backup agora** pede uma copia imediata. Para uma copia manual na VPS continua disponivel `sudo bash deploy/vps/backup.sh`.
 
-```bash
-sudo bash deploy/vps/backup.sh
+Nada sai da VPS sem cifra. Cada copia enviada e cifrada com as chaves publicas `age` indicadas no painel; a chave privada fica com o proprietario, fora da VPS, e e a unica forma de a abrir. Sem chave de cifra o servico guarda so copias locais, como antes.
+
+### Abrir o painel Admin ligado a VPS
+
+O painel corre no seu computador e liga a base da VPS por tunel SSH; nada fica publicado na Internet. No Windows, na pasta do projeto:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Painel-Admin-VPS.ps1 -Servidor root@gabinete.exemplo.pt -Migrar -CriarAdministrador
 ```
 
-Cada arquivo inclui o dump PostgreSQL, configuracao, certificado privado e chaves Data Protection. Contem dados e segredos: guarde-o protegido e copie-o para armazenamento fora da VPS. O backup local, sozinho, nao protege contra perda do servidor. O certificado cifra as chaves Data Protection persistidas; quem tem o backup completo tambem tem os elementos necessarios para as decifrar. Os certificados publicos HTTPS sao geridos separadamente pelo Caddy.
+`-Migrar` cria/atualiza as tabelas do painel na VPS e `-CriarAdministrador` cria a conta do painel (so na primeira vez). Depois basta `-Servidor ...`. O script pede a `POSTGRES_PASSWORD` da VPS (`sudo sed -n '/^POSTGRES_PASSWORD=/p' deploy/vps/.env`) e abre `https://localhost:7241/admin/backups`.
+
+### Configurar uma copia fora da VPS
+
+1. No seu computador, gere a chave de cifra: `age-keygen -o gabineteflow-backup.key` ([age](https://github.com/FiloSottile/age/releases)). Guarde este ficheiro num local seguro e numa segunda copia offline. Cole no painel apenas a linha publica `age1...`.
+2. No servidor de destino (NAS, outro servidor ou PC com OpenSSH), crie um utilizador so para backups e acrescente a chave SSH mostrada no painel ao `~/.ssh/authorized_keys`, de preferencia com `restrict,command="internal-sftp"` antes da chave.
+3. No painel, acrescente o destino (IP/nome, porta, utilizador, pasta). O servidor da VPS testa a ligacao e mostra a impressao digital da chave do destino. Compare-a com a do destino (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) e carregue em **Confiar nesta chave**. So entao comecam os envios. Se a chave do destino mudar, os envios param e o painel avisa.
+4. Confirme no historico um backup com estado `Succeeded` e o destino como `enviado`. O painel avisa quando nao ha copia fora da VPS ha mais de 36 horas.
+
+Cada copia remota tem um ficheiro `.sha256` ao lado. A retencao remota so apaga ficheiros `gabineteflow-*.tar.gz.age` criados pelo servico.
+
+### Restaurar
+
+Para abrir uma copia cifrada, no computador onde esta a chave privada:
+
+```bash
+age -d -i gabineteflow-backup.key -o gabineteflow.tar.gz gabineteflow-AAAAMMDDTHHMMSSZ.tar.gz.age
+mkdir restauro && tar -xzf gabineteflow.tar.gz -C restauro
+```
+
+O arquivo extraido tem o mesmo conteudo de uma copia local; siga os passos seguintes com essa pasta.
 
 Ensaie o restauro numa VPS isolada antes de usar dados reais. Num destino com o codigo correspondente e Docker preparado:
 
 1. Extraia o arquivo de backup para uma pasta root com permissoes `700`.
-2. Reponha `config.env` como `deploy/vps/.env` com modo `600`, e `data-protection.pfx` em `deploy/vps/secrets/` com dono `root:1654` e modo `640`.
-3. Execute os comandos seguintes a partir de `deploy/vps`, substituindo `/root/restauro` pela pasta extraida. O comando `pg_restore --clean` substitui os dados da base de destino: use apenas a base reservada para este restauro.
+2. Reponha `config.env` como `deploy/vps/.env` com modo `600` (se for de uma versao sem `APP_DB_PASSWORD`, acrescente `APP_DB_PASSWORD=` seguido de `openssl rand -hex 32`), e `data-protection.pfx` em `deploy/vps/secrets/` com dono `root:1654` e modo `640`.
+3. Execute os comandos seguintes a partir de `deploy/vps`, substituindo `/root/restauro` pela pasta extraida. As permissoes nao vem do dump (`--no-privileges`): `permissoes-runtime.sh` reaplica-as. O comando `pg_restore --clean` substitui os dados da base de destino: use apenas a base reservada para este restauro.
 
 ```bash
 sudo docker compose build app
-sudo docker compose stop proxy app
+sudo docker compose stop proxy app backup
 sudo docker compose up -d --wait postgres
-sudo sh -c 'docker compose exec -T postgres pg_restore --clean --if-exists --no-owner -U gabineteflow -d gabineteflow < /root/restauro/database.dump'
+sudo sh -c 'docker compose exec -T postgres pg_restore --clean --if-exists --no-owner --no-privileges -U gabineteflow -d gabineteflow < /root/restauro/database.dump'
 sudo sh -c 'docker compose run --rm -T --no-deps --no-build --entrypoint tar app -xzf - -C /data/keys < /root/restauro/data-protection-keys.tar.gz'
-sudo docker compose up -d app proxy
+sudo docker compose run --rm --no-deps --no-build migrate
+sudo bash permissoes-runtime.sh
+sudo docker compose up -d app proxy backup
 ```
 
 Confirme login, pacientes e agenda no dominio de destino. Nao execute `docker compose down -v`: elimina os volumes de dados.
 
 ## Limites desta entrega
 
-A instalacao simplifica o piloto, mas nao resolve as funcionalidades ainda pendentes da aplicacao. A conta PostgreSQL usada pela API e tambem a conta de migrations; antes de uma operacao com dados reais, separar essas permissoes e ensaiar o restauro. O adaptador XD permanece desativado sem configuracao e a ligacao a um XD numa rede de gabinete exige conectividade privada autorizada, por exemplo VPN. Nao publique a base XD na Internet.
+A instalacao simplifica o piloto, mas nao resolve as funcionalidades ainda pendentes da aplicacao. A API e as migrations ja usam contas PostgreSQL separadas; antes de uma operacao com dados reais, ensaie o restauro. O adaptador XD permanece desativado sem configuracao e a ligacao a um XD numa rede de gabinete exige conectividade privada autorizada, por exemplo VPN. Nao publique a base XD na Internet.
 
 A instalacao em VPS, emissao de certificado e backup/restauro completos precisam de validacao no servidor de destino. A compilacao .NET e a estrutura do Compose podem ser verificadas sem uma VPS.
 

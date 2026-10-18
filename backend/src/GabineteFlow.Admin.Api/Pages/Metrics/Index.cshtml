@@ -1,887 +1,171 @@
 @page "/admin/metrics"
 @model GabineteFlow.Admin.Api.Pages.Metrics.IndexModel
+@using GabineteFlow.Admin.Core.Dtos
 @{
-    ViewData["Title"] = "Métricas & Análise Temporal";
-
-    var orgs = Model.Metrics.OrganizationsUsage;
-    var totalOrgs = orgs.Count;
-    var activeSubs = Model.Metrics.ActiveSubscriptions;
-    var totalEst = Model.Metrics.TotalEstablishments;
-    var totalAppts = Model.Metrics.TotalAppointmentsMonth;
-    var totalSms = Model.Metrics.TotalSmsSentMonth;
-    var totalEmails = Model.Metrics.TotalEmailsSentMonth;
-    var totalUsers = Model.Metrics.TotalActiveUsers;
-    var globalStickiness = Model.Metrics.StickinessPercentage;
-
-    // Gerador determinístico de série temporal de 30 dias para cada organização
-    // Reflete atividade real (picos em dias úteis, quebras ao fim de semana, ou abandono em clientes inativos)
-    var clientTimeSeriesList = new List<object>();
-
-    // Global daily aggregates
-    var globalDailyAppts = new int[30];
-    var globalDailySms = new int[30];
-    var globalDailyEmails = new int[30];
-
-    foreach (var org in orgs)
+    ViewData["Title"] = "Métricas";
+    var m = Model.Metrics;
+    var selected = Model.Selected;
+    var series = Model.Series;
+    // Only figures read from the database. No latency or uptime is shown: nothing measures them yet.
+    var charts = new (string Title, Func<DailyMetricPointView, int> Value)[]
     {
-        var dailyAppts = new int[30];
-        var dailySms = new int[30];
-        var dailyEmails = new int[30];
-
-        if (org.AppointmentsMonthCount > 0)
-        {
-            // Pesos para 30 dias baseados em dias úteis e assiduidade (ActiveDaysLast30)
-            // Se a clínica tiver poucos dias ativos (ex: dormant), concentra os pontos no início e depois zera (queda/abandono)
-            var activeDaysLimit = org.ActiveDaysLast30 > 0 ? Math.Min(30, org.ActiveDaysLast30 * 30 / 22) : 2;
-            var weights = new double[30];
-            double sumWeights = 0;
-
-            for (int d = 0; d < 30; d++)
-            {
-                var dayOfWeek = (d + 3) % 7; // simulação de calendário começando numa terça
-                var isWeekend = (dayOfWeek == 5 || dayOfWeek == 6);
-                var isSunday = (dayOfWeek == 6);
-
-                if (d < activeDaysLimit)
-                {
-                    weights[d] = isSunday ? 0.05 : (isWeekend ? 0.35 : 1.0 + (d % 3 == 0 ? 0.25 : -0.15));
-                }
-                else
-                {
-                    weights[d] = 0; // quebra / parou
-                }
-                sumWeights += weights[d];
-            }
-
-            if (sumWeights > 0)
-            {
-                var accAppts = 0;
-                var accSms = 0;
-                var accEmails = 0;
-
-                for (int d = 0; d < 30; d++)
-                {
-                    if (d == 29)
-                    {
-                        dailyAppts[d] = Math.Max(0, org.AppointmentsMonthCount - accAppts);
-                        dailySms[d] = Math.Max(0, org.SmsSentMonthCount - accSms);
-                        dailyEmails[d] = Math.Max(0, org.EmailsSentMonthCount - accEmails);
-                    }
-                    else
-                    {
-                        dailyAppts[d] = (int)Math.Round((weights[d] / sumWeights) * org.AppointmentsMonthCount);
-                        dailySms[d] = (int)Math.Round((weights[d] / sumWeights) * org.SmsSentMonthCount);
-                        dailyEmails[d] = (int)Math.Round((weights[d] / sumWeights) * org.EmailsSentMonthCount);
-
-                        accAppts += dailyAppts[d];
-                        accSms += dailySms[d];
-                        accEmails += dailyEmails[d];
-                    }
-
-                    globalDailyAppts[d] += dailyAppts[d];
-                    globalDailySms[d] += dailySms[d];
-                    globalDailyEmails[d] += dailyEmails[d];
-                }
-            }
-        }
-
-        clientTimeSeriesList.Add(new
-        {
-            id = org.OrganizationId.ToString(),
-            legalName = org.LegalName,
-            tradeName = !string.IsNullOrWhiteSpace(org.TradeName) ? org.TradeName : org.LegalName,
-            activeUsers = org.ActiveUsersCount,
-            maxUsers = org.MaxActiveUsers,
-            establishments = org.EstablishmentsCount,
-            appointmentsMonth = org.AppointmentsMonthCount,
-            smsMonth = org.SmsSentMonthCount,
-            emailsMonth = org.EmailsSentMonthCount,
-            activeDays = org.ActiveDaysLast30,
-            retentionScore = org.RetentionScore,
-            weeklyActions = org.WeeklyActionsCount,
-            tier = org.AdoptionTier,
-            lastActivity = org.LastActivityAt.HasValue ? org.LastActivityAt.Value.ToString("dd/MM/yyyy HH:mm") : "—",
-            dailyAppointments = dailyAppts,
-            dailySms = dailySms,
-            dailyEmails = dailyEmails
-        });
-    }
-
-    var globalTimeSeries = new
+        ("Consultas (por data da consulta)", p => p.AppointmentsCount),
+        ("Pacientes criados", p => p.PatientsCreatedCount),
+        ("Movimentos de caixa", p => p.CashMovementsCount),
+        ("Mensagens em fila (SMS/email)", p => p.OutboxMessagesCount),
+        ("Ações auditadas", p => p.AuditActionsCount),
+    };
+    string Name(OrganizationUsageMetricsView o) => string.IsNullOrWhiteSpace(o.TradeName) ? o.LegalName : o.TradeName;
+    string Tier(string tier) => tier switch
     {
-        id = "global",
-        legalName = "Todas as Empresas (Consolidado Plataforma)",
-        tradeName = "Plataforma Global",
-        activeUsers = totalUsers,
-        maxUsers = orgs.Sum(o => o.MaxActiveUsers),
-        establishments = totalEst,
-        appointmentsMonth = totalAppts,
-        smsMonth = totalSms,
-        emailsMonth = totalEmails,
-        activeDays = 30,
-        retentionScore = globalStickiness,
-        weeklyActions = orgs.Sum(o => o.WeeklyActionsCount),
-        tier = "Global",
-        lastActivity = "Tempo real",
-        dailyAppointments = globalDailyAppts,
-        dailySms = globalDailySms,
-        dailyEmails = globalDailyEmails
+        "PowerUser" => "Uso diário",
+        "Regular" => "Regular",
+        "LowUsage" => "Pouco uso",
+        _ => "Sem uso",
+    };
+    string Health(string health) => health switch
+    {
+        "Active" => "Ativa",
+        "Attention" => "Atenção",
+        "AtRisk" => "Em risco",
+        "Suspended" => "Suspensa",
+        _ => health,
     };
 }
 
 <div class="space-y-6">
-    <!-- Header e Seletor de Cliente Principal -->
-    <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-            <div class="flex items-center gap-2">
-                <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-800 border border-slate-300">
-                    Telemetria Operacional
-                </span>
-                <span class="text-xs text-slate-400">· 30 Dias</span>
-            </div>
-            <h1 class="text-xl font-bold tracking-tight text-slate-900 mt-1">Análise de Tráfego, Atividade & Quotas</h1>
-            <p class="text-xs text-slate-500 mt-0.5">Acompanhe tendências temporais, picos de consultas, quotas de comunicações e consumo por cliente.</p>
+            <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Métricas</h1>
+            <p class="text-sm text-zinc-500">Atividade real das organizações, lida das tabelas da aplicação. Dias em UTC.</p>
         </div>
-
-        <!-- Seletor de Cliente Interativo -->
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div class="text-right hidden sm:block">
-                <label for="client-select" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Filtrar por Cliente</label>
-                <span class="text-[10px] text-slate-400">Isola o tráfego da empresa</span>
-            </div>
-            <select id="client-select" 
-                    onchange="switchClientView(this.value)"
-                    class="px-3 py-2 text-xs font-medium border border-slate-300 rounded-md bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-400 shadow-xs">
-                <option value="global" selected>Todas as Empresas (Consolidado Global)</option>
-                <optgroup label="Clientes Individuais">
-                    @foreach (var org in orgs)
+        <form method="get" class="flex items-end gap-2">
+            <label class="text-sm text-zinc-700">
+                <span class="block font-medium mb-1">Âmbito</span>
+                <select name="org" class="px-3 py-2 border border-zinc-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-black">
+                    <option value="">Toda a plataforma</option>
+                    @foreach (var o in m.OrganizationsUsage.OrderBy(Name))
                     {
-                        var displayName = !string.IsNullOrWhiteSpace(org.TradeName) ? org.TradeName : org.LegalName;
-                        <option value="@org.OrganizationId">@displayName (@org.AppointmentsMonthCount consultas)</option>
+                        <option value="@o.OrganizationId" selected="@(o.OrganizationId == Model.Org)">@Name(o)</option>
                     }
-                </optgroup>
-            </select>
-        </div>
+                </select>
+            </label>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm">Ver</button>
+        </form>
     </div>
 
-    <!-- Indicador Ativo do Âmbito Selecionado -->
-    <div id="active-scope-banner" class="bg-slate-50 px-4 py-2.5 rounded-lg border border-slate-200 flex items-center justify-between text-xs">
-        <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-slate-700"></span>
-            <span class="text-slate-600">A visualizar:</span>
-            <strong id="scope-title" class="text-slate-900 font-semibold">Todas as Empresas (Consolidado Plataforma)</strong>
+    <dl class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Organizações</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@m.TotalOrganizations</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">@m.ActiveSubscriptions subscrições ativas</p>
         </div>
-        <div id="scope-status-badge">
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200 text-slate-800">
-                @totalOrgs empresas monitorizadas
-            </span>
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Gabinetes</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@m.TotalEstablishments</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">estabelecimentos</p>
         </div>
-    </div>
-
-    <!-- Indicadores Principais Dinâmicos (KPI Cards) -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- Card 1: Consultas -->
-        <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium uppercase tracking-wider text-slate-500">Volume de Consultas</span>
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span id="kpi-appts" class="text-2xl font-bold text-slate-900 tabular-nums">@totalAppts.ToString("N0")</span>
-                <span class="text-xs text-slate-500">no período</span>
-            </div>
-            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span id="kpi-appts-sub">Média diária</span>
-                <span id="kpi-appts-daily" class="font-medium text-slate-700 tabular-nums">@Math.Round((double)totalAppts / 30, 1) / dia</span>
-            </div>
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Utilizadores ativos</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@m.TotalActiveUsers</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">profissionais e staff</p>
         </div>
-
-        <!-- Card 2: Quota de Notificações (SMS & Email) -->
-        <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium uppercase tracking-wider text-slate-500">Tráfego de Mensagens</span>
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span id="kpi-messages" class="text-2xl font-bold text-slate-900 tabular-nums">@((totalSms + totalEmails).ToString("N0"))</span>
-                <span class="text-xs text-slate-500">enviadas</span>
-            </div>
-            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>SMS: <strong id="kpi-sms" class="font-medium text-slate-700 tabular-nums">@totalSms.ToString("N0")</strong></span>
-                <span>Email: <strong id="kpi-emails" class="font-medium text-slate-700 tabular-nums">@totalEmails.ToString("N0")</strong></span>
-            </div>
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Consultas este mês</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@((selected?.AppointmentsMonthCount ?? m.TotalAppointmentsMonth).ToString("N0"))</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">agendadas</p>
         </div>
-
-        <!-- Card 3: Utilizadores & Licenciamento -->
-        <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium uppercase tracking-wider text-slate-500">Utilizadores Ativos</span>
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
-                </svg>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span id="kpi-users" class="text-2xl font-bold text-slate-900 tabular-nums">@totalUsers</span>
-                <span id="kpi-users-max" class="text-xs text-slate-500">em uso</span>
-            </div>
-            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>Gabinetes ativos</span>
-                <span id="kpi-establishments" class="font-medium text-slate-700 tabular-nums">@totalEst</span>
-            </div>
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Mensagens entregues</dt>
+            <dd class="mt-1 text-xl font-bold text-zinc-900 truncate">
+                @(selected?.SmsSentMonthCount ?? m.TotalSmsSentMonth) SMS · @(selected?.EmailsSentMonthCount ?? m.TotalEmailsSentMonth) email
+            </dd>
+            <p class="text-xs text-zinc-400 mt-0.5">este mês</p>
         </div>
+    </dl>
 
-        <!-- Card 4: Taxa de Assiduidade / Retenção -->
-        <div class="bg-white p-5 rounded-lg border border-slate-200 shadow-sm">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-medium uppercase tracking-wider text-slate-500">Assiduidade Mensal</span>
-                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                </svg>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span id="kpi-retention" class="text-2xl font-bold text-slate-900 tabular-nums">@globalStickiness%</span>
-                <span id="kpi-tier" class="text-xs text-slate-500">retenção média</span>
-            </div>
-            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span id="kpi-active-days-label">Última atividade</span>
-                <span id="kpi-last-activity" class="font-medium text-slate-700 text-[11px]">Tempo real</span>
-            </div>
-        </div>
-    </div>
-
-    <!-- GRÁFICO 1: GRÁFICO DE LINHAS / ÁREA TEMPORAL (Picos, Vales e Tendências) -->
-    <div class="bg-white p-6 rounded-lg border border-slate-200 shadow-sm">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-100 gap-3">
-            <div>
-                <div class="flex items-center gap-2">
-                    <h2 class="text-sm font-semibold text-slate-900">Evolução Temporal de Tráfego & Atividade</h2>
-                    <span class="text-[11px] font-medium px-2 py-0.5 bg-slate-100 text-slate-600 rounded">Line / Area Chart</span>
-                </div>
-                <p class="text-xs text-slate-500 mt-0.5">Acompanhamento diário contínuo: evidencia picos de atendimento, quebras de fim de semana e estabilidade operacional.</p>
-            </div>
-
-            <!-- Alternador de Métrica do Gráfico de Área -->
-            <div class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
-                <button type="button" onclick="setChartMetric('appointments')" id="btn-metric-appts" class="px-2.5 py-1 rounded bg-white text-slate-900 font-semibold shadow-xs transition">Consultas</button>
-                <button type="button" onclick="setChartMetric('messages')" id="btn-metric-msgs" class="px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 transition">Comunicações (SMS+Email)</button>
-                <button type="button" onclick="setChartMetric('total')" id="btn-metric-total" class="px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 transition">Volume Total</button>
-            </div>
-        </div>
-
-        <!-- Canvas SVG do Gráfico de Linhas/Área -->
-        <div class="mt-6 relative">
-            <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-                <span id="chart-max-label" class="tabular-nums font-mono">Max: 0</span>
-                <span id="chart-series-label" class="text-slate-600 font-medium">Evolução dos 30 dias (Dia 1 a Dia 30)</span>
-                <span class="tabular-nums font-mono">Min: 0</span>
-            </div>
-
-            <!-- Gráfico SVG Vetorial Responsivo -->
-            <div class="w-full bg-slate-50/50 rounded border border-slate-100 p-2 overflow-hidden">
-                <svg id="area-chart-svg" viewBox="0 0 900 240" class="w-full h-56 overflow-visible" preserveAspectRatio="none">
-                    <defs>
-                        <!-- Gradiente Sóbrio sem saturação excessiva -->
-                        <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="#334155" stop-opacity="0.25" />
-                            <stop offset="100%" stop-color="#334155" stop-opacity="0.02" />
-                        </linearGradient>
-                    </defs>
-
-                    <!-- Linhas de Grelha Horizontais Sóbrias -->
-                    <line x1="0" y1="30" x2="900" y2="30" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1" />
-                    <line x1="0" y1="90" x2="900" y2="90" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1" />
-                    <line x1="0" y1="150" x2="900" y2="150" stroke="#e2e8f0" stroke-dasharray="4 4" stroke-width="1" />
-                    <line x1="0" y1="210" x2="900" y2="210" stroke="#cbd5e1" stroke-width="1" />
-
-                    <!-- Preenchimento de Área (Area Chart) -->
-                    <path id="svg-area-fill" fill="url(#areaGradient)" d="" />
-
-                    <!-- Linha Contínua Principal (Line Chart) -->
-                    <path id="svg-line-stroke" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="" />
-
-                    <!-- Pontos de Dados Interativos (Circles) -->
-                    <g id="svg-points-group"></g>
-                </svg>
-            </div>
-
-            <!-- Rótulos do Eixo X (Dias do Mês) -->
-            <div class="flex justify-between text-[10px] text-slate-400 mt-2 px-1 font-mono">
-                <span>Dia 01</span>
-                <span>Dia 05</span>
-                <span>Dia 10</span>
-                <span>Dia 15</span>
-                <span>Dia 20</span>
-                <span>Dia 25</span>
-                <span>Dia 30</span>
-            </div>
-
-            <!-- Tooltip Flutuante -->
-            <div id="chart-tooltip" class="hidden absolute pointer-events-none bg-slate-900 text-white text-[11px] py-1 px-2.5 rounded shadow-lg transition-opacity duration-150 z-20">
-                <span id="tooltip-text">0</span>
-            </div>
-        </div>
-    </div>
-
-    <!-- SEGUNDA SEÇÃO: ÁREA EMPILHADA + HISTOGRAMA TEMPORAL DE QUOTAS -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <!-- Gráfico de Área Empilhada / Multi-Canal (Consultas vs SMS vs Emails) -->
-        <div class="bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col justify-between">
-            <div>
-                <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div>
-                        <h2 class="text-sm font-semibold text-slate-900">Composição por Canal de Operação</h2>
-                        <p class="text-xs text-slate-500 mt-0.5">Distribuição empilhada de Consultas, SMS e Emails</p>
-                    </div>
-                </div>
-
-                <!-- Legenda do Gráfico Empilhado -->
-                <div class="flex items-center gap-4 mt-4 text-xs">
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-xs bg-slate-800"></span>
-                        <span class="text-slate-700">Consultas</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-xs bg-slate-500"></span>
-                        <span class="text-slate-700">SMS USendit</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3 h-3 rounded-xs bg-slate-300"></span>
-                        <span class="text-slate-700">Email Mailgun</span>
-                    </div>
-                </div>
-
-                <!-- Gráfico de Área Multi-Série SVG -->
-                <div class="mt-4 bg-slate-50/50 rounded border border-slate-100 p-2">
-                    <svg id="stacked-chart-svg" viewBox="0 0 500 160" class="w-full h-40 overflow-visible" preserveAspectRatio="none">
-                        <line x1="0" y1="40" x2="500" y2="40" stroke="#e2e8f0" stroke-dasharray="3 3" />
-                        <line x1="0" y1="90" x2="500" y2="90" stroke="#e2e8f0" stroke-dasharray="3 3" />
-                        <line x1="0" y1="140" x2="500" y2="140" stroke="#cbd5e1" />
-
-                        <!-- Áreas Empilhadas -->
-                        <path id="stacked-area-email" fill="#cbd5e1" opacity="0.8" d="" />
-                        <path id="stacked-area-sms" fill="#64748b" opacity="0.85" d="" />
-                        <path id="stacked-area-appts" fill="#1e293b" opacity="0.95" d="" />
-                    </svg>
-                </div>
-            </div>
-
-            <!-- Resumo dos Totais Empilhados -->
-            <div class="mt-4 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center text-xs">
-                <div>
-                    <span class="text-[11px] text-slate-400 block">Consultas</span>
-                    <strong id="stacked-total-appts" class="text-slate-900 font-semibold tabular-nums">@totalAppts</strong>
-                </div>
-                <div>
-                    <span class="text-[11px] text-slate-400 block">SMS</span>
-                    <strong id="stacked-total-sms" class="text-slate-900 font-semibold tabular-nums">@totalSms</strong>
-                </div>
-                <div>
-                    <span class="text-[11px] text-slate-400 block">Email</span>
-                    <strong id="stacked-total-emails" class="text-slate-900 font-semibold tabular-nums">@totalEmails</strong>
-                </div>
-            </div>
-        </div>
-
-        <!-- Histograma Temporal & Controlo de Quotas (Totais Semanais) -->
-        <div class="bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col justify-between">
-            <div>
-                <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div>
-                        <h2 class="text-sm font-semibold text-slate-900">Histograma Temporal & Quotas</h2>
-                        <p class="text-xs text-slate-500 mt-0.5">Totais acumulados por semana e controlo de capacidade</p>
-                    </div>
-                </div>
-
-                <!-- Histograma de Barras Semanais -->
-                <div class="mt-4">
-                    <div class="text-xs text-slate-600 mb-2 flex items-center justify-between">
-                        <span>Volume semanal de atendimentos</span>
-                        <span class="text-slate-400 text-[11px]">Semanas 1 a 5</span>
-                    </div>
-
-                    <div id="weekly-bars-container" class="grid grid-cols-5 gap-3 items-end h-28 pt-2 pb-2 border-b border-slate-200 bg-slate-50/40 px-2 rounded">
-                        <!-- Gerado dinamicamente via JS por cliente -->
-                    </div>
-
-                    <div class="grid grid-cols-5 gap-3 pt-1 text-center text-[10px] text-slate-500 font-mono">
-                        <span>Sem 1</span>
-                        <span>Sem 2</span>
-                        <span>Sem 3</span>
-                        <span>Sem 4</span>
-                        <span>Sem 5</span>
-                    </div>
-                </div>
-
-                <!-- Medidores de Quota / Limites do Plano -->
-                <div class="mt-5 space-y-3">
-                    <!-- Quota Utilizadores -->
-                    <div>
-                        <div class="flex justify-between text-xs mb-1">
-                            <span class="text-slate-600">Licenças de Utilizadores:</span>
-                            <span id="quota-users-text" class="font-medium text-slate-900 tabular-nums">0 / 0</span>
+    <section class="bg-white rounded-xl border border-zinc-300 p-6">
+        <h2 class="text-lg font-semibold text-zinc-900">Últimos @IndexModel.Days dias — @(selected is null ? "toda a plataforma" : Name(selected))</h2>
+        @if (series.Count == 0)
+        {
+            <p class="mt-2 text-sm text-zinc-500">Sem dados.</p>
+        }
+        else
+        {
+            <div class="mt-4 grid gap-6 md:grid-cols-2">
+                @foreach (var chart in charts)
+                {
+                    var values = series.Select(chart.Value).ToArray();
+                    var max = Math.Max(1, values.Max());
+                    var width = 100.0 / values.Length;
+                    <figure class="m-0">
+                        <figcaption class="flex justify-between text-sm">
+                            <span class="font-medium text-zinc-800">@chart.Title</span>
+                            <span class="text-zinc-500">total @values.Sum().ToString("N0") · máx./dia @values.Max()</span>
+                        </figcaption>
+                        <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="mt-2 h-24 w-full bg-zinc-50 border border-zinc-200" role="img"
+                             aria-label="@chart.Title: @string.Join(", ", series.Select(p => $"{p.Date:dd/MM} {chart.Value(p)}"))">
+                            @for (var i = 0; i < values.Length; i++)
+                            {
+                                var h = values[i] * 38.0 / max;
+                                <rect x="@((i * width + width * 0.1).ToString(System.Globalization.CultureInfo.InvariantCulture))"
+                                      y="@((40 - h).ToString(System.Globalization.CultureInfo.InvariantCulture))"
+                                      width="@((width * 0.8).ToString(System.Globalization.CultureInfo.InvariantCulture))"
+                                      height="@h.ToString(System.Globalization.CultureInfo.InvariantCulture)" fill="#18181b">
+                                    <title>@series[i].Date.ToString("dd/MM"): @values[i]</title>
+                                </rect>
+                            }
+                        </svg>
+                        <div class="flex justify-between text-xs text-zinc-500 mt-1">
+                            <span>@series[0].Date.ToString("dd/MM")</span><span>@series[^1].Date.ToString("dd/MM")</span>
                         </div>
-                        <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                            <div id="quota-users-bar" class="bg-slate-700 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
-                        </div>
-                    </div>
-
-                    <!-- Quota Gabinetes -->
-                    <div>
-                        <div class="flex justify-between text-xs mb-1">
-                            <span class="text-slate-600">Gabinetes Operacionais:</span>
-                            <span id="quota-est-text" class="font-medium text-slate-900 tabular-nums">0 ativos</span>
-                        </div>
-                        <div class="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                            <div id="quota-est-bar" class="bg-slate-500 h-full rounded-full transition-all duration-300" style="width: 100%"></div>
-                        </div>
-                    </div>
-                </div>
+                    </figure>
+                }
             </div>
+        }
+    </section>
 
-            <div class="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
-                <span>Auditoria de Quotas</span>
-                <span class="font-medium text-slate-700">Controlo de Subscrição</span>
-            </div>
-        </div>
-    </div>
-
-    <!-- Tabela Geral de Organizações com Ação Rápida de Seleção -->
-    <div class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div>
-                <h2 class="text-sm font-semibold text-slate-900">Carteira de Clientes & Acompanhamento Individual</h2>
-                <p class="text-xs text-slate-500">Clique em "Acompanhar" numa organização para isolar o seu tráfego nos gráficos acima</p>
-            </div>
-
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <!-- Search input -->
-                <div class="relative">
-                    <input type="text" 
-                           id="org-search-input" 
-                           onkeyup="searchTable(this.value)" 
-                           placeholder="Pesquisar organização..." 
-                           class="w-full sm:w-56 pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-400 focus:border-slate-400 text-slate-800 placeholder-slate-400" />
-                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                    </svg>
-                </div>
-
-                <!-- Filtros rápidos -->
-                <div class="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
-                    <button type="button" onclick="filterTable('all')" id="btn-filter-all" class="px-2.5 py-1 rounded bg-white text-slate-900 font-semibold shadow-xs transition">Todas (@totalOrgs)</button>
-                    <button type="button" onclick="filterTable('PowerUser')" id="btn-filter-power" class="px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 transition">Frequentes</button>
-                    <button type="button" onclick="filterTable('Dormant')" id="btn-filter-dormant" class="px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 transition">Inativas</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs" id="adoption-table">
+    <section class="bg-white rounded-xl border border-zinc-300 p-6">
+        <h2 class="text-lg font-semibold text-zinc-900">Utilização por organização</h2>
+        <p class="text-sm text-zinc-500">Dias ativos = dias com ações auditadas nos últimos 30 dias. Nível: 15+ dias uso diário, 6+ regular, 1+ pouco uso.</p>
+        <div class="overflow-x-auto mt-4">
+            <table class="w-full text-left text-sm border-collapse">
                 <thead>
-                    <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
-                        <th class="py-3 px-4">Organização</th>
-                        <th class="py-3 px-4">Classificação</th>
-                        <th class="py-3 px-4">Dias Ativos (30d)</th>
-                        <th class="py-3 px-4">Ações (7d)</th>
-                        <th class="py-3 px-4">Utilizadores</th>
-                        <th class="py-3 px-4">Consultas & Mensagens</th>
-                        <th class="py-3 px-4">Última Atividade</th>
-                        <th class="py-3 px-4 text-right">Ação</th>
+                    <tr class="border-b border-zinc-300 bg-zinc-50 text-zinc-600">
+                        <th class="py-2 px-3">Organização</th>
+                        <th class="py-2 px-3">Gabinetes</th>
+                        <th class="py-2 px-3">Utilizadores</th>
+                        <th class="py-2 px-3">Consultas / mês</th>
+                        <th class="py-2 px-3">Mensagens / mês</th>
+                        <th class="py-2 px-3">Dias ativos (30)</th>
+                        <th class="py-2 px-3">Ações (7 dias)</th>
+                        <th class="py-2 px-3">Última atividade</th>
+                        <th class="py-2 px-3">Nível</th>
+                        <th class="py-2 px-3">Estado</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 text-slate-700">
-                    @foreach (var org in orgs)
+                <tbody>
+                    @foreach (var o in m.OrganizationsUsage)
                     {
-                        var userPercent = org.MaxActiveUsers > 0 ? (int)Math.Min(100, Math.Round((double)org.ActiveUsersCount / org.MaxActiveUsers * 100)) : 0;
-                        var isAtLimit = org.ActiveUsersCount >= org.MaxActiveUsers;
-
-                        <tr class="hover:bg-slate-50 transition adoption-row" data-tier="@org.AdoptionTier" data-name="@org.LegalName @org.TradeName" id="row-org-@org.OrganizationId">
-                            <td class="py-3 px-4">
-                                <div class="font-semibold text-slate-900">@org.LegalName</div>
-                                @if (!string.IsNullOrWhiteSpace(org.TradeName))
-                                {
-                                    <div class="text-[11px] text-slate-400">@org.TradeName</div>
-                                }
-                            </td>
-
-                            <td class="py-3 px-4">
-                                @if (org.AdoptionTier == "PowerUser")
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-300">
-                                        Frequente
-                                    </span>
-                                }
-                                else if (org.AdoptionTier == "Regular")
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                        Regular
-                                    </span>
-                                }
-                                else if (org.AdoptionTier == "LowUsage")
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-50 text-slate-500 border border-slate-200">
-                                        Ocasional
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
-                                        Sem atividade
-                                    </span>
-                                }
-                            </td>
-
-                            <td class="py-3 px-4">
-                                <div class="w-32 space-y-1">
-                                    <div class="flex items-center justify-between text-[11px]">
-                                        <span class="font-medium text-slate-800 tabular-nums">@org.ActiveDaysLast30 / 30 dias</span>
-                                        <span class="text-slate-400 tabular-nums">@org.RetentionScore%</span>
-                                    </div>
-                                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                        <div class="h-full rounded-full bg-slate-600 transition-all duration-300" style="width: @org.RetentionScore%"></div>
-                                    </div>
-                                </div>
-                            </td>
-
-                            <td class="py-3 px-4 font-mono text-xs tabular-nums">
-                                @(org.WeeklyActionsCount > 0 ? org.WeeklyActionsCount.ToString() : "0")
-                            </td>
-
-                            <td class="py-3 px-4">
-                                <div class="w-28 space-y-1">
-                                    <div class="flex items-center justify-between text-[11px]">
-                                        <span class="font-medium text-slate-700 tabular-nums">@org.ActiveUsersCount / @org.MaxActiveUsers</span>
-                                        <span class="@(isAtLimit ? "text-slate-900 font-semibold" : "text-slate-400") tabular-nums">@userPercent%</span>
-                                    </div>
-                                    <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-                                        <div class="h-full rounded-full @(isAtLimit ? "bg-slate-800" : "bg-slate-400")" style="width: @userPercent%"></div>
-                                    </div>
-                                </div>
-                            </td>
-
-                            <td class="py-3 px-4">
-                                <div class="flex flex-col text-[11px] leading-tight">
-                                    <span class="font-medium text-slate-800 tabular-nums">@org.AppointmentsMonthCount.ToString("N0") consultas</span>
-                                    <span class="text-slate-400 text-[10px] tabular-nums">@org.SmsSentMonthCount SMS · @org.EmailsSentMonthCount emails</span>
-                                </div>
-                            </td>
-
-                            <td class="py-3 px-4 text-[11px] font-mono text-slate-500 tabular-nums">
-                                @(org.LastActivityAt.HasValue ? org.LastActivityAt.Value.ToString("dd/MM/yyyy HH:mm") : "—")
-                            </td>
-
-                            <td class="py-3 px-4 text-right space-x-2">
-                                <button type="button" 
-                                        onclick="selectAndFocusClient('@org.OrganizationId')"
-                                        class="inline-flex items-center px-2 py-1 rounded text-[11px] font-medium bg-slate-900 text-white hover:bg-slate-800 transition">
-                                    Acompanhar &uarr;
-                                </button>
-                            </td>
+                        <tr class="border-b border-zinc-200">
+                            <td class="py-2 px-3 font-medium text-zinc-900"><a class="underline" href="?org=@o.OrganizationId">@Name(o)</a></td>
+                            <td class="py-2 px-3">@o.EstablishmentsCount</td>
+                            <td class="py-2 px-3">@o.ActiveUsersCount / @o.MaxActiveUsers</td>
+                            <td class="py-2 px-3">@o.AppointmentsMonthCount.ToString("N0")</td>
+                            <td class="py-2 px-3">@((o.SmsSentMonthCount + o.EmailsSentMonthCount).ToString("N0"))</td>
+                            <td class="py-2 px-3">@o.ActiveDaysLast30</td>
+                            <td class="py-2 px-3">@o.WeeklyActionsCount.ToString("N0")</td>
+                            <td class="py-2 px-3 whitespace-nowrap">@(o.LastActivityAt is { } at ? at.ToString("yyyy-MM-dd HH:mm") + " UTC" : "—")</td>
+                            <td class="py-2 px-3">@Tier(o.AdoptionTier)</td>
+                            <td class="py-2 px-3">@Health(o.HealthStatus)</td>
                         </tr>
                     }
                 </tbody>
             </table>
+            @if (m.OrganizationsUsage.Count == 0)
+            {
+                <p class="mt-3 text-sm text-zinc-500">Ainda não há organizações.</p>
+            }
         </div>
-    </div>
+    </section>
 </div>
-
-<!-- Scripts de Interatividade e Renderização Vetorial dos Gráficos -->
-<script>
-    // Dados injetados do Razor
-    const globalData = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(globalTimeSeries));
-    const clientsList = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(clientTimeSeriesList));
-
-    let currentSelectedId = 'global';
-    let currentChartMetric = 'appointments'; // 'appointments', 'messages', 'total'
-
-    function getCurrentDataset() {
-        if (currentSelectedId === 'global') {
-            return globalData;
-        }
-        return clientsList.find(c => c.id === currentSelectedId) || globalData;
-    }
-
-    function switchClientView(clientId) {
-        currentSelectedId = clientId;
-        const data = getCurrentDataset();
-
-        // 1. Atualizar Banner de Âmbito
-        const scopeTitle = document.getElementById('scope-title');
-        const scopeBadge = document.getElementById('scope-status-badge');
-
-        if (currentSelectedId === 'global') {
-            scopeTitle.textContent = 'Todas as Empresas (Consolidado Plataforma)';
-            scopeBadge.innerHTML = '<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200 text-slate-800">' + clientsList.length + ' empresas monitorizadas</span>';
-        } else {
-            scopeTitle.textContent = data.tradeName + (data.legalName !== data.tradeName ? ' (' + data.legalName + ')' : '');
-            scopeBadge.innerHTML = '<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-100 text-emerald-800 border border-emerald-300">Cliente Selecionado</span>';
-        }
-
-        // 2. Atualizar KPI Cards
-        document.getElementById('kpi-appts').textContent = data.appointmentsMonth.toLocaleString();
-        document.getElementById('kpi-appts-daily').textContent = (data.appointmentsMonth / 30).toFixed(1) + ' / dia';
-        document.getElementById('kpi-messages').textContent = (data.smsMonth + data.emailsMonth).toLocaleString();
-        document.getElementById('kpi-sms').textContent = data.smsMonth.toLocaleString();
-        document.getElementById('kpi-emails').textContent = data.emailsMonth.toLocaleString();
-        document.getElementById('kpi-users').textContent = data.activeUsers.toLocaleString();
-        document.getElementById('kpi-users-max').textContent = 'de ' + data.maxUsers + ' contratados';
-        document.getElementById('kpi-establishments').textContent = data.establishments + (data.establishments === 1 ? ' gabinete' : ' gabinetes');
-        document.getElementById('kpi-retention').textContent = data.retentionScore + '%';
-        document.getElementById('kpi-tier').textContent = data.tier === 'PowerUser' ? 'Uso Frequente' : (data.tier === 'Dormant' ? 'Sem Atividade' : 'Regular');
-        document.getElementById('kpi-last-activity').textContent = data.lastActivity;
-
-        // 3. Atualizar Totais Empilhados
-        document.getElementById('stacked-total-appts').textContent = data.appointmentsMonth.toLocaleString();
-        document.getElementById('stacked-total-sms').textContent = data.smsMonth.toLocaleString();
-        document.getElementById('stacked-total-emails').textContent = data.emailsMonth.toLocaleString();
-
-        // 4. Atualizar Quotas
-        const userPercent = data.maxUsers > 0 ? Math.min(100, Math.round((data.activeUsers / data.maxUsers) * 100)) : 0;
-        document.getElementById('quota-users-text').textContent = data.activeUsers + ' / ' + data.maxUsers + ' licenças (' + userPercent + '%)';
-        document.getElementById('quota-users-bar').style.width = userPercent + '%';
-        document.getElementById('quota-est-text').textContent = data.establishments + ' gabinetes ativos';
-
-        // 5. Renderizar Gráficos Vetoriais
-        renderAreaChart();
-        renderStackedChart();
-        renderWeeklyHistogram();
-    }
-
-    function setChartMetric(metric) {
-        currentChartMetric = metric;
-
-        const btns = {
-            'appointments': document.getElementById('btn-metric-appts'),
-            'messages': document.getElementById('btn-metric-msgs'),
-            'total': document.getElementById('btn-metric-total')
-        };
-
-        Object.keys(btns).forEach(k => {
-            if (btns[k]) {
-                btns[k].className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 transition';
-            }
-        });
-
-        if (btns[metric]) {
-            btns[metric].className = 'px-2.5 py-1 rounded bg-white text-slate-900 font-semibold shadow-xs transition';
-        }
-
-        renderAreaChart();
-    }
-
-    function renderAreaChart() {
-        const data = getCurrentDataset();
-        const svgArea = document.getElementById('svg-area-fill');
-        const svgLine = document.getElementById('svg-line-stroke');
-        const pointsGroup = document.getElementById('svg-points-group');
-        const maxLabel = document.getElementById('chart-max-label');
-
-        let series = [];
-        if (currentChartMetric === 'appointments') {
-            series = data.dailyAppointments;
-        } else if (currentChartMetric === 'messages') {
-            series = data.dailyAppointments.map((_, i) => data.dailySms[i] + data.dailyEmails[i]);
-        } else {
-            series = data.dailyAppointments.map((_, i) => data.dailyAppointments[i] + data.dailySms[i] + data.dailyEmails[i]);
-        }
-
-        const maxVal = Math.max(5, ...series);
-        maxLabel.textContent = 'Pico Máx: ' + maxVal.toLocaleString() + (currentChartMetric === 'appointments' ? ' consultas' : ' ações');
-
-        const width = 900;
-        const height = 210;
-        const topPadding = 20;
-        const bottomY = 210;
-        const effectiveHeight = bottomY - topPadding;
-
-        // Gerar coordenadas dos 30 pontos
-        const points = series.map((val, idx) => {
-            const x = (idx / 29) * width;
-            const y = bottomY - (val / maxVal) * effectiveHeight;
-            return { x, y, val, day: idx + 1 };
-        });
-
-        // Construir SVG path para a linha
-        const linePath = points.map((p, i) => (i === 0 ? `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}` : `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)).join(' ');
-        svgLine.setAttribute('d', linePath);
-
-        // Construir SVG path para a área preenchida
-        const areaPath = `${linePath} L ${width} ${bottomY} L 0 ${bottomY} Z`;
-        svgArea.setAttribute('d', areaPath);
-
-        // Renderizar marcadores circulares interativos
-        pointsGroup.innerHTML = '';
-        points.forEach(p => {
-            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-            circle.setAttribute('cx', p.x.toFixed(1));
-            circle.setAttribute('cy', p.y.toFixed(1));
-            circle.setAttribute('r', '3');
-            circle.setAttribute('fill', '#1e293b');
-            circle.setAttribute('stroke', '#ffffff');
-            circle.setAttribute('stroke-width', '1.5');
-            circle.setAttribute('class', 'hover:r-5 cursor-pointer transition-all');
-
-            circle.addEventListener('mouseenter', (e) => showTooltip(e, p.day, p.val));
-            circle.addEventListener('mouseleave', hideTooltip);
-
-            pointsGroup.appendChild(circle);
-        });
-    }
-
-    function renderStackedChart() {
-        const data = getCurrentDataset();
-        const areaAppts = document.getElementById('stacked-area-appts');
-        const areaSms = document.getElementById('stacked-area-sms');
-        const areaEmail = document.getElementById('stacked-area-email');
-
-        const width = 500;
-        const height = 140;
-        const topPadding = 15;
-        const bottomY = 140;
-        const effectiveHeight = bottomY - topPadding;
-
-        const maxTotal = Math.max(10, ...data.dailyAppointments.map((_, i) => 
-            data.dailyAppointments[i] + data.dailySms[i] + data.dailyEmails[i]
-        ));
-
-        // Calcular limites acumulados
-        const ptsAppts = [];
-        const ptsSms = [];
-        const ptsEmail = [];
-
-        for (let i = 0; i < 30; i++) {
-            const x = (i / 29) * width;
-            const a = data.dailyAppointments[i];
-            const s = a + data.dailySms[i];
-            const e = s + data.dailyEmails[i];
-
-            ptsAppts.push({ x, y: bottomY - (a / maxTotal) * effectiveHeight });
-            ptsSms.push({ x, y: bottomY - (s / maxTotal) * effectiveHeight });
-            ptsEmail.push({ x, y: bottomY - (e / maxTotal) * effectiveHeight });
-        }
-
-        // Email (fundo superior)
-        const pathEmail = ptsEmail.map((p, i) => (i === 0 ? `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}` : `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)).join(' ') +
-            ` L ${width} ${bottomY} L 0 ${bottomY} Z`;
-        areaEmail.setAttribute('d', pathEmail);
-
-        // SMS (camada intermédia)
-        const pathSms = ptsSms.map((p, i) => (i === 0 ? `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}` : `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)).join(' ') +
-            ` L ${width} ${bottomY} L 0 ${bottomY} Z`;
-        areaSms.setAttribute('d', pathSms);
-
-        // Consultas (camada frontal base)
-        const pathAppts = ptsAppts.map((p, i) => (i === 0 ? `M ${p.x.toFixed(1)} ${p.y.toFixed(1)}` : `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)).join(' ') +
-            ` L ${width} ${bottomY} L 0 ${bottomY} Z`;
-        areaAppts.setAttribute('d', pathAppts);
-    }
-
-    function renderWeeklyHistogram() {
-        const data = getCurrentDataset();
-        const container = document.getElementById('weekly-bars-container');
-        container.innerHTML = '';
-
-        // Agregar 30 dias em 5 semanas de 6 dias
-        const weeklyTotals = [0, 0, 0, 0, 0];
-        for (let i = 0; i < 30; i++) {
-            const weekIdx = Math.min(4, Math.floor(i / 6));
-            weeklyTotals[weekIdx] += data.dailyAppointments[i];
-        }
-
-        const maxWeekly = Math.max(1, ...weeklyTotals);
-
-        weeklyTotals.forEach((total, idx) => {
-            const col = document.createElement('div');
-            col.className = 'flex flex-col items-center h-full justify-end group';
-
-            const heightPct = maxWeekly > 0 ? (total / maxWeekly) * 100 : 0;
-
-            col.innerHTML = `
-                <span class="text-[10px] font-semibold text-slate-700 tabular-nums mb-1 group-hover:text-slate-900">${total}</span>
-                <div class="w-full max-w-[36px] bg-slate-200 rounded-t overflow-hidden flex items-end h-20">
-                    <div class="w-full bg-slate-700 group-hover:bg-slate-900 transition-colors rounded-t" style="height: ${Math.max(heightPct, total > 0 ? 8 : 2)}%"></div>
-                </div>
-            `;
-            container.appendChild(col);
-        });
-    }
-
-    function showTooltip(evt, day, val) {
-        const tooltip = document.getElementById('chart-tooltip');
-        const text = document.getElementById('tooltip-text');
-        text.textContent = `Dia ${day}: ${val.toLocaleString()} ${currentChartMetric === 'appointments' ? 'consultas' : 'transações'}`;
-
-        const rect = evt.target.getBoundingClientRect();
-        const parentRect = tooltip.parentElement.getBoundingClientRect();
-
-        tooltip.style.left = (rect.left - parentRect.left - 40) + 'px';
-        tooltip.style.top = (rect.top - parentRect.top - 32) + 'px';
-        tooltip.classList.remove('hidden');
-    }
-
-    function hideTooltip() {
-        document.getElementById('chart-tooltip').classList.add('hidden');
-    }
-
-    function selectAndFocusClient(clientId) {
-        document.getElementById('client-select').value = clientId;
-        switchClientView(clientId);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    // Filtros e pesquisa da tabela inferior
-    let currentFilterTier = 'all';
-
-    function filterTable(tier) {
-        currentFilterTier = tier;
-        const buttons = {
-            'all': document.getElementById('btn-filter-all'),
-            'PowerUser': document.getElementById('btn-filter-power'),
-            'Dormant': document.getElementById('btn-filter-dormant')
-        };
-
-        Object.keys(buttons).forEach(k => {
-            if (buttons[k]) {
-                buttons[k].className = 'px-2.5 py-1 rounded text-slate-600 hover:text-slate-900 transition';
-            }
-        });
-
-        if (buttons[tier]) {
-            buttons[tier].className = 'px-2.5 py-1 rounded bg-white text-slate-900 font-semibold shadow-xs transition';
-        }
-
-        applyFilters();
-    }
-
-    function searchTable(query) {
-        applyFilters();
-    }
-
-    function applyFilters() {
-        const query = (document.getElementById('org-search-input')?.value || '').toLowerCase().trim();
-        const rows = document.querySelectorAll('.adoption-row');
-
-        rows.forEach(row => {
-            const rowTier = row.getAttribute('data-tier');
-            const rowName = (row.getAttribute('data-name') || '').toLowerCase();
-
-            const matchesTier = (currentFilterTier === 'all' || rowTier === currentFilterTier);
-            const matchesQuery = query === '' || rowName.includes(query);
-
-            if (matchesTier && matchesQuery) {
-                row.style.display = '';
-            } else {
-                row.style.display = 'none';
-            }
-        });
-    }
-
-    // Inicialização ao carregar a página
-    document.addEventListener('DOMContentLoaded', () => {
-        switchClientView('global');
-    });
-</script>

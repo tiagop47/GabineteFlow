@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { By } from '@angular/platform-browser';
 import { of } from 'rxjs';
@@ -9,6 +9,9 @@ import { ClinicApi } from '../core/clinic-api';
 import { Appointment, User } from '../core/models';
 import { AppointmentDetail } from '../features/agenda/appointment-detail';
 import { Dialog } from '../shared/dialog';
+import { today } from '../core/clinic-time';
+import { Shell } from './shell';
+import { AvailabilityApi } from '../features/availability/availability-api';
 
 const employee: User = {
   id: 'employee', name: 'Ana', roles: ['Practitioner'], clinicId: 'clinic-a', clinicName: 'Gabinete A',
@@ -28,6 +31,7 @@ describe('Área restrita do funcionário', () => {
     TestBed.configureTestingModule({ providers: [
       provideRouter(routes), { provide: Auth, useValue: { restore: async () => true } },
       { provide: ClinicApi, useValue: api },
+      { provide: AvailabilityApi, useValue: { get: () => of({ practitionerId: 'own', timeZone: 'Europe/Lisbon', windows: [], closedDates: [], enforced: false, version: 0 }) } },
     ] });
     TestBed.inject(Session).user.set(employee);
   });
@@ -39,6 +43,7 @@ describe('Área restrita do funcionário', () => {
     expect(html.querySelector('.topbar .user-role')?.textContent).toBe('Funcionário');
     const links = Array.from(html.querySelectorAll('nav a')).map(a => a.getAttribute('href'));
     expect(links).toContain('/agenda');
+    expect(links).not.toContain('/hoje');
     expect(links).toContain('/meu-gabinete');
     expect(links).toContain('/minhas-comunicacoes');
     for (const path of ['/equipa', '/funcionarios', '/gabinetes', '/horarios', '/pacientes', '/caixa', '/relatorios', '/configuracao', '/comunicacoes'])
@@ -47,6 +52,55 @@ describe('Área restrita do funcionário', () => {
     expect(html.querySelector('select')).toBeNull();
     expect(html.textContent).not.toContain('Nova marcação');
     expect(api.practitioners).not.toHaveBeenCalled();
+  });
+
+  it.each(['/hoje', '/', '/pagina-inexistente'])('abre a agenda única ao aceder a %s', async path => {
+    const harness = await RouterTestingHarness.create(path);
+    expect(TestBed.inject(Router).url).toBe('/agenda');
+    const html = harness.routeNativeElement!;
+    expect(html.querySelector('h1')?.textContent).toBe('A minha agenda');
+    expect(html.querySelectorAll('nav a[href="/agenda"]')).toHaveLength(1);
+    expect(html.querySelector('nav a[href="/hoje"]')).toBeNull();
+  });
+
+  it('mantém autenticação obrigatória no acesso antigo a /hoje', async () => {
+    vi.spyOn(TestBed.inject(Auth), 'restore').mockResolvedValue(false);
+    await RouterTestingHarness.create('/hoje');
+    expect(TestBed.inject(Router).url).toContain('/entrar');
+    expect(api.appointments).not.toHaveBeenCalled();
+  });
+
+  it('o botão Hoje regressa à data atual do gabinete após navegar para outro dia', async () => {
+    const harness = await RouterTestingHarness.create('/agenda');
+    const html = harness.routeNativeElement!;
+    const dateInput = html.querySelector<HTMLInputElement>('input[type="date"]')!;
+    dateInput.value = '2030-02-15';
+    dateInput.dispatchEvent(new Event('change'));
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(dateInput.value).toBe('2030-02-15');
+    Array.from(html.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Hoje')!.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(dateInput.value).toBe(today(employee.timeZone));
+  });
+
+  it.each([true, false])('troca de gabinete recarrega a página e revalida acesso à agenda: %s', async allowed => {
+    const session = TestBed.inject(Session);
+    Object.assign(TestBed.inject(Auth), {
+      selectEstablishment: async () => session.user.set({ ...employee, clinicId: 'clinic-b',
+        clinicName: 'Gabinete B', capabilities: allowed ? employee.capabilities : [] }),
+    });
+    const harness = await RouterTestingHarness.create('/agenda');
+    const callsBeforeSwitch = api.appointments.mock.calls.length;
+    const shell = harness.routeDebugElement!.componentInstance as Shell;
+    await shell.switchEstablishment('clinic-b');
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.textContent).toContain('Gabinete B');
+    expect(TestBed.inject(Router).url).toBe(allowed ? '/agenda' : '/meu-gabinete');
+    if (allowed) expect(api.appointments.mock.calls.length).toBeGreaterThan(callsBeforeSwitch);
+    else expect(harness.routeNativeElement!.querySelector('gf-agenda')).toBeNull();
   });
 
   it.each(['/pacientes', '/pacientes/other', '/caixa', '/relatorios', '/equipa', '/funcionarios', '/gabinetes', '/horarios', '/configuracao', '/comunicacoes'])(

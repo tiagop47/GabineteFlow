@@ -1,0 +1,132 @@
+import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
+import { Appointment } from '../../core/models';
+import { Dialog } from '../../shared/dialog';
+import { Agenda } from './agenda';
+import { BookingEditor } from './booking-editor';
+
+describe('Agenda partilhada por funcionário', () => {
+  const first: Appointment = {
+    id: 'a',
+    patientId: 'pa',
+    patientName: 'João Santos',
+    patientPhone: '+351 912 345 678',
+    serviceId: 'service',
+    serviceName: 'Consulta',
+    practitionerId: 'ana',
+    practitionerName: 'Ana',
+    startsAt: '2030-01-07T10:00:00Z',
+    endsAt: '2030-01-07T10:45:00Z',
+    status: 'Scheduled',
+    version: 1,
+  };
+  const second: Appointment = {
+    ...first,
+    id: 'b',
+    patientId: 'pb',
+    patientName: 'Maria',
+    patientPhone: '919000001',
+    practitionerId: 'bruno',
+    practitionerName: 'Bruno',
+  };
+  const resources = [
+    { id: 'ana', name: 'Ana', active: true },
+    { id: 'bruno', name: 'Bruno', active: true },
+  ];
+  const api = {
+    teamAgenda: vi.fn(),
+    appointments: vi.fn(),
+    appointment: vi.fn(),
+    services: vi.fn(),
+    practitioners: vi.fn(),
+    bookingPatients: vi.fn(),
+    patients: vi.fn(),
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    api.teamAgenda.mockReturnValue(of({ resources, appointments: [first, second] }));
+    api.services.mockReturnValue(of([]));
+    api.practitioners.mockReturnValue(of(resources));
+    api.bookingPatients.mockReturnValue(of([]));
+    api.patients.mockReturnValue(of([]));
+    TestBed.configureTestingModule({
+      imports: [Agenda],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Ana',
+      roles: ['Practitioner'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+      practitionerId: 'ana',
+      capabilities: ['Agenda.ReadOwn', 'Agenda.ReadBoard', 'Appointments.Manage'],
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+  async function mount() {
+    const fixture = TestBed.createComponent(Agenda);
+    fixture.detectChanges();
+    const date = fixture.nativeElement.querySelector('input[type=date]') as HTMLInputElement;
+    date.value = '2030-01-07';
+    date.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+  it('mostra marcações simultâneas na mesma linha e em colunas distintas, também ao funcionário', async () => {
+    const fixture = await mount();
+    const blocks = fixture.nativeElement.querySelectorAll(
+      '.resource-appointment',
+    ) as NodeListOf<HTMLElement>;
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].style.gridRow).toBe(blocks[1].style.gridRow);
+    expect(blocks[0].style.gridColumn).not.toBe(blocks[1].style.gridColumn);
+    expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Agenda');
+    expect(fixture.nativeElement.querySelectorAll('.resource-heading')).toHaveLength(2);
+    expect(api.appointments).not.toHaveBeenCalled();
+  });
+  it('pesquisa nome sem acentos ou telemóvel formatado e destaca o recurso correto', async () => {
+    const fixture = await mount();
+    const input = fixture.nativeElement.querySelector('input[type=search]') as HTMLInputElement;
+    for (const query of ['joao', '912345678']) {
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement.querySelectorAll('.resource-appointment.search-match'),
+      ).toHaveLength(1);
+      expect(
+        fixture.nativeElement.querySelector('.resource-appointment.search-match').textContent,
+      ).toContain('João Santos');
+      expect(fixture.nativeElement.querySelector('tbody').textContent).not.toContain('Maria');
+    }
+  });
+  it('permite horas extra de 00:00 a 23:45 e pré-seleciona apenas o próprio funcionário', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('[aria-label="Marcar com Ana às 00:00"]')).not.toBeNull();
+    expect(html.querySelector('[aria-label="Marcar com Ana às 23:45"]')).not.toBeNull();
+    expect(html.querySelector('[aria-label="Marcar com Bruno às 10:00"]')).toBeNull();
+    html.querySelector<HTMLButtonElement>('[aria-label="Marcar com Ana às 22:30"]')!.click();
+    fixture.detectChanges();
+    const editor = fixture.debugElement.query(By.directive(BookingEditor))
+      .componentInstance as BookingEditor;
+    expect(editor.initialPractitioner()).toBe('ana');
+    expect(editor.local()).toBe('2030-01-07T22:30');
+  });
+  it('abre um resumo do colega sem pedir os detalhes privados ou permitir mutações', async () => {
+    const fixture = await mount();
+    fixture.nativeElement.querySelector('[data-id="b"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('gf-dialog').textContent).toContain('Bruno');
+    expect(fixture.nativeElement.querySelector('gf-appointment-detail')).toBeNull();
+    expect(api.appointment).not.toHaveBeenCalled();
+  });
+});

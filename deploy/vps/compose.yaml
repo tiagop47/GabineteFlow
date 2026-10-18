@@ -12,6 +12,9 @@ x-application: &application
     Clinic__Id: ${CLINIC_ID:?Defina CLINIC_ID}
     Clinic__Name: ${CLINIC_NAME:-Gabinete}
     Clinic__TimeZone: Europe/Lisbon
+    # Single-clinic installation: appsettings.json enables multi-tenancy, which needs administrative provisioning.
+    Tenancy__Enabled: 'false'
+    # Owner account: only migrate/initialize use it. The running API overrides it below.
     ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
@@ -63,6 +66,22 @@ services:
   app:
     <<: *application
     restart: unless-stopped
+    environment:
+      <<: *environment
+      # Runtime login without schema rights, subject to row-level security (permissoes-runtime.sh).
+      ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow_app;Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD}
+    # Ready = the API answers and reaches PostgreSQL (/health/ready). The image has no curl: bash /dev/tcp,
+    # with the configured host because AllowedHosts rejects any other.
+    healthcheck:
+      test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health/ready HTTP/1.1
+Host: %s
+Connection: close
+
+" "$${AllowedHosts%%;*}" >&3; head -1 <&3 | grep -q " 200 "']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   migrate:
     <<: *application
@@ -77,6 +96,32 @@ services:
       <<: *environment
       Setup__Username: ${ADMIN_USERNAME:-admin}
       Setup__Password: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD}
+
+  # Scheduled and on-demand backups, configured in the Admin panel (admin.backup_* tables).
+  # Owner account: pg_dump and the restore test need it. Only outbound SSH to the configured destinations.
+  backup:
+    image: gabineteflow-backup:local
+    build:
+      context: ./backup
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: gabineteflow
+      PGDATABASE: gabineteflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      BACKUP_DOMAIN: ${DOMAIN:?Defina DOMAIN}
+    volumes:
+      - ./.local/backups:/backups
+      - app-keys:/data/keys:ro
+      - ./.env:/config/config.env:ro
+      - ./secrets/data-protection.pfx:/config/data-protection.pfx:ro
+      - backup-state:/state
+    networks:
+      - private
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
 
   proxy:
     image: caddy:2
@@ -96,7 +141,8 @@ services:
       private:
         ipv4_address: 172.30.74.2
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     logging: *logging
 
 networks:
@@ -111,3 +157,4 @@ volumes:
   app-keys:
   caddy-data:
   caddy-config:
+  backup-state:

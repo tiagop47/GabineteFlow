@@ -27,4 +27,6 @@ public sealed class IdempotencyRecord : ClinicEntity
     public string Key { get; private set; } = "";
     public string RequestHash { get; private set; } = "";
     public Guid AppointmentId { get; private set; }
+    /// <summary>Set by the database; used only to expire old keys (DataRetentionService).</summary>
+    public DateTimeOffset CreatedAt { get; private set; }
 }

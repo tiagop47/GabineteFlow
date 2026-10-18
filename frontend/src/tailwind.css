@@ -1,0 +1,14 @@
+/* Tailwind entry point (docs/UI-GUIDELINES.md §2). Kept apart from styles.css so legacy and print CSS stay untouched.
+   During the migration: no preflight (it would restyle every screen not yet migrated) and utilities are
+   !important, so a class written in a template always wins over legacy global rules (button, h1, label…).
+   At the end of the migration: replace both tailwindcss imports with `@import 'tailwindcss';` and drop `important`. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) important;
+@import '@fontsource-variable/inter';
+@import './tokens.css';
+
+/* Unlayered and loaded after styles.css: every screen, migrated or not, uses the self-hosted Inter. */
+:root {
+  font-family: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+}

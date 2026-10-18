@@ -11,8 +11,8 @@ namespace GabineteFlow.Admin.Core.Safety;
 /// </summary>
 public static class ExternalCommunicationSafety
 {
-    public const string DisabledCode = "communications_disabled";
-    public const string DisabledMessage = "Envios de SMS e email bloqueados por segurança. Nenhuma mensagem foi enviada ou colocada em fila.";
+    public const string DisabledCode = GabineteFlow.Application.Abstractions.CommunicationDeliveryPolicy.DisabledCode;
+    public const string DisabledMessage = GabineteFlow.Application.Abstractions.CommunicationDeliveryPolicy.DisabledMessage;
 
     public static IServiceCollection AddExternalCommunicationSafety(
         this IServiceCollection services, IConfiguration configuration)

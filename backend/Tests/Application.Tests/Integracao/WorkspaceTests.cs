@@ -10,6 +10,73 @@ namespace GabineteFlow.Application.Tests.Integracao;
 
 public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
+    [PostgresFact]
+    public async Task Ticket_width_is_persisted_per_workspace_validated_and_checked_for_concurrent_changes()
+    {
+        using var client = await Login("admin");
+        var original = (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
+        var foreignClinicId = Guid.NewGuid();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.Clinics.Add(new(foreignClinicId, "Other printer"));
+            await db.SaveChangesAsync();
+        }
+        var current = original;
+        foreach (var width in new[] { 58, 80, 76 })
+        {
+            var change = new UpdateWorkspace(
+                current.Name,
+                current.TimeZone,
+                current.Name,
+                current.TimeZone,
+                width,
+                current.TicketWidthMm
+            );
+            using var updated = await Send(client, HttpMethod.Put, "/api/workspace", change);
+            Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+            current = (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
+            Assert.Equal(width, current.TicketWidthMm);
+            if (width == 58)
+            {
+                using var stale = await Send(client, HttpMethod.Put, "/api/workspace", change);
+                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            }
+        }
+        foreach (var width in new[] { 0, 39, 211 })
+        {
+            using var invalid = await Send(
+                client,
+                HttpMethod.Put,
+                "/api/workspace",
+                new UpdateWorkspace(
+                    current.Name,
+                    current.TimeZone,
+                    current.Name,
+                    current.TimeZone,
+                    width,
+                    current.TicketWidthMm
+                )
+            );
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+        // A legacy name/time-zone update must preserve the printer setting it did not send.
+        using var legacy = await Send(
+            client,
+            HttpMethod.Put,
+            "/api/workspace",
+            new UpdateWorkspace(current.Name, current.TimeZone, current.Name, current.TimeZone)
+        );
+        Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
+        Assert.Equal(76, (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!.TicketWidthMm);
+        await using var verification = fixture.Factory.Services.CreateAsyncScope();
+        var verifyDb = verification.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(
+            80,
+            (await verifyDb.Clinics.SingleAsync(clinic => clinic.Id == foreignClinicId)).TicketWidthMm
+        );
+    }
+
     private static async Task<HttpResponseMessage> Send(
         HttpClient client,
         HttpMethod method,

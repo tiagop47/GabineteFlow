@@ -1,0 +1,103 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { Appointment } from '../../core/models';
+
+export interface OnlineBookingSettings {
+  enabled: boolean;
+  slug: string;
+  minNoticeHours: number;
+  maxDaysAhead: number;
+  serviceIds: string[];
+  intro: string | null;
+  version: number;
+}
+
+export interface PublicBookingPage {
+  clinicName: string;
+  timeZone: string;
+  intro: string | null;
+  minNoticeHours: number;
+  maxDaysAhead: number;
+  services: { id: string; name: string; durationMinutes: number }[];
+  practitioners: { id: string; name: string }[];
+}
+
+export interface PublicSlot {
+  practitionerId: string;
+  practitionerName: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface OnlineBookingRequest {
+  serviceId: string;
+  practitionerId: string | null;
+  startsAt: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  consent: boolean;
+  website: string;
+}
+
+export interface PendingOnlineRequest {
+  id: string;
+  version: number;
+  startsAt: string;
+  endsAt: string;
+  patientId: string;
+  patientName: string;
+  patientPhone: string | null;
+  patientEmail: string | null;
+  serviceName: string;
+  practitionerName: string;
+}
+
+export interface OnlineBookingReceipt {
+  reference: string;
+  startsAt: string;
+  endsAt: string;
+  serviceName: string;
+  practitionerName: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class OnlineBookingApi {
+  private readonly http = inject(HttpClient);
+
+  // Public page (anonymous) ---------------------------------------------------------------------------
+  page(slug: string) {
+    return this.http.get<PublicBookingPage>(`/api/public/booking/${encodeURIComponent(slug)}`);
+  }
+  slots(slug: string, serviceId: string, date: string, practitionerId: string | null) {
+    const params: Record<string, string> = { serviceId, date };
+    if (practitionerId) params['practitionerId'] = practitionerId;
+    return this.http.get<PublicSlot[]>(`/api/public/booking/${encodeURIComponent(slug)}/slots`, { params });
+  }
+  request(slug: string, body: OnlineBookingRequest, key: string) {
+    return this.http.post<OnlineBookingReceipt>(`/api/public/booking/${encodeURIComponent(slug)}/requests`, body, {
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+
+  // Clinic side ---------------------------------------------------------------------------------------
+  settings() {
+    return this.http.get<OnlineBookingSettings | null>('/api/online-booking/settings');
+  }
+  saveSettings(value: OnlineBookingSettings) {
+    return this.http.put<OnlineBookingSettings>('/api/online-booking/settings', value);
+  }
+  pending() {
+    return this.http.get<PendingOnlineRequest[]>('/api/online-booking/requests');
+  }
+  approve(appointment: Pick<Appointment, 'id' | 'version'>) {
+    return this.http.post<Appointment>(`/api/online-booking/requests/${appointment.id}/approve`, null, {
+      headers: { 'If-Match': `"${appointment.version}"` },
+    });
+  }
+  decline(appointment: Pick<Appointment, 'id' | 'version'>) {
+    return this.http.post<Appointment>(`/api/appointments/${appointment.id}/cancel`, null, {
+      headers: { 'If-Match': `"${appointment.version}"` },
+    });
+  }
+}

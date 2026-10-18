@@ -2,62 +2,81 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { Session } from '../../core/auth';
-import { Communications } from './communications';
+import { Communications, MessageTemplate } from './communications';
 
-describe('Segurança de comunicações', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    TestBed.configureTestingModule({
-      imports: [Communications],
-      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: Session, useValue: { hasModule: () => true } }],
-    });
+const template: MessageTemplate = {
+  id: 't1', name: 'Lembrete', channel: 'sms', subject: null, active: true, version: 2, updatedAt: '2026-10-18T10:00:00Z',
+  body: 'Olá {{nome_paciente}}, consulta de {{servico}} às {{hora_consulta}}.',
+};
+
+function setup(admin = true) {
+  TestBed.configureTestingModule({
+    imports: [Communications],
+    providers: [provideHttpClient(), provideHttpClientTesting(),
+      { provide: Session, useValue: { hasModule: () => true, isAdmin: () => admin } }],
   });
-  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+  const fixture = TestBed.createComponent(Communications);
+  fixture.detectChanges();
+  return { fixture, http: TestBed.inject(HttpTestingController) };
+}
 
-  it('repetir testes e campanhas nunca cria entregas, agendamentos ou automações', () => {
-    const component = TestBed.createComponent(Communications).componentInstance;
-    const logs = component['logs']();
-    const campaigns = component['campaigns']();
-    component['newCampaignForm'].patchValue({ title: 'Must never be sent', message: 'Never send' });
-    for (let i = 0; i < 20; i++) {
-      component.simulateSend();
-      component.submitNewCampaign();
-      component.toggleRule('rule-sms-24h');
-    }
-    expect(component['logs']()).toBe(logs);
-    expect(component['campaigns']()).toBe(campaigns);
-    expect(component['automations']().every(rule => !rule.enabled)).toBe(true);
-    expect(component['feedbackMessage']()).toContain('bloqueadas');
+async function load(http: HttpTestingController, templates: MessageTemplate[], nomePaciente: string | null) {
+  http.expectOne('/api/communications/summary').flush({
+    clinicName: 'Sede Lisboa', totalPatients: 0, patientsWithPhone: 0, patientsWithEmail: 0, confirmedAppointments: 0,
+    attendanceRate: null, sendingEnabled: false, smsSentMonth: 0, emailsSentMonth: 0,
+    previewContext: { nomePaciente, emailPaciente: null, telefonePaciente: null, servico: null, profissional: null, nomeGabinete: 'Sede Lisboa' },
+  });
+  http.expectOne('/api/communications/templates').flush(templates);
+  http.expectOne('/api/communications/logs').flush([]);
+  http.expectOne('/api/communications/campaigns').flush([]);
+  await new Promise((resolve) => setTimeout(resolve));
+}
+
+describe('Comunicações: só dados da base de dados', () => {
+  it('sem registos não mostra exemplos inventados e indica que o envio está desligado', async () => {
+    const { fixture, http } = setup();
+    await load(http, [], null);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Ainda não há modelos');
+    expect(page.textContent).toContain('desligado');
+    for (const tab of ['Modelos de mensagem', 'Lembretes de faltas', 'Campanhas', 'Histórico de envios'])
+      expect(page.textContent).toContain(tab);
+    for (const invented of ['maria.silva', 'gf.link', 'Amanhã', '09:41', 'Templates', 'Anti-No-Show'])
+      expect(page.textContent).not.toContain(invented);
   });
 
-  it('inicia sem dados fictícios de campanhas ou registos e com módulo ativo', () => {
-    const fixture = TestBed.createComponent(Communications);
+  it('a pré-visualização usa dados reais e deixa visíveis as variáveis sem valor', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], 'Ana Costa');
     fixture.detectChanges();
-    TestBed.inject(HttpTestingController).expectOne('/api/communications/summary').flush({
-      clinicId: '00000000-0000-0000-0000-000000000001',
-      clinicName: 'Sede Lisboa',
-      totalPatients: 520,
-      patientsWithPhone: 502,
-      patientsWithEmail: 19,
-      attendanceRate: 89.3,
-      confirmedAppointments: 15,
-      previewContext: {
-        nomePaciente: 'Maria Santos',
-        nomeGabinete: 'Sede Lisboa',
-        servico: 'Consulta Geral',
-        profissional: 'Dr. Silva'
-      }
-    });
-    fixture.detectChanges();
+    const preview = (fixture.nativeElement as HTMLElement).querySelector('section')!.textContent!;
+    expect(preview).toContain('Olá Ana Costa');
+    expect(preview).toContain('{{servico}}');
+    expect(preview).toContain('{{hora_consulta}}');
+  });
 
+  it('guardar envia o modelo para a API com a versão carregada', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], null);
     const component = fixture.componentInstance;
-    expect(component['campaigns']().length).toBe(0);
-    expect(component['logs']().length).toBe(0);
+    component['form'].controls.body.setValue('Texto novo');
+    const saving = component['save']();
+    const request = http.expectOne('/api/communications/templates/t1');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toMatchObject({ body: 'Texto novo', version: 2, subject: null });
+    request.flush({ ...template, body: 'Texto novo', version: 3 });
+    await saving;
+    expect(component['templates']()[0].version).toBe(3);
+    http.verify();
+  });
 
-    const banner = fixture.nativeElement.querySelector('[role="status"]');
-    expect(banner).toBeNull();
-
-    const badge = fixture.nativeElement.querySelector('.active-badge') as HTMLElement;
-    expect(badge.textContent).toContain('MÓDULO ATIVO');
+  it('não-administradores não veem ações de edição', async () => {
+    const { fixture, http } = setup(false);
+    await load(http, [template], null);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).not.toContain('Guardar modelo');
+    expect(page.textContent).not.toContain('Novo modelo');
   });
 });

@@ -1,10 +1,5 @@
-<div class="page-header">
-  <div>
-    <span class="eyebrow">PESSOAS, ANTES DE TUDO</span>
-    <h1>Os seus pacientes</h1>
-    <p class="subtle">Contactos e marcações, sempre à mão.</p>
-  </div>
-  <div class="header-actions">
+<gf-page-header title="Pacientes" description="Fichas, contactos e marcações de cada paciente.">
+  <div actions class="header-actions">
     @if (xdAvailable()) {
     <button class="secondary" [disabled]="syncing()" (click)="syncXd()" title="Importa ou atualiza todos os clientes do XD">
       <gf-icon name="link" />{{ syncing() ? 'A sincronizar XD…' : 'Sincronizar XD' }}
@@ -16,7 +11,7 @@
       <gf-icon name="plus" />Novo paciente
     </button>
   </div>
-</div>
+</gf-page-header>
 @if (syncMessage()) {
 <div class="panel" style="margin-bottom: 1rem; background: var(--color-surface, #fff); border-left: 4px solid var(--color-accent, #1a7f64);">
   <p style="margin: 0; font-weight: 500;">{{ syncMessage() }}</p>

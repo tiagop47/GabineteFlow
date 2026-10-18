@@ -4,122 +4,110 @@
   ViewData["Title"] = "Empresas";
 }
 
-<div class="space-y-6">
+<div class="space-y-6 max-w-7xl mx-auto">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
-      <h1 class="text-2xl font-bold tracking-tight text-slate-900">Empresas</h1>
-      <p class="text-sm text-slate-500">Cada organização representa uma empresa cliente, com subscrição e licenças próprias. O líder gere os gabinetes e a equipa dentro da empresa.</p>
+      <h1 class="text-2xl font-bold tracking-tight text-black font-mono">EMPRESAS & CLIENTES</h1>
+      <p class="text-xs text-zinc-500 font-sans mt-0.5">Cada organização representa uma empresa cliente, com subscrição e licenças próprias. O líder gere os gabinetes e a equipa da empresa.</p>
     </div>
     <div>
       <a href="/admin/organizations/new"
-         class="inline-flex items-center px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition">
-        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-        </svg>
-        Nova empresa
+         class="inline-flex items-center px-4 py-2 bg-black hover:bg-zinc-800 text-white font-mono font-semibold text-xs transition">
+        + NOVA EMPRESA
       </a>
     </div>
   </div>
 
   <!-- Overview Cards -->
   <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-      <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total de empresas</span>
-      <p class="text-2xl font-bold text-slate-900 mt-2">@Model.Items.Count</p>
+    <div class="bg-white p-4 border border-zinc-200">
+      <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">TOTAL DE EMPRESAS</span>
+      <p class="font-mono text-2xl font-bold text-black mt-2">@Model.Items.Count</p>
     </div>
-    <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-      <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Subscrições Ativas</span>
-      <p class="text-2xl font-bold text-emerald-600 mt-2">
+    <div class="bg-white p-4 border border-zinc-200">
+      <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">SUBSCRIÇÕES ATIVAS</span>
+      <p class="font-mono text-2xl font-bold text-black mt-2">
         @Model.Items.Count(i => i.Subscription?.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active)
       </p>
     </div>
-    <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-      <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Subscrições Suspensas</span>
-      <p class="text-2xl font-bold text-rose-600 mt-2">
+    <div class="bg-white p-4 border border-zinc-200">
+      <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">SUBSCRIÇÕES SUSPENSAS</span>
+      <p class="font-mono text-2xl font-bold text-zinc-500 mt-2">
         @Model.Items.Count(i => i.Subscription?.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended)
       </p>
     </div>
   </div>
 
   <!-- Table -->
-  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+  <div class="bg-white border border-zinc-200 overflow-hidden">
     <div class="overflow-x-auto">
-      <table class="w-full text-left border-collapse text-sm">
+      <table class="w-full text-left border-collapse font-mono text-xs">
         <thead>
-        <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-600">
-          <th class="py-3.5 px-4">Empresa / Razão Social</th>
-          <th class="py-3.5 px-4">NIF</th>
-          <th class="py-3.5 px-4">Subscrição & Limite</th>
-          <th class="py-3.5 px-4">Módulos Ativos</th>
-          <th class="py-3.5 px-4 text-right">Ações</th>
+        <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+          <th class="py-3 px-4">EMPRESA / RAZÃO SOCIAL</th>
+          <th class="py-3 px-4">NIF</th>
+          <th class="py-3 px-4">ESTADO & LIMITE</th>
+          <th class="py-3 px-4">MÓDULOS ATIVOS</th>
+          <th class="py-3 px-4 text-right">AÇÕES</th>
         </tr>
         </thead>
-        <tbody class="divide-y divide-slate-100 text-slate-700">
+        <tbody class="divide-y divide-zinc-100 text-zinc-700">
         @if (Model.Items.Count == 0)
         {
           <tr>
-            <td colspan="5" class="py-12 text-center text-slate-400">
+            <td colspan="5" class="py-12 text-center text-zinc-400 font-sans text-sm">
               Nenhuma empresa registada na plataforma ainda.
             </td>
           </tr>
         }
         @foreach (var item in Model.Items)
         {
-          <tr class="hover:bg-slate-50/80 transition">
-            <td class="py-4 px-4 font-medium text-slate-900">
-              <div class="font-semibold">@item.Organization.LegalName</div>
+          <tr class="hover:bg-zinc-50 transition-colors">
+            <td class="py-3 px-4 font-bold text-black">
+              <div>@item.Organization.LegalName</div>
             </td>
-            <td class="py-4 px-4 font-mono text-xs">
+            <td class="py-3 px-4 font-mono text-xs text-zinc-600">
               @(string.IsNullOrWhiteSpace(item.Organization.VatNumber) ? "—" : item.Organization.VatNumber)
             </td>
-            <td class="py-4 px-4">
+            <td class="py-3 px-4">
               @if (item.Subscription is null)
               {
-                <span class="text-xs text-slate-400">Sem subscrição</span>
+                <span class="text-[10px] uppercase text-zinc-400 font-mono">SEM SUBSCRIÇÃO</span>
               }
               else
               {
-                var statusColor = item.Subscription.Status switch
-                {
-                  GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active => "bg-emerald-50 text-emerald-700 border-emerald-200",
-                  GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial => "bg-blue-50 text-blue-700 border-blue-200",
-                  GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.PastDue => "bg-amber-50 text-amber-700 border-amber-200",
-                  GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended => "bg-rose-50 text-rose-700 border-rose-200",
-                  _ => "bg-slate-50 text-slate-700 border-slate-200"
-                };
+                var isAct = item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active;
                 <div class="flex items-center gap-2">
-                                        <span
-                                          class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border @statusColor">
-                                            @item.Subscription.Status
-                                        </span>
-                  <span class="text-xs text-slate-500">
-                                            Max: <strong>@item.Subscription.MaxActiveUsers</strong> users
-                                        </span>
+                  <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono @(isAct ? "bg-black text-white" : "bg-zinc-100 text-black border border-zinc-300")">
+                    @item.Subscription.Status
+                  </span>
+                  <span class="text-[10px] text-zinc-500 font-mono">
+                    MAX: <strong>@item.Subscription.MaxActiveUsers</strong> USERS
+                  </span>
                 </div>
                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended && !string.IsNullOrWhiteSpace(item.Subscription.SuspensionReason))
                 {
-                  <div class="text-[11px] text-rose-600 mt-1 italic">
-                    Motivo: @item.Subscription.SuspensionReason
+                  <div class="text-[10px] text-zinc-500 mt-1 font-mono">
+                    MOTIVO: @item.Subscription.SuspensionReason
                   </div>
                 }
               }
             </td>
-            <td class="py-4 px-4">
+            <td class="py-3 px-4">
               <div class="flex flex-wrap gap-1">
                 @foreach (var mod in item.Modules.Where(m => m.Active))
                 {
-                  <span
-                    class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                            @mod.ModuleCode
-                                        </span>
+                  <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono bg-zinc-100 text-black border border-zinc-300">
+                    @mod.ModuleCode
+                  </span>
                 }
                 @if (!item.Modules.Any(m => m.Active))
                 {
-                  <span class="text-xs text-slate-400">Nenhum</span>
+                  <span class="text-[10px] text-zinc-400 font-mono">NENHUM</span>
                 }
               </div>
             </td>
-            <td class="py-4 px-4 text-right">
+            <td class="py-3 px-4 text-right">
               @if (item.Subscription is not null)
               {
                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active || item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial)
@@ -129,8 +117,8 @@
                     <input type="hidden" name="orgId" value="@item.Organization.Id"/>
                     <button type="submit"
                             onclick="return confirm('Deseja suspender a subscrição desta empresa? As operações de todos os seus gabinetes ficarão bloqueadas.');"
-                            class="text-xs font-semibold text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1.5 rounded transition">
-                      Suspender
+                            class="text-xs font-mono font-medium text-zinc-500 hover:text-black underline">
+                      SUSPENDER
                     </button>
                   </form>
                 }
@@ -140,8 +128,8 @@
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="orgId" value="@item.Organization.Id"/>
                     <button type="submit" onclick="return confirm('Deseja reativar a subscrição deste cliente?');"
-                            class="text-xs font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded transition">
-                      Reativar
+                            class="text-xs font-mono font-bold text-black hover:underline">
+                      REATIVAR
                     </button>
                   </form>
                 }

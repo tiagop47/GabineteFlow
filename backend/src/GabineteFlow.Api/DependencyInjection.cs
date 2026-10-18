@@ -72,22 +72,33 @@ public static class DependencyInjection
 
     public static void AddDatabaseAndTenancy(this WebApplicationBuilder builder, bool tenancyEnabled)
     {
-        var adminDbConn = builder.Configuration.GetConnectionString("Admin");
+        var adminDbConn =
+            builder.Configuration.GetConnectionString("Admin")
+            ?? builder.Configuration.GetConnectionString("Clinic")
+            ?? builder.Configuration.GetConnectionString("DefaultConnection")
+            ?? builder.Configuration["Postgres:ConnectionString"];
+
         if (!string.IsNullOrWhiteSpace(adminDbConn))
         {
             builder.Services.AddScoped<GabineteFlow.Admin.Core.Safety.CommunicationRecipientGuard>();
             builder.Services.AddDbContext<GabineteFlow.Admin.Core.Persistence.AdminDbContext>(options =>
                 options.UseNpgsql(adminDbConn)
             );
+            builder.Services.AddScoped<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService, GabineteFlow.Admin.Core.Services.PlatformErrorService>();
         }
 
         if (tenancyEnabled)
         {
             var entitlementsConnection = builder.Configuration.GetConnectionString("Entitlements");
             if (string.IsNullOrWhiteSpace(entitlementsConnection))
+            {
                 builder.Services.AddScoped<ITenantEntitlementService, UnavailableTenantEntitlementService>();
+                builder.Services.AddScoped<IOrganizationModules, UnavailableOrganizationModules>();
+            }
             else
             {
+                builder.Services.AddScoped<IOrganizationModules>(sp =>
+                    new DatabaseOrganizationModules(entitlementsConnection, sp.GetRequiredService<TimeProvider>()));
                 builder.Services.AddScoped<DatabaseTenantEntitlementService>(
                     sp => new DatabaseTenantEntitlementService(
                         entitlementsConnection,
@@ -103,6 +114,8 @@ public static class DependencyInjection
             }
             builder.Services.AddScoped<IXdIntegrationService, TenantAwareXdService>();
         }
+        else
+            builder.Services.AddScoped<IOrganizationModules, StandaloneOrganizationModules>();
     }
 
     public static void AddSecurityServices(
@@ -217,6 +230,13 @@ public static class DependencyInjection
             o.AddPolicy("communications", ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new() { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            // Public booking page: browsing slots, and the much rarer request submission.
+            o.AddPolicy("public-booking", ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            o.AddPolicy("public-booking-request", ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new() { PermitLimit = 5, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
             o.AddPolicy("password-recovery", ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new() { PermitLimit = 5, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
@@ -256,6 +276,13 @@ public static class DependencyInjection
     )
     {
         builder.Services.AddScoped<IClinicApplicationService, ClinicApplication>();
+        builder.Services.AddScoped<OnlineBookingService>();
+        builder.Services.AddScoped<PatientPrivacyService>();
+        // Only the running API cleans technical rows; Infrastructure itself registers no background work.
+        builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<GabineteFlow.Infrastructure.Services.DataRetentionService>());
+        builder.Services.AddScoped<GabineteFlow.Scheduling.SmartScheduling.Matching.WaitlistMatcher>();
+        builder.Services.AddScoped<ILegacyClinicOrganizationResolver, LegacyClinicOrganizationResolver>();
         builder.Services.AddScoped<ICommunicationsApplicationService, CommunicationsApplicationService>();
         builder.Services.AddScoped<IAvailabilityApplicationService, GabineteFlow.Application.Services.AvailabilityApplicationService>();
         builder.Services.AddScoped<ISlotApplicationService, GabineteFlow.Application.Services.SlotApplicationService>();
@@ -338,6 +365,7 @@ public static class DependencyInjection
         if (!app.Environment.IsDevelopment())
             app.UseHsts();
         app.UseHttpsRedirection();
+        app.UseSecurityHeaders();
         app.Use(async (ctx, next) =>
         {
             if (ctx.Request.Path.StartsWithSegments("/recuperar-acesso") || ctx.Request.Path.StartsWithSegments("/repor-palavra-passe")
@@ -354,6 +382,8 @@ public static class DependencyInjection
         app.UseAuthentication();
         if (tenancyEnabled)
             app.UseMiddleware<EstablishmentResolutionMiddleware>();
+        else
+            app.UseMiddleware<LegacyTenantScopeMiddleware>();
         app.UseAuthorization();
         app.UseRateLimiter();
 

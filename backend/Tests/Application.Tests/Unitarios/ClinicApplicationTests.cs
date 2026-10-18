@@ -616,6 +616,9 @@ public sealed class ClinicApplicationTests
             );
         xd.SetupGet(x => x.ConnectionId).Returns(connection);
         xd.Setup(x => x.GetCustomerAsync(42, default)).ThrowsAsync(new XdUnavailableException());
+        repository.Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default)).ReturnsAsync(b.Patient);
+        repository.Setup(r => r.GetAppointmentPaymentAsync(context.ClinicId, b.Appointment.Id, default))
+            .ReturnsAsync((CashMovementView?)null);
 
         // Act
         var result = await service.GetAppointmentAsync(context.ClinicId, b.Appointment.Id, true, default);
