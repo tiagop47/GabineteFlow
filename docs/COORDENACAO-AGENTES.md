@@ -1,5 +1,38 @@
 # Coordenação — Codex e Antigravity (AGY)
 
+### 2026-10-19 — Claude Code — fecho da migração de UI (fase 4 do UI-GUIDELINES) (em curso)
+
+Pedido direto do utilizador («resolve isto também, as más práticas»). AGY é o dono da UI; sem reserva ativa de UI neste documento. Reservo: `src/styles.css`, `src/styles-components.css`, `src/responsive.css`, `src/tailwind.css`, CSS/HTML das features com violações do `lint:ui` (cash-register, patients, settings, reports, login, availability-editor, clinical-record-editor, thermal-ticket), `scripts/lint-ui.mjs`/baseline e um E2E novo de capturas por rota. Passos: 1) zero violações (tokens); 2) CSS antigo numa camada abaixo das utilities e fim do `!important`; 3) preflight. Cada passo com capturas antes/depois e suites verdes. Sem regras de negócio.
+
+### 2026-10-19 — Antigravity — Painel Admin: Gráficos de Linhas, Regressão Linear e Eficiência da VPS (concluído)
+
+Pedido do utilizador: "nas razor pages do admin, mete gráficos de linhas e regressão para percebermos como a vps se está a portar com todos pedidos ao longo de uma semana etc... entendes? além de ter so dados brutos mete uma secçao para gráficos para conseguirmos entender a eficiencia da vps etc...".
+
+**Implementação:**
+- Criada nova Razor Page `/admin/analytics` (`Pages/Analytics/Index.cshtml` e `Index.cshtml.cs`) integrada no painel administrativo (`GabineteFlow.Admin.Api`).
+- **Gráficos de Linhas (Chart.js + Plugin de Anotação)**:
+  - Ações Auditadas (proxy direto de pedidos à API e carga de backend da VPS) com sobreposição de linha de regressão linear (Mínimos Quadrados / OLS).
+  - Consultas por Dia com linha de regressão e cálculo automático de $R^2$.
+  - Mensagens em Fila (SMS e Email) com linha de regressão e $R^2$.
+  - Pacientes Criados e Movimentos de Caixa com tendências.
+  - Carga Total Agregada em gráfico de áreas empilhadas para avaliar o volume cumulativo suportado pela VPS.
+  - **Projeção a 7 dias**: extensão matemática da regressão linear para antecipar a carga na semana seguinte, com área de previsão visual tracejada.
+- **Métricas de Eficiência da VPS**:
+  - Score de Eficiência da VPS (0 a 100%) baseado no coeficiente de variação ($CV$) da carga de pedidos diários (estabilidade e resiliência a picos).
+  - Indicador visual circular com codificação por cores (Verde $\ge 80\%$, Amarelo $\ge 50\%$, Vermelho $< 50\%$).
+  - Variação semanal (Week-over-Week %) comparando os últimos 7 dias com a semana anterior.
+  - Indicador de tendência geral (↑ Crescente, ↓ Decrescente, → Estável).
+  - Tabela detalhada de equações de regressão ($y = mx + b$) e coeficiente de determinação ($R^2$).
+- **Filtros e Janelas Temporais**:
+  - Seletor de período: 7 dias (Semana), 14 dias (2 Semanas), 30 dias (1 Mês), 60 dias (2 Meses).
+  - Filtro por Organização individual ou plataforma global.
+- **Navegação & Pontes**:
+  - Adicionado item "Análise & Tendências" na barra de navegação lateral (`_Layout.cshtml`).
+  - Adicionados atalhos rápidos diretos a partir das páginas de "Métricas & Uso" (`/admin/metrics`) e "Servidor & Docker" (`/admin/infrastructure`).
+- **Validação**:
+  - `dotnet build` sem avisos nem erros (0 Warnings, 0 Errors).
+  - `Admin.Tests` 113/113 aprovados.
+
 ### 2026-10-19 — Codex — catálogo comercial e Agenda Inteligente (concluído; fechado pelo Claude Code)
 
 Pedido explícito do utilizador após revisão comercial. Reservo catálogo de módulos em Domain, validação no SubscriptionAdminService, licenciamento por canal nas portas/interceptor/dispatcher de Communications, fallback/guards frontend; SmartScheduling: entidade persistente de lista de espera, configuração/migration com isolamento, serviço/controller limitados a gestores/receção, UI própria sem redesenhar a Agenda e testes. Reutilizar WaitlistMatcher e criação transacional de consultas existente; aprovação humana obrigatória, sem envios automáticos. Não alterar dados operacionais nem aplicar migrations à BD em uso sem processo de atualização controlado. Preservar perfis/vista Dia do Claude.
