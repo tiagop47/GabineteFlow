@@ -17,7 +17,7 @@
   max-height: 180px;
   overflow: auto;
   margin: 10px 0 18px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   border-radius: 7px;
 }
 .patient-options:empty {
@@ -28,11 +28,11 @@
   justify-content: space-between;
   gap: 10px;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-line);
   width: 100%;
   padding: 12px;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--color-surface);
+  color: var(--color-ink);
   text-align: left;
   font-size: 12px;
 }
@@ -41,7 +41,7 @@
   background: #e9efdf;
 }
 .patient-options button span {
-  color: var(--muted);
+  color: var(--color-muted);
   font-size: 11px;
 }
 .patient-options p {
@@ -64,7 +64,7 @@
   display: block;
   margin-top: 5px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .selected-patient button {
   margin-left: auto;
@@ -92,7 +92,7 @@
 }
 .details-grid dt,
 .contact-list dt {
-  color: var(--muted);
+  color: var(--color-muted);
   font-size: 11px;
   margin-bottom: 7px;
 }
@@ -109,8 +109,8 @@
   padding: 14px;
 }
 .integration-note {
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
   padding: 18px 0;
   margin-bottom: 20px;
   font-size: 12px;
@@ -142,14 +142,14 @@
 }
 .patient-table-heading {
   padding: 15px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-line);
   font-size: 10px;
   letter-spacing: 0.8px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .patient-row {
   padding: 18px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-line);
   text-decoration: none;
   font-size: 12px;
 }
@@ -157,7 +157,7 @@
   background: #f4f6ed;
 }
 .patient-row > span {
-  color: var(--muted);
+  color: var(--color-muted);
   overflow-wrap: anywhere;
 }
 .patient-name {
@@ -176,7 +176,7 @@
   gap: 15px;
   margin-top: 22px;
   font-size: 11px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .patient-layout {
   display: grid;
@@ -228,7 +228,7 @@
   border: 0;
   border-left: 1px solid #dae2cd;
   background: transparent;
-  color: var(--ink);
+  color: var(--color-ink);
   padding: 17px 0 17px 18px;
   margin-left: 5px;
   position: relative;
@@ -245,7 +245,7 @@
 }
 .timeline-item small {
   font-size: 10px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .timeline-item strong {
   display: block;
@@ -254,7 +254,7 @@
 }
 .timeline-item div > span {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .timeline-item gf-status {
   margin-left: auto;
@@ -271,7 +271,7 @@
 .settings-list {
   margin-bottom: 30px;
   padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-line);
 }
 @media (max-width: 950px) {
   .patient-layout {

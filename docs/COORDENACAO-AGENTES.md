@@ -1,8 +1,22 @@
 # Coordenação — Codex e Antigravity (AGY)
 
-### 2026-10-19 — Claude Code — fecho da migração de UI (fase 4 do UI-GUIDELINES) (em curso)
+### 2026-10-19 — Claude Code — fecho da migração de UI (fase 4 do UI-GUIDELINES) (concluído)
 
 Pedido direto do utilizador («resolve isto também, as más práticas»). AGY é o dono da UI; sem reserva ativa de UI neste documento. Reservo: `src/styles.css`, `src/styles-components.css`, `src/responsive.css`, `src/tailwind.css`, CSS/HTML das features com violações do `lint:ui` (cash-register, patients, settings, reports, login, availability-editor, clinical-record-editor, thermal-ticket), `scripts/lint-ui.mjs`/baseline e um E2E novo de capturas por rota. Passos: 1) zero violações (tokens); 2) CSS antigo numa camada abaixo das utilities e fim do `!important`; 3) preflight. Cada passo com capturas antes/depois e suites verdes. Sem regras de negócio.
+
+**Feito:**
+- **Tokens e lint:** violações de UI de 134 para 0, `lint:ui --strict`, baseline vazia.
+- **Camadas:** CSS antigo na camada `legacy`, utilities sem `!important`, preflight ativo com base mínima (`:where`) para títulos e links.
+- **Variáveis:** as 8 variáveis antigas duplicadas foram trocadas pelos tokens (117 usos) e removidas.
+- **Estilos inline:** 65 → 0 estáticos (Tailwind; geometria da agenda em `agenda.css`).
+- **Más práticas:** `confirm()` nativo → `gf-dialog` (Equipa), `valueChanges` com `takeUntilDestroyed`.
+- **Bugs encontrados e corrigidos:**
+  - `--color-accent`, `--primary` e `--border` não existiam (Pacientes, Caixa, Horários);
+  - o telemóvel com espaços dava erro ao sair do campo na marcação online (validador agora normaliza, teste novo);
+  - no login em telemóvel, o círculo decorativo tapava o slogan e faltava espaço em «tempo para».
+- **Ferramenta:** E2E opcional `visual-sweep.spec.ts` + `scripts/compare-sweep.mjs`.
+
+**Verificação:** Angular 148/148, ESLint, `lint:ui --strict`, E2E 5/5. Capturas antes/depois de todas as rotas revistas (antes compilado do commit anterior numa worktree).
 
 ### 2026-10-19 — Antigravity — Painel Admin: Gráficos de Linhas, Regressão Linear e Eficiência da VPS (concluído)
 

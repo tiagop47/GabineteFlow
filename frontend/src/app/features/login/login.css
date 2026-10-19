@@ -4,9 +4,9 @@
   min-height: 100dvh;
 }
 .intro {
-  background: #e8eddf;
+  background: var(--color-subtle);
   padding: 50px 65px;
-  color: var(--green);
+  color: var(--color-brand-700);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -18,19 +18,19 @@
   position: absolute;
   width: 380px;
   height: 380px;
-  border: 1px solid #c8d4bd;
+  border: 1px solid var(--color-line);
   border-radius: 50%;
   bottom: -180px;
   right: -140px;
   box-shadow:
-    0 0 0 50px #e2e9d8,
-    0 0 0 51px #cfdbc6;
+    0 0 0 50px var(--color-subtle),
+    0 0 0 51px var(--color-line);
   pointer-events: none;
 }
 .login-brand {
   color: inherit;
   text-decoration: none;
-  font-size: 29px;
+  font-size: 1.8125rem;
   font-weight: 750;
   letter-spacing: -1px;
 }
@@ -38,7 +38,9 @@
   font-weight: 400;
 }
 .intro h1 {
-  font-family: Georgia, serif;
+  /* Above the decorative circle (::after), like the footer: the circle never covers the slogan. */
+  position: relative;
+  z-index: 1;
   font-size: clamp(45px, 5vw, 76px);
   line-height: 1.12;
   font-weight: 400;
@@ -51,11 +53,11 @@
 .intro p {
   max-width: 320px;
   line-height: 1.9;
-  font-size: 14px;
-  color: #5d6f60;
+  font-size: 0.875rem;
+  color: var(--color-muted);
 }
 .intro-footer {
-  font-size: 9px;
+  font-size: 0.5625rem;
   letter-spacing: 2px;
   z-index: 1;
 }
@@ -68,7 +70,7 @@
   width: min(100%, 365px);
 }
 h2 {
-  font-size: 27px;
+  font-size: 1.6875rem;
   letter-spacing: -0.7px;
   margin-bottom: 10px;
 }
@@ -84,9 +86,9 @@ label {
   margin-top: 12px;
 }
 .login-help {
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 1.8;
-  color: var(--muted);
+  color: var(--color-muted);
   margin-top: 25px;
 }
 @media (max-width: 720px) {
@@ -98,7 +100,7 @@ label {
     min-height: 220px;
   }
   .intro h1 {
-    font-size: 38px;
+    font-size: 2.375rem;
     margin: 16px 0;
   }
   .intro h1 br:nth-child(2) {
@@ -110,7 +112,7 @@ label {
     display: none;
   }
   .login-brand {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
   .login-side {
     padding: 35px 24px;

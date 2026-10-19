@@ -7,7 +7,7 @@
     "build": "ng build",
     "test": "ng test --watch=false",
     "lint": "eslint .",
-    "lint:ui": "node scripts/lint-ui.mjs",
+    "lint:ui": "node scripts/lint-ui.mjs --strict",
     "e2e": "playwright test",
     "test:api": "npx newman run ../postman/GabineteFlow_API_Tests.postman_collection.json -e ../postman/local.postman_environment.json --insecure",
     "publish:api": "npm run build && node scripts/publish.mjs",

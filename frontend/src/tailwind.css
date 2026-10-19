@@ -1,10 +1,10 @@
-/* Tailwind entry point (docs/UI-GUIDELINES.md §2). Kept apart from styles.css so legacy and print CSS stay untouched.
-   During the migration: no preflight (it would restyle every screen not yet migrated) and utilities are
-   !important, so a class written in a template always wins over legacy global rules (button, h1, label…).
-   At the end of the migration: replace both tailwindcss imports with `@import 'tailwindcss';` and drop `important`. */
-@layer theme, base, components, utilities;
+/* Tailwind entry point (docs/UI-GUIDELINES.md §2). Layer order: theme, base (reset), legacy (old global CSS, see
+   styles.css), components, utilities. Utilities beat legacy rules by layer order, not by !important, so component
+   CSS keeps normal precedence. Preflight (base) only resets what neither the legacy layer nor a component styles. */
+@layer theme, base, legacy, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities) important;
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
 @import '@fontsource-variable/inter';
 @import './tokens.css';
 

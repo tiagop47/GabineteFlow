@@ -1,6 +1,6 @@
 .confidential-toggle {
-  background: #fbf7ee;
-  border: 1px solid #ebd9b8;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-warning-soft);
   border-radius: 8px;
   padding: 12px 14px;
 }

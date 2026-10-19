@@ -186,12 +186,12 @@ import { Icon } from './icon';
       .thermal-receipt-container {
         display: flex;
         justify-content: center;
-        background: #f0f2f5;
+        background: var(--color-subtle);
         padding: 1rem;
         border-radius: 8px;
       }
       .thermal-receipt {
-        background: #fff;
+        background: white;
         width: var(--ticket-width, 80mm);
         max-width: none;
         box-sizing: border-box;
@@ -200,7 +200,7 @@ import { Icon } from './icon';
         font-family: 'Courier New', Courier, monospace;
         font-size: 12px;
         line-height: 1.3;
-        color: #000;
+        color: black;
         overflow-wrap: anywhere;
       }
       .receipt-header,

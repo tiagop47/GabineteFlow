@@ -1,18 +1,18 @@
 .patient-tabs {
   display: flex;
   gap: 8px;
-  border-bottom: 2px solid var(--line);
+  border-bottom: 2px solid var(--color-line);
   margin-bottom: 20px;
 }
 
 .tab-btn {
   padding: 10px 18px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
-  color: var(--muted);
+  color: var(--color-muted);
   cursor: pointer;
   margin-bottom: -2px;
   display: inline-flex;
@@ -22,19 +22,19 @@
 }
 
 .tab-btn:hover {
-  color: var(--ink);
+  color: var(--color-ink);
 }
 
 .tab-btn.active {
-  color: var(--green);
-  border-bottom-color: var(--green);
+  color: var(--color-brand-700);
+  border-bottom-color: var(--color-brand-700);
   font-weight: 600;
 }
 
 .tab-badge {
-  background: #e4ebe0;
-  color: var(--green-dark);
-  font-size: 11px;
+  background: var(--color-subtle);
+  color: var(--color-brand-800);
+  font-size: 0.6875rem;
   padding: 2px 7px;
   border-radius: 999px;
   font-weight: 600;
@@ -48,8 +48,8 @@
 }
 
 .clinical-card {
-  background: var(--paper);
-  border: 1px solid var(--line);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
   border-radius: 10px;
   padding: 20px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
@@ -57,7 +57,7 @@
 }
 
 .clinical-card:hover {
-  border-color: #c7d2bd;
+  border-color: var(--color-line);
 }
 
 .clinical-card-header {
@@ -83,13 +83,13 @@
 
 .clinical-card h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--color-ink);
 }
 
 .clinical-type-pill {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 4px;
@@ -98,44 +98,44 @@
 }
 
 .clinical-type-pill.type-Consultation {
-  background: #e3f2fd;
-  color: #1565c0;
+  background: var(--color-info-soft);
+  color: var(--color-info);
 }
 
 .clinical-type-pill.type-Evolution {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .clinical-type-pill.type-Anamnesis {
-  background: #f3e5f5;
-  color: #7b1fa2;
+  background: var(--color-brand-50);
+  color: var(--color-brand-800);
 }
 
 .clinical-type-pill.type-TreatmentPlan {
-  background: #fff8e1;
-  color: #f57f17;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .confidential-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 4px;
-  background: #fbf0eb;
-  color: #b7381b;
-  border: 1px solid #f2c7b8;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger-soft);
 }
 
 .clinical-notes {
   margin-top: 14px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.6;
   white-space: pre-wrap;
-  color: var(--ink);
+  color: var(--color-ink);
 }
 
 .clinical-boxes {
@@ -146,30 +146,30 @@
 }
 
 .clinical-box {
-  background: #f8faf5;
-  border: 1px solid var(--line);
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
   border-radius: 7px;
   padding: 12px 14px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .clinical-box.diagnosis {
-  background: #faf7f2;
-  border-color: #eddccb;
+  background: var(--color-canvas);
+  border-color: var(--color-warning-soft);
 }
 
 .clinical-box.prescription {
-  background: #f2f7f4;
-  border-color: #d1e5db;
+  background: var(--color-brand-50);
+  border-color: var(--color-success-soft);
 }
 
 .box-title {
   display: block;
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--muted);
+  color: var(--color-muted);
   margin-bottom: 5px;
 }
 
@@ -185,12 +185,12 @@
   align-items: center;
   margin-top: 16px;
   padding-top: 12px;
-  border-top: 1px solid #eef2e7;
-  font-size: 11px;
-  color: var(--muted);
+  border-top: 1px solid var(--color-subtle);
+  font-size: 0.6875rem;
+  color: var(--color-muted);
 }
 
 .clinic-history-tag {
-  color: var(--green);
+  color: var(--color-brand-700);
   font-weight: 500;
 }
