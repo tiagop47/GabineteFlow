@@ -2,7 +2,7 @@ namespace GabineteFlow.Scheduling.SmartScheduling;
 
 public static class SmartSchedulingModule
 {
-    public const string Code = "SmartScheduling";
+    public const string Code = GabineteFlow.Domain.Commercial.ModuleCatalog.SmartScheduling;
     public const string DisplayName = "Agenda Inteligente";
 }
 

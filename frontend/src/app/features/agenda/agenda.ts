@@ -14,7 +14,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { interval, map } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { Appointment, Practitioner } from '../../core/models';
+import { Appointment, Practitioner, STATUS_LABELS } from '../../core/models';
 import {
   addDays,
   dateLabel,
@@ -34,6 +34,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { arrangeAgendaEntries } from './agenda-layout';
 import { OnlineRequests } from './online-requests';
+import { ReceptionActions } from './reception-actions';
 @Component({
   selector: 'gf-agenda',
   imports: [
@@ -44,6 +45,7 @@ import { OnlineRequests } from './online-requests';
     PageHeader,
     Dialog,
     OnlineRequests,
+    ReceptionActions,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './agenda.html',
@@ -74,6 +76,7 @@ export class Agenda {
   protected readonly refresh = signal(0);
   protected readonly editor = signal<string | null>(null);
   protected readonly detail = signal<string | null>(null);
+  protected readonly statusLabels = STATUS_LABELS;
   protected readonly dateLabel = dateLabel;
   protected readonly timeLabel = timeLabel;
   protected readonly start = computed(() =>
@@ -95,13 +98,19 @@ export class Agenda {
         .filter((p) => p.active)
         .map((p) => [p.id, p]),
     );
+    // A profile that takes no bookings still gets its column while it has appointments; the board tells why
+    // (inactive, or nobody in the team owns it), so the known entry is kept instead of a bare one.
+    const known = new Map(this.practitioners().map((p) => [p.id, p]));
     for (const appointment of this.filtered()) {
       if (!all.has(appointment.practitionerId))
-        all.set(appointment.practitionerId, {
-          id: appointment.practitionerId,
-          name: appointment.practitionerName,
-          active: false,
-        });
+        all.set(
+          appointment.practitionerId,
+          known.get(appointment.practitionerId) ?? {
+            id: appointment.practitionerId,
+            name: appointment.practitionerName,
+            active: false,
+          },
+        );
     }
     if (!this.canReadBoard() && this.session.user()?.practitionerId) {
       const id = this.session.user()!.practitionerId!;
@@ -110,6 +119,27 @@ export class Agenda {
     return [...all.values()].filter((p) => !this.practitioner() || p.id === this.practitioner());
   });
   protected readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
+  /** Ticks every minute (with the refresh timer) so the "now" line moves. */
+  protected readonly now = signal(Date.now());
+  /** Appointments that still occupy each professional on the selected day (cancelled ones free the slot). */
+  protected readonly dayLoad = computed(() => {
+    const range = dayRange(this.date(), 1, this.session.timeZone());
+    const from = Date.parse(range.from),
+      to = Date.parse(range.to);
+    const load = new Map<string, number>();
+    for (const a of this.filtered())
+      if (a.status !== 'Cancelled' && Date.parse(a.startsAt) < to && Date.parse(a.endsAt) > from)
+        load.set(a.practitionerId, (load.get(a.practitionerId) ?? 0) + 1);
+    return load;
+  });
+  /** Where the current time falls in the day grid, only when the selected day is today. */
+  protected readonly nowMarker = computed(() => {
+    const instant = new Date(this.now()).toISOString();
+    if (this.date() !== today(this.session.timeZone())) return null;
+    const minute = this.localMinute(instant);
+    return { row: Math.floor(minute / 15) + 2, offset: ((minute % 15) / 15) * 100, label: this.minuteLabel(minute) };
+  });
+  protected readonly isLeader = computed(() => this.session.user()?.organizationRole === 'Leader');
   protected readonly resourceGrid = computed(() => {
     const zone = this.session.timeZone();
     const range = dayRange(this.date(), 1, zone);
@@ -195,6 +225,7 @@ export class Agenda {
     interval(60000)
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(() => {
+        this.now.set(Date.now());
         if (!this.editor() && !this.detail() && !this.preview())
           this.refresh.update((value) => value + 1);
       });
@@ -258,6 +289,37 @@ export class Agenda {
       normalize(appointment.patientName).includes(normalize(query)) ||
       (digits.length >= 3 && (appointment.patientPhone ?? '').replace(/\D/g, '').includes(digits))
     );
+  }
+  /** One status language for day and week: the left edge (and in the day view the tint) tells the state.
+   * Tailwind utilities are !important in this project, so the status is expressed with them, not in CSS. */
+  protected statusEdge(status: Appointment['status']): string {
+    return {
+      Scheduled: 'border-l-warning',
+      Confirmed: 'border-l-info',
+      Completed: 'border-l-success',
+      Cancelled: 'border-l-line-strong',
+      NoShow: 'border-l-danger',
+    }[status];
+  }
+  protected statusTint(status: Appointment['status']): string {
+    return {
+      Scheduled: 'bg-surface',
+      Confirmed: 'bg-info-soft',
+      Completed: 'bg-success-soft',
+      Cancelled: 'bg-subtle text-muted',
+      NoShow: 'bg-danger-soft',
+    }[status];
+  }
+  /** active: takes bookings; unlinked: old profile without a team member; inactive: member or profile off. */
+  protected resourceState(person: Practitioner): 'active' | 'unlinked' | 'inactive' {
+    return person.active ? 'active' : person.linked === false ? 'unlinked' : 'inactive';
+  }
+  protected initials(name: string): string {
+    const words = name
+      .replace(/\(.*?\)/g, '')
+      .split(/\s+/)
+      .filter((w) => /^\p{L}/u.test(w) && !/^(dr|dra|de|da|do|dos|das|e)\.?$/i.test(w));
+    return ((words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
   }
   protected canManageResource(id: string): boolean {
     return (

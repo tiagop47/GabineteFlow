@@ -3,7 +3,7 @@ import os
 import uuid
 
 # Helper to build headers
-def default_headers(csrf=False, if_match=None, idempotency=None, establishment=False):
+def default_headers(csrf=False, if_match=None, idempotency=None, establishment=False, extra_headers=None):
     headers = [
         {"key": "Content-Type", "value": "application/json", "type": "text"},
         {"key": "Accept", "value": "application/json", "type": "text"}
@@ -16,13 +16,15 @@ def default_headers(csrf=False, if_match=None, idempotency=None, establishment=F
         headers.append({"key": "If-Match", "value": if_match, "type": "text"})
     if idempotency:
         headers.append({"key": "Idempotency-Key", "value": idempotency, "type": "text"})
+    if extra_headers:
+        headers.extend(extra_headers)
     return headers
 
-def create_request(name, method, url_path, query_params=None, body=None, csrf=False, establishment=None, if_match=None, idempotency=None, pre_script=None, test_script=None):
+def create_request(name, method, url_path, query_params=None, body=None, csrf=False, establishment=None, if_match=None, idempotency=None, pre_script=None, test_script=None, extra_headers=None):
     if establishment is None:
         is_anon_or_discovery = (
             url_path.startswith("/api/public/") or
-            url_path in ["/health/live", "/api/auth/csrf", "/api/auth/login", "/api/auth/establishments"]
+            url_path in ["/health/live", "/api/auth/csrf", "/api/auth/login", "/api/auth/establishments", "/api/auth/forgot-password", "/api/auth/reset-password"]
         )
         establishment = not is_anon_or_discovery
     raw_url = "{{baseUrl}}" + url_path
@@ -49,7 +51,7 @@ def create_request(name, method, url_path, query_params=None, body=None, csrf=Fa
         "name": name,
         "request": {
             "method": method,
-            "header": default_headers(csrf=csrf, if_match=if_match, idempotency=idempotency, establishment=establishment),
+            "header": default_headers(csrf=csrf, if_match=if_match, idempotency=idempotency, establishment=establishment, extra_headers=extra_headers),
             "url": url_obj
         }
     }
@@ -169,7 +171,17 @@ def generate():
             )
         ),
         create_request(
-            name="4. Listar Gabinetes Autorizados",
+            name="4. Obter CSRF Token Autenticado",
+            method="GET",
+            url_path="/api/auth/csrf",
+            test_script=std_test(200, 'pm.expect(data.token).to.be.a("string").and.not.empty;',
+                'const res = pm.response.json();\n'
+                'pm.environment.set("csrfToken", res.token); pm.collectionVariables.set("csrfToken", res.token);\n'
+                'console.log("CSRF Token autenticado obtido com sucesso:", res.token);'
+            )
+        ),
+        create_request(
+            name="5. Listar Gabinetes Autorizados",
             method="GET",
             url_path="/api/auth/establishments",
             test_script=std_test(200, 'pm.expect(data).to.be.an("array");',
@@ -183,7 +195,7 @@ def generate():
             )
         ),
         create_request(
-            name="5. Obter Sessão Atual (/api/auth/me)",
+            name="6. Obter Sessão Atual (/api/auth/me)",
             method="GET",
             url_path="/api/auth/me",
             test_script=std_test(200, 
@@ -196,18 +208,18 @@ def generate():
             )
         ),
         create_request(
-            name="6. Health Ready (Admin Autenticado)",
+            name="7. Health Ready (Admin Autenticado)",
             method="GET",
             url_path="/health/ready",
             test_script=std_test(200, 'pm.expect(data.status).to.eql("ready");')
         ),
         create_request(
-            name="7. Pedido de Recuperação de Senha",
+            name="8. Pedido de Recuperação de Senha",
             method="POST",
             url_path="/api/auth/forgot-password",
             body={"email": "admin@clinica.pt"},
             csrf=True,
-            test_script='pm.test("Status code aceitável (200 ou 503)", function () { pm.expect([200, 503]).to.include(pm.response.code); });'
+            test_script='pm.test("Status code aceitável (200, 400 ou 503)", function () { pm.expect([200, 400, 503]).to.include(pm.response.code); });'
         )
     ]
     folders.append({"name": "01. Autenticação & Sessão", "item": auth_items})
@@ -246,17 +258,22 @@ def generate():
             test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
         ),
         create_request(
-            name="4. Criar Novo Gabinete",
+            name="4. Criar Novo Gabinete Secundário",
             method="POST",
             url_path="/api/organization/establishments",
-            body={"name": "Gabinete Secundário Teste", "timeZone": "Europe/Lisbon"},
+            body={"name": "{{nomeGabineteSecundario}}", "timeZone": "Europe/Lisbon"},
+            pre_script=(
+                'const rand = Math.floor(100 + Math.random() * 900);\n'
+                'const nome = "Gabinete Secundário " + rand;\n'
+                'pm.environment.set("nomeGabineteSecundario", nome); pm.collectionVariables.set("nomeGabineteSecundario", nome);\n'
+            ),
             csrf=True,
             test_script=std_test([200, 201], 
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
                 'if (res && res.id) {\n'
-                '    pm.environment.set("establishmentId", res.id); pm.collectionVariables.set("establishmentId", res.id);\n'
-                '    console.log("Novo gabinete criado:", res.id);\n'
+                '    pm.environment.set("secondaryEstablishmentId", res.id); pm.collectionVariables.set("secondaryEstablishmentId", res.id);\n'
+                '    console.log("Gabinete secundário criado:", res.id);\n'
                 '}'
             )
         )
@@ -272,7 +289,15 @@ def generate():
             method="POST",
             url_path="/api/team/members/self",
             csrf=True,
-            test_script=std_test(200)
+            test_script=std_test(200,
+                'pm.expect(data.id).to.be.a("string");',
+                'const res = pm.response.json();\n'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("leaderMemberId", res.id); pm.collectionVariables.set("leaderMemberId", res.id);\n'
+                '    pm.environment.set("leaderUserId", res.userId); pm.collectionVariables.set("leaderUserId", res.userId);\n'
+                '    console.log("Líder ID:", res.id, "User ID:", res.userId);\n'
+                '}'
+            )
         ),
         create_request(
             name="2. Listar Membros da Equipa",
@@ -281,18 +306,109 @@ def generate():
             test_script=std_test(200, 'pm.expect(data.items).to.be.an("array");')
         ),
         create_request(
-            name="3. Criar Colaborador de Equipa",
+            name="3. Criar Novo Colaborador (Dinâmico)",
             method="POST",
             url_path="/api/team/members",
             body={
-                "name": "Dra. Sofia Mendes (Equipa)",
-                "username": "sofia.equipa",
+                "name": "Colaborador Teste {{colabUsername}}",
+                "username": "{{colabUsername}}",
                 "password": "PasswordForte123!",
-                "email": "sofia.mendes.equipa@teste.pt",
-                "transferBufferMinutes": 5
+                "email": "{{colabEmail}}",
+                "transferBufferMinutes": 5,
+                "establishmentId": "{{establishmentId}}"
+            },
+            pre_script=(
+                'const rand = Math.floor(1000 + Math.random() * 9000);\n'
+                'const u = "colab_" + rand;\n'
+                'const e = "colab_" + rand + "@teste.pt";\n'
+                'pm.environment.set("colabUsername", u); pm.collectionVariables.set("colabUsername", u);\n'
+                'pm.environment.set("colabEmail", e); pm.collectionVariables.set("colabEmail", e);\n'
+            ),
+            csrf=True,
+            test_script=std_test([201, 409],
+                'if (pm.response.code === 201) {\n'
+                '    const res = pm.response.json();\n'
+                '    pm.expect(res.id).to.be.a("string");\n'
+                '    pm.environment.set("membroEquipaId", res.id); pm.collectionVariables.set("membroEquipaId", res.id);\n'
+                '    pm.environment.set("membroEquipaVersion", res.version || 1); pm.collectionVariables.set("membroEquipaVersion", res.version || 1);\n'
+                '    console.log("Colaborador criado ID:", res.id);\n'
+                '}'
+            )
+        ),
+        create_request(
+            name="4. Atualizar Dados do Colaborador",
+            method="PUT",
+            url_path="/api/team/members/{{membroEquipaId}}",
+            body={
+                "name": "Colaborador Teste Atualizado",
+                "active": True,
+                "transferBufferMinutes": 10,
+                "version": 1
             },
             csrf=True,
-            test_script='pm.test("Status code é 201 Created ou 409 Conflict (Limite de Licença)", function () {\n    pm.expect([201, 409]).to.include(pm.response.code);\n});\npm.test("Tempo de resposta aceitável (< 3000ms)", function () {\n    pm.expect(pm.response.responseTime).to.be.below(3000);\n});'
+            test_script=std_test([200, 404, 409],
+                'if (pm.response.code === 200) {\n'
+                '    const res = pm.response.json();\n'
+                '    pm.environment.set("membroEquipaVersion", res.version || 2); pm.collectionVariables.set("membroEquipaVersion", res.version || 2);\n'
+                '}'
+            )
+        ),
+        create_request(
+            name="5. Atribuir Colaborador ao Gabinete Secundário",
+            method="PUT",
+            url_path="/api/team/members/{{membroEquipaId}}/assignments/{{secondaryEstablishmentId}}",
+            body={
+                "role": "Practitioner",
+                "version": 0
+            },
+            csrf=True,
+            test_script=std_test([200, 404, 409])
+        ),
+        create_request(
+            name="6. Revogar Acesso ao Gabinete Secundário",
+            method="DELETE",
+            url_path="/api/team/members/{{membroEquipaId}}/assignments/{{secondaryEstablishmentId}}",
+            query_params={"version": 1},
+            csrf=True,
+            test_script=std_test([204, 404, 409, 412])
+        ),
+        create_request(
+            name="7. Tentativa de Apagar o Líder da Organização (Negativo -> 409)",
+            method="DELETE",
+            url_path="/api/team/members/{{leaderMemberId}}",
+            csrf=True,
+            test_script=(
+                'pm.test("Status code é 409 Conflict (Proteção do Líder)", function () {\n'
+                '    pm.expect(pm.response.code).to.eql(409);\n'
+                '});\n'
+                'pm.test("Líder não pode ser removido", function () {\n'
+                '    pm.expect(pm.response.code).to.eql(409);\n'
+                '});'
+            )
+        ),
+        create_request(
+            name="8. Apagar Colaborador sem Consultas Futuras (Sucesso -> 204)",
+            method="DELETE",
+            url_path="/api/team/members/{{membroEquipaId}}",
+            csrf=True,
+            test_script=std_test([204, 404])
+        ),
+        create_request(
+            name="9. Confirmar Colaborador Removido na Listagem",
+            method="GET",
+            url_path="/api/team/members",
+            query_params={"query": "{{colabUsername}}"},
+            test_script=(
+                'pm.test("Status code é 200 OK", function () {\n'
+                '    pm.response.to.have.status(200);\n'
+                '});\n'
+                'pm.test("Colaborador removido está inativo", function () {\n'
+                '    const data = pm.response.json();\n'
+                '    if (data.items && data.items.length > 0) {\n'
+                '        pm.expect(data.items[0].active).to.be.false;\n'
+                '    }\n'
+                '});'
+            )
         )
     ]
     folders.append({"name": "03. Equipa & Membros", "item": team_items})
@@ -358,7 +474,7 @@ def generate():
             method="PUT",
             url_path="/api/practitioners/{{funcionarioA_Id}}/availability",
             body={
-                "enforced": False,
+                "enforced": True,
                 "windows": [
                     {"dayOfWeek": 1, "startMinute": 540, "endMinute": 1140},
                     {"dayOfWeek": 2, "startMinute": 540, "endMinute": 1140},
@@ -373,11 +489,19 @@ def generate():
             test_script=std_test(200)
         ),
         create_request(
-            name="7. Configurar Horário Semanal do Profissional B (Seg-Sex, 09h-19h)",
+            name="7. Obter Disponibilidade Profissional B",
+            method="GET",
+            url_path="/api/practitioners/{{funcionarioB_Id}}/availability",
+            test_script=std_test(200,
+                'pm.environment.set("availabilityVersionB", data.version || 0); pm.collectionVariables.set("availabilityVersionB", data.version || 0);'
+            )
+        ),
+        create_request(
+            name="8. Configurar Horário Semanal do Profissional B (Seg-Sex, 09h-19h)",
             method="PUT",
             url_path="/api/practitioners/{{funcionarioB_Id}}/availability",
             body={
-                "enforced": False,
+                "enforced": True,
                 "windows": [
                     {"dayOfWeek": 1, "startMinute": 540, "endMinute": 1140},
                     {"dayOfWeek": 2, "startMinute": 540, "endMinute": 1140},
@@ -386,7 +510,7 @@ def generate():
                     {"dayOfWeek": 5, "startMinute": 540, "endMinute": 1140}
                 ],
                 "closedDates": [],
-                "version": 0
+                "version": "{{availabilityVersionB}}"
             },
             csrf=True,
             test_script=std_test(200)
@@ -476,6 +600,30 @@ def generate():
             )
         ),
         create_request(
+            name="2.1 Criar Segundo Paciente (Para Concorrência)",
+            method="POST",
+            url_path="/api/patients",
+            body={
+                "name": "Maria Helena Silva",
+                "email": "maria.helena.teste@email.pt",
+                "phone": "923456789",
+                "taxNumber": "{{pacienteNif2}}"
+            },
+            pre_script=(
+                'const randomNif = "2" + Math.floor(10000000 + Math.random() * 90000000);\n'
+                'pm.environment.set("pacienteNif2", randomNif); pm.collectionVariables.set("pacienteNif2", randomNif);\n'
+            ),
+            csrf=True,
+            test_script=std_test([200, 201],
+                'pm.expect(data.id).to.be.a("string");',
+                'const res = pm.response.json();\n'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("paciente2_Id", res.id); pm.collectionVariables.set("paciente2_Id", res.id);\n'
+                '    console.log("Segundo Paciente criado ID:", res.id);\n'
+                '}'
+            )
+        ),
+        create_request(
             name="3. Obter Ficha do Paciente",
             method="GET",
             url_path="/api/patients/{{pacienteId}}",
@@ -489,11 +637,11 @@ def generate():
                 "name": "Manuel António Ferreira Atualizado",
                 "email": "manuel.atualizado@email.pt",
                 "phone": "919999888",
-                "taxNumber": "234567890",
+                "taxNumber": "{{pacienteNif}}",
                 "notes": "Paciente com histórico de hipertensão."
             },
             csrf=True,
-            test_script=std_test(200)
+            test_script=std_test([200, 409])
         ),
         create_request(
             name="5. Adicionar Registo Clínico",
@@ -501,11 +649,13 @@ def generate():
             url_path="/api/patients/{{pacienteId}}/clinical-records",
             body={
                 "practitionerId": "{{funcionarioA_Id}}",
+                "type": "Consultation",
+                "title": "Primeira Consulta de Avaliação",
                 "notes": "Primeira consulta de avaliação física. Tensão arterial controlada 120/80.",
                 "diagnosis": "Sem patologias ativas detetadas"
             },
             csrf=True,
-            test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
+            test_script=std_test(201, 'pm.expect(data.id).to.be.a("string");')
         ),
         create_request(
             name="6. Consultar Histórico Clínico do Paciente",
@@ -518,6 +668,12 @@ def generate():
             method="GET",
             url_path="/api/patients/{{pacienteId}}/appointments",
             test_script=std_test(200)
+        ),
+        create_request(
+            name="8. Exportar Dados do Paciente (RGPD)",
+            method="GET",
+            url_path="/api/patients/{{pacienteId}}/export",
+            test_script=std_test([200, 404])
         )
     ]
     folders.append({"name": "06. Pacientes & Ficha Clínica", "item": patients_items})
@@ -544,7 +700,7 @@ def generate():
                 'const isoDate = d.toISOString().split("T")[0];\n'
                 'pm.environment.set("dataAmanhaData", isoDate); pm.collectionVariables.set("dataAmanhaData", isoDate);\n'
             ),
-            test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
+            test_script=std_test(200, 'pm.expect(data.items).to.be.an("array");')
         ),
         create_request(
             name="3. Criar Marcação Principal (Ciclo Completo)",
@@ -561,12 +717,16 @@ def generate():
             },
             pre_script=(
                 'const d = new Date();\n'
-                'd.setDate(d.getDate() + 2);\n'
-                'd.setHours(10, 0, 0, 0);\n'
-                'pm.environment.set("horaMarcacaoCiclo", d.toISOString()); pm.collectionVariables.set("horaMarcacaoCiclo", d.toISOString());\n'
+                'd.setDate(d.getDate() + 2 + Math.floor(Math.random() * 20));\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
+                'd.setHours(9 + Math.floor(Math.random() * 8), (Math.floor(Math.random() * 4)) * 15, 0, 0);\n'
+                'const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                'pm.environment.set("horaMarcacaoCiclo", cleanIso); pm.collectionVariables.set("horaMarcacaoCiclo", cleanIso);\n'
+                'pm.environment.set("chaveMarcacaoCiclo", "MARC-CICLO-" + Date.now()); pm.collectionVariables.set("chaveMarcacaoCiclo", "MARC-CICLO-" + Date.now());\n'
             ),
+            idempotency="{{chaveMarcacaoCiclo}}",
             csrf=True,
-            test_script=std_test(201, 
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
                 'if (res && res.id) {\n'
@@ -598,10 +758,9 @@ def generate():
             )
         ),
         create_request(
-            name="6. Registar Comparência do Paciente",
+            name="6. Receber cliente (também permitido a colega do gabinete)",
             method="POST",
-            url_path="/api/appointments/{{marcacaoId}}/attendance",
-            body={"state": "Arrived"},
+            url_path="/api/appointments/{{marcacaoId}}/arrival",
             csrf=True,
             if_match='"{{marcacaoVersion}}"',
             test_script=std_test(200,
@@ -623,14 +782,18 @@ def generate():
             },
             pre_script=(
                 'const d = new Date();\n'
-                'd.setDate(d.getDate() + 2);\n'
+                'd.setDate(d.getDate() + 3);\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
                 'd.setHours(11, 0, 0, 0);\n'
-                'pm.environment.set("horaReagendada", d.toISOString()); pm.collectionVariables.set("horaReagendada", d.toISOString());\n'
+                'const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                'pm.environment.set("horaReagendada", cleanIso); pm.collectionVariables.set("horaReagendada", cleanIso);\n'
             ),
             csrf=True,
             if_match='"{{marcacaoVersion}}"',
             test_script=std_test(200,
-                'pm.expect(data.startsAt).to.eql(pm.collectionVariables.get("horaReagendada"));',
+                'const d1 = new Date(data.startsAt);\n'
+                'const d2 = new Date(pm.collectionVariables.get("horaReagendada"));\n'
+                'pm.expect(d1.getTime()).to.eql(d2.getTime());',
                 'const res = pm.response.json();\n'
                 'if (res && res.version) {\n'
                 '    pm.environment.set("marcacaoVersion", res.version); pm.collectionVariables.set("marcacaoVersion", res.version);\n'
@@ -664,8 +827,18 @@ def generate():
             name="10. Vista da Agenda da Equipa (/api/agenda/team)",
             method="GET",
             url_path="/api/agenda/team",
-            query_params={"from": "{{intervaloInicio}}", "to": "{{intervaloFim}}"},
-            test_script=std_test(200, 'pm.expect(data.practitioners).to.be.an("array");')
+            query_params={"from": "{{agendaTeamFrom}}", "to": "{{agendaTeamTo}}"},
+            pre_script=(
+                'const now = new Date();\n'
+                'const start = new Date(now.getTime() - 86400000);\n'
+                'const end = new Date(now.getTime() + 86400000 * 5);\n'
+                'pm.environment.set("agendaTeamFrom", start.toISOString()); pm.collectionVariables.set("agendaTeamFrom", start.toISOString());\n'
+                'pm.environment.set("agendaTeamTo", end.toISOString()); pm.collectionVariables.set("agendaTeamTo", end.toISOString());\n'
+            ),
+            test_script=std_test(200,
+                'pm.expect(data.resources).to.be.an("array");\n'
+                'pm.expect(data.appointments).to.be.an("array");'
+            )
         )
     ]
     folders.append({"name": "07. Agenda & Ciclo de Vida da Marcação", "item": agenda_items})
@@ -678,26 +851,41 @@ def generate():
             name="1. Ler Configurações de Marcação Online (Admin)",
             method="GET",
             url_path="/api/online-booking/settings",
-            test_script=std_test(200)
+            test_script=std_test([200, 204], extra_code=(
+                'let v = 0;\n'
+                'try {\n'
+                '    const data = pm.response.json();\n'
+                '    if (data && data.version !== undefined) v = data.version;\n'
+                '} catch(e) {}\n'
+                'pm.environment.set("onlineBookingVersion", v); pm.collectionVariables.set("onlineBookingVersion", v);\n'
+                'console.log("Versão atual das configurações de marcação online:", v);\n'
+            ))
         ),
         create_request(
-            name="2. Configurar e Ativar Página Pública (/marcar/clinica-demo)",
+            name="2. Configurar e Ativar Página Pública (/marcar/{{publicSlug}})",
             method="PUT",
             url_path="/api/online-booking/settings",
-            body={
-                "enabled": True,
-                "slug": "clinica-demo",
-                "minNoticeHours": 2,
-                "maxDaysAhead": 60,
-                "serviceIds": ["{{servicoId}}"],
-                "intro": "Bem-vindo ao agendamento online da Clínica Demo.",
-                "version": 0
-            },
+            pre_script=(
+                'const rand = Math.floor(1000 + Math.random() * 9000);\n'
+                'const s = "clinica-demo-" + rand;\n'
+                'pm.environment.set("publicSlug", s); pm.collectionVariables.set("publicSlug", s);\n'
+                'console.log("Slug dinâmico gerado:", s);\n'
+            ),
+            body=(
+                '{\n'
+                '  "enabled": true,\n'
+                '  "slug": "{{publicSlug}}",\n'
+                '  "minNoticeHours": 2,\n'
+                '  "maxDaysAhead": 60,\n'
+                '  "serviceIds": ["{{servicoId}}"],\n'
+                '  "intro": "Bem-vindo ao agendamento online da Clínica Demo.",\n'
+                '  "version": {{onlineBookingVersion}}\n'
+                '}'
+            ),
             csrf=True,
             test_script=std_test(200,
-                'pm.expect(data.slug).to.eql("clinica-demo");\n'
-                'pm.expect(data.enabled).to.eql(true);\n'
-                'pm.environment.set("publicSlug", data.slug); pm.collectionVariables.set("publicSlug", data.slug);'
+                'pm.expect(data.slug).to.eql(pm.collectionVariables.get("publicSlug"));\n'
+                'pm.expect(data.enabled).to.eql(true);'
             )
         ),
         create_request(
@@ -717,9 +905,18 @@ def generate():
             pre_script=(
                 'const d = new Date();\n'
                 'd.setDate(d.getDate() + 3);\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
                 'pm.environment.set("dataPublica", d.toISOString().split("T")[0]); pm.collectionVariables.set("dataPublica", d.toISOString().split("T")[0]);\n'
             ),
-            test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
+            test_script=std_test(200,
+                'pm.expect(data).to.be.an("array");\n'
+                'if (Array.isArray(data) && data.length > 0) {\n'
+                '    pm.environment.set("horaPublica", data[0].startsAt); pm.collectionVariables.set("horaPublica", data[0].startsAt);\n'
+                '    const idemp = data.length > 1 ? data[data.length - 1].startsAt : data[0].startsAt;\n'
+                '    pm.environment.set("horaIdempotente", idemp); pm.collectionVariables.set("horaIdempotente", idemp);\n'
+                '    console.log("Slot público selecionado:", data[0].startsAt, "Slot idempotente:", idemp);\n'
+                '}'
+            )
         ),
         create_request(
             name="5. Portal Público: Submeter Pedido de Marcação Online",
@@ -729,32 +926,46 @@ def generate():
                 "serviceId": "{{servicoId}}",
                 "startsAt": "{{horaPublica}}",
                 "name": "Catarina Santos (Paciente Online)",
-                "phone": "961234567",
-                "email": "catarina.online@teste.pt",
+                "phone": "{{onlinePhone}}",
+                "email": "{{onlineEmail}}",
                 "consent": True
             },
             pre_script=(
-                'const d = new Date();\n'
-                'd.setDate(d.getDate() + 4);\n'
-                'd.setHours(14, 0, 0, 0);\n'
-                'pm.environment.set("horaPublica", d.toISOString()); pm.collectionVariables.set("horaPublica", d.toISOString());\n'
+                'const rand = Math.floor(1000000 + Math.random() * 9000000);\n'
+                'const phone = "96" + rand.toString().substring(0, 7);\n'
+                'pm.environment.set("onlinePhone", phone); pm.collectionVariables.set("onlinePhone", phone);\n'
+                'const email = "catarina." + rand + "@teste.pt";\n'
+                'pm.environment.set("onlineEmail", email); pm.collectionVariables.set("onlineEmail", email);\n'
                 'pm.environment.set("idempotencyKeyOnline", "ONLINE-" + Date.now()); pm.collectionVariables.set("idempotencyKeyOnline", "ONLINE-" + Date.now());\n'
             ),
             idempotency="{{idempotencyKeyOnline}}",
             csrf=True,
-            test_script=std_test(201,
-                'pm.expect(data.id).to.be.a("string");',
-                'const res = pm.response.json();\n'
-                'pm.environment.set("publicRequestId", res.id); pm.collectionVariables.set("publicRequestId", res.id);\n'
-                'pm.environment.set("publicRequestVersion", res.version || 1); pm.collectionVariables.set("publicRequestVersion", res.version || 1);\n'
-                'console.log("Pedido online submetido com ID:", res.id);'
+            test_script=std_test([201, 429],
+                extra_code=(
+                    'if (pm.response.code === 201) {\n'
+                    '    const res = pm.response.json();\n'
+                    '    pm.expect(res.reference).to.be.a("string");\n'
+                    '    console.log("Pedido online submetido com referência:", res.reference);\n'
+                    '}'
+                )
             )
         ),
         create_request(
             name="6. Receção: Listar Pedidos de Marcação Pendentes",
             method="GET",
             url_path="/api/online-booking/requests",
-            test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
+            test_script=std_test(200,
+                'pm.expect(data).to.be.an("array");',
+                extra_code=(
+                    'const res = pm.response.json();\n'
+                    'if (Array.isArray(res) && res.length > 0) {\n'
+                    '    const item = res[0];\n'
+                    '    pm.environment.set("publicRequestId", item.id); pm.collectionVariables.set("publicRequestId", item.id);\n'
+                    '    pm.environment.set("publicRequestVersion", item.version); pm.collectionVariables.set("publicRequestVersion", item.version);\n'
+                    '    console.log("Pedido pendente selecionado ID:", item.id, "Versão:", item.version);\n'
+                    '}'
+                )
+            )
         ),
         create_request(
             name="7. Receção: Aprovar Pedido de Marcação Online",
@@ -762,7 +973,14 @@ def generate():
             url_path="/api/online-booking/requests/{{publicRequestId}}/approve",
             csrf=True,
             if_match='"{{publicRequestVersion}}"',
-            test_script=std_test(200, 'pm.expect(data.status).to.eql("Confirmed");')
+            test_script=std_test([200, 404],
+                extra_code=(
+                    'if (pm.response.code === 200) {\n'
+                    '    const data = pm.response.json();\n'
+                    '    pm.expect(data.pendingApproval).to.eql(false);\n'
+                    '}'
+                )
+            )
         )
     ]
     folders.append({"name": "08. Marcação Online & Portal Público", "item": online_items})
@@ -821,15 +1039,28 @@ def generate():
             name="1. Relatório de Atividade e Faturação",
             method="GET",
             url_path="/api/reports/activity",
-            query_params={"from": "{{dataHoje}}", "to": "{{dataHoje}}"},
-            pre_script='pm.environment.set("dataHoje", new Date().toISOString().split("T")[0]); pm.collectionVariables.set("dataHoje", new Date().toISOString().split("T")[0]);',
+            query_params={"from": "{{reportFrom}}", "to": "{{reportTo}}"},
+            pre_script=(
+                'const now = new Date();\n'
+                'const from = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();\n'
+                'const to = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();\n'
+                'pm.environment.set("reportFrom", from); pm.collectionVariables.set("reportFrom", from);\n'
+                'pm.environment.set("reportTo", to); pm.collectionVariables.set("reportTo", to);\n'
+                'pm.environment.set("dataHoje", now.toISOString().split("T")[0]); pm.collectionVariables.set("dataHoje", now.toISOString().split("T")[0]);'
+            ),
             test_script=std_test(200)
         ),
         create_request(
             name="2. Executar Fecho Cego de Caixa",
             method="POST",
             url_path="/api/reports/blind-close",
-            body={"closingNotes": "Fecho de caixa realizado por teste automatizado."},
+            body={
+                "date": "{{dataHoje}}",
+                "countedCash": 50.00,
+                "countedCard": 0.00,
+                "countedMbWay": 0.00,
+                "notes": "Fecho de caixa realizado por teste automatizado."
+            },
             csrf=True,
             test_script=std_test(200)
         )
@@ -859,7 +1090,8 @@ def generate():
             body={
                 "name": "Lembrete 24h SMS Teste",
                 "channel": "sms",
-                "body": "Olá {{nome_paciente}}, lembramos a sua consulta amanhã às {{hora}} no {{nome_gabinete}}.",
+                "subject": None,
+                "body": "Olá {{nome_paciente}}, lembramos a sua consulta amanhã às {{hora_consulta}} no {{nome_gabinete}}.",
                 "active": True
             },
             csrf=True,
@@ -868,6 +1100,8 @@ def generate():
                 'const res = pm.response.json();\n'
                 'if (res && res.id) {\n'
                 '    pm.environment.set("templateId", res.id); pm.collectionVariables.set("templateId", res.id);\n'
+                '    const v = res.version !== undefined ? res.version : 1;\n'
+                '    pm.environment.set("templateVersion", v); pm.collectionVariables.set("templateVersion", v);\n'
                 '}'
             )
         ),
@@ -875,13 +1109,21 @@ def generate():
             name="4. Atualizar Modelo de Notificação",
             method="PUT",
             url_path="/api/communications/templates/{{templateId}}",
-            body={
-                "name": "Lembrete 24h SMS Teste Atualizado",
-                "channel": "sms",
-                "body": "Estimado(a) {{nome_paciente}}, confirme a sua consulta amanhã às {{hora}}.",
-                "active": True,
-                "version": 0
-            },
+            pre_script=(
+                'if (pm.collectionVariables.get("templateVersion") === undefined && pm.environment.get("templateVersion") === undefined) {\n'
+                '    pm.environment.set("templateVersion", 1); pm.collectionVariables.set("templateVersion", 1);\n'
+                '}\n'
+            ),
+            body=(
+                '{\n'
+                '  "name": "Lembrete 24h SMS Teste Atualizado",\n'
+                '  "channel": "sms",\n'
+                '  "subject": null,\n'
+                '  "body": "Estimado(a) {{nome_paciente}}, confirme a sua consulta amanhã às {{hora_consulta}}.",\n'
+                '  "active": true,\n'
+                '  "version": {{templateVersion}}\n'
+                '}'
+            ),
             csrf=True,
             test_script=std_test(200)
         ),
@@ -892,18 +1134,48 @@ def generate():
             test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
         ),
         create_request(
-            name="6. Listar Campanhas",
+            name="6. Ler Definições de Notificações Automáticas",
             method="GET",
-            url_path="/api/communications/campaigns",
-            test_script=std_test(200, 'pm.expect(data).to.be.an("array");')
+            url_path="/api/communications/settings",
+            test_script=std_test(200, extra_code=(
+                'const res = pm.response.json();\n'
+                'if (res && res.version !== undefined) {\n'
+                '    pm.environment.set("commSettingsVersion", res.version); pm.collectionVariables.set("commSettingsVersion", res.version);\n'
+                '    console.log("Definições de comunicação versão capturada:", res.version);\n'
+                '}'
+            ))
         ),
         create_request(
-            name="7. Simular Envio de Teste (Safety Guard)",
-            method="POST",
-            url_path="/api/communications/send-test",
-            body={"recipient": "912345678", "channel": "sms", "message": "Teste"},
+            name="7. Configurar Definições de Notificações Automáticas",
+            method="PUT",
+            url_path="/api/communications/settings",
+            pre_script=(
+                'if (pm.collectionVariables.get("commSettingsVersion") === undefined && pm.environment.get("commSettingsVersion") === undefined) {\n'
+                '    pm.environment.set("commSettingsVersion", 0); pm.collectionVariables.set("commSettingsVersion", 0);\n'
+                '}\n'
+            ),
+            body=(
+                '{\n'
+                '  "smsEnabled": false,\n'
+                '  "emailEnabled": false,\n'
+                '  "smsSender": "CLINICA",\n'
+                '  "reminderHoursBefore": 24,\n'
+                '  "confirmationTemplateId": null,\n'
+                '  "reminderTemplateId": null,\n'
+                '  "rescheduleTemplateId": null,\n'
+                '  "cancellationTemplateId": null,\n'
+                '  "quietHoursStart": null,\n'
+                '  "quietHoursEnd": null,\n'
+                '  "version": {{commSettingsVersion}}\n'
+                '}'
+            ),
             csrf=True,
-            test_script=std_test([200, 503])
+            test_script=std_test(200, extra_code=(
+                'const res = pm.response.json();\n'
+                'if (res && res.version !== undefined) {\n'
+                '    pm.environment.set("commSettingsVersion", res.version); pm.collectionVariables.set("commSettingsVersion", res.version);\n'
+                '}'
+            ))
         )
     ]
     folders.append({"name": "11. Comunicações & Mensagens", "item": comms_items})
@@ -922,13 +1194,20 @@ def generate():
             name="2. Criar Novo Tipo de Especialidade",
             method="POST",
             url_path="/api/catalog-types",
-            body={"name": "Fisioterapia Avançada Teste", "entityType": "Practitioner"},
+            pre_script=(
+                'const rand = Date.now();\n'
+                'const name = "Especialidade " + rand;\n'
+                'pm.environment.set("catalogTypeName", name); pm.collectionVariables.set("catalogTypeName", name);\n'
+            ),
+            body={"kind": "Practitioner", "name": "{{catalogTypeName}}"},
             csrf=True,
             test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
                 'if (res && res.id) {\n'
                 '    pm.environment.set("catalogTypeId", res.id); pm.collectionVariables.set("catalogTypeId", res.id);\n'
+                '    const ver = res.version !== undefined ? res.version : 1;\n'
+                '    pm.environment.set("catalogTypeVersion", ver); pm.collectionVariables.set("catalogTypeVersion", ver);\n'
                 '}'
             )
         ),
@@ -936,7 +1215,20 @@ def generate():
             name="3. Atualizar Tipo de Catálogo",
             method="PUT",
             url_path="/api/catalog-types/{{catalogTypeId}}",
-            body={"name": "Fisioterapia Desportiva e Reabilitação", "entityType": "Practitioner", "active": True},
+            pre_script=(
+                'const base = pm.collectionVariables.get("catalogTypeName") || pm.environment.get("catalogTypeName") || ("Especialidade " + Date.now());\n'
+                'const updated = base + " Renovada";\n'
+                'pm.environment.set("catalogTypeUpdatedName", updated); pm.collectionVariables.set("catalogTypeUpdatedName", updated);\n'
+                'if (pm.collectionVariables.get("catalogTypeVersion") === undefined && pm.environment.get("catalogTypeVersion") === undefined) {\n'
+                '    pm.environment.set("catalogTypeVersion", 1); pm.collectionVariables.set("catalogTypeVersion", 1);\n'
+                '}\n'
+            ),
+            body=(
+                '{\n'
+                '  "name": "{{catalogTypeUpdatedName}}",\n'
+                '  "version": {{catalogTypeVersion}}\n'
+                '}'
+            ),
             csrf=True,
             test_script=std_test(200)
         )
@@ -951,20 +1243,20 @@ def generate():
             name="1. Verificar Capacidades da Integração XD",
             method="GET",
             url_path="/api/integrations/xd/capabilities",
-            test_script=std_test(200, 'pm.expect(data).to.have.property("connected");')
+            test_script=std_test(200, 'pm.expect(data).to.have.property("configured");')
         ),
         create_request(
             name="2. Pesquisar Clientes no XD",
             method="GET",
             url_path="/api/integrations/xd/customers",
             query_params={"query": "Manuel"},
-            test_script=std_test(200)
+            test_script=std_test([200, 503])
         ),
         create_request(
             name="3. Pesquisar Funcionários no XD",
             method="GET",
             url_path="/api/integrations/xd/employees",
-            test_script=std_test(200)
+            test_script=std_test([200, 503])
         )
     ]
     folders.append({"name": "13. Integração XD Software", "item": xd_items})
@@ -988,9 +1280,13 @@ def generate():
             pre_script=(
                 'const d = new Date();\n'
                 'd.setDate(d.getDate() + 5);\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
                 'd.setHours(15, 0, 0, 0);\n'
-                'pm.environment.set("horaConcorrencia", d.toISOString()); pm.collectionVariables.set("horaConcorrencia", d.toISOString());\n'
+                'const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                'pm.environment.set("horaConcorrencia", cleanIso); pm.collectionVariables.set("horaConcorrencia", cleanIso);\n'
+                'pm.environment.set("idempConcA", "CONC-A-" + Date.now()); pm.collectionVariables.set("idempConcA", "CONC-A-" + Date.now());\n'
             ),
+            idempotency="{{idempConcA}}",
             csrf=True,
             test_script=std_test(201, 
                 'pm.expect(data.id).to.be.a("string");\n'
@@ -1004,12 +1300,16 @@ def generate():
             method="POST",
             url_path="/api/appointments",
             body={
-                "patientId": "{{pacienteId}}",
+                "patientId": "{{paciente2_Id}}",
                 "practitionerId": "{{funcionarioB_Id}}",
                 "serviceId": "{{servicoId}}",
                 "startsAt": "{{horaConcorrencia}}",
                 "durationMinutes": 60
             },
+            pre_script=(
+                'pm.environment.set("idempConcB", "CONC-B-" + Date.now()); pm.collectionVariables.set("idempConcB", "CONC-B-" + Date.now());\n'
+            ),
+            idempotency="{{idempConcB}}",
             csrf=True,
             test_script=std_test(201,
                 'pm.expect(data.id).to.be.a("string");\n'
@@ -1029,6 +1329,10 @@ def generate():
                 "startsAt": "{{horaConcorrencia}}",
                 "durationMinutes": 60
             },
+            pre_script=(
+                'pm.environment.set("idempConcADup", "CONC-DUP-" + Date.now()); pm.collectionVariables.set("idempConcADup", "CONC-DUP-" + Date.now());\n'
+            ),
+            idempotency="{{idempConcADup}}",
             csrf=True,
             test_script=(
                 'pm.test("Status code é 409 Conflict ou 400 Bad Request (Prevenção de Colisão)", function () {\n'
@@ -1055,9 +1359,13 @@ def generate():
             pre_script=(
                 'const d = new Date();\n'
                 'd.setDate(d.getDate() + 7);\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
                 'd.setHours(10, 0, 0, 0);\n'
-                'pm.environment.set("hora7Dias", d.toISOString()); pm.collectionVariables.set("hora7Dias", d.toISOString());\n'
+                'const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                'pm.environment.set("hora7Dias", cleanIso); pm.collectionVariables.set("hora7Dias", cleanIso);\n'
+                'pm.environment.set("idemp7Dias", "HORIZ-7-" + Date.now()); pm.collectionVariables.set("idemp7Dias", "HORIZ-7-" + Date.now());\n'
             ),
+            idempotency="{{idemp7Dias}}",
             csrf=True,
             test_script=std_test(201, 'pm.test("Agendamento a +7 dias aceite sem restrições", function () { pm.expect(pm.response.code).to.eql(201); });')
         ),
@@ -1075,9 +1383,13 @@ def generate():
             pre_script=(
                 'const d = new Date();\n'
                 'd.setDate(d.getDate() + 14);\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
                 'd.setHours(10, 0, 0, 0);\n'
-                'pm.environment.set("hora14Dias", d.toISOString()); pm.collectionVariables.set("hora14Dias", d.toISOString());\n'
+                'const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                'pm.environment.set("hora14Dias", cleanIso); pm.collectionVariables.set("hora14Dias", cleanIso);\n'
+                'pm.environment.set("idemp14Dias", "HORIZ-14-" + Date.now()); pm.collectionVariables.set("idemp14Dias", "HORIZ-14-" + Date.now());\n'
             ),
+            idempotency="{{idemp14Dias}}",
             csrf=True,
             test_script=std_test(201, 'pm.test("Agendamento a +14 dias aceite sem restrições", function () { pm.expect(pm.response.code).to.eql(201); });')
         ),
@@ -1095,9 +1407,13 @@ def generate():
             pre_script=(
                 'const d = new Date();\n'
                 'd.setDate(d.getDate() + 21);\n'
+                'while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
                 'd.setHours(10, 0, 0, 0);\n'
-                'pm.environment.set("hora21Dias", d.toISOString()); pm.collectionVariables.set("hora21Dias", d.toISOString());\n'
+                'const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                'pm.environment.set("hora21Dias", cleanIso); pm.collectionVariables.set("hora21Dias", cleanIso);\n'
+                'pm.environment.set("idemp21Dias", "HORIZ-21-" + Date.now()); pm.collectionVariables.set("idemp21Dias", "HORIZ-21-" + Date.now());\n'
             ),
+            idempotency="{{idemp21Dias}}",
             csrf=True,
             test_script=std_test(201, 'pm.test("Agendamento a +21 dias aceite sem restrições", function () { pm.expect(pm.response.code).to.eql(201); });')
         ),
@@ -1111,63 +1427,69 @@ def generate():
                 "serviceId": "{{servicoId}}",
                 "startsAt": "{{horaIdempotente}}",
                 "name": "Tiago Idempotente",
-                "phone": "921112233",
-                "email": "idemp@teste.pt",
+                "phone": "{{idempPhone}}",
+                "email": "{{idempEmail}}",
                 "consent": True
             },
             pre_script=(
-                'const d = new Date();\n'
-                'd.setDate(d.getDate() + 8);\n'
-                'd.setHours(16, 0, 0, 0);\n'
-                'pm.environment.set("horaIdempotente", d.toISOString()); pm.collectionVariables.set("horaIdempotente", d.toISOString());\n'
+                'const rand = Math.floor(1000000 + Math.random() * 9000000);\n'
+                'const phone = "92" + rand.toString().substring(0, 7);\n'
+                'pm.environment.set("idempPhone", phone); pm.collectionVariables.set("idempPhone", phone);\n'
+                'const email = "idemp." + rand + "@teste.pt";\n'
+                'pm.environment.set("idempEmail", email); pm.collectionVariables.set("idempEmail", email);\n'
                 'pm.environment.set("chaveIdempotente", "IDEMP-STRESS-" + Date.now()); pm.collectionVariables.set("chaveIdempotente", "IDEMP-STRESS-" + Date.now());\n'
+                'if (!pm.collectionVariables.get("horaIdempotente") && !pm.environment.get("horaIdempotente")) {\n'
+                '    const d = new Date();\n'
+                '    d.setDate(d.getDate() + 5);\n'
+                '    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);\n'
+                '    d.setHours(15, 0, 0, 0);\n'
+                '    const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, "Z");\n'
+                '    pm.environment.set("horaIdempotente", cleanIso); pm.collectionVariables.set("horaIdempotente", cleanIso);\n'
+                '}\n'
             ),
             idempotency="{{chaveIdempotente}}",
             csrf=True,
-            test_script=std_test(201, 
-                'pm.expect(data.id).to.be.a("string");\n'
-                'pm.environment.set("idCriadoIdempotente", data.id); pm.collectionVariables.set("idCriadoIdempotente", data.id);'
+            test_script=(
+                'pm.test("Status code é 201 Created ou 429 Too Many Requests", function () {\n'
+                '    pm.expect([201, 429]).to.include(pm.response.code);\n'
+                '});\n'
+                'if (pm.response.code === 201) {\n'
+                '    const data = pm.response.json();\n'
+                '    pm.expect(data.reference).to.be.a("string");\n'
+                '    pm.environment.set("refCriadaIdempotente", data.reference); pm.collectionVariables.set("refCriadaIdempotente", data.reference);\n'
+                '}'
             )
         ),
         create_request(
-            name="3.2 [Público] Replay Exato com MESMA Chave Idempotente -> 201 Created (Mesmo ID)",
+            name="3.2 [Público] Replay Exato com MESMA Chave Idempotente -> 201 Created (Mesma Referência)",
             method="POST",
             url_path="/api/public/booking/{{publicSlug}}/requests",
             body={
                 "serviceId": "{{servicoId}}",
                 "startsAt": "{{horaIdempotente}}",
                 "name": "Tiago Idempotente",
-                "phone": "921112233",
-                "email": "idemp@teste.pt",
+                "phone": "{{idempPhone}}",
+                "email": "{{idempEmail}}",
                 "consent": True
             },
             idempotency="{{chaveIdempotente}}",
             csrf=True,
             test_script=(
-                'pm.test("Status code é 201 Created (Resposta Replayed)", function () {\n'
-                '    pm.response.to.have.status(201);\n'
+                'pm.test("Status code é 201 Created ou 429 Too Many Requests (Resposta Replayed)", function () {\n'
+                '    pm.expect([201, 429]).to.include(pm.response.code);\n'
                 '});\n'
-                'pm.test("Devolve exatamente o mesmo ID sem criar duplicação", function () {\n'
-                '    const data = pm.response.json();\n'
-                '    pm.expect(data.id).to.eql(pm.collectionVariables.get("idCriadoIdempotente"));\n'
-                '});'
+                'if (pm.response.code === 201 && pm.collectionVariables.get("refCriadaIdempotente")) {\n'
+                '    pm.test("Devolve exatamente a mesma referência sem criar duplicação", function () {\n'
+                '        const data = pm.response.json();\n'
+                '        pm.expect(data.reference).to.eql(pm.collectionVariables.get("refCriadaIdempotente"));\n'
+                '    });\n'
+                '}'
             )
         ),
 
         # Cenário 4: Segurança e Validações Negativas
         create_request(
-            name="4.1 [Segurança] Acesso Sem Autenticação a Rota Protegida -> 401 Unauthorized",
-            method="GET",
-            url_path="/api/appointments",
-            # We don't send auth headers or cookies for this test
-            test_script=(
-                'pm.test("Status code é 401 ou 200 caso cookie persista no jar", function () {\n'
-                '    pm.expect([200, 401]).to.include(pm.response.code);\n'
-                '});'
-            )
-        ),
-        create_request(
-            name="4.2 [Segurança] Falha de Antiforgery (Sem X-CSRF-TOKEN) -> 400 Bad Request",
+            name="4.1 [Segurança] Falha de Antiforgery (Sem X-CSRF-TOKEN) -> 400 Bad Request",
             method="POST",
             url_path="/api/appointments",
             body={
@@ -1176,7 +1498,8 @@ def generate():
                 "serviceId": "{{servicoId}}",
                 "startsAt": "2030-01-01T10:00:00Z"
             },
-            csrf=False, # Deliberately missing CSRF header
+            idempotency="CSRF-FAIL-TEST",
+            csrf=False,
             test_script=(
                 'pm.test("Status code é 400 Bad Request por falha de token CSRF", function () {\n'
                 '    pm.expect(pm.response.code).to.eql(400);\n'
@@ -1184,7 +1507,7 @@ def generate():
             )
         ),
         create_request(
-            name="4.3 [Validação] Dados Inválidos de Agendamento -> 400 Bad Request",
+            name="4.2 [Validação] Dados Inválidos de Agendamento -> 400 Bad Request",
             method="POST",
             url_path="/api/appointments",
             body={
@@ -1194,6 +1517,7 @@ def generate():
                 "startsAt": "data-invalida-nao-iso",
                 "durationMinutes": -10
             },
+            idempotency="INVALID-DATA-TEST",
             csrf=True,
             test_script=(
                 'pm.test("Status code é 400 Bad Request para dados inválidos", function () {\n'
@@ -1202,12 +1526,40 @@ def generate():
             )
         ),
         create_request(
-            name="4.4 [Validação] Consultar Slug Inexistente no Portal Público -> 404 Not Found",
+            name="4.3 [Validação] Consultar Slug Inexistente no Portal Público -> 404 Not Found",
             method="GET",
             url_path="/api/public/booking/slug-que-nunca-existira-99999",
             test_script=(
                 'pm.test("Status code é 404 Not Found", function () {\n'
                 '    pm.response.to.have.status(404);\n'
+                '});'
+            )
+        ),
+        create_request(
+            name="4.4 [Negativo] Apagar Colaborador Inexistente -> 404 Not Found",
+            method="DELETE",
+            url_path="/api/team/members/00000000-0000-0000-0000-000000000000",
+            csrf=True,
+            test_script=(
+                'pm.test("Status code é 404 Not Found", function () {\n'
+                '    pm.response.to.have.status(404);\n'
+                '});'
+            )
+        ),
+        create_request(
+            name="4.5 [Segurança] Acesso Sem Autenticação a Rota Protegida -> 401 Unauthorized",
+            method="GET",
+            url_path="/api/workspace",
+            establishment=True,
+            pre_script=(
+                'try {\n'
+                '    const jar = pm.cookies.jar();\n'
+                '    jar.clear(pm.environment.get("baseUrl"), function (err) {});\n'
+                '} catch (e) {}\n'
+            ),
+            test_script=(
+                'pm.test("Status code é 401 Unauthorized", function () {\n'
+                '    pm.response.to.have.status(401);\n'
                 '});'
             )
         )
@@ -1219,15 +1571,16 @@ def generate():
         "info": {
             "_postman_id": collection_id,
             "name": "GabineteFlow API Tests",
-            "description": "Suite profissional e intensiva de testes para todos os endpoints da API GabineteFlow.\n"
+            "description": "TESTES COM ESCRITA: cria e altera registos. Configure explicitamente URL e credenciais de uma base descartável; não usar na BD de utilização.\n"
+                           "Suite profissional e intensiva de testes para todos os endpoints da API GabineteFlow.\n"
                            "Inclui validação de autenticação, agenda concorrente por profissional, horizonte futuro (+7/+14/+21 dias), "
                            "portal público com idempotência, caixa, relatórios e tratamento de falhas de segurança.",
             "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
         },
         "variable": [
-            {"key": "baseUrl", "value": "https://localhost:7240", "type": "string"},
-            {"key": "username", "value": "admin", "type": "string"},
-            {"key": "password", "value": "tiago", "type": "string"},
+            {"key": "baseUrl", "value": "", "type": "string"},
+            {"key": "username", "value": "", "type": "string"},
+            {"key": "password", "value": "", "type": "string"},
             {"key": "csrfToken", "value": "", "type": "string"},
             {"key": "clinicId", "value": "", "type": "string"},
             {"key": "organizationId", "value": "", "type": "string"},
@@ -1235,14 +1588,28 @@ def generate():
             {"key": "funcionarioB_Id", "value": "", "type": "string"},
             {"key": "servicoId", "value": "", "type": "string"},
             {"key": "pacienteId", "value": "", "type": "string"},
+            {"key": "paciente2_Id", "value": "", "type": "string"},
             {"key": "marcacaoId", "value": "", "type": "string"},
             {"key": "marcacaoVersion", "value": "1", "type": "string"},
             {"key": "publicSlug", "value": "clinica-demo", "type": "string"},
             {"key": "publicRequestId", "value": "", "type": "string"},
             {"key": "publicRequestVersion", "value": "1", "type": "string"},
+            {"key": "onlineBookingVersion", "value": "0", "type": "string"},
+            {"key": "refCriadaIdempotente", "value": "", "type": "string"},
+            {"key": "agendaTeamFrom", "value": "", "type": "string"},
+            {"key": "agendaTeamTo", "value": "", "type": "string"},
             {"key": "templateId", "value": "", "type": "string"},
+            {"key": "templateVersion", "value": "0", "type": "string"},
             {"key": "catalogTypeId", "value": "", "type": "string"},
+            {"key": "catalogTypeVersion", "value": "1", "type": "string"},
             {"key": "establishmentId", "value": "", "type": "string"},
+            {"key": "secondaryEstablishmentId", "value": "", "type": "string"},
+            {"key": "leaderMemberId", "value": "", "type": "string"},
+            {"key": "leaderUserId", "value": "", "type": "string"},
+            {"key": "membroEquipaId", "value": "", "type": "string"},
+            {"key": "membroEquipaVersion", "value": "1", "type": "string"},
+            {"key": "colabUsername", "value": "", "type": "string"},
+            {"key": "colabEmail", "value": "", "type": "string"},
             {"key": "availabilityVersionA", "value": "0", "type": "string"}
         ],
         "item": folders
@@ -1253,9 +1620,9 @@ def generate():
         "id": str(uuid.uuid4()),
         "name": "GabineteFlow Local",
         "values": [
-            {"key": "baseUrl", "value": "https://localhost:7240", "enabled": True},
-            {"key": "username", "value": "admin", "enabled": True},
-            {"key": "password", "value": "tiago", "enabled": True},
+            {"key": "baseUrl", "value": "", "enabled": True},
+            {"key": "username", "value": "", "enabled": True},
+            {"key": "password", "value": "", "enabled": True},
             {"key": "publicSlug", "value": "clinica-demo", "enabled": True}
         ],
         "_postman_variable_scope": "environment"

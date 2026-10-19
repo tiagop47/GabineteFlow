@@ -42,6 +42,7 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
     private static readonly string[] ProtectedByLaterMigrations =
     [
         "OnlineBookingSettings",
+        "WaitlistEntries",
         "MessageTemplates",
         "CommunicationSettings",
         "recipient_preferences",

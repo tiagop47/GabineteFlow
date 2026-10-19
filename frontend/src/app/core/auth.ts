@@ -117,7 +117,7 @@ export class Session {
   );
   readonly timeZone = computed(() => this.user()?.timeZone ?? 'Europe/Lisbon');
   readonly activeModules = computed<string[]>(
-    () => this.user()?.activeModules ?? ['Core', 'Reports', 'Email', 'Sms', 'XdSync'],
+    () => this.user()?.activeModules ?? [],
   );
 
   hasModule(moduleCode: string): boolean {
@@ -325,3 +325,6 @@ export const permitted =
     inject(Router).createUrlTree(['/meu-gabinete']);
 export const agendaReader: CanActivateFn = () =>
   inject(Session).canReadAgenda() || inject(Router).createUrlTree(['/meu-gabinete']);
+
+export const licensed = (module: string): CanActivateFn => () =>
+  inject(Session).hasModule(module) || inject(Router).createUrlTree(['/modulos'], { queryParams: { module } });

@@ -39,7 +39,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.getByRole('link', { name: 'Pacientes', exact: true }).click();
   await page.getByRole('button', { name: 'Novo paciente', exact: true }).click();
   await page.getByLabel('Nome', { exact: true }).fill(`Paciente ${suffix}`);
-  await page.getByLabel('Telefone', { exact: true }).fill('910000000');
+  await page.getByLabel('Telefone', { exact: true }).fill('+351910000000');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Criar paciente', exact: true })
@@ -127,7 +127,8 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.screenshot({ path: 'test-results/agenda-desktop.png', fullPage: true });
   await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText('Detalhes da marcação')).toBeVisible();
-  await expect(dialog.locator('a[href="tel:910000000"]')).toBeVisible();
+  await expect(dialog.locator('a[href="tel:+351910000000"]')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Abrir conversa com o paciente no WhatsApp' })).toHaveAttribute('href', 'https://wa.me/351910000000');
   await dialog.getByRole('button', { name: 'Registar chegada', exact: true }).click();
   await expect(
     dialog.getByRole('button', { name: 'Iniciar atendimento', exact: true }),
@@ -140,6 +141,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
     .locator('.ticket-actions')
     .getByRole('button', { name: 'Fechar', exact: true })
     .click();
+  await expect(receipt).not.toBeVisible();
   await expect(dialog.getByText(/Pagamento registado ·/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: /Registar Pagamento/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Reimprimir talão', exact: true }).click();
@@ -148,6 +150,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
     .locator('.ticket-actions')
     .getByRole('button', { name: 'Fechar', exact: true })
     .click();
+  await expect(receipt).not.toBeVisible();
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
   await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText(/Pagamento registado ·/)).toBeVisible();

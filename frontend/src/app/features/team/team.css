@@ -12,7 +12,7 @@ h1 {
 header p,
 .subtle,
 small {
-  color: var(--muted, #64748b);
+  color: var(--color-muted);
 }
 .team-grid {
   display: grid;
@@ -44,7 +44,7 @@ small {
   margin-top: 0.75rem;
 }
 .member[aria-pressed='true'] {
-  outline: 2px solid var(--primary, #31584c);
+  outline: 2px solid var(--color-brand-700);
 }
 .member span {
   font-size: 0.85rem;
@@ -75,13 +75,13 @@ small {
 }
 .notice {
   padding: 1rem;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  border-radius: 10px;
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-brand-200);
+  border-radius: var(--radius-md);
 }
 .assignment {
   padding: 0.8rem 0;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--color-line);
 }
 .establishments-panel {
   margin-bottom: 1.5rem;
@@ -102,9 +102,9 @@ small {
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1rem;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
 }
 .est-info {
   display: flex;
@@ -113,25 +113,25 @@ small {
 }
 .badge {
   padding: 0.25rem 0.5rem;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 0.75rem;
   font-weight: 600;
 }
 .badge.current {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--color-info-soft);
+  color: var(--color-info);
 }
 .new-establishment-box {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
   padding: 1rem;
 }
 .new-establishment-box h3,
 .establishments-list h3 {
   margin-top: 0;
   font-size: 1rem;
-  color: var(--ink, #1e293b);
+  color: var(--color-ink);
 }
 @media (max-width: 800px) {
   .team-grid,
@@ -142,4 +142,32 @@ small {
   .assignment {
     flex-wrap: wrap;
   }
+}
+.team-filter-bar {
+  margin-top: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+.danger-zone {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+.danger-zone strong {
+  color: var(--color-danger);
+}
+.danger-zone p {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
+.danger-button {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+.danger-button:hover:not(:disabled) {
+  background: var(--color-danger-soft);
 }

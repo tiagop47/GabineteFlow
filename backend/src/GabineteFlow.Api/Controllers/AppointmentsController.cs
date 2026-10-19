@@ -135,6 +135,18 @@ public sealed class AppointmentsController(
 
     public sealed record AttendanceRequest(string State);
 
+    [HttpPost("{id:guid}/arrival")]
+    [EmployeeAccess(EmployeeOperation.ReceiveClient)]
+    public async Task<IActionResult> Arrival(Guid id, CancellationToken ct)
+    {
+        var result = await repository!.UpdateAppointmentAsync(
+            context, id, Version(), appointment => appointment.RecordAttendance("Arrived"),
+            "Appointment.ArrivalRegistered", ct);
+        SetVersion(result.Version);
+        // Reception assistance never discloses notes, prices or payment records to a colleague.
+        return Ok(PersonalView(result));
+    }
+
     [HttpPost("{id:guid}/confirm")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
     public Task<IActionResult> Confirm(Guid id, CancellationToken ct) =>

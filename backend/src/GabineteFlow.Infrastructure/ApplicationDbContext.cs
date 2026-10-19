@@ -39,6 +39,7 @@ public sealed class ApplicationDbContext(
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
+    public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries => Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
@@ -134,6 +135,7 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
+        model.ApplyConfiguration(new WaitlistEntryConfiguration());
 
         ApplyTenantFilters(model);
         // Communications module: its tables live in schema "communications"; the tenant filters stay the host's.
@@ -164,6 +166,7 @@ public sealed class ApplicationDbContext(
         OrganizationOwned<StaffMember>(model);
         OrganizationOwned<PractitionerStaffLink>(model);
         OrganizationOwned<Appointment>(model);
+        OrganizationOwned<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>(model);
         OrganizationOwned<CashMovement>(model);
         OrganizationOwned<ClinicalRecord>(model);
         OrganizationOwned<ExternalCustomerReference>(model);

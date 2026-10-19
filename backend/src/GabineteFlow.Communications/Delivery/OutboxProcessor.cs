@@ -269,6 +269,8 @@ internal sealed class OutboxProcessor(
 
         var licensed = services.GetService<ICommunicationsLicensing>() is { } licensing
             && await licensing.IsLicensedAsync(message.OrganizationId, ct);
+        var channelLicensed = services.GetService<ICommunicationsLicensing>() is { } channelLicensing
+            && await channelLicensing.IsChannelLicensedAsync(message.OrganizationId, message.Channel, ct);
         // Without a known recipient record nothing is authorized.
         var preferences = new RecipientPreferences(false, new(false, false), new(false, false));
         Guid? patientId = null;
@@ -299,7 +301,7 @@ internal sealed class OutboxProcessor(
             message.Purpose == "promotional" ? CommunicationPurpose.Promotional : CommunicationPurpose.Transactional,
             SendingEnabled: true,
             OrganizationEnabled: true,
-            licensed, licensed, licensed,
+            licensed, channelLicensed, channelLicensed,
             Authorized: true,
             settings.ChannelEnabled(channel),
             HasRecipient: !string.IsNullOrWhiteSpace(message.Recipient),

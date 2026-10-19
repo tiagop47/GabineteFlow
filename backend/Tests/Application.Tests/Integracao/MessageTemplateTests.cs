@@ -76,6 +76,7 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         Assert.False(summary.GetProperty("sendingEnabled").GetBoolean());
         Assert.Equal("Disabled", summary.GetProperty("mode").GetString());
         Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsAvailable").ValueKind);
+        Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsTotal").ValueKind);
         var preview = summary.GetProperty("previewContext");
         foreach (
             var invented in new[]

@@ -45,9 +45,10 @@
         @if (p.phone) {
         <div class="phone-actions">
           <a [href]="'tel:' + p.phone">{{ p.phone }}</a>
+          @if (whatsappUrl(p.phone); as contactUrl) {
           <a
             class="btn-whatsapp"
-            [href]="whatsappUrl(p.phone, p.name)"
+            [href]="contactUrl"
             target="_blank"
             rel="noopener noreferrer"
             title="Abrir WhatsApp com o paciente"
@@ -59,6 +60,7 @@
             </svg>
             <span>WhatsApp</span>
           </a>
+          }
         </div>
         } @else { Por preencher }
       </dd>
@@ -71,7 +73,7 @@
       <dt>NIF</dt>
       <dd>{{ p.taxNumber || 'Não indicado' }}</dd>
     </dl>
-    <p class="help">Dados confidenciais protegidos pelo RGPD e isolados por gabinete.</p>
+    <p class="help">Ficha partilhada pelos gabinetes autorizados da mesma organização.</p>
   </section>
 
   <section class="panel">

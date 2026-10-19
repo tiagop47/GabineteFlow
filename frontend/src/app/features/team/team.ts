@@ -1,15 +1,23 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
-import { CreatedEstablishment, TeamApi, TeamAssignment, TeamMember } from '../../core/team-api';
+import {
+  AgendaProfile,
+  CreatedEstablishment,
+  TeamApi,
+  TeamAssignment,
+  TeamMember,
+} from '../../core/team-api';
 import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
+import { TeamAgendaSetup } from './team-agenda-setup';
 
 @Component({
   selector: 'gf-team',
-  imports: [ReactiveFormsModule, PageHeader],
+  imports: [ReactiveFormsModule, PageHeader, TeamAgendaSetup],
   templateUrl: './team.html',
   styleUrl: './team.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +45,7 @@ export class Team {
   protected readonly notice = signal('');
   protected readonly page = signal(1);
   protected readonly totalPages = signal(1);
+  protected readonly showInactive = signal(false);
   protected readonly query = this.fb.nonNullable.control('');
   protected readonly establishmentForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -58,6 +67,25 @@ export class Team {
   protected readonly assignmentForm = this.fb.nonNullable.group({
     establishmentId: ['', Validators.required],
     role: ['Practitioner', Validators.required],
+    // '' keeps the person's current agenda profile in that workspace, or creates one.
+    practitionerId: [''],
+  });
+  /** Agenda profiles of the workspace chosen in the assignment form. */
+  protected readonly profiles = signal<AgendaProfile[]>([]);
+  private readonly establishmentChoice = toSignal(
+    this.assignmentForm.controls.establishmentId.valueChanges,
+    { initialValue: '' },
+  );
+  protected readonly roleChoice = toSignal(this.assignmentForm.controls.role.valueChanges, {
+    initialValue: 'Practitioner',
+  });
+  /** Profiles this person may take: nobody's yet, active. Old ones keep their appointments. */
+  protected readonly availableProfiles = computed(() =>
+    this.profiles().filter((p) => p.active && !p.staffMemberId),
+  );
+  protected readonly currentProfile = computed(() => {
+    const member = this.selected();
+    return this.profiles().find((p) => !!member && p.staffMemberId === member.id) ?? null;
   });
   protected readonly roles: Record<string, string> = {
     Admin: 'Responsável do gabinete',
@@ -67,6 +95,26 @@ export class Team {
   constructor() {
     void this.initialize();
     void this.loadEstablishments();
+    effect(() => {
+      const establishment = this.establishmentChoice();
+      if (establishment && this.mode !== 'establishments') void this.loadProfiles(establishment);
+    });
+  }
+  private async loadProfiles(establishmentId: string): Promise<void> {
+    try {
+      this.profiles.set(await firstValueFrom(this.api.agendaProfiles(establishmentId)));
+    } catch {
+      // Listing is a convenience of the leader; without it the assignment keeps the current profile.
+      this.profiles.set([]);
+    }
+  }
+  protected profileLabel(profile: AgendaProfile): string {
+    const history =
+      profile.appointments === 0
+        ? 'sem consultas'
+        : `${profile.appointments} consulta${profile.appointments === 1 ? '' : 's'}` +
+          (profile.upcomingAppointments ? `, ${profile.upcomingAppointments} futura${profile.upcomingAppointments === 1 ? '' : 's'}` : '');
+    return `${profile.name} — ${history}`;
   }
   private async initialize(): Promise<void> {
     if (this.mode === 'establishments') return;
@@ -173,6 +221,12 @@ export class Team {
       transferBufferMinutes: member.transferBufferMinutes,
     });
   }
+  protected hasAgenda(member: TeamMember): boolean {
+    return member.active && member.assignments.some(
+      (assignment) => assignment.establishmentId === this.session.user()?.clinicId
+        && assignment.active && !!assignment.practitionerId,
+    );
+  }
   private replace(member: TeamMember): void {
     this.members.update((items) => items.map((m) => (m.id === member.id ? member : m)));
     this.select(member);
@@ -227,9 +281,17 @@ export class Team {
     this.error.set('');
     this.notice.set('');
     try {
-      const { establishmentId, role } = this.assignmentForm.getRawValue();
-      this.replace(await firstValueFrom(this.api.assign(member, establishmentId, role)));
-      this.notice.set('Acesso ao estabelecimento guardado.');
+      const { establishmentId, role, practitionerId } = this.assignmentForm.getRawValue();
+      this.replace(
+        await firstValueFrom(this.api.assign(member, establishmentId, role, practitionerId)),
+      );
+      this.notice.set(
+        practitionerId
+          ? 'Perfil de agenda associado. As consultas desse perfil passam a aparecer na agenda desta pessoa.'
+          : 'Acesso ao estabelecimento guardado.',
+      );
+      this.assignmentForm.controls.practitionerId.setValue('');
+      await this.loadProfiles(establishmentId);
     } catch (e) {
       this.error.set(errorMessage(e));
     } finally {
@@ -247,6 +309,32 @@ export class Team {
       this.selected.set(null);
       await this.load();
       this.notice.set('Acesso revogado. O histórico foi conservado.');
+    } catch (e) {
+      this.error.set(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  protected toggleShowInactive(): void {
+    this.showInactive.update((v) => !v);
+  }
+  protected async delete(member: TeamMember): Promise<void> {
+    if (this.busy()) return;
+    if (
+      !confirm(
+        `Tem a certeza que deseja remover o funcionário "${member.name}"? Todos os acessos aos gabinetes serão revogados e a conta desativada.`,
+      )
+    ) {
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    this.notice.set('');
+    try {
+      await firstValueFrom(this.api.delete(member.id));
+      this.selected.set(null);
+      await this.load(this.page());
+      this.notice.set(`Funcionário "${member.name}" removido com sucesso.`);
     } catch (e) {
       this.error.set(errorMessage(e));
     } finally {

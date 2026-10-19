@@ -121,6 +121,32 @@ describe('Agenda partilhada por funcionário', () => {
     expect(editor.initialPractitioner()).toBe('ana');
     expect(editor.local()).toBe('2030-01-07T22:30');
   });
+  it('distingue perfil antigo sem funcionário de inativo, conta consultas e pinta o estado', async () => {
+    api.teamAgenda.mockReturnValue(
+      of({
+        resources: [
+          { id: 'ana', name: 'Dra. Ana Silva', active: true, linked: true },
+          { id: 'bruno', name: 'Bruno Costa', active: false, linked: false },
+        ],
+        appointments: [first, { ...second, status: 'Cancelled' }],
+      }),
+    );
+    const fixture = await mount();
+    const headings = Array.from(
+      fixture.nativeElement.querySelectorAll('.resource-heading') as NodeListOf<HTMLElement>,
+    );
+    expect(headings.map((h) => h.dataset['state'])).toEqual(['active', 'unlinked']);
+    expect(headings[0].textContent).toContain('1 consulta');
+    expect(headings[0].querySelector('.resource-avatar')!.textContent).toBe('AS');
+    expect(headings[1].textContent).toContain('Sem funcionário associado');
+    expect(headings[1].textContent).not.toContain('Inativo');
+    // No new bookings on a profile nobody owns; its history stays visible and colored by state.
+    expect(fixture.nativeElement.querySelector('[aria-label^="Marcar com Bruno Costa"]')).toBeNull();
+    const cancelled = fixture.nativeElement.querySelector('[data-id="b"]') as HTMLElement;
+    expect(cancelled.classList).toContain('status-card');
+    expect(cancelled.dataset['status']).toBe('Cancelled');
+    expect(cancelled.getAttribute('aria-label')).toContain('Cancelada');
+  });
   it('abre um resumo do colega sem pedir os detalhes privados ou permitir mutações', async () => {
     const fixture = await mount();
     fixture.nativeElement.querySelector('[data-id="b"]').click();

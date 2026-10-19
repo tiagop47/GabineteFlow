@@ -18,14 +18,22 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
         CancellationToken ct,
         string? query = null,
         int page = 1,
-        int pageSize = 20
-    ) => Ok(await team.ListAsync(query, page, pageSize, ct));
+        int pageSize = 20,
+        bool? active = null
+    ) => Ok(await team.ListAsync(query, page, pageSize, ct, active));
 
     [HttpPost]
     public async Task<IActionResult> Create(CreateTeamMember request, CancellationToken ct)
     {
         var member = await team.CreateAsync(request, ct);
         return Created("/api/team/members", member);
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await team.DeleteAsync(id, ct);
+        return NoContent();
     }
 
     [HttpPut("{id:guid}")]
@@ -39,6 +47,11 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
         AssignTeamMember request,
         CancellationToken ct
     ) => Ok(await team.AssignAsync(id, establishmentId, request, ct));
+
+    // Which agenda profiles a workspace has and whose they are (old profiles keep their appointments).
+    [HttpGet("~/api/team/establishments/{establishmentId:guid}/agenda-profiles")]
+    public async Task<IActionResult> AgendaProfiles(Guid establishmentId, CancellationToken ct) =>
+        Ok(await team.ListAgendaProfilesAsync(establishmentId, ct));
 
     [HttpDelete("{id:guid}/assignments/{establishmentId:guid}")]
     public async Task<IActionResult> Revoke(Guid id, Guid establishmentId, int version, CancellationToken ct)

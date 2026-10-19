@@ -23,6 +23,7 @@ public interface ICommunicationsTenantScope
 public interface ICommunicationsLicensing
 {
     Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct);
+    Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct);
 }
 
 /// <summary>Which host composes the module: the clinic API runs everything; the Admin panel only manages credits.</summary>
@@ -121,7 +122,7 @@ public sealed record CommunicationsSummaryDto(
     int SmsSentMonth,
     int EmailsSentMonth,
     int? SmsCreditsAvailable,
-    int SmsCreditsTotal,
+    int? SmsCreditsTotal,
     CommunicationsPreviewContextDto PreviewContext
 );
 

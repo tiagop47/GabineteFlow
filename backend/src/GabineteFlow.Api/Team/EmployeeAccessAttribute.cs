@@ -6,6 +6,8 @@ public enum EmployeeOperation
     Read,
     ScheduleOwn,
     ManageOwn,
+    /// <summary>Register a client's arrival for a colleague in the authorized workspace; no other transition.</summary>
+    ReceiveClient,
     ReadOwnAvailability,
 
     /// <summary>Clinical records of the practitioner's own patients (read, add, edit own); scoped in PatientPrivacyService.</summary>

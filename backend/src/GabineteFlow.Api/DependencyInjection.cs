@@ -232,6 +232,9 @@ public static class DependencyInjection
 
         builder.Services.AddRateLimiter(o =>
         {
+            o.AddPolicy("smart-scheduling", ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.RejectionStatusCode = 429;
             o.OnRejected = (context, _) =>
             {
@@ -346,6 +349,7 @@ public static class DependencyInjection
             sp.GetRequiredService<GabineteFlow.Infrastructure.Services.DataRetentionService>()
         );
         builder.Services.AddScoped<GabineteFlow.Scheduling.SmartScheduling.Matching.WaitlistMatcher>();
+        builder.Services.AddScoped<GabineteFlow.Infrastructure.Repositories.SmartSchedulingService>();
         builder.Services.AddScoped<ILegacyClinicOrganizationResolver, LegacyClinicOrganizationResolver>();
         builder.Services.AddScoped<
             IAvailabilityApplicationService,
@@ -509,4 +513,11 @@ internal sealed class CommunicationsLicensing(IOrganizationModules modules) : IC
 {
     public Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct) =>
         modules.HasModuleAsync(organizationId, "Communications", ct);
+
+    public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
+        channel switch {
+            "sms" => modules.HasModuleAsync(organizationId, "Sms", ct),
+            "email" => modules.HasModuleAsync(organizationId, "Email", ct),
+            _ => Task.FromResult(false),
+        };
 }

@@ -86,7 +86,8 @@ internal sealed class CommunicationsService(ICommunicationsDatabase database, ID
             emailsSentMonth,
             // Internal SMS credits of the organization (Admin › Créditos SMS); null without a wallet.
             SmsCreditsAvailable: credits is null ? null : await credits.BalanceAsync(orgId, ct),
-            SmsCreditsTotal: 0,
+            // No verified provider plafond is available; zero would falsely claim a known value.
+            SmsCreditsTotal: null,
             preview
         );
     }

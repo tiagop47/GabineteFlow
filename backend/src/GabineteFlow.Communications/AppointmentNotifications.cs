@@ -44,7 +44,9 @@ internal sealed record AppointmentNotificationContext(
     TimeZoneInfo ClinicTimeZone,
     DateTimeOffset Now,
     bool SendingEnabled,
-    bool CommunicationsLicensed
+    bool CommunicationsLicensed,
+    bool SmsLicensed = false,
+    bool EmailLicensed = false
 );
 
 internal sealed record PlannedMessage(
@@ -140,8 +142,8 @@ internal static class AppointmentNotificationPlanner
             context.SendingEnabled,
             OrganizationEnabled: true,
             context.CommunicationsLicensed,
-            SmsLicensed: context.CommunicationsLicensed,
-            EmailLicensed: context.CommunicationsLicensed,
+            SmsLicensed: context.SmsLicensed,
+            EmailLicensed: context.EmailLicensed,
             Authorized: true,
             context.Settings.ChannelEnabled(channel),
             HasRecipient: !string.IsNullOrEmpty(recipient),
