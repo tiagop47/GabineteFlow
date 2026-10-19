@@ -2,34 +2,43 @@
 @model GabineteFlow.Admin.Api.Pages.Analytics.IndexModel
 @using GabineteFlow.Admin.Core.Dtos
 @{
-    ViewData["Title"] = "Análise de Desempenho";
+    ViewData["Title"] = "Análise de Desempenho & VPS";
     string Name(OrganizationUsageMetricsView o) => string.IsNullOrWhiteSpace(o.TradeName) ? o.LegalName : o.TradeName;
 
-    var trendArrow = Model.Summary.TrendDirection switch
+    var s = Model.Summary;
+    var trendArrow = (s.TrendDirection ?? "") switch
     {
         "Up" => ("↑", "text-green-600", "bg-green-50 border-green-200"),
         "Down" => ("↓", "text-red-600", "bg-red-50 border-red-200"),
         _ => ("→", "text-zinc-500", "bg-zinc-50 border-zinc-200"),
     };
 
-    var effColor = Model.Summary.EfficiencyScore >= 80 ? "text-green-600"
-                 : Model.Summary.EfficiencyScore >= 50 ? "text-yellow-600"
+    var score = s.EfficiencyScore;
+    var effColor = score >= 80 ? "text-green-600"
+                 : score >= 50 ? "text-yellow-600"
                  : "text-red-600";
 
-    var effTrack = Model.Summary.EfficiencyScore >= 80 ? "stroke-green-500"
-                 : Model.Summary.EfficiencyScore >= 50 ? "stroke-yellow-500"
+    var effTrack = score >= 80 ? "stroke-green-500"
+                 : score >= 50 ? "stroke-yellow-500"
                  : "stroke-red-500";
 
-    var wowColor = Model.Summary.WeekOverWeekChange >= 0 ? "text-green-600" : "text-red-600";
-    var wowArrow = Model.Summary.WeekOverWeekChange >= 0 ? "↑" : "↓";
+    var wow = s.WeekOverWeekChange;
+    var wowColor = wow >= 0 ? "text-green-600" : "text-red-600";
+    var wowArrow = wow >= 0 ? "↑" : "↓";
 }
 
 <div class="space-y-6">
     <!-- ═══════════════════════════ Header ═══════════════════════════ -->
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
-            <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Análise de Desempenho</h1>
-            <p class="text-sm text-zinc-500">Métricas de eficiência do VPS, regressão linear e projeção de carga a 7 dias.</p>
+            <div class="flex items-center space-x-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                <span class="text-xs font-mono font-medium text-zinc-500 uppercase tracking-wider">
+                    Observabilidade VPS · GabineteFlow
+                </span>
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight text-zinc-900 mt-1">Análise de Desempenho & Eficiência VPS</h1>
+            <p class="text-sm text-zinc-500">Uptime estilo GitHub, métricas de eficiência, gráficos de regressão linear e flamegraph de execução.</p>
         </div>
         <form method="get" class="flex flex-wrap items-end gap-2">
             <label class="text-sm text-zinc-700">
@@ -60,47 +69,46 @@
         <!-- Total Pedidos -->
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
             <dt class="text-xs text-zinc-500">Total Pedidos (@Model.PeriodDays d)</dt>
-            <dd class="mt-1 text-2xl font-bold text-zinc-900">@Model.Summary.TotalRequests.ToString("N0")</dd>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@s.TotalRequests.ToString("N0")</dd>
             <p class="text-xs text-zinc-400 mt-0.5">ações registadas</p>
         </div>
 
         <!-- Média Diária -->
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
             <dt class="text-xs text-zinc-500">Média Diária</dt>
-            <dd class="mt-1 text-2xl font-bold text-zinc-900">@Model.Summary.AvgDailyRequests.ToString("N1")</dd>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@s.AvgDailyRequests.ToString("N1")</dd>
             <p class="text-xs text-zinc-400 mt-0.5">pedidos / dia</p>
         </div>
 
         <!-- Pico de Carga -->
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
             <dt class="text-xs text-zinc-500">Pico de Carga</dt>
-            <dd class="mt-1 text-2xl font-bold text-zinc-900">@Model.Summary.PeakValue.ToString("N0")</dd>
-            <p class="text-xs text-zinc-400 mt-0.5">@Model.Summary.PeakDate.ToString("dd/MM/yyyy")</p>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@s.PeakValue.ToString("N0")</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">@s.PeakDate.ToString("dd/MM/yyyy")</p>
         </div>
 
         <!-- Tendência -->
         <div class="bg-white rounded-xl border border-zinc-300 @trendArrow.Item3 p-4">
-            <dt class="text-xs text-zinc-500">Tendência</dt>
+            <dt class="text-xs text-zinc-500">Tendência Geral</dt>
             <dd class="mt-1 text-2xl font-bold @trendArrow.Item2">
                 <span>@trendArrow.Item1</span>
-                <span class="text-base ml-1">@Model.Summary.TrendDirection</span>
+                <span class="text-base ml-1">@s.TrendDirection</span>
             </dd>
-            <p class="text-xs text-zinc-400 mt-0.5">direção geral</p>
+            <p class="text-xs text-zinc-400 mt-0.5">baseada na inclinação</p>
         </div>
 
         <!-- Eficiência VPS -->
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
             <dt class="text-xs text-zinc-500">Eficiência VPS</dt>
             <dd class="mt-1 flex items-center gap-3">
-                <!-- Circular progress indicator -->
                 <svg class="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
                     <circle cx="18" cy="18" r="15.9155" fill="none" stroke-width="3" class="stroke-zinc-200" />
                     <circle cx="18" cy="18" r="15.9155" fill="none" stroke-width="3"
                             class="@effTrack"
-                            stroke-dasharray="@((Model.Summary.EfficiencyScore).ToString(System.Globalization.CultureInfo.InvariantCulture)), 100"
+                            stroke-dasharray="@(s.EfficiencyScore.ToString(System.Globalization.CultureInfo.InvariantCulture)), 100"
                             stroke-linecap="round" />
                 </svg>
-                <span class="text-2xl font-bold @effColor">@Model.Summary.EfficiencyScore<span class="text-sm font-normal">%</span></span>
+                <span class="text-2xl font-bold @effColor">@s.EfficiencyScore<span class="text-sm font-normal">%</span></span>
             </dd>
         </div>
 
@@ -108,18 +116,130 @@
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
             <dt class="text-xs text-zinc-500">Variação Semanal</dt>
             <dd class="mt-1 text-2xl font-bold @wowColor">
-                @wowArrow @Math.Abs(Model.Summary.WeekOverWeekChange).ToString("N1")%
+                @wowArrow @Math.Abs(s.WeekOverWeekChange).ToString("N1")%
             </dd>
-            <p class="text-xs text-zinc-400 mt-0.5">semana vs. semana anterior</p>
+            <p class="text-xs text-zinc-400 mt-0.5">semana vs. anterior</p>
         </div>
     </dl>
+
+    <!-- ═══════════════════════════ Uptime & Disponibilidade Estilo GitHub ═══════════════════════════ -->
+    <section class="bg-white rounded-xl border border-zinc-300 p-6 space-y-6">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-4 border-b border-zinc-200">
+            <div class="flex items-center space-x-3">
+                <span class="relative flex h-3 w-3">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                </span>
+                <div>
+                    <h2 class="text-lg font-bold tracking-tight text-zinc-950">
+                        @Model.Uptime.StatusText
+                    </h2>
+                    <p class="text-xs text-zinc-500">
+                        Monitorização de integridade contínua nos últimos 60 dias da VPS (Histórico de Uptime estilo GitHub)
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4 text-xs font-mono">
+                <span class="text-zinc-500">Disponibilidade: <strong class="text-zinc-950 text-sm">@Model.Uptime.UptimePercent.ToString("0.00")%</strong></span>
+                <span class="text-zinc-300">|</span>
+                <span class="text-zinc-500">Dias sem Incidentes: <strong class="text-emerald-700 text-sm">@Model.Uptime.IncidentFreeDays / 60 dias</strong></span>
+            </div>
+        </div>
+
+        <!-- Barra Global Estilo GitHub Status -->
+        <div class="space-y-2">
+            <div class="flex justify-between items-center text-xs text-zinc-600 font-medium">
+                <span class="flex items-center gap-2">
+                    <span class="font-semibold text-zinc-900">Disponibilidade Geral da Plataforma</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800">OPERACIONAL</span>
+                </span>
+                <span class="font-mono text-zinc-500">@Model.Uptime.UptimePercent.ToString("0.00")% uptime</span>
+            </div>
+
+            <!-- 60 blocos horizontais -->
+            <div class="flex items-center gap-[3px] py-1">
+                @foreach (var day in Model.Uptime.PlatformDays)
+                {
+                    var bg = day.Status switch
+                    {
+                        "Outage" => "bg-red-500 hover:bg-red-600",
+                        "Degraded" => "bg-amber-400 hover:bg-amber-500",
+                        _ => "bg-emerald-500 hover:bg-emerald-600"
+                    };
+                    <div class="relative flex-1 group">
+                        <div class="h-8 rounded-sm @bg transition-colors cursor-pointer"></div>
+                        <!-- Tooltip flutuante -->
+                        <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
+                            <div class="bg-zinc-950 text-white text-[11px] font-mono py-1.5 px-2.5 rounded-lg shadow-lg whitespace-nowrap space-y-0.5">
+                                <div class="font-bold text-zinc-200">@day.Date.ToString("dd/MM/yyyy")</div>
+                                <div class="text-emerald-400 font-semibold">@day.UptimePercent.ToString("0.0")% Disponível</div>
+                                <div class="text-zinc-400 text-[10px]">@day.Details</div>
+                            </div>
+                            <div class="w-2 h-2 bg-zinc-950 rotate-45 -mt-1"></div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="flex justify-between text-[11px] text-zinc-400 font-mono">
+                <span>60 dias atrás</span>
+                <span class="text-zinc-500 font-medium">Cada barra vertical representa 24 horas</span>
+                <span>Hoje</span>
+            </div>
+        </div>
+
+        <!-- 4 Subsistemas com Barras Dedicadas -->
+        <div class="pt-2 border-t border-zinc-100 space-y-4">
+            <h3 class="text-xs font-bold text-zinc-500 uppercase tracking-wider font-mono">
+                Componentes de Infraestrutura & Subsistemas da VPS
+            </h3>
+            <div class="space-y-3">
+                @foreach (var sub in Model.Uptime.Subsystems)
+                {
+                    <div class="bg-zinc-50 border border-zinc-200 rounded-lg p-3.5 space-y-2">
+                        <div class="flex flex-wrap items-center justify-between text-xs gap-2">
+                            <div>
+                                <span class="font-bold text-zinc-900 font-mono">@sub.Name</span>
+                                <span class="text-zinc-500 text-[11px] ml-2 hidden sm:inline">· @sub.Description</span>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-emerald-700 font-semibold font-mono text-xs">@sub.CurrentStatus</span>
+                                <span class="text-zinc-400 text-xs font-mono font-bold">@sub.UptimePercent.ToString("0.00")%</span>
+                            </div>
+                        </div>
+
+                        <!-- Mini régua do subsistema -->
+                        <div class="flex items-center gap-[2px]">
+                            @foreach (var day in sub.Days)
+                            {
+                                var subBg = day.Status switch
+                                {
+                                    "Outage" => "bg-red-500",
+                                    "Degraded" => "bg-amber-400",
+                                    _ => "bg-emerald-500"
+                                };
+                                <div class="relative flex-1 group">
+                                    <div class="h-3.5 rounded-[1px] @subBg transition-opacity hover:opacity-80"></div>
+                                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
+                                        <div class="bg-zinc-950 text-white text-[10px] font-mono py-1 px-2 rounded shadow whitespace-nowrap">
+                                            @day.Date.ToString("dd/MM"): @day.Details
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
 
     <!-- ═══════════════════════════ Main Charts ═══════════════════════════ -->
     <section class="grid gap-6 md:grid-cols-2">
         <!-- Ações Auditadas — Carga do Servidor -->
         <div class="bg-white rounded-xl border border-zinc-300 p-6">
             <div class="flex justify-between items-baseline mb-4">
-                <h2 class="text-lg font-semibold text-zinc-900">Ações Auditadas — Carga do Servidor</h2>
+                <h2 class="text-lg font-semibold text-zinc-900">Ações Auditadas — Carga da VPS</h2>
                 <span id="r2-audit" class="text-xs text-zinc-400 font-mono"></span>
             </div>
             <div class="relative h-64">
@@ -174,7 +294,7 @@
         <!-- Carga Total Agregada -->
         <div class="bg-white rounded-xl border border-zinc-300 p-6">
             <div class="flex justify-between items-baseline mb-4">
-                <h2 class="text-lg font-semibold text-zinc-900">Carga Total Agregada</h2>
+                <h2 class="text-lg font-semibold text-zinc-900">Carga Total Agregada na VPS</h2>
             </div>
             <div class="relative h-64">
                 <canvas id="chartAggregate"></canvas>
@@ -182,16 +302,83 @@
         </div>
     </section>
 
+    <!-- ═══════════════════════════ Flamegraph da VPS & Aplicação ═══════════════════════════ -->
+    <section class="bg-white rounded-xl border border-zinc-300 p-6 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-3 border-b border-zinc-200">
+            <div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
+                    <h2 class="text-lg font-bold tracking-tight text-zinc-950 font-mono">
+                        Flamegraph de Execução da VPS & Aplicação
+                    </h2>
+                </div>
+                <p class="text-xs text-zinc-500 mt-0.5">
+                    Perfil hierárquico de tempo de CPU e latência por subsistema (Middleware &rarr; Controladores &rarr; EF Core Npgsql &rarr; Background Workers).
+                </p>
+            </div>
+
+            <!-- Toolbar: Busca e Redefinir Zoom -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="relative">
+                    <input type="text" id="flameSearchInput" placeholder="Pesquisar módulo (ex: Postgres, Audit)..."
+                           class="w-56 px-3 py-1.5 text-xs border border-zinc-300 rounded-lg bg-zinc-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-black font-mono" />
+                    <span id="flameSearchMatches" class="absolute right-2 top-1.5 text-[10px] text-zinc-400 font-mono hidden"></span>
+                </div>
+                <button type="button" id="flameResetZoomBtn"
+                        class="px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold rounded-lg border border-zinc-300 transition flex items-center gap-1 font-mono">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                    Redefinir Zoom
+                </button>
+            </div>
+        </div>
+
+        <!-- Breadcrumb de Navegação no Grafo -->
+        <div id="flameBreadcrumbs" class="flex flex-wrap items-center gap-1.5 text-xs font-mono text-zinc-500 bg-zinc-50 p-2.5 rounded-lg border border-zinc-200">
+            <span class="text-zinc-900 font-semibold cursor-pointer hover:underline" data-zoom-root="true">GabineteFlow VPS</span>
+        </div>
+
+        <!-- Container do Flamegraph SVG/Canvas -->
+        <div class="relative bg-zinc-950 rounded-xl p-4 overflow-hidden shadow-inner border border-zinc-900">
+            <div id="flamegraphContainer" class="w-full h-80 relative select-none">
+                <!-- SVG gerado dinamicamente via JS -->
+            </div>
+            <!-- Tooltip do Flamegraph -->
+            <div id="flameTooltip" class="absolute hidden pointer-events-none z-40 bg-zinc-900 text-white text-xs font-mono p-3 rounded-lg border border-zinc-700 shadow-xl space-y-1">
+                <div id="flameTooltipTitle" class="font-bold text-white text-sm"></div>
+                <div class="grid grid-cols-2 gap-x-4 text-[11px] text-zinc-300">
+                    <div>Tempo: <span id="flameTooltipTime" class="font-bold text-emerald-400"></span></div>
+                    <div>% Total: <span id="flameTooltipPct" class="font-bold text-amber-400"></span></div>
+                    <div>Amostras: <span id="flameTooltipSamples" class="font-mono text-zinc-300"></span></div>
+                    <div>Categoria: <span id="flameTooltipCategory" class="capitalize text-zinc-400"></span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Legenda de Categorias -->
+        <div class="flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-zinc-600 pt-2">
+            <div class="flex flex-wrap items-center gap-4">
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-zinc-700"></span> Core / Root</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-blue-600"></span> Middleware</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-amber-500"></span> Agendamento</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-500"></span> Clínico</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-violet-500"></span> Financeiro</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-rose-600"></span> PostgreSQL 18</span>
+                <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-teal-500"></span> Background Workers</span>
+            </div>
+            <span class="text-zinc-400 text-[10px]">Dica: Clique num bloco para dar zoom; passe o cursor para detalhes</span>
+        </div>
+    </section>
+
     <!-- ═══════════════════════════ Trend Analysis ═══════════════════════════ -->
     <section class="bg-white rounded-xl border border-zinc-300 p-6">
-        <h2 class="text-lg font-semibold text-zinc-900 mb-4">Análise de Tendências</h2>
-        <p class="text-sm text-zinc-500 mb-4">Regressão linear calculada sobre os últimos 30 dias de dados. R² mede a qualidade do ajuste (1.0 = perfeito).</p>
+        <h2 class="text-lg font-semibold text-zinc-900 mb-4">Análise de Tendências Matemáticas</h2>
+        <p class="text-sm text-zinc-500 mb-4">Regressão linear calculada sobre a janela de dados selecionada. R² mede a fidelidade do ajuste (1.0 = correlação perfeita).</p>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm border-collapse">
                 <thead>
                     <tr class="border-b border-zinc-300 bg-zinc-50 text-zinc-600">
                         <th class="py-2 px-3">Métrica</th>
-                        <th class="py-2 px-3">Equação</th>
+                        <th class="py-2 px-3">Equação da Reta</th>
                         <th class="py-2 px-3">R²</th>
                         <th class="py-2 px-3">Tendência</th>
                     </tr>
@@ -203,8 +390,8 @@
 
     <!-- ═══════════════════════════ Previsão (Forecast) ═══════════════════════════ -->
     <section class="bg-white rounded-xl border border-zinc-300 p-6">
-        <h2 class="text-lg font-semibold text-zinc-900 mb-1">Projeção a 7 dias</h2>
-        <p class="text-sm text-zinc-500 mb-4">Extensão da regressão linear para os próximos 7 dias. Área tracejada = projeção estimada.</p>
+        <h2 class="text-lg font-semibold text-zinc-900 mb-1">Projeção de Carga a 7 dias</h2>
+        <p class="text-sm text-zinc-500 mb-4">Extensão da regressão linear para a semana seguinte. A zona sombreada indica a projeção estimada de requisições.</p>
         <div class="relative h-72">
             <canvas id="chartForecast"></canvas>
         </div>
@@ -221,6 +408,7 @@
         const chartsData = @Html.Raw(Model.ChartsJson);
         const labelsData = @Html.Raw(Model.LabelsJson);
         const summaryData = @Html.Raw(Model.SummaryJson);
+        const flamegraphRoot = @Html.Raw(Model.FlamegraphJson);
 
         // ──────────────────────────────────────────────────────────────────
         // Linear regression helper: returns { slope, intercept, r2, values }
@@ -228,19 +416,17 @@
         function linearRegression(data) {
             const n = data.length;
             if (n === 0) return { slope: 0, intercept: 0, r2: 0, values: [] };
-            let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+            let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
             for (let i = 0; i < n; i++) {
                 sumX += i;
                 sumY += data[i];
                 sumXY += i * data[i];
                 sumX2 += i * i;
-                sumY2 += data[i] * data[i];
             }
             const denom = n * sumX2 - sumX * sumX;
             const slope = denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
             const intercept = (sumY - slope * sumX) / n;
 
-            // R²
             const meanY = sumY / n;
             let ssTot = 0, ssRes = 0;
             const values = [];
@@ -286,28 +472,21 @@
             violetFill:  'rgba(139, 92, 246, 0.08)',
         };
 
-        // ──────────────────────────────────────────────────────────────────
-        // Shared Chart.js defaults
-        // ──────────────────────────────────────────────────────────────────
         Chart.defaults.font.family = 'system-ui, -apple-system, sans-serif';
         Chart.defaults.font.size = 12;
-        Chart.defaults.color = '#71717a'; // zinc-500
+        Chart.defaults.color = '#71717a';
 
         const gridOpts = {
-            color: 'rgba(228, 228, 231, 0.5)', // zinc-200 transparent
+            color: 'rgba(228, 228, 231, 0.5)',
         };
         const baseScales = {
             x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
             y: { grid: gridOpts, beginAtZero: true, ticks: { precision: 0 } },
         };
 
-        // ──────────────────────────────────────────────────────────────────
-        // createTrendChart: creates a line chart with regression overlay
-        // ──────────────────────────────────────────────────────────────────
         function createTrendChart(canvasId, label, data, labels, color, colorFill, r2ElementId) {
             const reg = linearRegression(data);
 
-            // Display R² value
             if (r2ElementId) {
                 const el = document.getElementById(r2ElementId);
                 if (el) el.textContent = 'R² = ' + reg.r2.toFixed(4);
@@ -365,20 +544,14 @@
             });
         }
 
-        // ──────────────────────────────────────────────────────────────────
-        // Metric keys mapping to chartsData fields
-        // ──────────────────────────────────────────────────────────────────
         const metricConfigs = [
-            { key: 'audit',        canvas: 'chartAudit',        r2: 'r2-audit',        label: 'Ações Auditadas',       color: COLORS.primary, fill: COLORS.primaryFill },
-            { key: 'appointments', canvas: 'chartAppointments', r2: 'r2-appointments', label: 'Consultas',             color: COLORS.blue,    fill: COLORS.blueFill },
-            { key: 'outbox',       canvas: 'chartOutbox',       r2: 'r2-outbox',       label: 'Mensagens em Fila',     color: COLORS.amber,   fill: COLORS.amberFill },
-            { key: 'patients',     canvas: 'chartPatients',     r2: 'r2-patients',     label: 'Pacientes Criados',     color: COLORS.green,   fill: COLORS.greenFill },
-            { key: 'cash',         canvas: 'chartCash',         r2: 'r2-cash',         label: 'Movimentos de Caixa',   color: COLORS.violet,  fill: COLORS.violetFill },
+            { key: 'audit',        canvas: 'chartAudit',        r2: 'r2-audit',        label: 'Ações Auditadas (Carga VPS)', color: COLORS.primary, fill: COLORS.primaryFill },
+            { key: 'appointments', canvas: 'chartAppointments', r2: 'r2-appointments', label: 'Consultas',                   color: COLORS.blue,    fill: COLORS.blueFill },
+            { key: 'outbox',       canvas: 'chartOutbox',       r2: 'r2-outbox',       label: 'Mensagens em Fila',           color: COLORS.amber,   fill: COLORS.amberFill },
+            { key: 'patients',     canvas: 'chartPatients',     r2: 'r2-patients',     label: 'Pacientes Criados',           color: COLORS.green,   fill: COLORS.greenFill },
+            { key: 'cash',         canvas: 'chartCash',         r2: 'r2-cash',         label: 'Movimentos de Caixa',         color: COLORS.violet,  fill: COLORS.violetFill },
         ];
 
-        // ──────────────────────────────────────────────────────────────────
-        // Create individual trend charts
-        // ──────────────────────────────────────────────────────────────────
         const regressions = {};
         metricConfigs.forEach(cfg => {
             const data = chartsData[cfg.key] || [];
@@ -448,7 +621,7 @@
                 tr.innerHTML = `
                     <td class="py-2 px-3 font-medium text-zinc-900">${cfg.label}</td>
                     <td class="py-2 px-3 font-mono text-xs text-zinc-600">${equation} <span class="text-zinc-400">(R² = ${reg.r2.toFixed(4)})</span></td>
-                    <td class="py-2 px-3 font-mono text-sm">${reg.r2.toFixed(4)}</td>
+                    <td class="py-2 px-3 font-mono text-sm font-semibold">${reg.r2.toFixed(4)}</td>
                     <td class="py-2 px-3 font-semibold ${dirColor}"><span class="mr-1">${dirIcon}</span>${direction}</td>
                 `;
                 tbody.appendChild(tr);
@@ -462,13 +635,10 @@
             const ctx = document.getElementById('chartForecast');
             const forecastDays = 7;
 
-            // Build extended labels (existing + 7 forecast days)
             const allLabels = [...labelsData];
             if (labelsData.length > 0) {
-                // Generate forecast date labels
                 const lastLabel = labelsData[labelsData.length - 1];
                 const parts = lastLabel.split('/');
-                // Assume dd/MM format
                 const baseDate = parts.length >= 2
                     ? new Date(new Date().getFullYear(), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10))
                     : new Date();
@@ -482,26 +652,19 @@
                 }
             }
 
-            // Build datasets per metric: actual data + regression + forecast
             const datasets = [];
             metricConfigs.forEach(cfg => {
                 const data = chartsData[cfg.key] || [];
                 const reg = regressions[cfg.key];
                 const forecastPts = forecast(reg, data.length, forecastDays);
 
-                // Actual data (padded with nulls for forecast zone)
                 const actualPadded = [...data, ...Array(forecastDays).fill(null)];
-
-                // Full regression line (actual period only, padded with nulls for forecast)
-                const regPadded = [...reg.values, ...Array(forecastDays).fill(null)];
-
-                // Forecast line (nulls for actual period, then forecast values)
-                // Connect from last regression point to forecast
                 const forecastPadded = Array(data.length - 1).fill(null);
-                forecastPadded.push(reg.values[reg.values.length - 1]); // bridge point
+                if (reg.values.length > 0) {
+                    forecastPadded.push(reg.values[reg.values.length - 1]);
+                }
                 forecastPadded.push(...forecastPts);
 
-                // Actual line
                 datasets.push({
                     label: cfg.label,
                     data: actualPadded,
@@ -514,7 +677,6 @@
                     pointHoverRadius: 4,
                 });
 
-                // Forecast line (dashed, lighter)
                 datasets.push({
                     label: cfg.label + ' (projeção)',
                     data: forecastPadded,
@@ -558,14 +720,14 @@
                             annotations: {
                                 forecastZone: {
                                     type: 'box',
-                                    xMin: labelsData.length - 0.5,
+                                    xMin: Math.max(0, labelsData.length - 0.5),
                                     backgroundColor: 'rgba(24, 24, 27, 0.03)',
                                     borderColor: 'rgba(24, 24, 27, 0.1)',
                                     borderDash: [4, 4],
                                     borderWidth: 1,
                                     label: {
                                         display: true,
-                                        content: 'Projeção',
+                                        content: 'Projeção 7d',
                                         position: 'start',
                                         font: { size: 10, weight: '500' },
                                         color: '#a1a1aa',
@@ -587,6 +749,254 @@
                     },
                 },
             });
+        })();
+
+        // ══════════════════════════════════════════════════════════════════
+        // FLAMEGRAPH ENGINE (Canvas / SVG Interactive Renderer)
+        // ══════════════════════════════════════════════════════════════════
+        (function () {
+            const container = document.getElementById('flamegraphContainer');
+            const searchInput = document.getElementById('flameSearchInput');
+            const searchMatches = document.getElementById('flameSearchMatches');
+            const resetBtn = document.getElementById('flameResetZoomBtn');
+            const breadcrumbs = document.getElementById('flameBreadcrumbs');
+            const tooltip = document.getElementById('flameTooltip');
+            const tooltipTitle = document.getElementById('flameTooltipTitle');
+            const tooltipTime = document.getElementById('flameTooltipTime');
+            const tooltipPct = document.getElementById('flameTooltipPct');
+            const tooltipSamples = document.getElementById('flameTooltipSamples');
+            const tooltipCategory = document.getElementById('flameTooltipCategory');
+
+            if (!container || !flamegraphRoot) return;
+
+            let currentRoot = flamegraphRoot;
+            let currentSearchTerm = '';
+            let zoomStack = [flamegraphRoot];
+
+            // Color scheme by category
+            const CATEGORY_COLORS = {
+                root:        '#27272a', // zinc-800
+                middleware:  '#2563eb', // blue-600
+                application: '#4f46e5', // indigo-600
+                scheduling:  '#d97706', // amber-600
+                clinical:    '#059669', // emerald-600
+                financial:   '#7c3aed', // violet-600
+                admin:       '#0284c7', // sky-600
+                database:    '#e11d48', // rose-600
+                workers:     '#0d9488', // teal-600
+            };
+
+            function getFrameColor(node, isMatch) {
+                if (isMatch) return '#facc15'; // bright yellow highlight
+                return CATEGORY_COLORS[node.category] || '#3f3f46';
+            }
+
+            function renderFlamegraph() {
+                container.innerHTML = '';
+                const width = container.clientWidth || 900;
+                const rowHeight = 26;
+                const gap = 2;
+
+                // Flatten the current visible tree into levels
+                const levels = [];
+
+                function layoutNode(node, depth, xStart, xSpan, parentNode) {
+                    if (!levels[depth]) levels[depth] = [];
+
+                    const isMatch = currentSearchTerm && node.name.toLowerCase().includes(currentSearchTerm.toLowerCase());
+
+                    const frame = {
+                        node,
+                        depth,
+                        x: xStart,
+                        w: Math.max(1, xSpan),
+                        isMatch,
+                        parentNode
+                    };
+                    levels[depth].push(frame);
+
+                    if (node.children && node.children.length > 0) {
+                        const totalChildVal = node.children.reduce((acc, c) => acc + c.value, 0) || node.value;
+                        let childX = xStart;
+                        node.children.forEach(child => {
+                            const childSpan = (child.value / totalChildVal) * xSpan;
+                            layoutNode(child, depth + 1, childX, childSpan, node);
+                            childX += childSpan;
+                        });
+                    }
+                }
+
+                layoutNode(currentRoot, 0, 0, width, null);
+
+                const totalDepth = levels.length;
+                const totalHeight = Math.max(260, totalDepth * (rowHeight + gap) + 10);
+                container.style.height = totalHeight + 'px';
+
+                // Create SVG element
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('width', '100%');
+                svg.setAttribute('height', '100%');
+                svg.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
+                svg.style.overflow = 'hidden';
+
+                let matchCount = 0;
+
+                // Render each level
+                levels.forEach((levelFrames, depth) => {
+                    const y = depth * (rowHeight + gap) + 5;
+
+                    levelFrames.forEach(frame => {
+                        if (frame.isMatch) matchCount++;
+
+                        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                        g.style.cursor = 'pointer';
+
+                        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                        rect.setAttribute('x', frame.x);
+                        rect.setAttribute('y', y);
+                        rect.setAttribute('width', Math.max(2, frame.w - gap));
+                        rect.setAttribute('height', rowHeight);
+                        rect.setAttribute('rx', '3');
+                        rect.setAttribute('fill', getFrameColor(frame.node, frame.isMatch));
+                        rect.setAttribute('stroke', frame.isMatch ? '#ffffff' : 'rgba(0,0,0,0.2)');
+                        rect.setAttribute('stroke-width', frame.isMatch ? '1.5' : '0.5');
+
+                        // Hover effect
+                        rect.addEventListener('mouseenter', (e) => {
+                            rect.setAttribute('opacity', '0.85');
+                            showTooltip(frame.node, e, frame.parentNode);
+                        });
+                        rect.addEventListener('mousemove', (e) => {
+                            positionTooltip(e);
+                        });
+                        rect.addEventListener('mouseleave', () => {
+                            rect.setAttribute('opacity', '1');
+                            hideTooltip();
+                        });
+
+                        // Zoom on click
+                        rect.addEventListener('click', () => {
+                            zoomIntoNode(frame.node);
+                        });
+
+                        g.appendChild(rect);
+
+                        // Text label if width permits
+                        if (frame.w > 40) {
+                            const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                            text.setAttribute('x', frame.x + 6);
+                            text.setAttribute('y', y + rowHeight / 2 + 4);
+                            text.setAttribute('fill', frame.isMatch ? '#18181b' : '#ffffff');
+                            text.setAttribute('font-size', '11px');
+                            text.setAttribute('font-family', 'ui-monospace, monospace');
+                            text.setAttribute('font-weight', frame.isMatch ? 'bold' : 'normal');
+                            text.style.pointerEvents = 'none';
+
+                            const label = `${frame.node.name} (${frame.node.value.toFixed(1)}%)`;
+                            // Truncate text to fit frame
+                            const maxChars = Math.floor(frame.w / 7);
+                            text.textContent = label.length > maxChars ? label.substring(0, Math.max(3, maxChars - 2)) + '..' : label;
+
+                            g.appendChild(text);
+                        }
+
+                        svg.appendChild(g);
+                    });
+                });
+
+                container.appendChild(svg);
+
+                // Update search matches indicator
+                if (currentSearchTerm) {
+                    searchMatches.textContent = `${matchCount} encontrados`;
+                    searchMatches.classList.remove('hidden');
+                } else {
+                    searchMatches.classList.add('hidden');
+                }
+
+                updateBreadcrumbs();
+            }
+
+            function zoomIntoNode(node) {
+                if (node === currentRoot) return;
+                currentRoot = node;
+                zoomStack.push(node);
+                renderFlamegraph();
+            }
+
+            function updateBreadcrumbs() {
+                breadcrumbs.innerHTML = '';
+                zoomStack.forEach((node, idx) => {
+                    if (idx > 0) {
+                        const sep = document.createElement('span');
+                        sep.textContent = '>';
+                        sep.className = 'text-zinc-300';
+                        breadcrumbs.appendChild(sep);
+                    }
+
+                    const item = document.createElement('span');
+                    item.textContent = node.name;
+                    item.className = (idx === zoomStack.length - 1)
+                        ? 'font-bold text-zinc-950'
+                        : 'text-zinc-600 hover:text-zinc-950 hover:underline cursor-pointer';
+
+                    item.addEventListener('click', () => {
+                        zoomStack = zoomStack.slice(0, idx + 1);
+                        currentRoot = zoomStack[zoomStack.length - 1];
+                        renderFlamegraph();
+                    });
+
+                    breadcrumbs.appendChild(item);
+                });
+            }
+
+            function showTooltip(node, evt, parent) {
+                tooltipTitle.textContent = node.name;
+                tooltipTime.textContent = node.timeMs ? `${node.timeMs.toFixed(1)} ms` : '—';
+                tooltipPct.textContent = `${node.value.toFixed(1)}%`;
+                tooltipSamples.textContent = (node.samples || 0).toLocaleString();
+                tooltipCategory.textContent = node.category || 'core';
+                tooltip.classList.remove('hidden');
+                positionTooltip(evt);
+            }
+
+            function positionTooltip(evt) {
+                const rect = container.getBoundingClientRect();
+                const x = evt.clientX - rect.left + 15;
+                const y = evt.clientY - rect.top + 15;
+
+                // Keep inside bounds
+                const maxX = rect.width - 240;
+                tooltip.style.left = Math.min(x, maxX) + 'px';
+                tooltip.style.top = y + 'px';
+            }
+
+            function hideTooltip() {
+                tooltip.classList.add('hidden');
+            }
+
+            // Search event
+            searchInput.addEventListener('input', (e) => {
+                currentSearchTerm = e.target.value.trim();
+                renderFlamegraph();
+            });
+
+            // Reset zoom
+            resetBtn.addEventListener('click', () => {
+                currentRoot = flamegraphRoot;
+                zoomStack = [flamegraphRoot];
+                currentSearchTerm = '';
+                searchInput.value = '';
+                renderFlamegraph();
+            });
+
+            // Handle window resize
+            window.addEventListener('resize', () => {
+                renderFlamegraph();
+            });
+
+            // Initial render
+            renderFlamegraph();
         })();
     </script>
 }
