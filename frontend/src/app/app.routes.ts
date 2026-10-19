@@ -2,19 +2,6 @@ import { Routes } from '@angular/router';
 import { administrator, authenticated, teamManager, permitted, agendaReader, licensed } from './core/auth';
 export const routes: Routes = [
   {
-    path: 'recuperar-acesso',
-    title: 'Recuperar acesso · GabineteFlow',
-    loadComponent: () =>
-      import('./features/login/password-recovery').then((m) => m.PasswordRecovery),
-  },
-  {
-    path: 'repor-palavra-passe',
-    title: 'Repor palavra-passe · GabineteFlow',
-    data: { reset: true },
-    loadComponent: () =>
-      import('./features/login/password-recovery').then((m) => m.PasswordRecovery),
-  },
-  {
     path: 'estabelecimentos',
     title: 'Escolher estabelecimento · GabineteFlow',
     loadComponent: () =>
@@ -26,6 +13,13 @@ export const routes: Routes = [
     title: 'Marcação online',
     loadComponent: () =>
       import('./features/online-booking/public-booking').then((m) => m.PublicBooking),
+  },
+  {
+    // Own password: outside the shell so it is reachable while the account is restricted to this screen.
+    path: 'conta',
+    title: 'A minha conta · GabineteFlow',
+    canActivate: [authenticated],
+    loadComponent: () => import('./features/account/account').then((m) => m.Account),
   },
   {
     path: 'entrar',

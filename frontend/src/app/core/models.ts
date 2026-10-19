@@ -20,6 +20,8 @@ export interface User {
   staffMemberId?: string | null;
   practitionerId?: string | null;
   staffProfileRequired?: boolean;
+  /** Set after someone else reset the password: only the password change is reachable until done. */
+  mustChangePassword?: boolean;
 }
 export interface CatalogType {
   id: string;

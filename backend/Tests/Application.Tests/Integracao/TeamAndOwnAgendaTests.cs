@@ -171,6 +171,142 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         }
     }
 
+    [PostgresFact]
+    public async Task Leader_resets_a_colleague_password_and_the_colleague_must_choose_their_own()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+
+        using var reset = await Send(leader, HttpMethod.Post, $"/api/team/members/{person.Member.Id}/reset-password");
+        Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        Assert.Contains("no-store", reset.Headers.CacheControl?.ToString());
+        var temporary = (await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("temporaryPassword").GetString()!;
+        Assert.NotEqual(fixture.Password, temporary);
+
+        // The old password no longer works.
+        using var stale = world.Factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        stale.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        using var old = await Send(stale, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = fixture.Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
+
+        // The temporary one signs in, but only the password change is reachable.
+        using var colleague = world.Factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        colleague.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        using var login = await Send(colleague, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = temporary });
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        Assert.True((await colleague.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("mustChangePassword").GetBoolean());
+        using var blocked = await colleague.GetAsync("/api/appointments");
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        Assert.Equal("password_change_required", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Wrong current password and weak new password are refused; the account stays restricted.
+        using var wrong = await Send(colleague, HttpMethod.Post, "/api/auth/change-password", new { currentPassword = "not-it", newPassword = fixture.Password + "x" });
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+        using var weak = await Send(colleague, HttpMethod.Post, "/api/auth/change-password", new { currentPassword = temporary, newPassword = "short" });
+        Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+        Assert.True((await colleague.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("mustChangePassword").GetBoolean());
+
+        var chosen = fixture.Password + "Z1";
+        using var changed = await Send(colleague, HttpMethod.Post, "/api/auth/change-password", new { currentPassword = temporary, newPassword = chosen });
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.False((await colleague.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("mustChangePassword").GetBoolean());
+        using var free = await colleague.GetAsync("/api/appointments");
+        Assert.False(free.StatusCode == HttpStatusCode.Forbidden && (await free.Content.ReadAsStringAsync()).Contains("password_change_required"));
+
+        // The temporary password is dead and the chosen one works.
+        using var again = world.Factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        again.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        using var dead = await Send(again, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = temporary });
+        Assert.Equal(HttpStatusCode.Unauthorized, dead.StatusCode);
+        using var ok = await Send(again, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = chosen });
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Password_reset_unlocks_a_locked_account_and_is_limited_to_non_leader_members_of_the_organization()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+
+        // Five wrong passwords lock the account.
+        using var locked = world.Factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        locked.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        for (var i = 0; i < 5; i++)
+            (await Send(locked, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = "wrong-" + i })).Dispose();
+        using var denied = await Send(locked, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = fixture.Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+
+        using var reset = await Send(leader, HttpMethod.Post, $"/api/team/members/{person.Member.Id}/reset-password");
+        var temporary = (await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("temporaryPassword").GetString()!;
+        using var back = await Send(locked, HttpMethod.Post, "/api/auth/login", new { username = person.Username, password = temporary });
+        Assert.Equal(HttpStatusCode.NoContent, back.StatusCode);
+
+        // The leader's own account is not reset here, and a colleague cannot reset anyone.
+        using var ensured = await Send(leader, HttpMethod.Post, "/api/team/members/self");
+        var leaderMember = (await ensured.Content.ReadFromJsonAsync<TeamMemberView>())!.Id;
+        using var own = await Send(leader, HttpMethod.Post, $"/api/team/members/{leaderMember}/reset-password");
+        Assert.Equal(HttpStatusCode.Conflict, own.StatusCode);
+        using var unknown = await Send(leader, HttpMethod.Post, $"/api/team/members/{Guid.NewGuid()}/reset-password");
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        var other = await Employee(world, leader);
+        using var colleague = await Login(world, other.Username);
+        using var byColleague = await Send(colleague, HttpMethod.Post, $"/api/team/members/{leaderMember}/reset-password");
+        Assert.True(byColleague.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized, byColleague.StatusCode.ToString());
+    }
+
+    [PostgresFact]
+    public async Task Platform_reset_recovers_a_leader_for_support_stays_inside_the_organization_and_keeps_deactivations()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+        var leaderId = (await leader.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("id").GetString()!;
+
+        await using var admin = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+        var service = new GabineteFlow.Admin.Core.Services.ClinicAccountService(admin, TimeProvider.System);
+        var listed = await service.ListAsync(world.Organization, CancellationToken.None);
+        Assert.Contains(listed, x => x.UserId == leaderId && x.IsLeader);
+        Assert.Contains(listed, x => x.UserName == person.Username && !x.IsLeader);
+
+        // The leader lost their password: the platform gives a temporary one, to be replaced at once.
+        var (name, temporary) = await service.ResetPasswordAsync("platform-owner", world.Organization, leaderId, CancellationToken.None);
+        Assert.Equal("admin", name);
+        using var stale = world.Factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        stale.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        using var old = await Send(stale, HttpMethod.Post, "/api/auth/login", new { username = "admin", password = fixture.Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
+        using var fresh = world.Factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        fresh.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        using var login = await Send(fresh, HttpMethod.Post, "/api/auth/login", new { username = "admin", password = temporary });
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        Assert.True((await fresh.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("mustChangePassword").GetBoolean());
+        using var blocked = await fresh.GetAsync("/api/team/members");
+        Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
+        using var changed = await Send(fresh, HttpMethod.Post, "/api/auth/change-password", new { currentPassword = temporary, newPassword = fixture.Password });
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.False((await fresh.GetFromJsonAsync<JsonElement>("/api/auth/me")).GetProperty("mustChangePassword").GetBoolean());
+
+        // Another organization's accounts are out of reach, and so are unknown ones.
+        await Assert.ThrowsAsync<GabineteFlow.Admin.Domain.Exceptions.AdminNotFoundException>(() =>
+            service.ResetPasswordAsync("platform-owner", world.Organization, "not-a-user", CancellationToken.None));
+        await Assert.ThrowsAsync<GabineteFlow.Admin.Domain.Exceptions.AdminNotFoundException>(() =>
+            service.ResetPasswordAsync("platform-owner", Guid.NewGuid(), leaderId, CancellationToken.None));
+
+        // The old leader session ended when the stamp rotated.
+        using var ended = await leader.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+
+        // A member the leader deactivated (lockout far in the future) stays locked out after a reset.
+        using var removed = await Send(fresh, HttpMethod.Delete, $"/api/team/members/{person.Member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.DoesNotContain(await service.ListAsync(world.Organization, CancellationToken.None), x => x.UserName == person.Username);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Users;
+        Assert.True((await users.AsNoTracking().SingleAsync(x => x.UserName == person.Username)).LockoutEnd > DateTimeOffset.UtcNow.AddYears(1));
+    }
+
     private sealed class World(
         TenantFactory factory,
         Guid organization,

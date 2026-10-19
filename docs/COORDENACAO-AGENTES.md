@@ -1,5 +1,13 @@
 # Coordenação — Codex e Antigravity (AGY)
 
+### 2026-10-19 — Claude Code — reposição de passwords sem email (concluído no código; não commitado ainda)
+
+Pedido do utilizador: as passwords não eram repostas por ninguém; falta uma forma fácil para o admin. Reservo: `AuthController` (+`change-password`), `TeamController`/`TeamAdministrationService` (+`ResetPasswordAsync`), `AuthenticationService`, `SessionView.MustChangePassword`, `Application/Security/PasswordPolicy`, `Middleware/PasswordChangeRequiredMiddleware`, `Admin.Core/Services/ClinicAccountService`, `Admin.Api` (`PlatformOwnerCredentials`, `Pages/Account`, `Pages/Organizations/Accounts`, CLI `--reset-admin-password`), frontend `features/account`, `team-api.ts`, `team.*` (bloco «Repor palavra-passe»), `auth.ts` (guard + `changePassword`), `errors.ts`, `layout/shell.html` (ícone da conta). Sem migrations: a obrigação de mudança é uma claim Identity (`must_change_password`).
+
+**Feito:** mudança da própria password (clínica e proprietário da plataforma), reposição pelo líder, reposição pela plataforma (incl. líder), reposição do proprietário por CLI no servidor. Detalhe em `RECUPERACAO-CONTA.md` e `AUTENTICACAO-ADMIN.md`.
+
+**Verificação:** Domain 70, Admin 117 (+3), Application 265 (+3, 1 skip) em PostgreSQL real; Angular 155/155, ESLint, `lint:ui --strict` e `ng build` limpos.
+
 ### 2026-10-19 — Claude Code — SMS/email ativáveis por configuração (concluído)
 
 Pedido do utilizador: SMS e email «à distância de colocar API keys». Substituo o interruptor em código (`CommunicationDeliveryPolicy.SendingEnabled => false`) por `Communications:Delivery:Mode` = Off (omissão) | Sandbox | Live, com prontidão por canal calculada da configuração (credenciais, preço, limites, chave HMAC; em Sandbox a lista de destinatários permitidos é obrigatória). A barreira HTTP passa de «bloqueia tudo» para «só o anfitrião do fornecedor de um canal pronto». Reservo `GabineteFlow.Communications` (gate, ExternalHttpSafety, módulo, interceptor, processador, resumo), a página `features/communications` e testes/docs de comunicações. Sem credenciais reais, sem envios reais nesta entrega.

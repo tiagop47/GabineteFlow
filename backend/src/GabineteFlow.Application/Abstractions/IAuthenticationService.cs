@@ -36,4 +36,11 @@ public interface IAuthenticationService
     /// identificador e nome da clínica, e o respetivo fuso horário configurado.
     /// </returns>
     Task<SessionView> GetSessionAsync(ClinicContext context, CancellationToken ct);
+
+    /// <summary>
+    /// Altera a palavra-passe do próprio utilizador, confirmando a atual. Remove a obrigação de mudança
+    /// imposta por uma reposição, invalida as outras sessões e mantém a sessão corrente.
+    /// </summary>
+    /// <returns><see langword="false"/> se a palavra-passe atual estiver errada ou a nova não cumprir os requisitos.</returns>
+    Task<bool> ChangePasswordAsync(string userId, ChangePasswordRequest request);
 }

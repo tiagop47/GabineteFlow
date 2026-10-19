@@ -76,6 +76,7 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<IAdminRepository, AdminRepository>();
         builder.Services.AddScoped<SubscriptionAdminService>();
         builder.Services.AddScoped<IntegrationAdminService>();
+        builder.Services.AddScoped<ClinicAccountService>();
         builder.Services.AddScoped<AdminApplicationService>();
         builder.Services.AddScoped<BackupAdministrationService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
@@ -229,6 +230,25 @@ public static class AdminDependencyInjection
             var created = await credentials.ProvisionAsync(username, hash);
             Console.WriteLine(
                 created ? "Administrator created." : "Administrator already exists; credentials unchanged."
+            );
+            return true;
+        }
+        if (args.Contains("--reset-admin-password"))
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var credentials = scope.ServiceProvider.GetRequiredService<PlatformOwnerCredentials>();
+            var username =
+                app.Configuration["PlatformOwner:Username"]
+                ?? throw new InvalidOperationException("Configure PlatformOwner:Username.");
+            var hash =
+                app.Configuration["PlatformOwner:PasswordHash"]
+                ?? throw new InvalidOperationException(
+                    "Configure PlatformOwner:PasswordHash (gere-o com --hash-admin-password)."
+                );
+            Console.WriteLine(
+                await credentials.ResetFromServerAsync(username, hash)
+                    ? "Password reposta; todas as sessões foram terminadas."
+                    : "Administrador não encontrado; nada foi alterado."
             );
             return true;
         }

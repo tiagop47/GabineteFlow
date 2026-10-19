@@ -21,6 +21,7 @@ describe('Equipa e Gabinetes da organização', () => {
     establishments: vi.fn(),
     updateEstablishment: vi.fn(),
     delete: vi.fn(),
+    resetPassword: vi.fn(),
     agendaProfiles: vi.fn(),
   };
 
@@ -339,5 +340,57 @@ describe('Equipa e Gabinetes da organização', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).not.toContain('Remover colaborador da organização');
+  });
+
+  it('repõe a palavra-passe de um colega e mostra a temporária uma só vez', async () => {
+    const employee = {
+      id: 'emp-1',
+      userId: 'usr-employee',
+      name: 'Dra. Sofia Mendes',
+      username: 'sofia.mendes',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    };
+    mockTeamApi.resetPassword.mockReturnValue(of({ temporaryPassword: 'Gf!TEMP-0001a9' }));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('Repor palavra-passe');
+
+    // Nothing is reset until the leader confirms in the app's own dialog.
+    instance['resetting'].set(employee);
+    fixture.detectChanges();
+    expect(mockTeamApi.resetPassword).not.toHaveBeenCalled();
+    await instance['confirmReset']();
+    fixture.detectChanges();
+    expect(mockTeamApi.resetPassword).toHaveBeenCalledWith('emp-1');
+    expect(compiled.querySelector('.temporary-password')?.textContent).toContain('Gf!TEMP-0001a9');
+    instance['reset'].set(null);
+    fixture.detectChanges();
+    expect(compiled.textContent).not.toContain('Gf!TEMP-0001a9');
+  });
+
+  it('não oferece repor a palavra-passe da própria conta do líder', async () => {
+    const leader = {
+      id: 'lead-1',
+      userId: 'usr-1',
+      name: 'Líder Geral',
+      username: 'admin',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    };
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.componentInstance['select'](leader);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Repor palavra-passe');
   });
 });

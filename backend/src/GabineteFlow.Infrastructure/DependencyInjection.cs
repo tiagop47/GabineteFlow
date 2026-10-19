@@ -45,7 +45,6 @@ public static class DependencyInjection
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
         services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();
-        services.AddScoped<IAccountRecoveryService, Services.AccountRecoveryService>();
         services.AddScoped<ActiveStaffProfileResolver>();
         services.AddHttpClient();
 

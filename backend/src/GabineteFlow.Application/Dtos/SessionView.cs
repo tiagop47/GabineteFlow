@@ -13,5 +13,6 @@ public sealed record SessionView(
     Guid? StaffMemberId = null,
     Guid? PractitionerId = null,
     IReadOnlyList<string>? Capabilities = null,
-    bool StaffProfileRequired = false
+    bool StaffProfileRequired = false,
+    bool MustChangePassword = false
 );

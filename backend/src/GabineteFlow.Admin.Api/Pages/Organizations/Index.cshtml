@@ -107,7 +107,8 @@
                 }
               </div>
             </td>
-            <td class="py-3 px-4 text-right">
+            <td class="py-3 px-4 text-right space-x-3">
+              <a href="/admin/organizations/@item.Organization.Id/accounts" class="text-xs font-mono font-medium text-zinc-500 hover:text-black underline">CONTAS</a>
               @if (item.Subscription is not null)
               {
                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active || item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial)

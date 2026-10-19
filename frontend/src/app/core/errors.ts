@@ -20,6 +20,8 @@ export function errorMessage(error: unknown): string {
         'A subscrição da organização não permite o acesso neste momento. Contacte a administração da plataforma.'
       );
     }
+    if (code === 'password_change_required')
+      return 'Defina uma nova palavra-passe para continuar.';
     if (code === 'ModuleNotLicensed')
       return 'Este módulo não está ativo neste estabelecimento. Contacte o administrador da organização.';
     if (code === 'EstablishmentAccessDenied')

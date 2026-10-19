@@ -97,6 +97,9 @@
       <div class="user-block">
         <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
         <div><strong>{{ session.user()?.name }}</strong><small>{{ roleLabel() }}</small></div>
+        <a class="icon-button" routerLink="/conta" aria-label="Alterar palavra-passe">
+          <gf-icon name="lock" />
+        </a>
         <button
           class="icon-button"
           aria-label="Terminar sessão"

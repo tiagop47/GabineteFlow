@@ -170,6 +170,72 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
         );
     }
 
+    [Fact]
+    public async Task Owner_changes_own_password_and_every_other_session_is_rejected()
+    {
+        var account = await AccountAsync();
+        await using var db = Context();
+        var credentials = new PlatformOwnerCredentials(db, TimeProvider.System);
+        var oldSession = PlatformOwnerCredentials.Principal(account);
+        const string Chosen = "BrandNewPassword456#";
+
+        // Weak, identical or wrongly confirmed passwords never change anything.
+        Assert.Null(await credentials.ChangePasswordAsync(account.Id, Password, "short1!A"));
+        Assert.Null(await credentials.ChangePasswordAsync(account.Id, Password, "alllowercaseletters12"));
+        Assert.Null(await credentials.ChangePasswordAsync(account.Id, Password, Password));
+        Assert.Null(await credentials.ChangePasswordAsync(account.Id, "wrong-current", Chosen));
+        Assert.True(await credentials.ValidateAsync(oldSession));
+
+        var changed = await credentials.ChangePasswordAsync(account.Id, Password, Chosen);
+        Assert.NotNull(changed);
+        Assert.False(await credentials.ValidateAsync(oldSession));
+        Assert.True(await credentials.ValidateAsync(PlatformOwnerCredentials.Principal(changed)));
+        Assert.Null(await credentials.AuthenticateAsync(account.Username, Password));
+        Assert.NotNull(await credentials.AuthenticateAsync(account.Username, Chosen));
+        Assert.True(
+            await db.CommercialAuditEntries.AnyAsync(x =>
+                x.TargetId == account.Id && x.Action == "PlatformAdmin.PasswordChanged"
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Wrong_current_password_counts_towards_lockout_during_a_change()
+    {
+        var account = await AccountAsync();
+        await using var db = Context();
+        var credentials = new PlatformOwnerCredentials(db, TimeProvider.System);
+        for (var i = 0; i < 5; i++)
+            Assert.Null(await credentials.ChangePasswordAsync(account.Id, "wrong-" + i, "BrandNewPassword456#"));
+        // Locked: even the right current password is refused until the lockout ends.
+        Assert.Null(await credentials.ChangePasswordAsync(account.Id, Password, "BrandNewPassword456#"));
+        await using var verify = Context();
+        Assert.True((await verify.PlatformAdministrators.AsNoTracking().SingleAsync(x => x.Id == account.Id)).LockoutEnd > DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task Server_operator_reset_installs_a_new_hash_unlocks_and_ends_sessions()
+    {
+        var account = await AccountAsync();
+        await using var db = Context();
+        var credentials = new PlatformOwnerCredentials(db, TimeProvider.System);
+        var oldSession = PlatformOwnerCredentials.Principal(account);
+        for (var i = 0; i < 5; i++)
+            Assert.Null(await credentials.AuthenticateAsync(account.Username, "wrong"));
+        Assert.Null(await credentials.AuthenticateAsync(account.Username, Password));
+
+        var hash = new PasswordHasher<string>().HashPassword("any", "RecoveredPassword789$");
+        Assert.False(await credentials.ResetFromServerAsync("nobody-" + Guid.NewGuid(), hash));
+        Assert.True(await credentials.ResetFromServerAsync(account.Username, hash));
+
+        Assert.False(await credentials.ValidateAsync(oldSession));
+        Assert.Null(await credentials.AuthenticateAsync(account.Username, Password));
+        Assert.NotNull(await credentials.AuthenticateAsync(account.Username, "RecoveredPassword789$"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            credentials.ResetFromServerAsync(account.Username, "not-a-hash")
+        );
+    }
+
     private sealed class LaterClock : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddMinutes(16);

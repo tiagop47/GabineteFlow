@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using GabineteFlow.Admin.Api.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -47,19 +46,9 @@ public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
             return Page();
         }
 
-        var identity = new ClaimsIdentity(
-            [
-                new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
-                new Claim(ClaimTypes.Name, account.Username),
-                new Claim(ClaimTypes.Role, PlatformOwnerCredentials.Scheme),
-                new Claim("owner_stamp", PlatformOwnerCredentials.Stamp(account)),
-            ],
-            PlatformOwnerCredentials.Scheme
-        );
-
         await HttpContext.SignInAsync(
             PlatformOwnerCredentials.Scheme,
-            new ClaimsPrincipal(identity),
+            PlatformOwnerCredentials.Principal(account),
             new AuthenticationProperties
             {
                 IsPersistent = false,

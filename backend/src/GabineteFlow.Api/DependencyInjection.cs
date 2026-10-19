@@ -233,7 +233,6 @@ public static class DependencyInjection
             // Public booking page: browsing slots, and the much rarer request submission.
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10));
-            o.AddFixedWindowPolicy("password-recovery", 5, TimeSpan.FromMinutes(15));
             o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
         });
     }
@@ -359,22 +358,6 @@ public static class DependencyInjection
             app.UseHsts();
         app.UseHttpsRedirection();
         app.UseSecurityHeaders();
-        app.Use(
-            async (ctx, next) =>
-            {
-                if (
-                    ctx.Request.Path.StartsWithSegments("/recuperar-acesso")
-                    || ctx.Request.Path.StartsWithSegments("/repor-palavra-passe")
-                    || ctx.Request.Path.StartsWithSegments("/api/auth/forgot-password")
-                    || ctx.Request.Path.StartsWithSegments("/api/auth/reset-password")
-                )
-                {
-                    ctx.Response.Headers.CacheControl = "no-store";
-                    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-                }
-                await next();
-            }
-        );
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseRouting();
@@ -383,6 +366,7 @@ public static class DependencyInjection
             app.UseMiddleware<EstablishmentResolutionMiddleware>();
         else
             app.UseMiddleware<LegacyTenantScopeMiddleware>();
+        app.UseMiddleware<PasswordChangeRequiredMiddleware>();
         app.UseAuthorization();
         app.UseRateLimiter();
 
