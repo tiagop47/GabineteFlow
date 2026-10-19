@@ -15,12 +15,42 @@
     description="Modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email."
   />
 
-  @if (summary(); as s) { @if (!s.sendingEnabled) {
-  <gf-alert tone="warning"
-    >O envio de SMS e email está desligado nesta instalação. Nenhuma mensagem é enviada a
-    pacientes.</gf-alert
-  >
-  }
+  @if (summary(); as s) {
+  <section gfCard class="mb-4 p-4" aria-labelledby="delivery-status">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="delivery-status" class="m-0 text-base font-semibold">Estado dos envios</h2>
+      <gf-badge [tone]="s.mode === 'Live' ? 'success' : s.mode === 'Sandbox' ? 'info' : 'neutral'">{{
+        modeLabels[s.mode] ?? s.mode
+      }}</gf-badge>
+    </div>
+    @if (s.mode === 'Sandbox') {
+    <p class="m-0 mt-2 text-sm text-muted">
+      Modo de teste: só os destinatários autorizados na configuração da plataforma recebem mensagens.
+    </p>
+    } @if (!s.sendingEnabled) {
+    <p class="m-0 mt-2 text-sm text-muted">Nenhuma mensagem é enviada a pacientes enquanto nenhum canal estiver pronto.</p>
+    }
+    <ul class="m-0 mt-3 grid list-none gap-3 p-0 md:grid-cols-2">
+      @for (channel of s.channels ?? []; track channel.channel) {
+      <li class="rounded-md border border-line p-3" [attr.data-channel]="channel.channel">
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-sm">{{ channel.channel === 'sms' ? 'SMS (uSendit)' : 'Email (Mailgun)' }}</strong>
+          <gf-badge [tone]="channel.ready ? 'success' : 'warning'">{{
+            channel.ready ? 'Pronto' : 'Por configurar'
+          }}</gf-badge>
+        </div>
+        @if (channel.missing.length) {
+        <p class="m-0 mt-2 text-xs text-muted">Falta configurar na plataforma:</p>
+        <ul class="m-0 mt-1 pl-4 text-xs text-muted">
+          @for (item of channel.missing; track item) {
+          <li>{{ item }}</li>
+          }
+        </ul>
+        }
+      </li>
+      }
+    </ul>
+  </section>
   <dl class="m-0 grid grid-cols-2 gap-3 md:grid-cols-5">
     <div gfCard class="p-4">
       <dt class="text-xs text-muted">Pacientes com telemóvel</dt>
@@ -208,8 +238,8 @@
     </p>
     @if (!summary()?.sendingEnabled) {
     <gf-alert tone="warning"
-      >O envio está desligado nesta instalação: as definições ficam guardadas, mas nenhuma mensagem
-      é colocada em fila nem enviada.</gf-alert
+      >Nenhum canal está pronto a enviar (ver Estado dos envios): as definições ficam guardadas, mas
+      nenhuma mensagem é colocada em fila nem enviada.</gf-alert
     >
     }
     <fieldset class="m-0 flex flex-wrap gap-6 border-0 p-0">

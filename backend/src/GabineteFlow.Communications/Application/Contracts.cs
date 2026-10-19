@@ -118,13 +118,18 @@ public sealed record CommunicationsSummaryDto(
     int ScheduledAppointments,
     decimal? AttendanceRate,
     bool SendingEnabled,
+    /// <summary>Communications:Delivery:Mode: Off, Sandbox or Live.</summary>
     string Mode,
     int SmsSentMonth,
     int EmailsSentMonth,
     int? SmsCreditsAvailable,
     int? SmsCreditsTotal,
-    CommunicationsPreviewContextDto PreviewContext
+    CommunicationsPreviewContextDto PreviewContext,
+    IReadOnlyList<DeliveryChannelStatus>? Channels = null
 );
+
+/// <summary>What one channel still needs before it can send: names of settings to configure, never their values.</summary>
+public sealed record DeliveryChannelStatus(string Channel, bool Ready, IReadOnlyList<string> Missing);
 
 public sealed record CommunicationLogDto(
     Guid Id,

@@ -34,7 +34,7 @@ public static class DependencyInjection
         builder.ConfigureLogging();
         builder.Services.AddInfrastructureServices(builder.Configuration);
         // Email, SMS and marketing: one module, same database (schema "communications"). Delivery stays off in
-        // CommunicationDeliveryPolicy and every HTTP client refuses before reaching a provider.
+        // Communications:Delivery:Mode (Off by default) and only the provider of a ready channel is reachable over HTTP.
         builder.Services.AddCommunications(
             builder.Configuration,
             CommunicationsHost.Api,

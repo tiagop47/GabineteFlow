@@ -210,7 +210,7 @@ public sealed class OutboxCommunicationsTests
         );
         Assert.All(results, value => Assert.Equal(0, value));
         scopes.VerifyNoOtherCalls();
-        // Production reads the code-level switch, which stays off.
-        Assert.False(new PolicyDeliveryGate().SendingEnabled);
+        // Production reads Communications:Delivery:Mode, which is Off unless configured.
+        Assert.False(new DeliveryConfiguration(config).SendingEnabled);
     }
 }

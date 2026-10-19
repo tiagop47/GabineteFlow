@@ -13,7 +13,7 @@ namespace GabineteFlow.Communications;
 /// → persistent recipient cooldown → one provider call.
 /// Accepted keeps the credits; rejected or not attempted returns them; unknown keeps them until the provider is
 /// asked (GetPartnerEvents) — never resent automatically (uSendit API spec, section 7).
-/// Does nothing while <see cref="IDeliveryGate.SendingEnabled"/> is false and is only hosted when it is true.</summary>
+/// Does nothing while <see cref="IDeliveryGate.SendingEnabled"/> is false; hosted only when a delivery mode is configured.</summary>
 internal sealed class OutboxProcessor(
     IServiceScopeFactory scopeFactory,
     IDeliveryGate gate,
@@ -154,6 +154,13 @@ internal sealed class OutboxProcessor(
                 return;
             }
 
+            if (!gate.ChannelReady(message.Channel))
+            {
+                // The channel lost a setting after this message was planned: it waits, nothing is attempted.
+                message.Postpone(clock.GetUtcNow().AddMinutes(15));
+                message.Note("Canal por configurar; ver o estado dos envios em Comunicações.");
+                return;
+            }
             var safeguards = services.GetRequiredService<ISendSafeguards>();
             if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
             {

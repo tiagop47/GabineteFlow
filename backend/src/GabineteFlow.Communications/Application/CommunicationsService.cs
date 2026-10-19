@@ -6,7 +6,8 @@ namespace GabineteFlow.Communications;
 
 /// <summary>Dashboard of one clinic. Every figure comes from the database: a clinic without patients sees nulls,
 /// and a database failure surfaces as an error instead of a page of zeros.</summary>
-internal sealed class CommunicationsService(ICommunicationsDatabase database, IDeliveryGate gate, ISmsCredits? credits = null)
+internal sealed class CommunicationsService(ICommunicationsDatabase database, IDeliveryGate gate, ISmsCredits? credits = null,
+    DeliveryConfiguration? delivery = null)
     : ICommunicationsService
 {
     private DbContext Db => database.Context;
@@ -81,16 +82,20 @@ internal sealed class CommunicationsService(ICommunicationsDatabase database, ID
             Count(AppointmentStatus.Scheduled),
             attendanceRate,
             sendingEnabled,
-            sendingEnabled ? "Active" : "Disabled",
+            (delivery?.Mode ?? (sendingEnabled ? DeliveryMode.Live : DeliveryMode.Off)).ToString(),
             smsSentMonth,
             emailsSentMonth,
             // Internal SMS credits of the organization (Admin › Créditos SMS); null without a wallet.
             SmsCreditsAvailable: credits is null ? null : await credits.BalanceAsync(orgId, ct),
             // No verified provider plafond is available; zero would falsely claim a known value.
             SmsCreditsTotal: null,
-            preview
+            preview,
+            // Readiness per channel, so the clinic sees exactly which setting is still missing.
+            delivery is null ? null : [Status(delivery.Sms), Status(delivery.Email)]
         );
     }
+
+    private static DeliveryChannelStatus Status(ChannelReadiness channel) => new(channel.Channel, channel.Ready, channel.Missing);
 
     public async Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct)
     {

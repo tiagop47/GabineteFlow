@@ -74,7 +74,12 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         var staff = await Login();
         var summary = await staff.GetFromJsonAsync<JsonElement>("/api/communications/summary");
         Assert.False(summary.GetProperty("sendingEnabled").GetBoolean());
-        Assert.Equal("Disabled", summary.GetProperty("mode").GetString());
+        // Communications:Delivery:Mode is Off unless configured; each channel says what it still needs.
+        Assert.Equal("Off", summary.GetProperty("mode").GetString());
+        var channels = summary.GetProperty("channels").EnumerateArray().ToList();
+        Assert.Equal(["sms", "email"], channels.Select(c => c.GetProperty("channel").GetString()));
+        Assert.All(channels, c => Assert.False(c.GetProperty("ready").GetBoolean()));
+        Assert.All(channels, c => Assert.NotEmpty(c.GetProperty("missing").EnumerateArray()));
         Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsAvailable").ValueKind);
         Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsTotal").ValueKind);
         var preview = summary.GetProperty("previewContext");

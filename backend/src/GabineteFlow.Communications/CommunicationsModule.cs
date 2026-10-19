@@ -28,9 +28,10 @@ public static class CommunicationsModule
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         services.TryAddSingleton(TimeProvider.System);
-        // Every HTTP client of the host refuses before reaching a provider (second barrier).
+        // Every HTTP client of the host refuses before reaching a provider, except the provider of a ready channel.
         services.AddExternalHttpSafety();
-        services.TryAddSingleton<IDeliveryGate, PolicyDeliveryGate>();
+        // Communications:Delivery:Mode and per-channel readiness decide every real delivery (Off by default).
+        services.TryAddSingleton<IDeliveryGate>(sp => sp.GetRequiredService<DeliveryConfiguration>());
 
         // Platform ledgers (credits, recipient reservations): own connections, autocommit, row locks.
         services.AddKeyedSingleton(LedgerConnection, (_, _) => NpgsqlDataSource.Create(connectionString));
@@ -53,8 +54,9 @@ public static class CommunicationsModule
         services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
         services.AddScoped<AppointmentNotificationInterceptor>();
         services.AddSingleton<OutboxProcessor>();
-        // The dispatcher runs only once delivery is deliberately enabled in code.
-        if (CommunicationDeliveryPolicy.SendingEnabled)
+        // The dispatcher runs only when delivery was deliberately configured (Sandbox or Live); it still checks each
+        // channel's readiness before every message.
+        if (DeliveryConfiguration.ReadMode(configuration) != DeliveryMode.Off)
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
         services.AddSingleton<OutboxRetention>();
         services.AddHostedService(sp => sp.GetRequiredService<OutboxRetention>());
