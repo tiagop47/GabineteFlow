@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
@@ -47,22 +48,6 @@ public static class DependencyInjection
         builder.AddApplicationServices(tenancyEnabled, clinicId);
 
         return builder;
-    }
-
-    public static void ConfigureForwardedHeaders(this WebApplicationBuilder builder)
-    {
-        builder.Services.Configure<ForwardedHeadersOptions>(options =>
-        {
-            var proxies = builder.Configuration.GetSection("Proxy:KnownProxies").Get<string[]>() ?? [];
-            if (proxies.Length == 0)
-                return;
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-            options.ForwardLimit = 1;
-            options.KnownProxies.Clear();
-            options.KnownIPNetworks.Clear();
-            foreach (var proxy in proxies)
-                options.KnownProxies.Add(IPAddress.Parse(proxy));
-        });
     }
 
     public static void ConfigureLogging(this WebApplicationBuilder builder)
@@ -232,9 +217,6 @@ public static class DependencyInjection
 
         builder.Services.AddRateLimiter(o =>
         {
-            o.AddPolicy("smart-scheduling", ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.RejectionStatusCode = 429;
             o.OnRejected = (context, _) =>
             {
@@ -244,79 +226,15 @@ public static class DependencyInjection
                     ).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return ValueTask.CompletedTask;
             };
-            o.AddPolicy(
-                "communications",
-                ctx =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)
-                            ?? ctx.Connection.RemoteIpAddress?.ToString()
-                            ?? "unknown",
-                        _ =>
-                            new()
-                            {
-                                PermitLimit = 30,
-                                Window = TimeSpan.FromMinutes(1),
-                                QueueLimit = 0,
-                            }
-                    )
-            );
+            static string UserOrAddress(HttpContext ctx) =>
+                ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? HostingDefaults.ClientAddress(ctx);
+            o.AddFixedWindowPolicy("smart-scheduling", 60, TimeSpan.FromMinutes(1), UserOrAddress);
+            o.AddFixedWindowPolicy("communications", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             // Public booking page: browsing slots, and the much rarer request submission.
-            o.AddPolicy(
-                "public-booking",
-                ctx =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ =>
-                            new()
-                            {
-                                PermitLimit = 60,
-                                Window = TimeSpan.FromMinutes(1),
-                                QueueLimit = 0,
-                            }
-                    )
-            );
-            o.AddPolicy(
-                "public-booking-request",
-                ctx =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ =>
-                            new()
-                            {
-                                PermitLimit = 5,
-                                Window = TimeSpan.FromMinutes(10),
-                                QueueLimit = 0,
-                            }
-                    )
-            );
-            o.AddPolicy(
-                "password-recovery",
-                ctx =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ =>
-                            new()
-                            {
-                                PermitLimit = 5,
-                                Window = TimeSpan.FromMinutes(15),
-                                QueueLimit = 0,
-                            }
-                    )
-            );
-            o.AddPolicy(
-                "login",
-                ctx =>
-                    RateLimitPartition.GetFixedWindowLimiter(
-                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ =>
-                            new()
-                            {
-                                PermitLimit = 10,
-                                Window = TimeSpan.FromMinutes(1),
-                                QueueLimit = 0,
-                            }
-                    )
-            );
+            o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10));
+            o.AddFixedWindowPolicy("password-recovery", 5, TimeSpan.FromMinutes(15));
+            o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
         });
     }
 

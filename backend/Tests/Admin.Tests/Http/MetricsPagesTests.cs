@@ -4,6 +4,7 @@ using System.Text.Json;
 using GabineteFlow.Admin.Api.Controllers;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Domain.Entities;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Admin.Tests.Http;
 
@@ -48,6 +49,16 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         var infrastructure = await Html(client, "/admin/infrastructure");
         foreach (var invented in new[] { "gabineteflow-proxy", "Up (HTTPS/ACME Ativo", "Worker Agendado" })
             Assert.DoesNotContain(invented, infrastructure);
+    }
+
+    [Fact]
+    public async Task Analytics_page_renders_successfully()
+    {
+        using var client = await LoginAsync();
+        var html = await Html(client, "/admin/analytics");
+        Assert.Contains("Análise de Desempenho", html);
+        Assert.Contains("Disponibilidade Geral da Plataforma", html);
+        Assert.Contains("Flamegraph de Execução da VPS", html);
     }
 
     private static async Task<string> Html(HttpClient client, string url)

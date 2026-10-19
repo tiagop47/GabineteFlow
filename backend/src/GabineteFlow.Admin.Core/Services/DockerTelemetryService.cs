@@ -16,8 +16,39 @@ public sealed class DockerTelemetryService(
     ILogger<DockerTelemetryService> logger
 ) : IDockerTelemetryService
 {
+    private static (VpsHostResourceMetricView Value, DateTimeOffset ExpiresAt)? _cached;
+    private static readonly SemaphoreSlim _cacheLock = new(1, 1);
+
     public async Task<VpsHostResourceMetricView> GetVpsHostAndDockerMetricsAsync(
         CancellationToken ct = default
+    )
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (_cached is { } hit && hit.ExpiresAt > now)
+        {
+            return hit.Value;
+        }
+
+        await _cacheLock.WaitAsync(ct);
+        try
+        {
+            if (_cached is { } hit2 && hit2.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                return hit2.Value;
+            }
+
+            var result = await FetchVpsHostAndDockerMetricsAsync(ct);
+            _cached = (result, DateTimeOffset.UtcNow.AddSeconds(10));
+            return result;
+        }
+        finally
+        {
+            _cacheLock.Release();
+        }
+    }
+
+    private async Task<VpsHostResourceMetricView> FetchVpsHostAndDockerMetricsAsync(
+        CancellationToken ct
     )
     {
         // 1. Obter recursos de Host e PostgreSQL
