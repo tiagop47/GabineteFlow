@@ -1,5 +1,40 @@
 # Coordenação — Codex e Antigravity (AGY)
 
+### 2026-10-19 — Codex — auditoria de dados fixos e coerência (em curso)
+
+Pedido do utilizador. Reservo apenas: total de créditos desconhecido em Contracts/CommunicationsService (zero → null), defaults de quotas financeiras em SendSafeguards (configuração ausente → zero, testes explícitos), contacto WhatsApp em detalhe de paciente/marcação (sem texto fixo nem indicativo presumido), filtro de equipa em marcação online no modo organização e testes associados. Preservar restante consolidação do Claude. Estados do domínio, etiquetas traduzidas, limites protocolares GSM e defaults técnicos seguros são contratos legítimos; não confundir com dados operacionais inventados. Nenhuma chamada externa, migration ou alteração de dados reais.
+
+### 2026-10-19 — Claude Code — barreiras de envio + revisão do Codex (concluído no código; envios continuam desligados)
+
+Pedido do utilizador. Só dentro de `GabineteFlow.Communications` (+ testes e docs de comunicações). **Feito:** `Delivery/SendSafeguards` com contadores em PostgreSQL, atómicos entre instâncias, por esta ordem no processador:
+1. Destinatários permitidos: restrito por omissão, `Communications:AllowedRecipients`.
+2. Circuit breaker por canal (`provider_health`).
+3. Limites diários por organização e plataforma (`send_quotas` + `send_quota_usage`): SMS em créditos, email em mensagens, idempotente por mensagem.
+
+A migration `CommunicationsSafeguards` (clínica) só cria tabelas.
+
+**Revisão do Codex (`docs/REVISAO-COMUNICACOES-CODEX.md`), os 4 pontos tratados:**
+1. `ConnectionError` só conta como `NotAttempted` com recusa ou rede inalcançável comprovada (`TransportFailure`); um reset passa a `Unknown`. Aplica-se a uSendit e Mailgun.
+2. `GetPartnerEvents` vazio passa a `Unknown`, com os créditos reservados.
+3. O cooldown recebe o `PatientId` resolvido no servidor. O reagendamento limitado da mesma mensagem fica como decisão explícita em `SEGURANCA-COMUNICACOES.md`.
+4. O preço por segmento é obrigatório na configuração: sem ele nenhum SMS sai.
+
+**Não feito:** migrations na BD local e reinício da API do AGY — o pedido para parar a API foi bloqueado pelas permissões; fica para o utilizador.
+
+**Verificação:** Domain 70/70, Admin 111/111, Application 243/243 (+1 skip). Uma execução teve uma falha intermitente em `ApiTests.Appointment_receipt_is_atomic…` (talões, não comunicações), que passou sozinha e na repetição completa.
+
+### 2026-10-19 — Codex — sincronização equipa/agenda (concluída no código; reiniciar API em uso)
+
+Pedido do utilizador com duas listas divergentes. Causa identificada: POST /api/practitioners permite perfis sem conta/equipa; nomes Ana/Bernardo estão no gerador Postman. Agenda usa esses perfis diretamente. Reservo `TeamAgendaReader`, filtro de seleção em `ClinicRepository`, ação Create de `PractitionersController`, apenas bloco de reutilização/nome do perfil em `TeamAdministrationService.AssignAsync`, testes `TeamAndOwnAgendaTests` e documentação do estado do produto. Não editar comunicações/safeguards do Claude; preservar restantes alterações locais de equipa e Postman. Objetivo: recursos ligados à equipa no modo organização, preservar consultas antigas, impedir novos órfãos e reutilizar perfil em reatribuição. Não associar pessoas por semelhança de nome nem apagar registos.
+
+**Feito:** `TeamPractitioners.Active` partilhado pelos recursos da agenda e escolhas de marcação no modo organização; perfis não ligados/inativos só reaparecem quando têm consultas no intervalo, com Active=false (histórico). Standalone mantém catálogo existente. Create de Practitioners recusa perfil avulso no modo organização; edição de nome de perfil ligado remete para Funcionários (especialidade continua editável). `AssignAsync` reutiliza a ligação anterior quando não recebe practitionerId e normaliza nome ao funcionário. UI de equipa informa se a pessoa tem agenda no gabinete selecionado, sem conceder acesso a todos os gabinetes. Não foram apagados nem associados automaticamente os perfis Ana/Bernardo a pessoas reais. Não alterei coleção/gerador Postman que outro agente estava a editar; é necessário substituir criação avulsa nesses testes por contas da equipa em BD descartável.
+
+**Validação:** build solução 0 avisos/erros; TeamAndOwnAgenda + EditableCatalog 20/20 PostgreSQL descartável; equipa Angular 8/8; frontend build e ESLint dos dois TS alterados aprovados. Sem migration nova desta correção, chamadas externas ou restart da API em uso. Estado do produto em `docs/ESTADO-PRODUTO.md`. Logs `.local/team-sync-*`. Liberto os ficheiros; preservar as alterações de outros agentes já presentes em TeamAdministrationService e no ecrã de equipa.
+
+### 2026-10-19 — Codex — revisão de apoio após continuação do Claude (concluída; sem alterações ao código)
+
+Pedido do utilizador: perceber estado antes de continuar. Confirmados commits `e0c0662` e `8b6b8fe`; preservadas alterações locais ativas em safeguards/quotas/circuit breaker e restantes trabalhos de equipa/gabinetes/Postman. Revisão para o Claude em `docs/REVISAO-COMUNICACOES-CODEX.md`: classificação de ConnectionError, reconciliação vazia após timeout, identidade/cooldown e preços não confirmados. Não alterar em paralelo a implementação reservada pelo Claude. Verificação independente: build 0 avisos/erros, Domain 70/70 e unitários/arquitetura de comunicações 26/26. Logs `.local/communications-review-{build,domain,unit}.log`. Sem chamadas externas, migrações na BD em uso, reinícios ou ativação de envios.
+
 ### 2026-10-19 — Claude Code — consolidar comunicações no módulo GabineteFlow.Communications (concluído; envios continuam desligados)
 
 Pedido do utilizador: email + SMS + marketing num só módulo com fronteira clara, uma só base de dados. **Decisão do utilizador já tomada: conta uSendit central da plataforma.** Por isso a configuração uSendit/Mailgun **por empresa** no Admin (Integrações: `ConfigureUSendit…`/`ConfigureMailgun…`, `IntegrationConfigSerializer` USendit/Mailgun, formulários da página) é legacy e vai ser removida. **AGY/quem está a editar `Admin.Api/Pages/Integrations/Index.cshtml` (alterações não gravadas às 01:25 no seletor de gabinetes do gateway SMS): parar nessa parte; a integração XD mantém-se e não lhe toco.** Claude Code assume ainda: `POST /api/communications/send-test`, `EnqueueAsync`, `GET /campaigns`, `Communications:Mode`; mover para o módulo `MessageTemplate`, `OutboxMessage`, preferências do paciente (tabela própria), contratos/DTOs/serviços/repositórios de comunicações (Application/Infrastructure), gateways, processador, interceptor, `CommunicationDeliveryPolicy`, carteira e reserva por destinatário (Admin.Core); tabelas no esquema `communications`; pontos de ligação `AddCommunications`/`ApplyCommunications`; teste de arquitetura. Codex/AGY: evitar estes ficheiros até conclusão.

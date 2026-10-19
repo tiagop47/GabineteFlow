@@ -74,9 +74,12 @@ internal sealed class UsenditSmsGateway(
                 .Where(x => x.Element(ns + "PartnerEventId")?.Value == messageId.ToString("N"))
                 .Select(x => x.Element(ns + "EventId")?.Value)
                 .ToList();
+            // No event yet is not proof that nothing was scheduled: the spec (section 7) says a timed-out request
+            // may still be processed and promises no immediate consistency of this search. It stays unknown,
+            // with its credits reserved, until an event appears or someone reviews it.
             return events.Count > 0
                 ? new(DeliveryOutcome.Accepted, MessageId: "event:" + events[0])
-                : new(DeliveryOutcome.Rejected, ErrorCode: "usendit_not_scheduled");
+                : new(DeliveryOutcome.Unknown, ErrorCode: "usendit_no_event_yet");
         }
         catch (System.Xml.XmlException)
         {
@@ -147,8 +150,7 @@ internal sealed class UsenditSmsGateway(
                 ? new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: $"usendit_http_{(int)response.StatusCode}")
                 : new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: $"usendit_http_{(int)response.StatusCode}"), null);
         }
-        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError
-                                                 or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError)
+        catch (HttpRequestException ex) when (TransportFailure.NothingLeft(ex))
         {
             logger.LogWarning("uSendit {Operation}: ligação não estabelecida ({Error}).", operation, ex.HttpRequestError);
             return (new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"), null);

@@ -68,8 +68,7 @@ internal sealed class MailgunEmailGateway(
                 ? new(DeliveryOutcome.Unknown, ErrorCode: $"mailgun_http_{status}")
                 : new(DeliveryOutcome.Rejected, ErrorCode: $"mailgun_http_{status}");
         }
-        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError
-                                                 or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError)
+        catch (HttpRequestException ex) when (TransportFailure.NothingLeft(ex))
         {
             return new(DeliveryOutcome.NotAttempted, ErrorCode: "mailgun_unreachable");
         }

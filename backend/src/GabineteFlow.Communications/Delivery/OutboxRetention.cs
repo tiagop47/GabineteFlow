@@ -60,6 +60,12 @@ internal sealed class OutboxRetention(IServiceScopeFactory scopes, IConfiguratio
                 """, [cutoff], ct);
             total += removed;
         } while (removed == Batch);
+        // Daily limit counters only matter for their own day; a month is kept for analysis.
+        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-35);
+        await db.Database.ExecuteSqlRawAsync("""
+            DELETE FROM communications.send_quota_usage WHERE "Day" < {0};
+            DELETE FROM communications.send_quotas WHERE "Day" < {0};
+            """, [day], ct);
         return total;
     }
 

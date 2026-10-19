@@ -140,6 +140,40 @@ internal sealed class SmsLedgerEntryConfiguration : IEntityTypeConfiguration<Sms
     }
 }
 
+internal sealed class SendQuotaConfiguration : IEntityTypeConfiguration<SendQuota>
+{
+    public void Configure(EntityTypeBuilder<SendQuota> builder)
+    {
+        builder.ToTable(
+            "send_quotas",
+            CommunicationsSchema.Name,
+            t => t.HasCheckConstraint("send_quota_used", "\"Used\" >= 0")
+        );
+        builder.HasKey(x => new { x.Scope, x.Channel, x.Day });
+        builder.Property(x => x.Channel).HasMaxLength(5);
+    }
+}
+
+internal sealed class SendQuotaUsageConfiguration : IEntityTypeConfiguration<SendQuotaUsage>
+{
+    public void Configure(EntityTypeBuilder<SendQuotaUsage> builder)
+    {
+        builder.ToTable("send_quota_usage", CommunicationsSchema.Name);
+        builder.HasKey(x => x.MessageId);
+        builder.HasIndex(x => x.Day);
+    }
+}
+
+internal sealed class ProviderHealthConfiguration : IEntityTypeConfiguration<ProviderHealth>
+{
+    public void Configure(EntityTypeBuilder<ProviderHealth> builder)
+    {
+        builder.ToTable("provider_health", CommunicationsSchema.Name);
+        builder.HasKey(x => x.Channel);
+        builder.Property(x => x.Channel).HasMaxLength(5);
+    }
+}
+
 internal sealed class CommunicationReservationConfiguration : IEntityTypeConfiguration<CommunicationReservation>
 {
     public void Configure(EntityTypeBuilder<CommunicationReservation> builder)

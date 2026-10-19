@@ -163,7 +163,16 @@ public sealed class CommunicationsModuleTests
 
         Assert.Equal(DeliveryOutcome.Unknown, (await Gateway(new StubHandler(_ => new(HttpStatusCode.InternalServerError)), config).SendAsync(submission, default)).Outcome);
         Assert.Equal(DeliveryOutcome.Rejected, (await Gateway(new StubHandler(_ => new(HttpStatusCode.BadRequest)), config).SendAsync(submission, default)).Outcome);
+        // Nothing left only when no connection was ever made; a reset may come after the request arrived.
         Assert.Equal(DeliveryOutcome.NotAttempted, (await Gateway(new StubHandler(_ =>
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "refused",
+                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused))), config).SendAsync(submission, default)).Outcome);
+        Assert.Equal(DeliveryOutcome.NotAttempted, (await Gateway(new StubHandler(_ =>
+            throw new HttpRequestException(HttpRequestError.NameResolutionError)), config).SendAsync(submission, default)).Outcome);
+        Assert.Equal(DeliveryOutcome.Unknown, (await Gateway(new StubHandler(_ =>
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "reset",
+                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset))), config).SendAsync(submission, default)).Outcome);
+        Assert.Equal(DeliveryOutcome.Unknown, (await Gateway(new StubHandler(_ =>
             throw new HttpRequestException(HttpRequestError.ConnectionError)), config).SendAsync(submission, default)).Outcome);
         Assert.Equal(DeliveryOutcome.Unknown, (await Gateway(new StubHandler(_ =>
             throw new TaskCanceledException("timeout")), config).SendAsync(submission, default)).Outcome);
@@ -185,7 +194,12 @@ public sealed class CommunicationsModuleTests
 
         var found = await Reconcile(Events("SUCCESS", $"<PartnerEvent><PartnerEventId>{id:N}</PartnerEventId><EventId>77</EventId></PartnerEvent>"));
         Assert.Equal((DeliveryOutcome.Accepted, "event:77"), (found.Outcome, found.MessageId));
-        Assert.Equal(DeliveryOutcome.Rejected, (await Reconcile(Events("SUCCESS", ""))).Outcome);
+        // No event yet is not proof of no send (spec section 7): it stays unknown and is found on a later query.
+        Assert.Equal(DeliveryOutcome.Unknown, (await Reconcile(Events("SUCCESS", ""))).Outcome);
+        Assert.Equal(DeliveryOutcome.Unknown, (await Reconcile(Events("SUCCESS",
+            $"<PartnerEvent><PartnerEventId>{Guid.NewGuid():N}</PartnerEventId><EventId>78</EventId></PartnerEvent>"))).Outcome);
+        Assert.Equal(DeliveryOutcome.Accepted, (await Reconcile(Events("SUCCESS",
+            $"<PartnerEvent><PartnerEventId>{id:N}</PartnerEventId><EventId>79</EventId></PartnerEvent>"))).Outcome);
         Assert.Equal(DeliveryOutcome.Unknown, (await Reconcile(Events("GENERIC_ERROR", ""))).Outcome);
         Assert.Equal(DeliveryOutcome.Unknown, (await Reconcile("not xml")).Outcome);
     }
