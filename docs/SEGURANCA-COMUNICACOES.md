@@ -1,14 +1,19 @@
 # Segurança de SMS, email e APIs externas
 
-## Contrato desta entrega
+## Contrato
 
-Envios reais de SMS/email estão bloqueados em todos os ambientes, incluindo produção. Configurar gateways, credenciais ou contratar o módulo não ativa envios. Tudo o que envia está no módulo `GabineteFlow.Communications` (ver [COMUNICACOES.md](COMUNICACOES.md#onde-está-cada-coisa)); não existe envio, teste de envio nem campanha fora dele.
+Envios reais de SMS/email estão **desligados por omissão** em todos os ambientes. Ligam-se só por decisão explícita na configuração (`Communications:Delivery:Mode` = `Sandbox` ou `Live`). Mesmo assim, cada canal só envia quando tem configurado tudo o que o protege: credenciais, preço confirmado (SMS), limites diários, chave estável de destinatários e, em Sandbox, a lista de destinatários permitidos. Credenciais sozinhas não enviam nada. Tudo o que envia está no módulo `GabineteFlow.Communications` (ver [COMUNICACOES.md](COMUNICACOES.md#onde-está-cada-coisa)); não existe envio, teste de envio nem campanha fora dele.
 
-`CommunicationDeliveryPolicy` mantém o bloqueio independente da configuração: o repositório recusa enqueue antes de escrever, os adaptadores devolvem falha sem criar cliente HTTP e o worker devolve zero antes de abrir scope ou consultar mensagens. O worker não está registado como serviço alojado. Não devolver sucesso simulado nem um identificador de entrega quando não houve envio.
+Com o modo `Off` ou um canal incompleto:
+- o planeamento não coloca mensagens desse canal na fila;
+- o dispatcher não é alojado (`Off`) ou adia as mensagens desse canal sem tentar;
+- a barreira HTTP recusa o pedido antes do transporte.
+
+A barreira só deixa passar HTTPS para o anfitrião do fornecedor de um canal pronto (uSendit para SMS, Mailgun para email); qualquer outro destino continua bloqueado. Não devolver sucesso simulado nem um identificador de entrega quando não houve envio.
 
 O esquema da outbox tem unicidade de organização/canal/evento, FK composta para organização/gabinete e filtro EF/RLS por organização. A unicidade não substitui o cooldown de destinatário: eventos diferentes continuam a exigir a reserva persistente descrita abaixo. A migration `OutboxIntegrity` complementa `TransactionalOutbox`; nenhuma deve ser aplicada à BD de utilização como parte da execução dos testes.
 
-O algoritmo de envio/retry existente no rascunho permanece inacessível e não está aprovado para ativação: não integra ainda a reserva por destinatário, orçamento e reconciliação de resultados ambíguos. Uma futura implementação tem de abrir `TenantDataScope.BeginOrganization` para cada organização antes de ler ou alterar as suas mensagens; contexto sem pedido HTTP é contexto de sistema.
+O dispatcher (`OutboxProcessor`) integra a reserva por destinatário, os créditos, os limites diários, o circuit breaker e a reconciliação de resultados ambíguos. Abre `ICommunicationsTenantScope.BeginOrganization` para cada organização antes de ler ou alterar as suas mensagens; contexto sem pedido HTTP é contexto de sistema.
 
 Não há endpoint de envio manual nem de campanhas (`send-test` e campanhas foram removidos). Alterar modelos e definições exige Admin do gabinete, sessão, módulo e CSRF, com limite próprio. `GET /api/communications/summary` indica explicitamente o bloqueio; saldos e contagens de fornecedores não consultados são nulos.
 
@@ -39,4 +44,4 @@ Não se promete entrega exatamente uma vez através de uma rede externa. A polí
 
 ## Estado da integração (2026-10-19)
 
-O percurso real de envio existe, sempre atrás de `CommunicationDeliveryPolicy.SendingEnabled => false`: reserva por destinatário, carteira de créditos com reserva antes da chamada, uma tentativa, `Unknown` sem reenvio e reconciliação uSendit por `GetPartnerEvents`. O que está feito e o que ainda bloqueia a ativação está em [COMUNICACOES.md](COMUNICACOES.md#antes-de-ligar-envios-reais).
+Ativação por configuração (`Communications:Delivery:Mode` = Off | Sandbox | Live, Off por omissão), canal a canal e só com todas as salvaguardas configuradas; a barreira HTTP deixa passar apenas HTTPS para o fornecedor de um canal pronto. O percurso de envio inclui: reserva por destinatário, carteira de créditos com reserva antes da chamada, uma tentativa, `Unknown` sem reenvio e reconciliação uSendit por `GetPartnerEvents`. O que está feito e o que ainda bloqueia a ativação está em [COMUNICACOES.md](COMUNICACOES.md#ligar-sms-e-email).

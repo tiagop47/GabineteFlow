@@ -24,11 +24,14 @@ internal interface IRecipientCooldown
         CancellationToken ct);
 }
 
-/// <summary>Global switch over every real delivery. Production reads CommunicationDeliveryPolicy;
-/// only tests substitute it.</summary>
+/// <summary>Switch over every real delivery. Production reads <see cref="DeliveryConfiguration"/>; only tests substitute it.</summary>
 internal interface IDeliveryGate
 {
+    /// <summary>At least one channel can send.</summary>
     bool SendingEnabled { get; }
+
+    /// <summary>This channel ("sms" or "email") is fully configured and may send.</summary>
+    bool ChannelReady(string channel) => SendingEnabled;
 }
 
 /// <summary>Uses the uSendit pricing in the API spec (5.2.4): 1 credit per segment in Portugal, 4 elsewhere,

@@ -47,6 +47,10 @@ export interface CommunicationsSummary {
   confirmedAppointments: number;
   attendanceRate: number | null;
   sendingEnabled: boolean;
+  /** Communications:Delivery:Mode of the platform. */
+  mode: 'Off' | 'Sandbox' | 'Live' | string;
+  /** Per channel: ready to send, or the settings still missing (names only, never values). */
+  channels?: { channel: 'sms' | 'email'; ready: boolean; missing: string[] }[] | null;
   smsSentMonth: number;
   emailsSentMonth: number;
   /** Internal SMS credits assigned by the platform; null while the organization has none. */
@@ -120,6 +124,11 @@ export class Communications implements OnInit {
   private readonly http = inject(HttpClient);
 
   protected readonly placeholders = PLACEHOLDERS;
+  protected readonly modeLabels: Record<string, string> = {
+    Off: 'Desligado',
+    Sandbox: 'Teste (sandbox)',
+    Live: 'Produção',
+  };
   protected readonly status = STATUS;
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'templates', label: 'Modelos de mensagem' },

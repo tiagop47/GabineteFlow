@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http;
@@ -5,32 +6,44 @@ using Microsoft.Extensions.Http;
 namespace GabineteFlow.Communications;
 
 /// <summary>Second barrier against paid requests: every IHttpClientFactory client of the host (named, typed, default,
-/// any method or destination) refuses before reaching the transport. Does not cover new HttpClient(), SMTP, sockets
-/// or SQL; do not add such paths. Lifting it is a deliberate code change together with
-/// <see cref="CommunicationDeliveryPolicy"/>.</summary>
+/// any method) refuses before reaching the transport, except HTTPS requests to the provider of a channel that
+/// <see cref="DeliveryConfiguration"/> reports ready (uSendit for SMS, Mailgun for email). With the mode Off or a channel
+/// incomplete, nothing leaves. Does not cover new HttpClient(), SMTP, sockets or SQL; do not add such paths.</summary>
 internal static class ExternalHttpSafety
 {
     public static IServiceCollection AddExternalHttpSafety(this IServiceCollection services)
     {
         services.AddHttpClient();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, BlockExternalHttpFilter>());
+        // Fails closed: without configuration the mode is Off and every request stays blocked.
+        services.TryAddSingleton(sp => new DeliveryConfiguration(
+            sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, ProviderOnlyFilter>());
         return services;
     }
 
-    private sealed class BlockExternalHttpFilter : IHttpMessageHandlerBuilderFilter
+    private sealed class ProviderOnlyFilter(DeliveryConfiguration delivery) : IHttpMessageHandlerBuilderFilter
     {
         public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) =>
             builder =>
             {
                 next(builder);
-                builder.AdditionalHandlers.Insert(0, new BlockExternalHttpHandler());
+                builder.AdditionalHandlers.Insert(0, new ProviderOnlyHandler(delivery));
             };
     }
 
-    private sealed class BlockExternalHttpHandler : DelegatingHandler
+    private sealed class ProviderOnlyHandler(DeliveryConfiguration delivery) : DelegatingHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            throw new InvalidOperationException(
-                "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado.");
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            // Decided per request, so a configuration change never leaves an old client allowed.
+            var uri = request.RequestUri;
+            var allowed = uri is { Scheme: "https" } && delivery.Mode != DeliveryMode.Off
+                && new[] { delivery.Sms, delivery.Email }.Any(channel =>
+                    channel.Ready && string.Equals(channel.ProviderHost, uri.Host, StringComparison.OrdinalIgnoreCase));
+            return allowed
+                ? base.SendAsync(request, ct)
+                : throw new InvalidOperationException(
+                    "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado.");
+        }
     }
 }

@@ -48,8 +48,10 @@ async function load(
   http: HttpTestingController,
   templates: MessageTemplate[],
   nomePaciente: string | null,
+  summary: Record<string, unknown> = {},
 ) {
   http.expectOne('/api/communications/summary').flush({
+    mode: 'Off',
     clinicName: 'Sede Lisboa',
     totalPatients: 0,
     patientsWithPhone: 0,
@@ -67,6 +69,7 @@ async function load(
       profissional: null,
       nomeGabinete: 'Sede Lisboa',
     },
+    ...summary,
   });
   http.expectOne('/api/communications/templates').flush(templates);
   http.expectOne('/api/communications/logs').flush([]);
@@ -81,7 +84,8 @@ describe('Comunicações: só dados da base de dados', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain('Ainda não há modelos');
-    expect(page.textContent).toContain('desligado');
+    expect(page.textContent).toContain('Desligado');
+    expect(page.textContent).toContain('Nenhuma mensagem é enviada');
     for (const tab of [
       'Modelos de mensagem',
       'Envios automáticos',
@@ -99,11 +103,34 @@ describe('Comunicações: só dados da base de dados', () => {
       expect(page.textContent).not.toContain(invented);
   });
 
+  it('mostra o modo de envio e, por canal, se está pronto ou que definições faltam', async () => {
+    const { fixture, http } = setup();
+    await load(http, [], null, {
+      mode: 'Sandbox',
+      sendingEnabled: true,
+      channels: [
+        { channel: 'sms', ready: true, missing: [] },
+        { channel: 'email', ready: false, missing: ['Credenciais Mailgun (Mailgun__ApiKey, Mailgun__Domain)'] },
+      ],
+    });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Teste (sandbox)');
+    expect(page.textContent).toContain('só os destinatários autorizados');
+    expect(page.querySelector('[data-channel="sms"]')!.textContent).toContain('Pronto');
+    const email = page.querySelector('[data-channel="email"]')!.textContent!;
+    expect(email).toContain('Por configurar');
+    expect(email).toContain('Mailgun__ApiKey');
+  });
+
   it('a pré-visualização usa dados reais e deixa visíveis as variáveis sem valor', async () => {
     const { fixture, http } = setup();
     await load(http, [template], 'Ana Costa');
     fixture.detectChanges();
-    const preview = (fixture.nativeElement as HTMLElement).querySelector('section')!.textContent!;
+    const preview = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('section'),
+      (section) => section.textContent!,
+    ).find((text) => text.includes('Olá'))!;
     expect(preview).toContain('Olá Ana Costa');
     expect(preview).toContain('{{servico}}');
     expect(preview).toContain('{{hora_consulta}}');

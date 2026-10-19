@@ -1,6 +1,6 @@
 # Módulo de comunicações
 
-SMS e email transacionais do GabineteFlow: confirmações, lembretes, alterações e cancelamentos de consultas, com modelos por gabinete, regras de envio, carteira de créditos SMS e histórico. **Os envios reais continuam desligados** (`CommunicationDeliveryPolicy.SendingEnabled => false`); este documento descreve o que existe e o que falta para os ligar.
+SMS e email transacionais do GabineteFlow: confirmações, lembretes, alterações e cancelamentos de consultas, com modelos por gabinete, regras de envio, carteira de créditos SMS e histórico. **Os envios ligam-se por configuração, não por código**: `Communications:Delivery:Mode` (Off por omissão) e, por canal, as credenciais e salvaguardas. Ver [Ligar SMS e email](#ligar-sms-e-email).
 
 ## Onde está cada coisa
 
@@ -58,7 +58,7 @@ Cada movimento é uma linha imutável em `communications.sms_ledger` (um trigger
 
 Em `communications.recipient_preferences`, por organização e paciente (já não no próprio paciente): `TransactionalSmsAllowed`, `TransactionalEmailAllowed` (confirmações/lembretes), `PromotionalSmsConsent`, `PromotionalEmailConsent` (campanhas), com data, autor e versão próprios; cada autorização dada ou retirada fica na auditoria (`Patient.<autorização>.Granted/Revoked`). A anonimização retira todas na mesma transação. Começam desligadas: ninguém recebe mensagens sem autorização registada. Paciente inativo/anonimizado não recebe nada. O período de silêncio aplica-se só a mensagens promocionais (adiadas, não perdidas).
 
-## Antes de ligar envios reais
+## Salvaguardas de envio
 
 Feito: reserva por destinatário no percurso real, uma tentativa por mensagem, desconhecido sem reenvio e com reconciliação (SMS), carteira por organização com reserva antes da chamada, desligar por gabinete (canais nas definições), sandbox por omissão, logs sem contactos nem segredos, testes de concorrência, reinício (mensagens interrompidas passam a `Unknown`) e indisponibilidade com fornecedores simulados.
 
@@ -70,10 +70,53 @@ Barreiras antes da chamada ao fornecedor (`Delivery/SendSafeguards`, contadores 
 | Limites diários (dia UTC) | `Communications:Limits:SmsCreditsPerOrganizationPerDay`, `EmailsPerOrganizationPerDay`, `SmsCreditsPlatformPerDay`, `EmailsPlatformPerDay` (todos `0` se ausentes ou inválidos; configurar explicitamente) | SMS conta créditos, email conta mensagens; organização e plataforma em conjunto (tudo ou nada). Atingido → adiada para o dia seguinte, sem contar tentativa. Uma nova tentativa da mesma mensagem não conta duas vezes. `0` fecha o canal. Tabelas `send_quotas`, `send_quota_usage`. |
 | Circuit breaker | `Communications:Limits:ProviderFailuresBeforeBlocking` (5), `ProviderBlockMinutes` (15) | Respostas `Unknown`/`NotAttempted` seguidas bloqueiam o canal; mensagens adiadas até ao fim do bloqueio. Uma resposta (aceite ou recusada) desbloqueia. Depois do bloqueio, uma nova falha volta a bloquear logo. Tabela `provider_health`. |
 
-Em falta (bloqueia a ativação):
+Limitações conhecidas (não bloqueiam a ativação):
 
-- credenciais de sandbox uSendit e remetente autorizado na conta;
 - `Unknown` de email fica para análise manual (o Mailgun não tem consulta equivalente a `GetPartnerEvents` neste adaptador);
-- relatórios de entrega (DR Forwarder) para passar de `Accepted` a `Delivered`.
+- relatórios de entrega (DR Forwarder) ainda não integrados: as mensagens ficam `Accepted`, nunca `Delivered`.
 
-Ligar exige: credenciais de sandbox, a lista de destinatários permitidos com os teus contactos de teste, os pontos acima, mudar `CommunicationDeliveryPolicy.SendingEnabled` numa alteração revista e aplicar as migrations `CommunicationsModule` e `CommunicationsSchema` (clínica) e `SmsCreditWallet` e `CommunicationsLeaveAdmin` (admin) e `CommunicationsSafeguards` (clínica), seguidas de `permissoes-runtime.sh` (permissões no esquema `communications`). `CommunicationsSchema` move as tabelas com as linhas (preferências copiadas do paciente, carteira e reservas do esquema admin); `CommunicationsLeaveAdmin` só apaga as cópias admin depois de existirem as do módulo, por isso a ordem das duas APIs não importa (`CommunicationsSchemaMigrationTests`).
+## Ligar SMS e email
+
+Tudo por variáveis de ambiente da API clínica (`.env` / `environment` no compose). Cada canal só envia quando **tudo** o que precisa está configurado. Enquanto faltar algo, a página **Comunicações → Estado dos envios** lista exatamente o que falta (nomes das definições, nunca valores). A barreira HTTP só deixa passar HTTPS para o fornecedor de um canal pronto.
+
+**1. Antes:** aplicar as migrations (`--migrate` da API clínica e do Admin) e correr `permissoes-runtime.sh` na VPS.
+
+**2. Comum aos dois canais:**
+
+| Variável | Valor |
+|---|---|
+| `Communications__Delivery__Mode` | `Sandbox` para testar, `Live` para produção (omissão `Off`: nada é planeado nem enviado) |
+| `Communications__RecipientHashKey` | segredo estável, 32+ caracteres (não rodar sem plano) |
+| `Communications__AllowedRecipients__0`, `__1`… | os teus números (+351…) e emails de teste; **obrigatório em Sandbox** |
+
+**3. SMS (uSendit):**
+
+| Variável | Valor |
+|---|---|
+| `USendit__Username`, `USendit__Password` | credenciais da conta da plataforma (sandbox: pedir à Sendit) |
+| `USendit__CreditsPerSegmentPortugal`, `USendit__CreditsPerSegmentInternational` | preço confirmado com a Sendit para a tua conta |
+| `Communications__Limits__SmsCreditsPerOrganizationPerDay`, `…SmsCreditsPlatformPerDay` | tetos diários em créditos |
+| `USendit__Endpoint` | só em `Live`: `https://api.usendit.pt/v2/remoteusendit.asmx` (em Sandbox omitir: usa `apitest`) |
+
+Além disso: o remetente (definido em Comunicações → Envios automáticos) tem de estar autorizado na conta uSendit. Cada empresa precisa de créditos atribuídos no Admin (**Créditos SMS**) e de ter o módulo SMS ativo.
+
+**4. Email (Mailgun):**
+
+| Variável | Valor |
+|---|---|
+| `Mailgun__ApiKey`, `Mailgun__Domain` | chave e domínio verificado |
+| `Mailgun__BaseUrl` | `https://api.eu.mailgun.net/v3` se o domínio estiver na região UE (omissão: região EUA) |
+| `Mailgun__FromEmail` | opcional (omissão `no-reply@<domínio>`) |
+| `Communications__Limits__EmailsPerOrganizationPerDay`, `…EmailsPlatformPerDay` | tetos diários |
+
+**5. Reiniciar a API** (a configuração lê-se no arranque) e confirmar em Comunicações que o canal está **Pronto**.
+
+**6. Primeiro teste (Sandbox):**
+- ativar o canal e escolher modelos em Comunicações → Envios automáticos;
+- autorizar o canal na ficha de um paciente com o teu número;
+- marcar uma consulta: a confirmação sai na hora; o lembrete sai X horas antes.
+- O histórico mostra o resultado de cada envio.
+
+**7. Produção:** `Communications__Delivery__Mode=Live` e `USendit__Endpoint` de produção. Para abrir a todos os pacientes, retira a lista ou define `Communications__RestrictRecipients=false`; é uma decisão explícita, nunca a omissão.
+
+Migrations envolvidas: `CommunicationsModule`, `CommunicationsSchema` e `CommunicationsSafeguards` (clínica); `SmsCreditWallet` e `CommunicationsLeaveAdmin` (admin). `CommunicationsSchema` move as tabelas com as linhas; `CommunicationsLeaveAdmin` só apaga as cópias admin depois de existirem as do módulo (`CommunicationsSchemaMigrationTests`).

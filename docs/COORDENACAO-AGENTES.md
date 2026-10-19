@@ -1,5 +1,18 @@
 # Coordenação — Codex e Antigravity (AGY)
 
+### 2026-10-19 — Claude Code — SMS/email ativáveis por configuração (concluído)
+
+Pedido do utilizador: SMS e email «à distância de colocar API keys». Substituo o interruptor em código (`CommunicationDeliveryPolicy.SendingEnabled => false`) por `Communications:Delivery:Mode` = Off (omissão) | Sandbox | Live, com prontidão por canal calculada da configuração (credenciais, preço, limites, chave HMAC; em Sandbox a lista de destinatários permitidos é obrigatória). A barreira HTTP passa de «bloqueia tudo» para «só o anfitrião do fornecedor de um canal pronto». Reservo `GabineteFlow.Communications` (gate, ExternalHttpSafety, módulo, interceptor, processador, resumo), a página `features/communications` e testes/docs de comunicações. Sem credenciais reais, sem envios reais nesta entrega.
+
+**Feito:**
+- `DeliveryConfiguration` substitui o interruptor em código e é o `IDeliveryGate`. Prontidão por canal com a lista do que falta (nomes, nunca valores). Em Sandbox, endpoint de testes e lista de destinatários obrigatórios; em Live, endpoint de produção uSendit explícito.
+- A barreira HTTP só deixa passar HTTPS para o anfitrião de um canal pronto e, sem configuração, falha fechada.
+- O interceptor só planeia canais prontos; o dispatcher é alojado com modo ≠ Off e adia mensagens de canal incompleto.
+- O resumo traz `mode` (Off/Sandbox/Live) e `channels`; a página Comunicações mostra «Estado dos envios».
+- Guia passo a passo em `COMUNICACOES.md` («Ligar SMS e email»).
+
+**Verificação** (worktree limpa com só estas alterações sobre `main`, porque a página Analytics do AGY em curso não compila): build, Domain 70, Admin 113, Application 262 (+1 skip) incluindo `DeliveryConfigurationTests` (matriz de modos, segredos nunca expostos, barreira com transporte local, gateway real a passar a barreira). Angular 149, E2E 4/4.
+
 ### 2026-10-19 — Claude Code — fecho da migração de UI (fase 4 do UI-GUIDELINES) (concluído)
 
 Pedido direto do utilizador («resolve isto também, as más práticas»). AGY é o dono da UI; sem reserva ativa de UI neste documento. Reservo: `src/styles.css`, `src/styles-components.css`, `src/responsive.css`, `src/tailwind.css`, CSS/HTML das features com violações do `lint:ui` (cash-register, patients, settings, reports, login, availability-editor, clinical-record-editor, thermal-ticket), `scripts/lint-ui.mjs`/baseline e um E2E novo de capturas por rota. Passos: 1) zero violações (tokens); 2) CSS antigo numa camada abaixo das utilities e fim do `!important`; 3) preflight. Cada passo com capturas antes/depois e suites verdes. Sem regras de negócio.
