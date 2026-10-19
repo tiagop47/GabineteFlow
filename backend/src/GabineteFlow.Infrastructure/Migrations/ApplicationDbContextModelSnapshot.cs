@@ -25,6 +25,66 @@ namespace GabineteFlow.Infrastructure.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("GabineteFlow.Communications.CommunicationSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CancellationTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ConfirmationTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EmailEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<TimeOnly?>("QuietHoursEnd")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<TimeOnly?>("QuietHoursStart")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("ReminderHoursBefore")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ReminderTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RescheduleTemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("SmsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("SmsSender")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId")
+                        .IsUnique();
+
+                    b.ToTable("CommunicationSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("communication_reminder_hours", "\"ReminderHoursBefore\" BETWEEN 1 AND 72");
+                        });
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Appointment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -588,6 +648,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer");
 
@@ -636,6 +702,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("transactional");
+
                     b.Property<string>("Recipient")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -645,6 +718,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<int>("Segments")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -652,11 +728,17 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasAlternateKey("ClinicId", "Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("AppointmentId", "Status")
+                        .HasFilter("\"AppointmentId\" IS NOT NULL");
 
                     b.HasIndex("ClinicId", "CreatedAt");
 
@@ -667,7 +749,10 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasIndex("OrganizationId", "Channel", "EventKey")
                         .IsUnique();
 
-                    b.ToTable("outbox_messages", (string)null);
+                    b.ToTable("outbox_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("outbox_purpose", "\"Purpose\" IN ('transactional','promotional')");
+                        });
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Patient", b =>
@@ -678,6 +763,13 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("CommunicationPreferencesUpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CommunicationPreferencesUpdatedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -698,9 +790,29 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<bool>("PromotionalEmailConsent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("PromotionalSmsConsent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("TaxNumber")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("TransactionalEmailAllowed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("TransactionalSmsAllowed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -1114,6 +1226,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("GabineteFlow.Communications.CommunicationSettings", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Appointment", b =>

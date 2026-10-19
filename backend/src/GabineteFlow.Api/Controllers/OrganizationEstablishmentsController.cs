@@ -13,8 +13,11 @@ public sealed class OrganizationEstablishmentsController(TeamAdministrationServi
     public async Task<IActionResult> List(CancellationToken ct) => Ok(await team.ListEstablishmentsAsync(ct));
 
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, UpdateOrganizationEstablishment request, CancellationToken ct) =>
-        Ok(await team.UpdateEstablishmentAsync(id, request, ct));
+    public async Task<IActionResult> Update(
+        Guid id,
+        UpdateOrganizationEstablishment request,
+        CancellationToken ct
+    ) => Ok(await team.UpdateEstablishmentAsync(id, request, ct));
 
     [HttpPost]
     public async Task<IActionResult> Create(CreateOrganizationEstablishment request, CancellationToken ct)

@@ -21,14 +21,17 @@ public sealed class CommunicationRecipientNormalizationTests
     [InlineData("email", "not-an-email")]
     [InlineData("other", "+351912345678")]
     public void Ambiguous_or_invalid_contacts_fail_closed(string channel, string input) =>
-        Assert.Throws<ArgumentException>(() => CommunicationRecipientGuard.NormalizeRecipient(channel, input));
+        Assert.Throws<ArgumentException>(() =>
+            CommunicationRecipientGuard.NormalizeRecipient(channel, input)
+        );
 
     [Fact]
     public async Task Missing_stable_hash_secret_blocks_before_any_database_connection()
     {
         var options = new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql("Host=unused").Options;
         var guard = new CommunicationRecipientGuard(options, new ConfigurationBuilder().Build());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => guard.TryReserveAsync(
-            Guid.NewGuid(), "sms", "+351912345678", "event", null, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            guard.TryReserveAsync(Guid.NewGuid(), "sms", "+351912345678", "event", null, default)
+        );
     }
 }

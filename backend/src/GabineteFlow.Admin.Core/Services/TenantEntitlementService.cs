@@ -26,7 +26,14 @@ public sealed class TenantEntitlementService(IAdminRepository repository, TimePr
             var access = await repository.GetUserAccessAsync(establishmentId.Value, userId, ct);
             var ledEstablishment = leaderEstablishments.FirstOrDefault(x => x.Id == establishmentId.Value);
             if (ledEstablishment is not null)
-                access = new(Guid.NewGuid(), ledEstablishment.OrganizationId, ledEstablishment.Id, userId, EstablishmentRole.Admin, clock.GetUtcNow());
+                access = new(
+                    Guid.NewGuid(),
+                    ledEstablishment.OrganizationId,
+                    ledEstablishment.Id,
+                    userId,
+                    EstablishmentRole.Admin,
+                    clock.GetUtcNow()
+                );
             if (
                 access is null
                 || !access.Active
@@ -43,7 +50,16 @@ public sealed class TenantEntitlementService(IAdminRepository repository, TimePr
             foreach (var led in leaderEstablishments)
             {
                 activeAccesses.RemoveAll(x => x.EstablishmentId == led.Id);
-                activeAccesses.Add(new(Guid.NewGuid(), led.OrganizationId, led.Id, userId, EstablishmentRole.Admin, clock.GetUtcNow()));
+                activeAccesses.Add(
+                    new(
+                        Guid.NewGuid(),
+                        led.OrganizationId,
+                        led.Id,
+                        userId,
+                        EstablishmentRole.Admin,
+                        clock.GetUtcNow()
+                    )
+                );
             }
             if (activeAccesses.Count == 0)
                 return new TenantResolution(TenantResolutionStatus.Forbidden);
@@ -102,7 +118,8 @@ public sealed class TenantEntitlementService(IAdminRepository repository, TimePr
                 SubscriptionStatus.Suspended => "SubscriptionSuspended",
                 SubscriptionStatus.Cancelled => "SubscriptionCancelled",
                 _ when now < subscription.StartsAt => "SubscriptionNotStarted",
-                _ when now > subscription.CurrentPeriodEnd.AddDays(subscription.GracePeriodDays) => "SubscriptionExpired",
+                _ when now > subscription.CurrentPeriodEnd.AddDays(subscription.GracePeriodDays) =>
+                    "SubscriptionExpired",
                 _ => "SubscriptionUnavailable",
             };
             return new(TenantResolutionStatus.SubscriptionRestricted, Reason: reason);
@@ -125,7 +142,11 @@ public sealed class TenantEntitlementService(IAdminRepository repository, TimePr
             targetAccess.UserId,
             targetAccess.Role.ToString(),
             activeModules,
-            leaderEstablishments.Any(x => x.Id == targetAccess.EstablishmentId && x.OrganizationId == targetAccess.OrganizationId) ? "Leader" : "Member"
+            leaderEstablishments.Any(x =>
+                x.Id == targetAccess.EstablishmentId && x.OrganizationId == targetAccess.OrganizationId
+            )
+                ? "Leader"
+                : "Member"
         );
 
         return new TenantResolution(TenantResolutionStatus.Authorized, executionContext);

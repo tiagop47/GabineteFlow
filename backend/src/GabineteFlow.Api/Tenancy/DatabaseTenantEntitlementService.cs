@@ -60,19 +60,47 @@ public sealed class DatabaseTenantEntitlementService(string connectionString, Ti
                 && access.Active
                 && establishment.Active
                 && organization.Status == OrganizationStatus.Active
-            select new { establishment.Id, OrganizationId = organization.Id, OrganizationName = organization.LegalName, establishment.Name }
+            select new
+            {
+                establishment.Id,
+                OrganizationId = organization.Id,
+                OrganizationName = organization.LegalName,
+                establishment.Name,
+            }
         );
-        var leaders = from leader in db.OrganizationLeaders
-                      join establishment in db.Establishments on leader.OrganizationId equals establishment.OrganizationId
-                      join organization in db.Organizations on leader.OrganizationId equals organization.Id
-                      where leader.UserId == userId && leader.Active && establishment.Active && organization.Status == OrganizationStatus.Active
-                      select new { establishment.Id, OrganizationId = organization.Id, OrganizationName = organization.LegalName, establishment.Name };
-        var rows = await memberships.Union(leaders).OrderBy(x => x.OrganizationName).ThenBy(x => x.Name)
-            .Select(x => new TenantEstablishmentView(x.Id, x.OrganizationId, x.OrganizationName, x.Name)).ToListAsync(ct);
+        var leaders =
+            from leader in db.OrganizationLeaders
+            join establishment in db.Establishments
+                on leader.OrganizationId equals establishment.OrganizationId
+            join organization in db.Organizations on leader.OrganizationId equals organization.Id
+            where
+                leader.UserId == userId
+                && leader.Active
+                && establishment.Active
+                && organization.Status == OrganizationStatus.Active
+            select new
+            {
+                establishment.Id,
+                OrganizationId = organization.Id,
+                OrganizationName = organization.LegalName,
+                establishment.Name,
+            };
+        var rows = await memberships
+            .Union(leaders)
+            .OrderBy(x => x.OrganizationName)
+            .ThenBy(x => x.Name)
+            .Select(x => new TenantEstablishmentView(x.Id, x.OrganizationId, x.OrganizationName, x.Name))
+            .ToListAsync(ct);
         var organizations = rows.Select(x => x.OrganizationId).Distinct().ToArray();
-        var subscriptions = await db.Subscriptions.AsNoTracking().Where(x => organizations.Contains(x.OrganizationId)).ToListAsync(ct);
+        var subscriptions = await db
+            .Subscriptions.AsNoTracking()
+            .Where(x => organizations.Contains(x.OrganizationId))
+            .ToListAsync(ct);
         var now = clock.GetUtcNow();
-        var operational = subscriptions.Where(x => x.IsOperational(now)).Select(x => x.OrganizationId).ToHashSet();
+        var operational = subscriptions
+            .Where(x => x.IsOperational(now))
+            .Select(x => x.OrganizationId)
+            .ToHashSet();
 
         await transaction.CommitAsync(ct);
         return rows.Select(x => x with { Operational = operational.Contains(x.OrganizationId) }).ToArray();

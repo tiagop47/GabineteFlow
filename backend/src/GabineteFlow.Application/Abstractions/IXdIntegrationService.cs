@@ -55,7 +55,13 @@ public interface IXdIntegrationService
     /// <param name="taxNumber">Número de identificação fiscal (NIF) do cliente.</param>
     /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
     /// <returns>O cliente criado no XD com o respetivo Id interno e número de cliente gerados.</returns>
-    Task<XdCustomer> CreateCustomerAsync(string name, string? email, string? phone, string? taxNumber, CancellationToken ct);
+    Task<XdCustomer> CreateCustomerAsync(
+        string name,
+        string? email,
+        string? phone,
+        string? taxNumber,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Agrega e obtém os totais faturados no XD agrupados por método de pagamento para uma data de calendário específica.
@@ -76,5 +82,8 @@ public interface IXdIntegrationService
     /// Agrega e obtém os totais faturados no XD agrupados por colaborador e método de pagamento para uma data específica.
     /// Permite emitir relatórios de produção e de reconciliação de caixa individualizados por profissional.
     /// </summary>
-    Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(DateOnly date, CancellationToken ct);
+    Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
+        DateOnly date,
+        CancellationToken ct
+    );
 }

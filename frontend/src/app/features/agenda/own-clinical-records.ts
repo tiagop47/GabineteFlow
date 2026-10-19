@@ -14,7 +14,10 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
   imports: [DatePipe, ClinicalRecordEditor, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mt-4 flex flex-col gap-3 border-t border-line pt-4" aria-labelledby="own-clinical-title">
+    <section
+      class="mt-4 flex flex-col gap-3 border-t border-line pt-4"
+      aria-labelledby="own-clinical-title"
+    >
       <div class="flex items-center justify-between gap-2">
         <h4 id="own-clinical-title" class="m-0 text-sm font-semibold">Registos clínicos</h4>
         <button gfButton variant="secondary" (click)="edit(null)">Novo registo</button>
@@ -26,7 +29,10 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
         <article class="rounded-sm border border-line p-3 text-sm">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <strong>{{ record.title }}</strong>
-            <span class="text-xs text-muted">{{ record.recordedAt | date: 'short' }} · {{ record.practitionerName }}{{ record.isConfidential ? ' · confidencial' : '' }}</span>
+            <span class="text-xs text-muted"
+              >{{ record.recordedAt | date: 'short' }} · {{ record.practitionerName
+              }}{{ record.isConfidential ? ' · confidencial' : '' }}</span
+            >
           </div>
           <p class="m-0 mt-1 whitespace-pre-wrap">{{ record.notes }}</p>
           @if (record.practitionerId === practitionerId()) {
@@ -38,7 +44,12 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
       }
     </section>
     @if (editing() !== undefined) {
-      <gf-clinical-record-editor [patientId]="patientId()" [initialRecord]="editing() ?? null" (closed)="editing.set(undefined)" (saved)="saved()" />
+      <gf-clinical-record-editor
+        [patientId]="patientId()"
+        [initialRecord]="editing() ?? null"
+        (closed)="editing.set(undefined)"
+        (saved)="saved()"
+      />
     }
   `,
 })

@@ -15,7 +15,10 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
         var clinic = Guid.NewGuid();
         var otherClinic = Guid.NewGuid();
         db.Clinics.AddRange(new Clinic(clinic, "Pagination test"), new Clinic(otherClinic, "Other clinic"));
-        db.ClinicOrganizations.AddRange(new ClinicOrganization(clinic, clinic), new ClinicOrganization(otherClinic, otherClinic));
+        db.ClinicOrganizations.AddRange(
+            new ClinicOrganization(clinic, clinic),
+            new ClinicOrganization(otherClinic, otherClinic)
+        );
         var prefix = "Page-" + Guid.NewGuid().ToString("N");
         foreach (var owner in new[] { clinic, otherClinic })
             for (var i = 0; i < 23; i++)

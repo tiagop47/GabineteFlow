@@ -15,15 +15,23 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
     {
         var (organization, a, b, _, _) = await SeedClinics();
         var eventKey = Guid.NewGuid().ToString();
-        var outcomes = await Task.WhenAll(new[] { a, b }.Select(async clinic =>
-        {
-            await using var scope = fixture.Factory.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.OutboxMessages.Add(Message(clinic, organization, eventKey));
-            try { await db.SaveChangesAsync(); return "saved"; }
-            catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg)
-            { return pg.SqlState; }
-        }));
+        var outcomes = await Task.WhenAll(
+            new[] { a, b }.Select(async clinic =>
+            {
+                await using var scope = fixture.Factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                db.OutboxMessages.Add(Message(clinic, organization, eventKey));
+                try
+                {
+                    await db.SaveChangesAsync();
+                    return "saved";
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg)
+                {
+                    return pg.SqlState;
+                }
+            })
+        );
         Assert.Single(outcomes, outcome => outcome == "saved");
         Assert.Single(outcomes, outcome => outcome == PostgresErrorCodes.UniqueViolation);
     }
@@ -38,8 +46,11 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         db.OutboxMessages.Add(message);
         await db.SaveChangesAsync();
         // Raw SQL proves the database constraint independently of EF write guards.
-        var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE outbox_messages SET \"OrganizationId\" = {foreignOrganization} WHERE \"Id\" = {message.Id}"));
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE outbox_messages SET \"OrganizationId\" = {foreignOrganization} WHERE \"Id\" = {message.Id}"
+            )
+        );
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
     }
 
@@ -64,7 +75,13 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         }
     }
 
-    private async Task<(Guid Organization, Guid A, Guid B, Guid ForeignOrganization, Guid ForeignClinic)> SeedClinics()
+    private async Task<(
+        Guid Organization,
+        Guid A,
+        Guid B,
+        Guid ForeignOrganization,
+        Guid ForeignClinic
+    )> SeedClinics()
     {
         var organization = Guid.NewGuid();
         var foreignOrganization = Guid.NewGuid();
@@ -73,13 +90,29 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         var foreign = Guid.NewGuid();
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        db.Clinics.AddRange(new Clinic(a, "Outbox A"), new Clinic(b, "Outbox B"), new Clinic(foreign, "Foreign"));
-        db.ClinicOrganizations.AddRange(new ClinicOrganization(a, organization), new ClinicOrganization(b, organization),
-            new ClinicOrganization(foreign, foreignOrganization));
+        db.Clinics.AddRange(
+            new Clinic(a, "Outbox A"),
+            new Clinic(b, "Outbox B"),
+            new Clinic(foreign, "Foreign")
+        );
+        db.ClinicOrganizations.AddRange(
+            new ClinicOrganization(a, organization),
+            new ClinicOrganization(b, organization),
+            new ClinicOrganization(foreign, foreignOrganization)
+        );
         await db.SaveChangesAsync();
         return (organization, a, b, foreignOrganization, foreign);
     }
 
     private static OutboxMessage Message(Guid clinic, Guid organization, string eventKey) =>
-        OutboxMessage.Create(clinic, organization, "sms", "+351900000000", null, null, "Fixture only", eventKey);
+        OutboxMessage.Create(
+            clinic,
+            organization,
+            "sms",
+            "+351900000000",
+            null,
+            null,
+            "Fixture only",
+            eventKey
+        );
 }

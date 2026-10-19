@@ -6,24 +6,24 @@ using Microsoft.AspNetCore.Mvc;
 namespace GabineteFlow.Admin.Api.Controllers;
 
 [Route("admin/api/organizations/{organizationId:guid}")]
-public sealed class UsersController(
-    AdminApplicationService adminService,
-    IAdminRepository repository
-) : AdminControllerBase
+public sealed class UsersController(AdminApplicationService adminService, IAdminRepository repository)
+    : AdminControllerBase
 {
     [HttpGet("users")]
     public async Task<IActionResult> ListOrganizationUsers(Guid organizationId, CancellationToken ct)
     {
         var accesses = await repository.ListUserAccessesByOrganizationAsync(organizationId, ct);
-        var views = accesses.Select(a => new UserAccessView(
-            a.Id,
-            a.OrganizationId,
-            a.EstablishmentId,
-            a.UserId,
-            a.Role,
-            a.Active,
-            a.GrantedAt
-        )).ToList();
+        var views = accesses
+            .Select(a => new UserAccessView(
+                a.Id,
+                a.OrganizationId,
+                a.EstablishmentId,
+                a.UserId,
+                a.Role,
+                a.Active,
+                a.GrantedAt
+            ))
+            .ToList();
         return Ok(views);
     }
 
@@ -45,7 +45,8 @@ public sealed class UsersController(
                 a.Role,
                 a.Active,
                 a.GrantedAt
-            )).ToList();
+            ))
+            .ToList();
         return Ok(views);
     }
 
@@ -57,7 +58,13 @@ public sealed class UsersController(
         CancellationToken ct
     )
     {
-        var view = await adminService.AssociateUserAsync(CurrentActorId, organizationId, establishmentId, request, ct);
+        var view = await adminService.AssociateUserAsync(
+            CurrentActorId,
+            organizationId,
+            establishmentId,
+            request,
+            ct
+        );
         return Ok(view);
     }
 

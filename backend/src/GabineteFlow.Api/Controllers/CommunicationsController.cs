@@ -13,9 +13,20 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class CommunicationsController(
     ICommunicationsApplicationService communications,
     IMessageTemplateRepository templates,
+    ICommunicationSettingsRepository settings,
     ClinicContext context
 ) : ControllerBase
 {
+    // Which events send automatically, through which channels and with which templates (all off until saved).
+    [HttpGet("settings")]
+    public async Task<IActionResult> GetSettings(CancellationToken ct) =>
+        Ok(await settings.GetAsync(context.ClinicId, ct));
+
+    [HttpPut("settings")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> SaveSettings([FromBody] SaveCommunicationSettings request, CancellationToken ct) =>
+        Ok(await settings.SaveAsync(context, request, ct));
+
     // Message templates live in the database; the page only edits them.
     [HttpGet("templates")]
     public async Task<IActionResult> GetTemplates(CancellationToken ct) =>
@@ -23,13 +34,18 @@ public sealed class CommunicationsController(
 
     [HttpPost("templates")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> CreateTemplate([FromBody] SaveMessageTemplate request, CancellationToken ct) =>
-        StatusCode(201, await templates.CreateAsync(context, request, ct));
+    public async Task<IActionResult> CreateTemplate(
+        [FromBody] SaveMessageTemplate request,
+        CancellationToken ct
+    ) => StatusCode(201, await templates.CreateAsync(context, request, ct));
 
     [HttpPut("templates/{id:guid}")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> UpdateTemplate(Guid id, [FromBody] SaveMessageTemplate request, CancellationToken ct) =>
-        Ok(await templates.UpdateAsync(context, id, request, ct));
+    public async Task<IActionResult> UpdateTemplate(
+        Guid id,
+        [FromBody] SaveMessageTemplate request,
+        CancellationToken ct
+    ) => Ok(await templates.UpdateAsync(context, id, request, ct));
 
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary(CancellationToken ct) =>
@@ -48,8 +64,14 @@ public sealed class CommunicationsController(
     [Authorize(Policy = "Admin")]
     public IActionResult SendTest([FromBody] SendTestMessageRequest request)
     {
-        return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "Envios desativados", detail: CommunicationDeliveryPolicy.DisabledMessage,
-            extensions: new Dictionary<string, object?> { ["code"] = CommunicationDeliveryPolicy.DisabledCode });
+        return Problem(
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            title: "Envios desativados",
+            detail: CommunicationDeliveryPolicy.DisabledMessage,
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = CommunicationDeliveryPolicy.DisabledCode,
+            }
+        );
     }
 }

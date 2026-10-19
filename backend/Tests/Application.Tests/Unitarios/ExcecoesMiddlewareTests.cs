@@ -19,7 +19,10 @@ public sealed class ExcecoesMiddlewareTests
     [InlineData("22001", 500)] // string too long: a bug, not a conflict
     public async Task Database_write_failures_are_classified_by_sql_state(string sqlState, int expected)
     {
-        var failure = new DbUpdateException("save failed", new PostgresException("failure", "ERROR", "ERROR", sqlState));
+        var failure = new DbUpdateException(
+            "save failed",
+            new PostgresException("failure", "ERROR", "ERROR", sqlState)
+        );
         var context = await Run(failure);
         Assert.Equal(expected, context.Response.StatusCode);
         Assert.Equal(expected == 503 ? "1" : "", context.Response.Headers.RetryAfter.ToString());
@@ -34,7 +37,10 @@ public sealed class ExcecoesMiddlewareTests
 
     private static async Task<DefaultHttpContext> Run(Exception failure)
     {
-        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
         context.Response.Body = new MemoryStream();
         var middleware = new ExcecoesMiddleware(_ => throw failure, NullLogger<ExcecoesMiddleware>.Instance);
         await middleware.InvokeAsync(context);

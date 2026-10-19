@@ -7,13 +7,7 @@ public sealed class Organization
 {
     private Organization() { }
 
-    public Organization(
-        Guid id,
-        string legalName,
-        string? tradeName,
-        string? vatNumber,
-        DateTimeOffset now
-    )
+    public Organization(Guid id, string legalName, string? tradeName, string? vatNumber, DateTimeOffset now)
     {
         Id = CommercialRules.Identifier(id, "Organização");
         LegalName = CommercialRules.Text(legalName, 150, "Denominação legal");

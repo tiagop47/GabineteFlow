@@ -24,7 +24,10 @@ public static class DependencyInjection
 {
     public static WebApplicationBuilder AddApiDependencies(this WebApplicationBuilder builder)
     {
-        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(builder.Services, builder.Configuration);
+        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(
+            builder.Services,
+            builder.Configuration
+        );
         var tenancyEnabled = builder.Configuration.GetValue<bool>("Tenancy:Enabled");
         Guid.TryParse(builder.Configuration["Clinic:Id"], out var clinicId);
         if (!tenancyEnabled && clinicId == Guid.Empty)
@@ -33,6 +36,10 @@ public static class DependencyInjection
         builder.ConfigureForwardedHeaders();
         builder.ConfigureLogging();
         builder.Services.AddInfrastructureServices(builder.Configuration);
+        // The dispatcher runs only once delivery is deliberately enabled in code (CommunicationDeliveryPolicy).
+        if (CommunicationDeliveryPolicy.SendingEnabled)
+            builder.Services.AddHostedService(sp =>
+                sp.GetRequiredService<GabineteFlow.Infrastructure.Communications.OutboxProcessorService>());
         builder.AddDatabaseAndTenancy(tenancyEnabled);
         builder.AddSecurityServices(tenancyEnabled, clinicId);
         builder.AddControllersAndSerialization();
@@ -81,10 +88,19 @@ public static class DependencyInjection
         if (!string.IsNullOrWhiteSpace(adminDbConn))
         {
             builder.Services.AddScoped<GabineteFlow.Admin.Core.Safety.CommunicationRecipientGuard>();
+            // Communications module ports backed by the admin schema (credits wallet, recipient cooldown).
+            builder.Services.AddScoped<GabineteFlow.Admin.Core.Credits.SmsCreditService>();
+            builder.Services.AddScoped<GabineteFlow.Communications.ISmsCredits>(sp =>
+                sp.GetRequiredService<GabineteFlow.Admin.Core.Credits.SmsCreditService>());
+            builder.Services.AddScoped<GabineteFlow.Communications.IRecipientCooldown,
+                GabineteFlow.Admin.Core.Safety.RecipientCooldown>();
             builder.Services.AddDbContext<GabineteFlow.Admin.Core.Persistence.AdminDbContext>(options =>
                 options.UseNpgsql(adminDbConn)
             );
-            builder.Services.AddScoped<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService, GabineteFlow.Admin.Core.Services.PlatformErrorService>();
+            builder.Services.AddScoped<
+                GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService,
+                GabineteFlow.Admin.Core.Services.PlatformErrorService
+            >();
         }
 
         if (tenancyEnabled)
@@ -97,8 +113,10 @@ public static class DependencyInjection
             }
             else
             {
-                builder.Services.AddScoped<IOrganizationModules>(sp =>
-                    new DatabaseOrganizationModules(entitlementsConnection, sp.GetRequiredService<TimeProvider>()));
+                builder.Services.AddScoped<IOrganizationModules>(sp => new DatabaseOrganizationModules(
+                    entitlementsConnection,
+                    sp.GetRequiredService<TimeProvider>()
+                ));
                 builder.Services.AddScoped<DatabaseTenantEntitlementService>(
                     sp => new DatabaseTenantEntitlementService(
                         entitlementsConnection,
@@ -135,7 +153,9 @@ public static class DependencyInjection
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<ClinicClaimsFactory>();
 
-        builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromMinutes(30));
+        builder.Services.Configure<DataProtectionTokenProviderOptions>(o =>
+            o.TokenLifespan = TimeSpan.FromMinutes(30)
+        );
 
         builder.Services.ConfigureApplicationCookie(o =>
         {
@@ -157,9 +177,7 @@ public static class DependencyInjection
             };
         });
 
-        builder.Services.Configure<SecurityStampValidatorOptions>(o =>
-            o.ValidationInterval = TimeSpan.Zero
-        );
+        builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
 
         var dataProtection = builder
             .Services.AddDataProtection()
@@ -224,22 +242,70 @@ public static class DependencyInjection
             o.OnRejected = (context, _) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-                    context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    context.HttpContext.Response.Headers.RetryAfter = (
+                        (int)Math.Ceiling(retryAfter.TotalSeconds)
+                    ).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return ValueTask.CompletedTask;
             };
-            o.AddPolicy("communications", ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new() { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            o.AddPolicy(
+                "communications",
+                ctx =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                            ?? ctx.Connection.RemoteIpAddress?.ToString()
+                            ?? "unknown",
+                        _ =>
+                            new()
+                            {
+                                PermitLimit = 30,
+                                Window = TimeSpan.FromMinutes(1),
+                                QueueLimit = 0,
+                            }
+                    )
+            );
             // Public booking page: browsing slots, and the much rarer request submission.
-            o.AddPolicy("public-booking", ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new() { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-            o.AddPolicy("public-booking-request", ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new() { PermitLimit = 5, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
-            o.AddPolicy("password-recovery", ctx => RateLimitPartition.GetFixedWindowLimiter(
-                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new() { PermitLimit = 5, Window = TimeSpan.FromMinutes(15), QueueLimit = 0 }));
+            o.AddPolicy(
+                "public-booking",
+                ctx =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                        _ =>
+                            new()
+                            {
+                                PermitLimit = 60,
+                                Window = TimeSpan.FromMinutes(1),
+                                QueueLimit = 0,
+                            }
+                    )
+            );
+            o.AddPolicy(
+                "public-booking-request",
+                ctx =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                        _ =>
+                            new()
+                            {
+                                PermitLimit = 5,
+                                Window = TimeSpan.FromMinutes(10),
+                                QueueLimit = 0,
+                            }
+                    )
+            );
+            o.AddPolicy(
+                "password-recovery",
+                ctx =>
+                    RateLimitPartition.GetFixedWindowLimiter(
+                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                        _ =>
+                            new()
+                            {
+                                PermitLimit = 5,
+                                Window = TimeSpan.FromMinutes(15),
+                                QueueLimit = 0,
+                            }
+                    )
+            );
             o.AddPolicy(
                 "login",
                 ctx =>
@@ -265,7 +331,9 @@ public static class DependencyInjection
         builder.Services.AddOpenApi();
         builder.Services.AddProblemDetails();
         builder
-            .Services.AddControllers(options => options.Filters.Add<GabineteFlow.Api.Team.EmployeeAccessFilter>())
+            .Services.AddControllers(options =>
+                options.Filters.Add<GabineteFlow.Api.Team.EmployeeAccessFilter>()
+            )
             .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     }
 
@@ -280,12 +348,20 @@ public static class DependencyInjection
         builder.Services.AddScoped<PatientPrivacyService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();
-        builder.Services.AddHostedService(sp => sp.GetRequiredService<GabineteFlow.Infrastructure.Services.DataRetentionService>());
+        builder.Services.AddHostedService(sp =>
+            sp.GetRequiredService<GabineteFlow.Infrastructure.Services.DataRetentionService>()
+        );
         builder.Services.AddScoped<GabineteFlow.Scheduling.SmartScheduling.Matching.WaitlistMatcher>();
         builder.Services.AddScoped<ILegacyClinicOrganizationResolver, LegacyClinicOrganizationResolver>();
         builder.Services.AddScoped<ICommunicationsApplicationService, CommunicationsApplicationService>();
-        builder.Services.AddScoped<IAvailabilityApplicationService, GabineteFlow.Application.Services.AvailabilityApplicationService>();
-        builder.Services.AddScoped<ISlotApplicationService, GabineteFlow.Application.Services.SlotApplicationService>();
+        builder.Services.AddScoped<
+            IAvailabilityApplicationService,
+            GabineteFlow.Application.Services.AvailabilityApplicationService
+        >();
+        builder.Services.AddScoped<
+            ISlotApplicationService,
+            GabineteFlow.Application.Services.SlotApplicationService
+        >();
         builder.Services.AddScoped<GabineteFlow.Api.Team.TeamAdministrationService>();
         builder.Services.AddScoped<ClinicApplication>(sp =>
             (ClinicApplication)sp.GetRequiredService<IClinicApplicationService>()
@@ -306,7 +382,9 @@ public static class DependencyInjection
     public static async Task<bool> ExecuteCliCommandsAsync(this WebApplication app, string[] args)
     {
         if (args.Contains("--seed-demo"))
-            throw new InvalidOperationException("O comando --seed-demo foi removido. Não foram criados dados nem contas.");
+            throw new InvalidOperationException(
+                "O comando --seed-demo foi removido. Não foram criados dados nem contas."
+            );
         var tenancyEnabled = app.Configuration.GetValue<bool>("Tenancy:Enabled");
         Guid.TryParse(app.Configuration["Clinic:Id"], out var clinicId);
 
@@ -366,16 +444,22 @@ public static class DependencyInjection
             app.UseHsts();
         app.UseHttpsRedirection();
         app.UseSecurityHeaders();
-        app.Use(async (ctx, next) =>
-        {
-            if (ctx.Request.Path.StartsWithSegments("/recuperar-acesso") || ctx.Request.Path.StartsWithSegments("/repor-palavra-passe")
-                || ctx.Request.Path.StartsWithSegments("/api/auth/forgot-password") || ctx.Request.Path.StartsWithSegments("/api/auth/reset-password"))
+        app.Use(
+            async (ctx, next) =>
             {
-                ctx.Response.Headers.CacheControl = "no-store";
-                ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (
+                    ctx.Request.Path.StartsWithSegments("/recuperar-acesso")
+                    || ctx.Request.Path.StartsWithSegments("/repor-palavra-passe")
+                    || ctx.Request.Path.StartsWithSegments("/api/auth/forgot-password")
+                    || ctx.Request.Path.StartsWithSegments("/api/auth/reset-password")
+                )
+                {
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+                }
+                await next();
             }
-            await next();
-        });
+        );
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseRouting();

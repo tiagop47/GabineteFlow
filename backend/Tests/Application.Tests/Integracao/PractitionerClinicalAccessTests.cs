@@ -222,50 +222,147 @@ public sealed class PractitionerClinicalAccessTests(PostgresFixture fixture) : I
         var second = await Employee(world, leader);
         var treated = await Resources(world.Clinic);
         var stranger = await Resources(world.Clinic);
-        foreach (var (resources, practitioner, start) in new[]
-                 { (treated, first.Practitioner, "2030-02-04T09:00:00Z"), (stranger, second.Practitioner, "2030-02-04T10:00:00Z") })
+        foreach (
+            var (resources, practitioner, start) in new[]
+            {
+                (treated, first.Practitioner, "2030-02-04T09:00:00Z"),
+                (stranger, second.Practitioner, "2030-02-04T10:00:00Z"),
+            }
+        )
         {
-            using var booked = await Send(leader, HttpMethod.Post, "/api/appointments", Booking(resources, practitioner, start), Guid.NewGuid().ToString());
-            Assert.True(booked.StatusCode == HttpStatusCode.Created, await booked.Content.ReadAsStringAsync());
+            using var booked = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/appointments",
+                Booking(resources, practitioner, start),
+                Guid.NewGuid().ToString()
+            );
+            Assert.True(
+                booked.StatusCode == HttpStatusCode.Created,
+                await booked.Content.ReadAsStringAsync()
+            );
         }
-        var othersShared = await Record(leader, treated.Patient, second.Practitioner, "Partilhado", confidential: false);
-        await Record(leader, treated.Patient, second.Practitioner, "Confidencial do colega", confidential: true);
+        var othersShared = await Record(
+            leader,
+            treated.Patient,
+            second.Practitioner,
+            "Partilhado",
+            confidential: false
+        );
+        await Record(
+            leader,
+            treated.Patient,
+            second.Practitioner,
+            "Confidencial do colega",
+            confidential: true
+        );
 
         using var employee = await Login(world, first.Username);
-        var timeline = await employee.GetFromJsonAsync<JsonElement[]>($"/api/patients/{treated.Patient}/clinical-records");
+        var timeline = await employee.GetFromJsonAsync<JsonElement[]>(
+            $"/api/patients/{treated.Patient}/clinical-records"
+        );
         Assert.Contains(timeline!, r => r.GetProperty("title").GetString() == "Partilhado");
         Assert.DoesNotContain(timeline!, r => r.GetProperty("title").GetString() == "Confidencial do colega");
 
-        var own = await Record(employee, treated.Patient, first.Practitioner, "Registo próprio", confidential: true);
-        using var asColleague = await Send(employee, HttpMethod.Post, $"/api/patients/{treated.Patient}/clinical-records",
-            new { practitionerId = second.Practitioner, type = "Evolution", title = "Em nome de outro", notes = "x" });
+        var own = await Record(
+            employee,
+            treated.Patient,
+            first.Practitioner,
+            "Registo próprio",
+            confidential: true
+        );
+        using var asColleague = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/patients/{treated.Patient}/clinical-records",
+            new
+            {
+                practitionerId = second.Practitioner,
+                type = "Evolution",
+                title = "Em nome de outro",
+                notes = "x",
+            }
+        );
         Assert.Equal(HttpStatusCode.Forbidden, asColleague.StatusCode);
-        using var editOthers = await Send(employee, HttpMethod.Put, $"/api/patients/{treated.Patient}/clinical-records/{othersShared}",
-            new { type = "Evolution", title = "Alterado", notes = "x" });
+        using var editOthers = await Send(
+            employee,
+            HttpMethod.Put,
+            $"/api/patients/{treated.Patient}/clinical-records/{othersShared}",
+            new
+            {
+                type = "Evolution",
+                title = "Alterado",
+                notes = "x",
+            }
+        );
         Assert.Equal(HttpStatusCode.Forbidden, editOthers.StatusCode);
-        using var editOwn = await Send(employee, HttpMethod.Put, $"/api/patients/{treated.Patient}/clinical-records/{own}",
-            new { type = "Evolution", title = "Registo próprio revisto", notes = "y", isConfidential = true });
+        using var editOwn = await Send(
+            employee,
+            HttpMethod.Put,
+            $"/api/patients/{treated.Patient}/clinical-records/{own}",
+            new
+            {
+                type = "Evolution",
+                title = "Registo próprio revisto",
+                notes = "y",
+                isConfidential = true,
+            }
+        );
         Assert.Equal(HttpStatusCode.OK, editOwn.StatusCode);
 
         using var notTreated = await employee.GetAsync($"/api/patients/{stranger.Patient}/clinical-records");
         Assert.Equal(HttpStatusCode.Forbidden, notTreated.StatusCode);
-        using var writeNotTreated = await Send(employee, HttpMethod.Post, $"/api/patients/{stranger.Patient}/clinical-records",
-            new { practitionerId = first.Practitioner, type = "Evolution", title = "x", notes = "x" });
+        using var writeNotTreated = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/patients/{stranger.Patient}/clinical-records",
+            new
+            {
+                practitionerId = first.Practitioner,
+                type = "Evolution",
+                title = "x",
+                notes = "x",
+            }
+        );
         Assert.Equal(HttpStatusCode.Forbidden, writeNotTreated.StatusCode);
 
         // Authorship alone grants nothing: the colleague has no appointment with this patient. The admin sees everything.
         using var colleague = await Login(world, second.Username);
-        using var colleagueRead = await colleague.GetAsync($"/api/patients/{treated.Patient}/clinical-records");
+        using var colleagueRead = await colleague.GetAsync(
+            $"/api/patients/{treated.Patient}/clinical-records"
+        );
         Assert.Equal(HttpStatusCode.Forbidden, colleagueRead.StatusCode);
-        var all = await leader.GetFromJsonAsync<JsonElement[]>($"/api/patients/{treated.Patient}/clinical-records");
+        var all = await leader.GetFromJsonAsync<JsonElement[]>(
+            $"/api/patients/{treated.Patient}/clinical-records"
+        );
         Assert.Equal(3, all!.Length);
     }
 
-    private static async Task<Guid> Record(HttpClient client, Guid patient, Guid practitioner, string title, bool confidential)
+    private static async Task<Guid> Record(
+        HttpClient client,
+        Guid patient,
+        Guid practitioner,
+        string title,
+        bool confidential
+    )
     {
-        using var response = await Send(client, HttpMethod.Post, $"/api/patients/{patient}/clinical-records",
-            new { practitionerId = practitioner, type = "Consultation", title, notes = "Notas", isConfidential = confidential });
-        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        using var response = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/patients/{patient}/clinical-records",
+            new
+            {
+                practitionerId = practitioner,
+                type = "Consultation",
+                title,
+                notes = "Notas",
+                isConfidential = confidential,
+            }
+        );
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Created,
+            await response.Content.ReadAsStringAsync()
+        );
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 }

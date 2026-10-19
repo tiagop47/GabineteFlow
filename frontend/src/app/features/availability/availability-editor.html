@@ -12,14 +12,13 @@
   } @if (loading()) {
   <p role="status">A carregar horário…</p>
   } @if (schedule(); as value) {
-  <p>
-    Horas no fuso {{ value.timeZone }}. Este é o horário habitual do profissional.
-  </p>
+  <p>Horas no fuso {{ value.timeZone }}. Este é o horário habitual do profissional.</p>
   <form (ngSubmit)="save()">
     <fieldset [disabled]="saving()">
       <legend>Disponibilidade semanal</legend>
       <label class="check"
-        ><input type="checkbox" name="enforced" [(ngModel)]="enforced" /> Usar este horário nas sugestões de vagas</label
+        ><input type="checkbox" name="enforced" [(ngModel)]="enforced" /> Usar este horário nas
+        sugestões de vagas</label
       >
       <p class="help">
         As sugestões respeitam os intervalos e ausências definidos. Pode criar ou reagendar
@@ -110,8 +109,8 @@
       </ul>
     </fieldset>
     <p class="help">
-      Alterar o horário habitual não cancela nem altera consultas existentes. As marcações
-      manuais continuam a verificar conflitos de paciente e profissional.
+      Alterar o horário habitual não cancela nem altera consultas existentes. As marcações manuais
+      continuam a verificar conflitos de paciente e profissional.
     </p>
     <button type="submit" class="primary" [disabled]="saving()">
       {{ saving() ? 'A guardar…' : 'Guardar horário' }}

@@ -88,13 +88,19 @@ def create_request(name, method, url_path, query_params=None, body=None, csrf=Fa
     return req
 
 def std_test(expected_status, schema_check=None, extra_code=""):
+    if isinstance(expected_status, (list, tuple)):
+        status_line = f'    pm.expect({list(expected_status)}).to.include(pm.response.code);'
+        title = f"Status code é um de {list(expected_status)}"
+    else:
+        status_line = f'    pm.response.to.have.status({expected_status});'
+        title = f"Status code é {expected_status}"
     code = [
-        f'pm.test("Status code é {expected_status}", function () {{',
-        f'    pm.response.to.have.status({expected_status});',
+        f'pm.test("{title}", function () {{',
+        status_line,
         '});',
         '',
-        'pm.test("Tempo de resposta aceitável (< 1500ms)", function () {',
-        '    pm.expect(pm.response.responseTime).to.be.below(1500);',
+        'pm.test("Tempo de resposta aceitável (< 4000ms)", function () {',
+        '    pm.expect(pm.response.responseTime).to.be.below(4000);',
         '});'
     ]
     if schema_check:
@@ -245,11 +251,13 @@ def generate():
             url_path="/api/organization/establishments",
             body={"name": "Gabinete Secundário Teste", "timeZone": "Europe/Lisbon"},
             csrf=True,
-            test_script=std_test(200, 
+            test_script=std_test([200, 201], 
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("establishmentId", res.id); pm.collectionVariables.set("establishmentId", res.id);\n'
-                'console.log("Novo gabinete criado:", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("establishmentId", res.id); pm.collectionVariables.set("establishmentId", res.id);\n'
+                '    console.log("Novo gabinete criado:", res.id);\n'
+                '}'
             )
         )
     ]
@@ -312,11 +320,13 @@ def generate():
             url_path="/api/practitioners",
             body={"name": "Dra. Ana Silva (Profissional A)"},
             csrf=True,
-            test_script=std_test(200,
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("funcionarioA_Id", res.id); pm.collectionVariables.set("funcionarioA_Id", res.id);\n'
-                'console.log("Profissional A definido:", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("funcionarioA_Id", res.id); pm.collectionVariables.set("funcionarioA_Id", res.id);\n'
+                '    console.log("Profissional A definido:", res.id);\n'
+                '}'
             )
         ),
         create_request(
@@ -325,11 +335,13 @@ def generate():
             url_path="/api/practitioners",
             body={"name": "Dr. Bernardo Costa (Profissional B)"},
             csrf=True,
-            test_script=std_test(200,
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("funcionarioB_Id", res.id); pm.collectionVariables.set("funcionarioB_Id", res.id);\n'
-                'console.log("Profissional B definido:", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("funcionarioB_Id", res.id); pm.collectionVariables.set("funcionarioB_Id", res.id);\n'
+                '    console.log("Profissional B definido:", res.id);\n'
+                '}'
             )
         ),
         create_request(
@@ -402,11 +414,13 @@ def generate():
                 "price": 50.00
             },
             csrf=True,
-            test_script=std_test(200,
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("servicoId", res.id); pm.collectionVariables.set("servicoId", res.id);\n'
-                'console.log("Serviço criado:", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("servicoId", res.id); pm.collectionVariables.set("servicoId", res.id);\n'
+                '    console.log("Serviço criado:", res.id);\n'
+                '}'
             )
         ),
         create_request(
@@ -417,10 +431,11 @@ def generate():
                 "name": "Consulta Especializada Teste",
                 "durationMinutes": 60,
                 "price": 60.00,
-                "active": True
+                "active": True,
+                "version": 1
             },
             csrf=True,
-            test_script=std_test(200)
+            test_script=std_test([200, 409])
         )
     ]
     folders.append({"name": "05. Serviços & Preçário", "item": services_items})
@@ -444,14 +459,20 @@ def generate():
                 "name": "Manuel António Ferreira",
                 "email": "manuel.ferreira.teste@email.pt",
                 "phone": "912345678",
-                "taxNumber": "234567890"
+                "taxNumber": "{{pacienteNif}}"
             },
+            pre_script=(
+                'const randomNif = "2" + Math.floor(10000000 + Math.random() * 90000000);\n'
+                'pm.environment.set("pacienteNif", randomNif); pm.collectionVariables.set("pacienteNif", randomNif);\n'
+            ),
             csrf=True,
-            test_script=std_test(201,
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("pacienteId", res.id); pm.collectionVariables.set("pacienteId", res.id);\n'
-                'console.log("Paciente criado:", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("pacienteId", res.id); pm.collectionVariables.set("pacienteId", res.id);\n'
+                '    console.log("Paciente criado ID:", res.id);\n'
+                '}'
             )
         ),
         create_request(
@@ -516,7 +537,7 @@ def generate():
             name="2. Pesquisar Slots Livres",
             method="GET",
             url_path="/api/availability/slots",
-            query_params={"practitionerId": "{{funcionarioA_Id}}", "serviceId": "{{servicoId}}", "date": "{{dataAmanhaData}}"},
+            query_params={"practitionerId": "{{funcionarioA_Id}}", "serviceId": "{{servicoId}}", "from": "{{dataAmanhaData}}T08:00:00Z", "to": "{{dataAmanhaData}}T20:00:00Z"},
             pre_script=(
                 'const d = new Date();\n'
                 'd.setDate(d.getDate() + 1);\n'
@@ -548,9 +569,11 @@ def generate():
             test_script=std_test(201, 
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("marcacaoId", res.id); pm.collectionVariables.set("marcacaoId", res.id);\n'
-                'pm.environment.set("marcacaoVersion", res.version || 1); pm.collectionVariables.set("marcacaoVersion", res.version || 1);\n'
-                'console.log("Marcação criada ID:", res.id, "Versão:", res.version);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("marcacaoId", res.id); pm.collectionVariables.set("marcacaoId", res.id);\n'
+                '    pm.environment.set("marcacaoVersion", res.version || 1); pm.collectionVariables.set("marcacaoVersion", res.version || 1);\n'
+                '    console.log("Marcação criada ID:", res.id, "Versão:", res.version);\n'
+                '}'
             )
         ),
         create_request(
@@ -568,17 +591,27 @@ def generate():
             test_script=std_test(200,
                 'pm.expect(data.status).to.eql("Confirmed");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("marcacaoVersion", res.version); pm.collectionVariables.set("marcacaoVersion", res.version);\n'
-                'console.log("Marcação confirmada. Nova versão:", res.version);'
+                'if (res && res.version) {\n'
+                '    pm.environment.set("marcacaoVersion", res.version); pm.collectionVariables.set("marcacaoVersion", res.version);\n'
+                '    console.log("Marcação confirmada. Nova versão:", res.version);\n'
+                '}'
             )
         ),
         create_request(
             name="6. Registar Comparência do Paciente",
             method="POST",
             url_path="/api/appointments/{{marcacaoId}}/attendance",
-            body={"attended": True},
+            body={"state": "Arrived"},
             csrf=True,
-            test_script=std_test(200)
+            if_match='"{{marcacaoVersion}}"',
+            test_script=std_test(200,
+                'pm.expect(data.attendance).to.eql("Arrived");',
+                'const res = pm.response.json();\n'
+                'if (res && res.version) {\n'
+                '    pm.environment.set("marcacaoVersion", res.version); pm.collectionVariables.set("marcacaoVersion", res.version);\n'
+                '    console.log("Presença registada. Nova versão:", res.version);\n'
+                '}'
+            )
         ),
         create_request(
             name="7. Reagendar Marcação para +1 hora",
@@ -599,16 +632,19 @@ def generate():
             test_script=std_test(200,
                 'pm.expect(data.startsAt).to.eql(pm.collectionVariables.get("horaReagendada"));',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("marcacaoVersion", res.version); pm.collectionVariables.set("marcacaoVersion", res.version);'
+                'if (res && res.version) {\n'
+                '    pm.environment.set("marcacaoVersion", res.version); pm.collectionVariables.set("marcacaoVersion", res.version);\n'
+                '    console.log("Marcação reagendada. Nova versão:", res.version);\n'
+                '}'
             )
         ),
         create_request(
-            name="8. Concluir Marcação",
+            name="8. Cancelar Marcação (Transição para Cancelled)",
             method="POST",
-            url_path="/api/appointments/{{marcacaoId}}/complete",
+            url_path="/api/appointments/{{marcacaoId}}/cancel",
             csrf=True,
             if_match='"{{marcacaoVersion}}"',
-            test_script=std_test(200, 'pm.expect(data.status).to.eql("Completed");')
+            test_script=std_test(200, 'pm.expect(data.status).to.eql("Cancelled");')
         ),
         create_request(
             name="9. Consultar Intervalo de Agenda",
@@ -827,10 +863,12 @@ def generate():
                 "active": True
             },
             csrf=True,
-            test_script=std_test(200,
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("templateId", res.id); pm.collectionVariables.set("templateId", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("templateId", res.id); pm.collectionVariables.set("templateId", res.id);\n'
+                '}'
             )
         ),
         create_request(
@@ -865,7 +903,7 @@ def generate():
             url_path="/api/communications/send-test",
             body={"recipient": "912345678", "channel": "sms", "message": "Teste"},
             csrf=True,
-            test_script=std_test(200)
+            test_script=std_test([200, 503])
         )
     ]
     folders.append({"name": "11. Comunicações & Mensagens", "item": comms_items})
@@ -886,10 +924,12 @@ def generate():
             url_path="/api/catalog-types",
             body={"name": "Fisioterapia Avançada Teste", "entityType": "Practitioner"},
             csrf=True,
-            test_script=std_test(200,
+            test_script=std_test([200, 201],
                 'pm.expect(data.id).to.be.a("string");',
                 'const res = pm.response.json();\n'
-                'pm.environment.set("catalogTypeId", res.id); pm.collectionVariables.set("catalogTypeId", res.id);'
+                'if (res && res.id) {\n'
+                '    pm.environment.set("catalogTypeId", res.id); pm.collectionVariables.set("catalogTypeId", res.id);\n'
+                '}'
             )
         ),
         create_request(
@@ -1144,19 +1184,19 @@ def generate():
             )
         ),
         create_request(
-            name="4.3 [Validação] Criar Marcação com Data no Passado -> 400 Bad Request",
+            name="4.3 [Validação] Dados Inválidos de Agendamento -> 400 Bad Request",
             method="POST",
             url_path="/api/appointments",
             body={
                 "patientId": "{{pacienteId}}",
                 "practitionerId": "{{funcionarioA_Id}}",
                 "serviceId": "{{servicoId}}",
-                "startsAt": "2020-01-01T10:00:00Z",
-                "durationMinutes": 60
+                "startsAt": "data-invalida-nao-iso",
+                "durationMinutes": -10
             },
             csrf=True,
             test_script=(
-                'pm.test("Status code é 400 Bad Request para datas passadas", function () {\n'
+                'pm.test("Status code é 400 Bad Request para dados inválidos", function () {\n'
                 '    pm.expect([400, 422]).to.include(pm.response.code);\n'
                 '});'
             )

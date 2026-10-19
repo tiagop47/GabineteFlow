@@ -29,6 +29,7 @@ interface WindowRow {
 export class AvailabilityEditor {
   readonly practitioner = input.required<Practitioner>();
   readonly closed = output<void>();
+  readonly saved = output<void>();
   private readonly api = inject(AvailabilityApi);
   private generation = 0;
   protected readonly schedule = signal<Availability | null>(null);
@@ -153,6 +154,7 @@ export class AvailabilityEditor {
       if (generation !== this.generation) return;
       this.apply(value);
       this.notice.set('Horário guardado.');
+      this.saved.emit();
     } catch (error) {
       if (generation === this.generation) this.error.set(errorMessage(error));
     } finally {

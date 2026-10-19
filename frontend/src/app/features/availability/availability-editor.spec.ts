@@ -94,7 +94,9 @@ describe('Horário do profissional', () => {
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(element.querySelector('[role="alert"]')?.textContent).toContain('alterado por outra pessoa');
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+        'alterado por outra pessoa',
+      );
     });
     expect(
       (element.querySelector('.window-row input[type="time"]') as HTMLInputElement).value,

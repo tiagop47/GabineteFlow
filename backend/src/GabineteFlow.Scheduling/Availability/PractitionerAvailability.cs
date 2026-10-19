@@ -25,9 +25,7 @@ public sealed record AvailabilityView(
 
 public sealed class PractitionerAvailability
 {
-    private PractitionerAvailability()
-    {
-    }
+    private PractitionerAvailability() { }
 
     public PractitionerAvailability(
         Guid clinicId,
@@ -65,9 +63,7 @@ public sealed class PractitionerAvailability
             || definition.Windows.Any(x => x is null)
         )
             throw new DomainException("Indique até 56 intervalos semanais e 400 dias de ausência.");
-        var windows = definition.Windows.OrderBy(x => x.DayOfWeek)
-            .ThenBy(x => x.StartMinute)
-            .ToArray();
+        var windows = definition.Windows.OrderBy(x => x.DayOfWeek).ThenBy(x => x.StartMinute).ToArray();
         WeeklyWindow? previous = null;
         foreach (var window in windows)
         {
@@ -103,9 +99,7 @@ public sealed class PractitionerAvailability
         TimeZone = timeZone;
         Enforced = definition.Enforced;
         WindowsJson = JsonSerializer.Serialize(windows);
-        ClosedDatesJson = JsonSerializer.Serialize(definition.ClosedDates.Distinct()
-            .Order()
-            .ToArray());
+        ClosedDatesJson = JsonSerializer.Serialize(definition.ClosedDates.Distinct().Order().ToArray());
         Version++;
     }
 
@@ -120,7 +114,7 @@ public sealed class PractitionerAvailability
         var closed = ClosedDates.ToHashSet();
         // Inspect UTC minute segments so pauses, midnight and both occurrences of a DST
         // repeated hour are checked. Checking only local endpoints could cross a closed gap.
-        for (var cursor = start.ToUniversalTime(); cursor < end;)
+        for (var cursor = start.ToUniversalTime(); cursor < end; )
         {
             var nextMinute = new DateTimeOffset(
                 cursor.Ticks - cursor.Ticks % TimeSpan.TicksPerMinute,

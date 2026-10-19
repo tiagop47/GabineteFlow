@@ -11,28 +11,49 @@ namespace GabineteFlow.Admin.Api.Security;
 public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clock)
 {
     public const string Scheme = "PlatformOwner";
+
     // Used only by the offline hash generation tool; authentication uses the persisted account ID.
     public const string OwnerId = "platform-owner";
     private readonly PasswordHasher<string> hasher = new();
 
     public static string Stamp(PlatformAdministrator account) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account.SecurityStamp + "\0" + account.PasswordHash)));
+        Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(account.SecurityStamp + "\0" + account.PasswordHash))
+        );
 
-    public async Task<PlatformAdministrator?> AuthenticateAsync(string? username, string? password, CancellationToken ct = default)
+    public async Task<PlatformAdministrator?> AuthenticateAsync(
+        string? username,
+        string? password,
+        CancellationToken ct = default
+    )
     {
-        if (string.IsNullOrWhiteSpace(username) || username.Length > 256 || password is null || password.Length is < 1 or > 512)
+        if (
+            string.IsNullOrWhiteSpace(username)
+            || username.Length > 256
+            || password is null
+            || password.Length is < 1 or > 512
+        )
             return null;
         var normalized = username.Trim().ToUpperInvariant();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Serialize attempts across all instances, including the fifth failure and a concurrent valid login.
-        var account = await db.PlatformAdministrators.FromSqlInterpolated(
-            $"SELECT * FROM admin.platform_administrators WHERE \"NormalizedUsername\" = {normalized} FOR UPDATE").SingleOrDefaultAsync(ct);
+        var account = await db
+            .PlatformAdministrators.FromSqlInterpolated(
+                $"SELECT * FROM admin.platform_administrators WHERE \"NormalizedUsername\" = {normalized} FOR UPDATE"
+            )
+            .SingleOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
         if (account is null || !account.Active || account.LockoutEnd > now)
             return null;
         PasswordVerificationResult verified;
-        try { verified = hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, password); }
-        catch (Exception ex) when (ex is FormatException or ArgumentException) { verified = PasswordVerificationResult.Failed; }
+        try
+        {
+            verified = hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, password);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            verified = PasswordVerificationResult.Failed;
+        }
         if (verified == PasswordVerificationResult.Failed)
         {
             account.AccessFailedCount++;
@@ -59,9 +80,13 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
 
     public async Task<bool> ValidateAsync(ClaimsPrincipal? principal, CancellationToken ct = default)
     {
-        if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return false;
-        var account = await db.PlatformAdministrators.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
-        return account is { Active: true } && !(account.LockoutEnd > clock.GetUtcNow())
+        if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id))
+            return false;
+        var account = await db
+            .PlatformAdministrators.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id, ct);
+        return account is { Active: true }
+            && !(account.LockoutEnd > clock.GetUtcNow())
             && principal!.FindFirstValue("owner_stamp") == Stamp(account);
     }
 
@@ -75,9 +100,16 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         _ = hasher.VerifyHashedPassword(OwnerId, hash, Guid.NewGuid().ToString());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(714290039)", ct);
-        if (await db.PlatformAdministrators.AnyAsync(ct)) return false;
+        if (await db.PlatformAdministrators.AnyAsync(ct))
+            return false;
         var now = clock.GetUtcNow();
-        var account = new PlatformAdministrator { Username = username, NormalizedUsername = username.ToUpperInvariant(), PasswordHash = hash, CreatedAt = now };
+        var account = new PlatformAdministrator
+        {
+            Username = username,
+            NormalizedUsername = username.ToUpperInvariant(),
+            PasswordHash = hash,
+            CreatedAt = now,
+        };
         db.PlatformAdministrators.Add(account);
         Audit(account, "PlatformAdmin.Provisioned", now);
         await db.SaveChangesAsync(ct);
@@ -86,8 +118,17 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
     }
 
     private void Audit(PlatformAdministrator account, string action, DateTimeOffset now) =>
-        db.CommercialAuditEntries.Add(new CommercialAuditEntry(Guid.NewGuid(), account.Id.ToString(), action,
-            "PlatformAdministrator", account.Id, null, now));
+        db.CommercialAuditEntries.Add(
+            new CommercialAuditEntry(
+                Guid.NewGuid(),
+                account.Id.ToString(),
+                action,
+                "PlatformAdministrator",
+                account.Id,
+                null,
+                now
+            )
+        );
 
     public static int WritePasswordHash()
     {
@@ -101,8 +142,10 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
             ConsoleKeyInfo key;
             while ((key = Console.ReadKey(intercept: true)).Key != ConsoleKey.Enter)
             {
-                if (key.Key == ConsoleKey.Backspace && value.Length > 0) value.Length--;
-                else if (!char.IsControl(key.KeyChar)) value.Append(key.KeyChar);
+                if (key.Key == ConsoleKey.Backspace && value.Length > 0)
+                    value.Length--;
+                else if (!char.IsControl(key.KeyChar))
+                    value.Append(key.KeyChar);
             }
             Console.Error.WriteLine();
             password = value.ToString();

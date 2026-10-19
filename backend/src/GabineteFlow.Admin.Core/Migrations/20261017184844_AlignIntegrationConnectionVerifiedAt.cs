@@ -14,7 +14,8 @@ namespace GabineteFlow.Admin.Core.Migrations
                 name: "LastTestedAt",
                 schema: "admin",
                 table: "integration_connections",
-                newName: "LastVerifiedAt");
+                newName: "LastVerifiedAt"
+            );
         }
 
         /// <inheritdoc />
@@ -24,7 +25,8 @@ namespace GabineteFlow.Admin.Core.Migrations
                 name: "LastVerifiedAt",
                 schema: "admin",
                 table: "integration_connections",
-                newName: "LastTestedAt");
+                newName: "LastTestedAt"
+            );
         }
     }
 }

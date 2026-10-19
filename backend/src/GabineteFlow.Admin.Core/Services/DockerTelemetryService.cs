@@ -13,9 +13,12 @@ namespace GabineteFlow.Admin.Core.Services;
 public sealed class DockerTelemetryService(
     IConfiguration configuration,
     IAdminRepository repository,
-    ILogger<DockerTelemetryService> logger) : IDockerTelemetryService
+    ILogger<DockerTelemetryService> logger
+) : IDockerTelemetryService
 {
-    public async Task<VpsHostResourceMetricView> GetVpsHostAndDockerMetricsAsync(CancellationToken ct = default)
+    public async Task<VpsHostResourceMetricView> GetVpsHostAndDockerMetricsAsync(
+        CancellationToken ct = default
+    )
     {
         // 1. Obter recursos de Host e PostgreSQL
         var hostName = Environment.MachineName;
@@ -60,41 +63,52 @@ public sealed class DockerTelemetryService(
                         {
                             var id = c.GetProperty("Id").GetString() ?? "";
                             var names = c.GetProperty("Names");
-                            var rawName = names.GetArrayLength() > 0 ? names[0].GetString() ?? "container" : "container";
+                            var rawName =
+                                names.GetArrayLength() > 0
+                                    ? names[0].GetString() ?? "container"
+                                    : "container";
                             var cleanName = rawName.TrimStart('/');
                             var image = c.GetProperty("Image").GetString() ?? "";
                             var state = c.GetProperty("State").GetString() ?? "unknown";
                             var status = c.GetProperty("Status").GetString() ?? "";
-                            var isHealthy = status.Contains("healthy", StringComparison.OrdinalIgnoreCase) || state == "running";
+                            var isHealthy =
+                                status.Contains("healthy", StringComparison.OrdinalIgnoreCase)
+                                || state == "running";
 
                             // Obter estatísticas em tempo real deste contentor
                             var (cpuPct, memBytes, memLimit, memPct, rxBytes, txBytes, rBytes, wBytes) =
                                 await QueryContainerStatsAsync(client, id, cts.Token);
 
-                            containerMetrics.Add(new DockerContainerMetricView(
-                                id[..Math.Min(12, id.Length)],
-                                cleanName,
-                                image,
-                                state,
-                                status,
-                                isHealthy,
-                                cpuPct,
-                                memBytes,
-                                memLimit,
-                                memPct,
-                                rxBytes,
-                                txBytes,
-                                rBytes,
-                                wBytes,
-                                DateTimeOffset.UtcNow
-                            ));
+                            containerMetrics.Add(
+                                new DockerContainerMetricView(
+                                    id[..Math.Min(12, id.Length)],
+                                    cleanName,
+                                    image,
+                                    state,
+                                    status,
+                                    isHealthy,
+                                    cpuPct,
+                                    memBytes,
+                                    memLimit,
+                                    memPct,
+                                    rxBytes,
+                                    txBytes,
+                                    rBytes,
+                                    wBytes,
+                                    DateTimeOffset.UtcNow
+                                )
+                            );
                         }
                     }
                 }
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Não foi possível consultar a API do Docker em {Source}", connectionSource);
+                logger.LogDebug(
+                    ex,
+                    "Não foi possível consultar a API do Docker em {Source}",
+                    connectionSource
+                );
                 dockerConnected = false;
             }
             finally
@@ -124,8 +138,16 @@ public sealed class DockerTelemetryService(
         );
     }
 
-    private async Task<(double CpuPct, long MemBytes, long MemLimit, double MemPct, long Rx, long Tx, long ReadBytes, long WriteBytes)>
-        QueryContainerStatsAsync(HttpClient client, string containerId, CancellationToken ct)
+    private async Task<(
+        double CpuPct,
+        long MemBytes,
+        long MemLimit,
+        double MemPct,
+        long Rx,
+        long Tx,
+        long ReadBytes,
+        long WriteBytes
+    )> QueryContainerStatsAsync(HttpClient client, string containerId, CancellationToken ct)
     {
         try
         {
@@ -138,17 +160,23 @@ public sealed class DockerTelemetryService(
             var root = doc.RootElement;
 
             // Memória
-            long memUsage = 0, memLimit = 0;
+            long memUsage = 0,
+                memLimit = 0;
             if (root.TryGetProperty("memory_stats", out var memStats))
             {
-                if (memStats.TryGetProperty("usage", out var u)) memUsage = u.GetInt64();
-                if (memStats.TryGetProperty("limit", out var l)) memLimit = l.GetInt64();
+                if (memStats.TryGetProperty("usage", out var u))
+                    memUsage = u.GetInt64();
+                if (memStats.TryGetProperty("limit", out var l))
+                    memLimit = l.GetInt64();
             }
             var memPct = memLimit > 0 ? Math.Round((memUsage / (double)memLimit) * 100.0, 1) : 0.0;
 
             // CPU
             double cpuPct = 0;
-            if (root.TryGetProperty("cpu_stats", out var cpu) && root.TryGetProperty("precpu_stats", out var precpu))
+            if (
+                root.TryGetProperty("cpu_stats", out var cpu)
+                && root.TryGetProperty("precpu_stats", out var precpu)
+            )
             {
                 var curTotal = cpu.GetProperty("cpu_usage").GetProperty("total_usage").GetInt64();
                 var curSys = cpu.TryGetProperty("system_cpu_usage", out var cs) ? cs.GetInt64() : 0;
@@ -157,7 +185,9 @@ public sealed class DockerTelemetryService(
 
                 var cpuDelta = curTotal - preTotal;
                 var sysDelta = curSys - preSys;
-                var onlineCpus = cpu.TryGetProperty("online_cpus", out var oc) ? oc.GetInt32() : Environment.ProcessorCount;
+                var onlineCpus = cpu.TryGetProperty("online_cpus", out var oc)
+                    ? oc.GetInt32()
+                    : Environment.ProcessorCount;
 
                 if (sysDelta > 0 && cpuDelta > 0)
                 {
@@ -166,13 +196,16 @@ public sealed class DockerTelemetryService(
             }
 
             // Redes
-            long rx = 0, tx = 0;
+            long rx = 0,
+                tx = 0;
             if (root.TryGetProperty("networks", out var nets))
             {
                 foreach (var iface in nets.EnumerateObject())
                 {
-                    if (iface.Value.TryGetProperty("rx_bytes", out var r)) rx += r.GetInt64();
-                    if (iface.Value.TryGetProperty("tx_bytes", out var t)) tx += t.GetInt64();
+                    if (iface.Value.TryGetProperty("rx_bytes", out var r))
+                        rx += r.GetInt64();
+                    if (iface.Value.TryGetProperty("tx_bytes", out var t))
+                        tx += t.GetInt64();
                 }
             }
 
@@ -194,13 +227,23 @@ public sealed class DockerTelemetryService(
                 ? "http://" + explicitHost[6..]
                 : explicitHost;
             var uri = new Uri(uriStr);
-            return (new HttpClient { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(3) }, $"TCP ({uri.Host}:{uri.Port})");
+            return (
+                new HttpClient { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(3) },
+                $"TCP ({uri.Host}:{uri.Port})"
+            );
         }
 
         // 2. Túnel SSH padrão do Painel-Admin-VPS (porta 23750 mapeada para /var/run/docker.sock)
         if (IsTcpPortOpen("127.0.0.1", 23750))
         {
-            return (new HttpClient { BaseAddress = new Uri("http://127.0.0.1:23750"), Timeout = TimeSpan.FromSeconds(3) }, "Túnel SSH VPS (127.0.0.1:23750)");
+            return (
+                new HttpClient
+                {
+                    BaseAddress = new Uri("http://127.0.0.1:23750"),
+                    Timeout = TimeSpan.FromSeconds(3),
+                },
+                "Túnel SSH VPS (127.0.0.1:23750)"
+            );
         }
 
         // 3. Socket Unix padrão Linux/VPS (/var/run/docker.sock)
@@ -214,9 +257,16 @@ public sealed class DockerTelemetryService(
                     var sock = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                     await sock.ConnectAsync(new UnixDomainSocketEndPoint(unixSocket), ct);
                     return new NetworkStream(sock, ownsSocket: true);
-                }
+                },
             };
-            return (new HttpClient(handler) { BaseAddress = new Uri("http://localhost"), Timeout = TimeSpan.FromSeconds(3) }, "Unix Socket (/var/run/docker.sock)");
+            return (
+                new HttpClient(handler)
+                {
+                    BaseAddress = new Uri("http://localhost"),
+                    Timeout = TimeSpan.FromSeconds(3),
+                },
+                "Unix Socket (/var/run/docker.sock)"
+            );
         }
 
         // 4. Windows Named Pipe (se o utilizador tiver Docker Desktop em execução)
@@ -228,12 +278,24 @@ public sealed class DockerTelemetryService(
                 {
                     ConnectCallback = async (context, ct) =>
                     {
-                        var pipe = new NamedPipeClientStream(".", "docker_engine", PipeDirection.InOut, PipeOptions.Asynchronous);
+                        var pipe = new NamedPipeClientStream(
+                            ".",
+                            "docker_engine",
+                            PipeDirection.InOut,
+                            PipeOptions.Asynchronous
+                        );
                         await pipe.ConnectAsync(ct);
                         return pipe;
-                    }
+                    },
                 };
-                return (new HttpClient(handler) { BaseAddress = new Uri("http://localhost"), Timeout = TimeSpan.FromSeconds(3) }, @"Named Pipe (\\.\pipe\docker_engine)");
+                return (
+                    new HttpClient(handler)
+                    {
+                        BaseAddress = new Uri("http://localhost"),
+                        Timeout = TimeSpan.FromSeconds(3),
+                    },
+                    @"Named Pipe (\\.\pipe\docker_engine)"
+                );
             }
             catch { }
         }
@@ -248,7 +310,8 @@ public sealed class DockerTelemetryService(
             using var tcp = new TcpClient();
             var ar = tcp.BeginConnect(host, port, null, null);
             var success = ar.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(250));
-            if (!success) return false;
+            if (!success)
+                return false;
             tcp.EndConnect(ar);
             return true;
         }
@@ -265,18 +328,21 @@ public sealed class DockerTelemetryService(
             if (File.Exists("/proc/meminfo"))
             {
                 var lines = File.ReadAllLines("/proc/meminfo");
-                long totalKb = 0, availKb = 0;
+                long totalKb = 0,
+                    availKb = 0;
                 foreach (var line in lines)
                 {
                     if (line.StartsWith("MemTotal:", StringComparison.OrdinalIgnoreCase))
                     {
                         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length > 1 && long.TryParse(parts[1], out var val)) totalKb = val;
+                        if (parts.Length > 1 && long.TryParse(parts[1], out var val))
+                            totalKb = val;
                     }
                     else if (line.StartsWith("MemAvailable:", StringComparison.OrdinalIgnoreCase))
                     {
                         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length > 1 && long.TryParse(parts[1], out var val)) availKb = val;
+                        if (parts.Length > 1 && long.TryParse(parts[1], out var val))
+                            availKb = val;
                     }
                 }
 
@@ -303,9 +369,13 @@ public sealed class DockerTelemetryService(
     private static (double TotalGb, double FreeGb, double UsedGb, double Percent) GetHostDiskMetrics()
     {
         var drives = DriveInfo.GetDrives().Where(d => d.IsReady).ToList();
-        var mainDrive = drives.FirstOrDefault(d => d.RootDirectory.FullName == "/" || d.RootDirectory.FullName.StartsWith("C", StringComparison.OrdinalIgnoreCase))
-                        ?? drives.FirstOrDefault()
-                        ?? throw new InvalidOperationException("Nenhum disco disponível para medir.");
+        var mainDrive =
+            drives.FirstOrDefault(d =>
+                d.RootDirectory.FullName == "/"
+                || d.RootDirectory.FullName.StartsWith("C", StringComparison.OrdinalIgnoreCase)
+            )
+            ?? drives.FirstOrDefault()
+            ?? throw new InvalidOperationException("Nenhum disco disponível para medir.");
         var totalGb = Math.Round(mainDrive.TotalSize / 1024.0 / 1024.0 / 1024.0, 1);
         var freeGb = Math.Round(mainDrive.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0, 1);
         var usedGb = Math.Round(totalGb - freeGb, 1);

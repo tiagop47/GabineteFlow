@@ -19,13 +19,19 @@ public sealed class ClinicalRecordConfiguration : IEntityTypeConfiguration<Clini
 
         OrganizationPatientConfiguration.Configure(builder);
 
-        builder.HasOne<Practitioner>()
+        builder
+            .HasOne<Practitioner>()
             .WithMany()
             .HasForeignKey(x => new { x.ClinicId, x.PractitionerId })
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(x => new { x.ClinicId, x.PatientId, x.RecordedAt });
+        builder.HasIndex(x => new
+        {
+            x.ClinicId,
+            x.PatientId,
+            x.RecordedAt,
+        });
         builder.HasIndex(x => new { x.ClinicId, x.AppointmentId });
     }
 }

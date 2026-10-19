@@ -10,7 +10,8 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/practitioners")]
 [Authorize(Policy = "Clinic")]
-public sealed class PractitionersController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+public sealed class PractitionersController(IClinicApplicationService service, ClinicContext context)
+    : ControllerBase
 {
     [HttpGet("page")]
     [Authorize(Policy = "Admin")]
@@ -19,8 +20,7 @@ public sealed class PractitionersController(IClinicApplicationService service, C
         CancellationToken ct,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10
-    ) =>
-        Ok(await service.PractitionersPageAsync(context.ClinicId, query, page, pageSize, ct));
+    ) => Ok(await service.PractitionersPageAsync(context.ClinicId, query, page, pageSize, ct));
 
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Read)]

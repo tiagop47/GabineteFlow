@@ -16,24 +16,22 @@ namespace GabineteFlow.Infrastructure.Migrations
                 type: "character varying(20)",
                 maxLength: 20,
                 nullable: false,
-                defaultValue: "Expected");
+                defaultValue: "Expected"
+            );
 
             migrationBuilder.AddCheckConstraint(
                 name: "appointment_attendance",
                 table: "Appointments",
-                sql: "\"Attendance\" IN ('Expected','Arrived','InService')");
+                sql: "\"Attendance\" IN ('Expected','Arrived','InService')"
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropCheckConstraint(
-                name: "appointment_attendance",
-                table: "Appointments");
+            migrationBuilder.DropCheckConstraint(name: "appointment_attendance", table: "Appointments");
 
-            migrationBuilder.DropColumn(
-                name: "Attendance",
-                table: "Appointments");
+            migrationBuilder.DropColumn(name: "Attendance", table: "Appointments");
         }
     }
 }

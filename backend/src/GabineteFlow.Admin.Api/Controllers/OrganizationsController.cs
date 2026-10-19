@@ -6,10 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace GabineteFlow.Admin.Api.Controllers;
 
 [Route("admin/api/organizations")]
-public sealed class OrganizationsController(
-    AdminApplicationService adminService,
-    IAdminRepository repository
-) : AdminControllerBase
+public sealed class OrganizationsController(AdminApplicationService adminService, IAdminRepository repository)
+    : AdminControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -24,20 +22,32 @@ public sealed class OrganizationsController(
         var org = await repository.GetOrganizationAsync(id, ct);
         if (org is null)
         {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Organização não encontrada",
-                Detail = $"A organização com ID {id} não foi encontrada.",
-                Status = StatusCodes.Status404NotFound
-            });
+            return NotFound(
+                new ProblemDetails
+                {
+                    Title = "Organização não encontrada",
+                    Detail = $"A organização com ID {id} não foi encontrada.",
+                    Status = StatusCodes.Status404NotFound,
+                }
+            );
         }
 
-        var view = new OrganizationView(org.Id, org.LegalName, org.TradeName, org.VatNumber, org.Status, org.CreatedAt);
+        var view = new OrganizationView(
+            org.Id,
+            org.LegalName,
+            org.TradeName,
+            org.VatNumber,
+            org.Status,
+            org.CreatedAt
+        );
         return Ok(view);
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateOrganizationRequest request, CancellationToken ct)
+    public async Task<IActionResult> Create(
+        [FromBody] CreateOrganizationRequest request,
+        CancellationToken ct
+    )
     {
         var view = await adminService.CreateOrganizationAsync(CurrentActorId, request, ct);
         return CreatedAtAction(nameof(Get), new { id = view.Id }, view);

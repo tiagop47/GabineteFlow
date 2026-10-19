@@ -15,8 +15,28 @@ public sealed class CommunicationReservationConfiguration : IEntityTypeConfigura
         builder.Property(x => x.RecipientKey).HasMaxLength(64).IsRequired();
         builder.Property(x => x.ClientKey).HasMaxLength(64);
         builder.Property(x => x.EventKey).HasMaxLength(64).IsRequired();
-        builder.HasIndex(x => new { x.OrganizationId, x.Channel, x.RecipientKey, x.EventKey }).IsUnique();
-        builder.HasIndex(x => new { x.OrganizationId, x.Channel, x.ClientKey, x.EventKey }).IsUnique();
-        builder.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.Channel,
+                x.RecipientKey,
+                x.EventKey,
+            })
+            .IsUnique();
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.Channel,
+                x.ClientKey,
+                x.EventKey,
+            })
+            .IsUnique();
+        builder
+            .HasOne<Organization>()
+            .WithMany()
+            .HasForeignKey(x => x.OrganizationId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

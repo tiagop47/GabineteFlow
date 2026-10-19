@@ -24,12 +24,15 @@ public sealed class EstablishmentsController(
         var establishment = await repository.GetEstablishmentAsync(establishmentId, ct);
         if (establishment is null || establishment.OrganizationId != organizationId)
         {
-            return NotFound(new ProblemDetails
-            {
-                Title = "Estabelecimento não encontrado",
-                Detail = $"O estabelecimento {establishmentId} não foi encontrado na organização {organizationId}.",
-                Status = StatusCodes.Status404NotFound
-            });
+            return NotFound(
+                new ProblemDetails
+                {
+                    Title = "Estabelecimento não encontrado",
+                    Detail =
+                        $"O estabelecimento {establishmentId} não foi encontrado na organização {organizationId}.",
+                    Status = StatusCodes.Status404NotFound,
+                }
+            );
         }
 
         var view = new EstablishmentView(

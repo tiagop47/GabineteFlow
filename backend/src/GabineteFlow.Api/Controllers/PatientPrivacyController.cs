@@ -9,8 +9,23 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/patients/{id:guid}")]
 [Authorize(Policy = "Admin")]
-public sealed class PatientPrivacyController(PatientPrivacyService privacy, ClinicContext context) : ControllerBase
+public sealed class PatientPrivacyController(PatientPrivacyService privacy, ClinicContext context)
+    : ControllerBase
 {
+    [HttpGet("communication-preferences")]
+    public async Task<IActionResult> CommunicationPreferences(Guid id, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await privacy.GetCommunicationPreferencesAsync(context, id, ct));
+    }
+
+    [HttpPut("communication-preferences")]
+    public async Task<IActionResult> UpdateCommunicationPreferences(Guid id, [FromBody] UpdatePatientCommunicationPreferences request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await privacy.UpdateCommunicationPreferencesAsync(context, id, request, ct));
+    }
+
     [HttpGet("export")]
     public async Task<IActionResult> Export(Guid id, CancellationToken ct)
     {
@@ -21,7 +36,11 @@ public sealed class PatientPrivacyController(PatientPrivacyService privacy, Clin
     }
 
     [HttpPost("anonymize")]
-    public async Task<IActionResult> Anonymize(Guid id, [FromBody] AnonymizePatient request, CancellationToken ct)
+    public async Task<IActionResult> Anonymize(
+        Guid id,
+        [FromBody] AnonymizePatient request,
+        CancellationToken ct
+    )
     {
         await privacy.AnonymizeAsync(context, id, request, ct);
         return NoContent();

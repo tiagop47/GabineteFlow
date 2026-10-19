@@ -20,21 +20,44 @@ public sealed class OrganizationOnlyLicensingTests
     [InlineData(ModuleScope.Establishment, false, "SmartScheduling")]
     [InlineData(ModuleScope.Establishment, true, "SmartScheduling")]
     [InlineData(ModuleScope.Organization, true, "SmartScheduling")]
-    public async Task Workspace_licensing_is_rejected_in_domain_and_service_before_any_write(ModuleScope scope, bool supplyWorkspace, string moduleCode)
+    public async Task Workspace_licensing_is_rejected_in_domain_and_service_before_any_write(
+        ModuleScope scope,
+        bool supplyWorkspace,
+        string moduleCode
+    )
     {
         Guid? workspace = supplyWorkspace ? Guid.NewGuid() : null;
-        Assert.Throws<AdminDomainException>(() => new SubscriptionModule(Guid.NewGuid(), Guid.NewGuid(), moduleCode, scope, workspace, DateTimeOffset.UtcNow));
+        Assert.Throws<AdminDomainException>(() =>
+            new SubscriptionModule(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                moduleCode,
+                scope,
+                workspace,
+                DateTimeOffset.UtcNow
+            )
+        );
         var repository = new Mock<IAdminRepository>(MockBehavior.Strict);
         var service = new AdminApplicationService(repository.Object, TimeProvider.System);
-        await Assert.ThrowsAsync<AdminDomainException>(() => service.AssignModuleAsync("operator", Guid.NewGuid(),
-            new AssignModuleRequest(moduleCode, scope, workspace), default));
+        await Assert.ThrowsAsync<AdminDomainException>(() =>
+            service.AssignModuleAsync(
+                "operator",
+                Guid.NewGuid(),
+                new AssignModuleRequest(moduleCode, scope, workspace),
+                default
+            )
+        );
         repository.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task Development_startup_never_creates_companies_or_grants_cross_company_access()
     {
-        await using var db = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql("Host=unused;Database=unused;Username=unused").Options);
+        await using var db = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>()
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .Options
+        );
         db.OperationalClinics.Add(new(Guid.NewGuid(), "Internal workspace", "Europe/Lisbon"));
         await AdminDevelopmentStartup.SyncAndSeedAsync(db);
         Assert.Empty(db.Organizations.Local);
@@ -46,8 +69,19 @@ public sealed class OrganizationOnlyLicensingTests
     [Fact]
     public async Task Persistence_rejects_active_workspace_scope_even_if_constructor_is_bypassed()
     {
-        await using var db = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql("Host=unused;Database=unused;Username=unused").Options);
-        var module = new SubscriptionModule(Guid.NewGuid(), Guid.NewGuid(), "Reports", ModuleScope.Organization, null, DateTimeOffset.UtcNow);
+        await using var db = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>()
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .Options
+        );
+        var module = new SubscriptionModule(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Reports",
+            ModuleScope.Organization,
+            null,
+            DateTimeOffset.UtcNow
+        );
         db.Attach(module);
         db.Entry(module).Property(x => x.Scope).CurrentValue = ModuleScope.Establishment;
         Assert.Throws<AdminDomainException>(() => db.SaveChanges());

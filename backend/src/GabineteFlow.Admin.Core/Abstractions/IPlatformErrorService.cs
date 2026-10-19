@@ -58,20 +58,27 @@ public interface IPlatformErrorService
         string? ipAddress = null,
         string? userAgent = null,
         string? traceId = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<(IReadOnlyList<PlatformErrorListItemDto> Items, int TotalCount)> GetErrorsPagedAsync(
         bool? onlyUnresolved,
         string? search,
         int page,
         int pageSize,
-        CancellationToken ct = default);
+        CancellationToken ct = default
+    );
 
     Task<PlatformErrorSummaryDto> GetSummaryAsync(CancellationToken ct = default);
 
     Task<PlatformErrorDetailsDto?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
-    Task<bool> MarkResolvedAsync(Guid id, string resolvedBy, string? notes = null, CancellationToken ct = default);
+    Task<bool> MarkResolvedAsync(
+        Guid id,
+        string resolvedBy,
+        string? notes = null,
+        CancellationToken ct = default
+    );
 
     Task<bool> ReopenAsync(Guid id, CancellationToken ct = default);
 

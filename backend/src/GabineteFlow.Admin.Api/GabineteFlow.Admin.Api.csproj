@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-    <ProjectReference Include="../GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.4" PrivateAssets="all" />
-  </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="../GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
+        <PackageReference
+            Include="Microsoft.EntityFrameworkCore.Design"
+            Version="10.0.4"
+            PrivateAssets="all"
+        />
+    </ItemGroup>
 </Project>

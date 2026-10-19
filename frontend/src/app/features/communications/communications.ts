@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -7,6 +14,7 @@ import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { estimateSms } from './sms-segments';
 
 /** Stored in the database (MessageTemplates); the page never holds templates of its own. */
 export interface MessageTemplate {
@@ -27,7 +35,7 @@ export interface CommunicationLog {
   recipientContact: string;
   channel: string;
   type: string | null;
-  status: 'Pending' | 'Processing' | 'Delivered' | 'Failed';
+  status: 'Pending' | 'Processing' | 'Delivered' | 'Failed' | 'Accepted' | 'Unknown' | 'Cancelled';
 }
 
 export interface CommunicationCampaign {
@@ -50,6 +58,8 @@ export interface CommunicationsSummary {
   sendingEnabled: boolean;
   smsSentMonth: number;
   emailsSentMonth: number;
+  /** Internal SMS credits assigned by the platform; null while the organization has none. */
+  smsCreditsAvailable: number | null;
   /** Real records of this clinic; null when there is none (never sample values). */
   previewContext: {
     nomePaciente: string | null;
@@ -61,7 +71,30 @@ export interface CommunicationsSummary {
   };
 }
 
-type Tab = 'templates' | 'reminders' | 'campaigns' | 'logs';
+/** Automatic sends of this clinic (GET/PUT /api/communications/settings); all off until saved. */
+export interface CommunicationSettings {
+  saved: boolean;
+  smsEnabled: boolean;
+  emailEnabled: boolean;
+  smsSender: string | null;
+  confirmationTemplateId: string | null;
+  reminderTemplateId: string | null;
+  reminderHoursBefore: number;
+  rescheduleTemplateId: string | null;
+  cancellationTemplateId: string | null;
+  quietHoursStart: string | null;
+  quietHoursEnd: string | null;
+  version: number;
+}
+
+type Tab = 'templates' | 'automatic' | 'campaigns' | 'logs';
+
+export const AUTOMATIC_EVENTS = [
+  { key: 'confirmationTemplateId', label: 'Confirmação ao marcar' },
+  { key: 'reminderTemplateId', label: 'Lembrete antes da consulta' },
+  { key: 'rescheduleTemplateId', label: 'Aviso de alteração' },
+  { key: 'cancellationTemplateId', label: 'Aviso de cancelamento' },
+] as const;
 
 export const PLACEHOLDERS = [
   { key: 'nome_paciente', label: 'Nome do paciente' },
@@ -72,11 +105,17 @@ export const PLACEHOLDERS = [
   { key: 'nome_gabinete', label: 'Gabinete' },
 ] as const;
 
-const STATUS: Record<CommunicationLog['status'], { label: string; tone: 'neutral' | 'success' | 'danger' | 'info' }> = {
+const STATUS: Record<
+  CommunicationLog['status'],
+  { label: string; tone: 'neutral' | 'success' | 'danger' | 'info' }
+> = {
   Pending: { label: 'Em fila', tone: 'neutral' },
   Processing: { label: 'A enviar', tone: 'info' },
   Delivered: { label: 'Entregue', tone: 'success' },
-  Failed: { label: 'Falhou', tone: 'danger' },
+  Failed: { label: 'Não enviado', tone: 'danger' },
+  Accepted: { label: 'Aceite pelo fornecedor', tone: 'info' },
+  Unknown: { label: 'Por confirmar', tone: 'neutral' },
+  Cancelled: { label: 'Retirado', tone: 'neutral' },
 };
 
 @Component({
@@ -93,7 +132,7 @@ export class Communications implements OnInit {
   protected readonly status = STATUS;
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'templates', label: 'Modelos de mensagem' },
-    { id: 'reminders', label: 'Lembretes de faltas' },
+    { id: 'automatic', label: 'Envios automáticos' },
     { id: 'campaigns', label: 'Campanhas' },
     { id: 'logs', label: 'Histórico de envios' },
   ];
@@ -107,6 +146,22 @@ export class Communications implements OnInit {
   protected readonly templates = signal<MessageTemplate[]>([]);
   protected readonly logs = signal<CommunicationLog[]>([]);
   protected readonly campaigns = signal<CommunicationCampaign[]>([]);
+  protected readonly settings = signal<CommunicationSettings | null>(null);
+  protected readonly events = AUTOMATIC_EVENTS;
+  protected readonly settingsForm = inject(FormBuilder).nonNullable.group({
+    smsEnabled: [false],
+    emailEnabled: [false],
+    smsSender: ['', Validators.pattern(/^(?:[A-Za-z0-9]{1,11}|[0-9]{1,16})$/)],
+    confirmationTemplateId: [''],
+    reminderTemplateId: [''],
+    reminderHoursBefore: [24, [Validators.required, Validators.min(1), Validators.max(72)]],
+    rescheduleTemplateId: [''],
+    cancellationTemplateId: [''],
+    quietHoursStart: [''],
+    quietHoursEnd: [''],
+  });
+  protected readonly settingsNotice = signal<string | null>(null);
+  protected readonly settingsError = signal<string | null>(null);
 
   /** null = new template. */
   protected readonly editing = signal<MessageTemplate | null>(null);
@@ -120,7 +175,7 @@ export class Communications implements OnInit {
   private readonly body = signal('');
   private readonly channel = signal<'sms' | 'email'>('sms');
   protected readonly isEmail = computed(() => this.channel() === 'email');
-  protected readonly smsParts = computed(() => Math.ceil(this.body().length / 160));
+  protected readonly sms = computed(() => estimateSms(this.body()));
 
   /** Placeholders without a real value stay visible as {{tag}}: nothing is invented. */
   protected readonly preview = computed(() => {
@@ -145,12 +200,14 @@ export class Communications implements OnInit {
       return;
     }
     try {
-      const [summary, templates, logs, campaigns] = await Promise.all([
+      const [summary, templates, logs, campaigns, settings] = await Promise.all([
         firstValueFrom(this.http.get<CommunicationsSummary>('/api/communications/summary')),
         firstValueFrom(this.http.get<MessageTemplate[]>('/api/communications/templates')),
         firstValueFrom(this.http.get<CommunicationLog[]>('/api/communications/logs')),
         firstValueFrom(this.http.get<CommunicationCampaign[]>('/api/communications/campaigns')),
+        firstValueFrom(this.http.get<CommunicationSettings>('/api/communications/settings')),
       ]);
+      this.applySettings(settings);
       this.summary.set(summary);
       this.templates.set(templates);
       this.logs.set(logs);
@@ -187,14 +244,22 @@ export class Communications implements OnInit {
     this.notice.set(null);
     const value = this.form.getRawValue();
     const current = this.editing();
-    const request = { ...value, subject: value.channel === 'email' ? value.subject : null, version: current?.version ?? 0 };
+    const request = {
+      ...value,
+      subject: value.channel === 'email' ? value.subject : null,
+      version: current?.version ?? 0,
+    };
     try {
       const saved = await firstValueFrom(
         current
           ? this.http.put<MessageTemplate>(`/api/communications/templates/${current.id}`, request)
           : this.http.post<MessageTemplate>('/api/communications/templates', request),
       );
-      this.templates.update((list) => [...list.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'pt')));
+      this.templates.update((list) =>
+        [...list.filter((x) => x.id !== saved.id), saved].sort((a, b) =>
+          a.name.localeCompare(b.name, 'pt'),
+        ),
+      );
       this.editing.set(saved);
       this.notice.set('Modelo guardado.');
     } catch (error) {
@@ -202,5 +267,63 @@ export class Communications implements OnInit {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  /** Templates offered for an event: active ones whose channel is switched on in the form. */
+  protected eventTemplates(): MessageTemplate[] {
+    const value = this.settingsForm.getRawValue();
+    return this.templates().filter(
+      (t) => t.active && (t.channel === 'sms' ? value.smsEnabled : value.emailEnabled),
+    );
+  }
+
+  protected async saveSettings(): Promise<void> {
+    const current = this.settings();
+    if (this.settingsForm.invalid || !current) return;
+    this.saving.set(true);
+    this.settingsError.set(null);
+    this.settingsNotice.set(null);
+    const v = this.settingsForm.getRawValue();
+    const optional = (x: string) => (x.trim() ? x.trim() : null);
+    try {
+      const saved = await firstValueFrom(
+        this.http.put<CommunicationSettings>('/api/communications/settings', {
+          smsEnabled: v.smsEnabled,
+          emailEnabled: v.emailEnabled,
+          smsSender: optional(v.smsSender),
+          confirmationTemplateId: optional(v.confirmationTemplateId),
+          reminderTemplateId: optional(v.reminderTemplateId),
+          reminderHoursBefore: v.reminderHoursBefore,
+          rescheduleTemplateId: optional(v.rescheduleTemplateId),
+          cancellationTemplateId: optional(v.cancellationTemplateId),
+          quietHoursStart: optional(v.quietHoursStart),
+          quietHoursEnd: optional(v.quietHoursEnd),
+          version: current.version,
+        }),
+      );
+      this.applySettings(saved);
+      this.settingsNotice.set('Definições guardadas.');
+    } catch (error) {
+      this.settingsError.set(errorMessage(error));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private applySettings(settings: CommunicationSettings): void {
+    this.settings.set(settings);
+    this.settingsForm.reset({
+      smsEnabled: settings.smsEnabled,
+      emailEnabled: settings.emailEnabled,
+      smsSender: settings.smsSender ?? '',
+      confirmationTemplateId: settings.confirmationTemplateId ?? '',
+      reminderTemplateId: settings.reminderTemplateId ?? '',
+      reminderHoursBefore: settings.reminderHoursBefore,
+      rescheduleTemplateId: settings.rescheduleTemplateId ?? '',
+      cancellationTemplateId: settings.cancellationTemplateId ?? '',
+      quietHoursStart: settings.quietHoursStart?.slice(0, 5) ?? '',
+      quietHoursEnd: settings.quietHoursEnd?.slice(0, 5) ?? '',
+    });
+    if (!this.session.isAdmin()) this.settingsForm.disable();
   }
 }

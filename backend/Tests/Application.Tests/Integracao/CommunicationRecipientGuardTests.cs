@@ -8,17 +8,34 @@ namespace GabineteFlow.Application.Tests.Integracao;
 
 public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-    private DbContextOptions<AdminDbContext> Options => new DbContextOptionsBuilder<AdminDbContext>()
-        .UseNpgsql(fixture.Connection).Options;
-    private CommunicationRecipientGuard Guard() => new(Options, new ConfigurationBuilder()
-        .AddInMemoryCollection(new Dictionary<string, string?>
-        { ["Communications:RecipientHashKey"] = "test-only-stable-hmac-key-at-least-32-characters" }).Build());
+    private DbContextOptions<AdminDbContext> Options =>
+        new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options;
+
+    private CommunicationRecipientGuard Guard() =>
+        new(
+            Options,
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["Communications:RecipientHashKey"] =
+                            "test-only-stable-hmac-key-at-least-32-characters",
+                    }
+                )
+                .Build()
+        );
 
     private async Task<Guid> Organization()
     {
         await using var db = new AdminDbContext(Options);
         await db.Database.MigrateAsync();
-        var org = new Organization(Guid.NewGuid(), "Communication safety test", null, null, DateTimeOffset.UtcNow);
+        var org = new Organization(
+            Guid.NewGuid(),
+            "Communication safety test",
+            null,
+            null,
+            DateTimeOffset.UtcNow
+        );
         db.Organizations.Add(org);
         await db.SaveChangesAsync();
         return org.Id;
@@ -28,11 +45,26 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
     public async Task Parallel_instances_allow_only_one_reservation_for_same_number_even_with_different_events()
     {
         var org = await Organization();
-        var attempts = await Task.WhenAll(Enumerable.Range(0, 20).Select(i => Guard().TryReserveAsync(
-            org, "sms", i % 2 == 0 ? "+351 912-345-678" : "00351912345678", $"event-{i}", null, default)));
+        var attempts = await Task.WhenAll(
+            Enumerable
+                .Range(0, 20)
+                .Select(i =>
+                    Guard()
+                        .TryReserveAsync(
+                            org,
+                            "sms",
+                            i % 2 == 0 ? "+351 912-345-678" : "00351912345678",
+                            $"event-{i}",
+                            null,
+                            default
+                        )
+                )
+        );
         Assert.Single(attempts, accepted => accepted);
         // Recreating the guard (no in-memory state) cannot bypass a committed reservation.
-        Assert.False(await Guard().TryReserveAsync(org, "sms", "+351912345678", "another-event", null, default));
+        Assert.False(
+            await Guard().TryReserveAsync(org, "sms", "+351912345678", "another-event", null, default)
+        );
         await using var db = new AdminDbContext(Options);
         var row = await db.CommunicationReservations.SingleAsync(x => x.OrganizationId == org);
         Assert.Equal(TimeSpan.FromSeconds(60), row.BlockedUntil - row.ReservedAt);
@@ -44,11 +76,25 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
     {
         var org = await Organization();
         var other = await Organization();
-        Assert.True(await Guard().TryReserveAsync(org, "email", "Client@Example.invalid", "event-1", "client-1", default));
-        Assert.False(await Guard().TryReserveAsync(org, "email", "other@example.invalid", "event-2", "client-1", default));
-        Assert.False(await Guard().TryReserveAsync(org, "email", "client@example.invalid", "event-3", "client-2", default));
-        Assert.True(await Guard().TryReserveAsync(other, "email", "client@example.invalid", "event-1", "client-1", default));
-        Assert.True(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-1", "client-1", default));
+        Assert.True(
+            await Guard()
+                .TryReserveAsync(org, "email", "Client@Example.invalid", "event-1", "client-1", default)
+        );
+        Assert.False(
+            await Guard()
+                .TryReserveAsync(org, "email", "other@example.invalid", "event-2", "client-1", default)
+        );
+        Assert.False(
+            await Guard()
+                .TryReserveAsync(org, "email", "client@example.invalid", "event-3", "client-2", default)
+        );
+        Assert.True(
+            await Guard()
+                .TryReserveAsync(other, "email", "client@example.invalid", "event-1", "client-1", default)
+        );
+        Assert.True(
+            await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-1", "client-1", default)
+        );
     }
 
     [PostgresFact]
@@ -72,14 +118,20 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
         Assert.True(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-1", "client", default));
         await using var db = new AdminDbContext(Options);
         // Simulate passage of time without sleeping or changing the production clock.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
             UPDATE admin.communication_reservations
             SET "ReservedAt" = "ReservedAt" - interval '2 minutes',
                 "BlockedUntil" = "BlockedUntil" - interval '2 minutes'
             WHERE "OrganizationId" = {org}
-            """);
-        Assert.False(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-1", "client", default));
-        Assert.False(await Guard().TryReserveAsync(org, "sms", "+351923456789", "event-1", "client", default));
+            """
+        );
+        Assert.False(
+            await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-1", "client", default)
+        );
+        Assert.False(
+            await Guard().TryReserveAsync(org, "sms", "+351923456789", "event-1", "client", default)
+        );
         Assert.True(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-2", "client", default));
     }
 }

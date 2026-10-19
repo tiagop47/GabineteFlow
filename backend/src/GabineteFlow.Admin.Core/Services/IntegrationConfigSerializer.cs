@@ -11,11 +11,7 @@ public sealed record XdConnectionConfig(
     int CustomerEntityType
 );
 
-public sealed record USenditConnectionConfig(
-    string ApiKey,
-    string? Username,
-    string SenderName
-);
+public sealed record USenditConnectionConfig(string ApiKey, string? Username, string SenderName);
 
 public sealed record MailgunConnectionConfig(
     string ApiKey,
@@ -30,7 +26,7 @@ public static class IntegrationConfigSerializer
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        WriteIndented = false
+        WriteIndented = false,
     };
 
     public static string Serialize(XdConnectionConfig config) =>
@@ -38,7 +34,8 @@ public static class IntegrationConfigSerializer
 
     public static XdConnectionConfig? Deserialize(string raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
         try
         {
             return JsonSerializer.Deserialize<XdConnectionConfig>(raw, JsonOptions);
@@ -54,7 +51,8 @@ public static class IntegrationConfigSerializer
 
     public static USenditConnectionConfig? DeserializeUSendit(string raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
         try
         {
             return JsonSerializer.Deserialize<USenditConnectionConfig>(raw, JsonOptions);
@@ -70,7 +68,8 @@ public static class IntegrationConfigSerializer
 
     public static MailgunConnectionConfig? DeserializeMailgun(string raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
         try
         {
             return JsonSerializer.Deserialize<MailgunConnectionConfig>(raw, JsonOptions);

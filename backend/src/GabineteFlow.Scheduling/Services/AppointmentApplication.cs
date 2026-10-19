@@ -103,11 +103,22 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         );
     }
 
-    public Task<AppointmentView> ApproveOnlineAsync(ClinicContext context, Guid id, int version, CancellationToken ct)
+    public Task<AppointmentView> ApproveOnlineAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        CancellationToken ct
+    )
     {
         ValidateVersion(id, version);
-        return store.UpdateAppointmentAsync(context, id, version, a => a.ApproveOnlineRequest(),
-            "Appointment.OnlineApproved", ct);
+        return store.UpdateAppointmentAsync(
+            context,
+            id,
+            version,
+            a => a.ApproveOnlineRequest(),
+            "Appointment.OnlineApproved",
+            ct
+        );
     }
 
     public Task<AppointmentView> RescheduleAsync(

@@ -7,7 +7,11 @@ import { routes } from '../../app.routes';
 import { PasswordRecovery } from './password-recovery';
 
 describe('Recuperação de acesso', () => {
-  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()] }));
+  beforeEach(() =>
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
+    }),
+  );
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
   it('mostra indisponibilidade e não apresenta falso email enviado', async () => {
@@ -16,8 +20,15 @@ describe('Recuperação de acesso', () => {
     component['emailForm'].setValue({ email: 'ana@example.invalid' });
     const pending = component['requestRecovery']();
     const request = TestBed.inject(HttpTestingController).expectOne('/api/auth/forgot-password');
-    request.flush({ code: 'password_recovery_unavailable', message: 'Recuperação indisponível. Nenhuma mensagem foi enviada.' }, { status: 503, statusText: 'Unavailable' });
-    await pending; harness.detectChanges();
+    request.flush(
+      {
+        code: 'password_recovery_unavailable',
+        message: 'Recuperação indisponível. Nenhuma mensagem foi enviada.',
+      },
+      { status: 503, statusText: 'Unavailable' },
+    );
+    await pending;
+    harness.detectChanges();
     expect(component['error']()).toContain('indisponível');
     expect(component['done']()).toBe(false);
     expect(harness.routeNativeElement!.textContent).not.toContain('Email enviado');
@@ -33,13 +44,23 @@ describe('Recuperação de acesso', () => {
 
   it('remove fragmento do endereço e limpa os segredos após reposição', async () => {
     const harness = await RouterTestingHarness.create();
-    const component = await harness.navigateByUrl('/repor-palavra-passe#userId=user&token=secret-token', PasswordRecovery);
+    const component = await harness.navigateByUrl(
+      '/repor-palavra-passe#userId=user&token=secret-token',
+      PasswordRecovery,
+    );
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/repor-palavra-passe');
-    component['passwordForm'].setValue({ newPassword: 'New-Password-123!', confirmation: 'New-Password-123!' });
+    component['passwordForm'].setValue({
+      newPassword: 'New-Password-123!',
+      confirmation: 'New-Password-123!',
+    });
     const pending = component['submitReset']();
     const request = TestBed.inject(HttpTestingController).expectOne('/api/auth/reset-password');
-    expect(request.request.body).toEqual({ userId: 'user', token: 'secret-token', newPassword: 'New-Password-123!' });
+    expect(request.request.body).toEqual({
+      userId: 'user',
+      token: 'secret-token',
+      newPassword: 'New-Password-123!',
+    });
     request.flush(null, { status: 204, statusText: 'No Content' });
     await pending;
     expect(component['done']()).toBe(true);

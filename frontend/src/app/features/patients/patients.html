@@ -1,10 +1,19 @@
 <gf-page-header title="Pacientes" description="Fichas, contactos e marcações de cada paciente.">
   <div actions class="header-actions">
     @if (xdAvailable()) {
-    <button class="secondary" [disabled]="syncing()" (click)="syncXd()" title="Importa ou atualiza todos os clientes do XD">
+    <button
+      class="secondary"
+      [disabled]="syncing()"
+      (click)="syncXd()"
+      title="Importa ou atualiza todos os clientes do XD"
+    >
       <gf-icon name="link" />{{ syncing() ? 'A sincronizar XD…' : 'Sincronizar XD' }}
     </button>
-    <button class="secondary" (click)="importing.set(true)" title="Pesquisar especificamente na base XD">
+    <button
+      class="secondary"
+      (click)="importing.set(true)"
+      title="Pesquisar especificamente na base XD"
+    >
       <gf-icon name="search" />Pesquisa avulsa XD
     </button>
     }<button class="primary" (click)="editor.set(true)">
@@ -13,12 +22,18 @@
   </div>
 </gf-page-header>
 @if (syncMessage()) {
-<div class="panel" style="margin-bottom: 1rem; background: var(--color-surface, #fff); border-left: 4px solid var(--color-accent, #1a7f64);">
-  <p style="margin: 0; font-weight: 500;">{{ syncMessage() }}</p>
+<div
+  class="panel"
+  style="
+    margin-bottom: 1rem;
+    background: var(--color-surface, #fff);
+    border-left: 4px solid var(--color-accent, #1a7f64);
+  "
+>
+  <p style="margin: 0; font-weight: 500">{{ syncMessage() }}</p>
 </div>
-}
-@if (syncError()) {
-<p class="alert" role="alert" style="margin-bottom: 1rem;">{{ syncError() }}</p>
+} @if (syncError()) {
+<p class="alert" role="alert" style="margin-bottom: 1rem">{{ syncError() }}</p>
 }
 <section class="panel">
   <div class="toolbar">
@@ -64,12 +79,22 @@
         {{ list.query.value ? 'Não encontrámos esse paciente.' : 'A primeira ficha começa aqui.' }}
       </h3>
       <p>
-        {{ list.query.value ? 'Experimente outro nome ou NIF.' : 'Crie um paciente ou importe a sua carteira de clientes do XD.' }}
+        {{ list.query.value ? 'Experimente outro nome ou NIF.' : 'Crie um paciente ou importe a sua
+        carteira de clientes do XD.' }}
       </p>
       @if (xdAvailable() && !list.query.value) {
-      <div style="display: flex; gap: 0.75rem; justify-content: center; margin-top: 1rem; flex-wrap: wrap;">
+      <div
+        style="
+          display: flex;
+          gap: 0.75rem;
+          justify-content: center;
+          margin-top: 1rem;
+          flex-wrap: wrap;
+        "
+      >
         <button class="primary" [disabled]="syncing()" (click)="syncXd()">
-          <gf-icon name="link" />{{ syncing() ? 'A sincronizar clientes do XD…' : 'Importar todos os clientes do XD' }}
+          <gf-icon name="link" />{{ syncing() ? 'A sincronizar clientes do XD…' : 'Importar todos os
+          clientes do XD' }}
         </button>
         <button class="secondary" (click)="editor.set(true)">Criar novo paciente local</button>
       </div>

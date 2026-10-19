@@ -21,7 +21,14 @@ public sealed record MessageTemplateView(
     DateTimeOffset UpdatedAt
 );
 
-public sealed record SaveMessageTemplate(string Name, string Channel, string? Subject, string Body, bool Active = true, int Version = 0);
+public sealed record SaveMessageTemplate(
+    string Name,
+    string Channel,
+    string? Subject,
+    string Body,
+    bool Active = true,
+    int Version = 0
+);
 
 public sealed record CommunicationsSummaryDto(
     Guid ClinicId,
@@ -82,4 +89,35 @@ public sealed record OutboxMessageDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? DeliveredAt,
     string? LastError
+);
+
+/// <summary>Automatic communications of one clinic. <see cref="Saved"/> is false while the clinic never configured
+/// them: every channel and event is off.</summary>
+public sealed record CommunicationSettingsView(
+    bool Saved,
+    bool SmsEnabled,
+    bool EmailEnabled,
+    string? SmsSender,
+    Guid? ConfirmationTemplateId,
+    Guid? ReminderTemplateId,
+    int ReminderHoursBefore,
+    Guid? RescheduleTemplateId,
+    Guid? CancellationTemplateId,
+    TimeOnly? QuietHoursStart,
+    TimeOnly? QuietHoursEnd,
+    int Version
+);
+
+public sealed record SaveCommunicationSettings(
+    bool SmsEnabled,
+    bool EmailEnabled,
+    string? SmsSender,
+    Guid? ConfirmationTemplateId,
+    Guid? ReminderTemplateId,
+    int ReminderHoursBefore,
+    Guid? RescheduleTemplateId,
+    Guid? CancellationTemplateId,
+    TimeOnly? QuietHoursStart,
+    TimeOnly? QuietHoursEnd,
+    int Version
 );

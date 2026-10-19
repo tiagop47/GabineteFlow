@@ -21,10 +21,23 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
         builder.Property(x => x.Status).HasConversion<int>().IsRequired();
         builder.Property(x => x.LastError).HasMaxLength(2000);
         builder.Property(x => x.ExternalMessageId).HasMaxLength(200);
+        builder.Property(x => x.Purpose).HasMaxLength(20).HasDefaultValue("transactional");
+        builder.ToTable(t => t.HasCheckConstraint("outbox_purpose", "\"Purpose\" IN ('transactional','promotional')"));
+        // Pending reminders of one appointment are cancelled when it moves or is cancelled.
+        builder.HasIndex(x => new { x.AppointmentId, x.Status }).HasFilter("\"AppointmentId\" IS NOT NULL");
 
         builder.HasIndex(x => new { x.Status, x.NextAttemptAt });
-        builder.HasIndex(x => new { x.OrganizationId, x.Channel, x.EventKey }).IsUnique();
-        builder.HasOne<ClinicOrganization>().WithMany()
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.Channel,
+                x.EventKey,
+            })
+            .IsUnique();
+        builder
+            .HasOne<ClinicOrganization>()
+            .WithMany()
             .HasForeignKey(x => new { x.OrganizationId, x.ClinicId })
             .HasPrincipalKey(x => new { x.OrganizationId, x.ClinicId })
             .OnDelete(DeleteBehavior.Restrict);

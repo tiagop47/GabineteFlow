@@ -12,7 +12,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { AppointmentDetails } from '../../core/models';
+import { Appointment, AppointmentDetails } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import {
   dateLabel,
@@ -32,7 +32,14 @@ type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
 @Component({
   selector: 'gf-appointment-detail',
-  imports: [Dialog, StatusBadge, RouterLink, ReactiveFormsModule, ThermalTicket, OwnClinicalRecords],
+  imports: [
+    Dialog,
+    StatusBadge,
+    RouterLink,
+    ReactiveFormsModule,
+    ThermalTicket,
+    OwnClinicalRecords,
+  ],
   templateUrl: './appointment-detail.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -70,6 +77,27 @@ export class AppointmentDetail {
     cancel: 'Cancelar marcação',
     'no-show': 'Registar falta',
   };
+
+  protected whatsappUrl(phone?: string | null, appointment?: Appointment | null): string {
+    if (!phone) return '';
+    let clean = phone.replace(/\D/g, '');
+    if (!clean) return '';
+    if (clean.length === 9) clean = '351' + clean;
+    else if (clean.startsWith('00351')) clean = clean.substring(2);
+    const patientName = appointment?.patientName
+      ? appointment.patientName.split(' ')[0]
+      : 'Estimado(a) paciente';
+    const serviceName = appointment?.serviceName || 'consulta';
+    const dateStr = appointment?.startsAt
+      ? dateLabel(localDate(appointment.startsAt, this.session.timeZone()), true)
+      : '';
+    const timeStr = appointment?.startsAt
+      ? timeLabel(appointment.startsAt, this.session.timeZone())
+      : '';
+    const text = `Olá ${patientName}, lembramos a sua ${serviceName} agendada para ${dateStr} às ${timeStr} no Gabinete. Podemos contar consigo?`;
+    return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+  }
+
   protected readonly form = inject(FormBuilder).nonNullable.group({
     startsAt: ['', Validators.required],
     durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],

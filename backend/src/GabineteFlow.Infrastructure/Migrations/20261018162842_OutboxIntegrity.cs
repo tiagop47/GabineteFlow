@@ -12,7 +12,8 @@ namespace GabineteFlow.Infrastructure.Migrations
         {
             // Also handles databases where the later RLS migration was already applied
             // before this draft outbox existed. Fresh installations get these policies in RLS.
-            migrationBuilder.Sql("""
+            migrationBuilder.Sql(
+                """
                 DO $$ BEGIN
                     IF to_regprocedure('gf_tenant_bypass()') IS NOT NULL
                         AND to_regprocedure('gf_tenant_organization()') IS NOT NULL THEN
@@ -25,21 +26,25 @@ namespace GabineteFlow.Infrastructure.Migrations
                         END IF;
                     END IF;
                 END $$;
-                """);
+                """
+            );
             migrationBuilder.DropIndex(
                 name: "IX_outbox_messages_OrganizationId_Channel_EventKey",
-                table: "outbox_messages");
+                table: "outbox_messages"
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_outbox_messages_OrganizationId_Channel_EventKey",
                 table: "outbox_messages",
                 columns: new[] { "OrganizationId", "Channel", "EventKey" },
-                unique: true);
+                unique: true
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_outbox_messages_OrganizationId_ClinicId",
                 table: "outbox_messages",
-                columns: new[] { "OrganizationId", "ClinicId" });
+                columns: new[] { "OrganizationId", "ClinicId" }
+            );
 
             migrationBuilder.AddForeignKey(
                 name: "FK_outbox_messages_ClinicOrganizations_OrganizationId_ClinicId",
@@ -47,7 +52,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                 columns: new[] { "OrganizationId", "ClinicId" },
                 principalTable: "ClinicOrganizations",
                 principalColumns: new[] { "OrganizationId", "ClinicId" },
-                onDelete: ReferentialAction.Restrict);
+                onDelete: ReferentialAction.Restrict
+            );
         }
 
         /// <inheritdoc />
@@ -55,20 +61,24 @@ namespace GabineteFlow.Infrastructure.Migrations
         {
             migrationBuilder.DropForeignKey(
                 name: "FK_outbox_messages_ClinicOrganizations_OrganizationId_ClinicId",
-                table: "outbox_messages");
+                table: "outbox_messages"
+            );
 
             migrationBuilder.DropIndex(
                 name: "IX_outbox_messages_OrganizationId_Channel_EventKey",
-                table: "outbox_messages");
+                table: "outbox_messages"
+            );
 
             migrationBuilder.DropIndex(
                 name: "IX_outbox_messages_OrganizationId_ClinicId",
-                table: "outbox_messages");
+                table: "outbox_messages"
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_outbox_messages_OrganizationId_Channel_EventKey",
                 table: "outbox_messages",
-                columns: new[] { "OrganizationId", "Channel", "EventKey" });
+                columns: new[] { "OrganizationId", "Channel", "EventKey" }
+            );
         }
     }
 }

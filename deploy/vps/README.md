@@ -52,6 +52,10 @@ Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na In
 - A API apaga em lotes, de 6 em 6 horas, chaves de idempotência com mais de 30 dias e mensagens do outbox entregues/falhadas com mais de 180 dias. A auditoria é mantida para sempre. Variáveis: `Retention__IdempotencyDays`, `Retention__OutboxDays`, `Retention__AuditDays` (0 = manter), `Retention__IntervalHours`, `Retention__Enabled`.
 - O painel Admin mostra em todas as páginas «Requer atenção» quando o agente de backup não dá sinal, quando não há cópia fora da VPS há mais de 36 h ou quando houve erros da aplicação nas últimas 24 h. O espaço em disco da VPS não é medido pelo painel (corre no computador, pelo túnel): `df -h` na VPS.
 
+## Comunicações (SMS/email)
+
+Os envios estão desligados no código; configurar credenciais não envia nada. Quando forem ativados (ver `docs/COMUNICACOES.md`), acrescentar ao `.env`/`environment` da app: `USendit__Username`, `USendit__Password`, `USendit__Endpoint` (por omissão o sandbox `https://apitest.usendit.pt/v2/remoteusendit.asmx`), `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres). Os créditos SMS de cada empresa atribuem-se no painel Admin, em **Créditos SMS**.
+
 ## Configurar ou trocar o IP do XD (noutra VPS ou servidor)
 
 Se a base de dados do XD estiver noutro servidor, VPS ou computador do cliente com MariaDB/MySQL, pode definir ou alterar o IP em segundos:

@@ -36,3 +36,7 @@ O envio real mantém-se bloqueado até uma entrega específica integrar o mecani
 - Bloqueio temporário após falhas sucessivas, limites de concorrência, auditoria sem conteúdo/contactos/segredos e testes de recursão, concorrência, reinício e indisponibilidade com fornecedores simulados locais.
 
 Não se promete entrega exatamente uma vez através de uma rede externa. A política deve privilegiar evitar custos duplicados, mesmo que alguns envios fiquem pendentes de reconciliação.
+
+## Estado da integração (2026-10-19)
+
+O percurso real de envio existe, sempre atrás de `CommunicationDeliveryPolicy.SendingEnabled => false`: reserva por destinatário, carteira de créditos com reserva antes da chamada, uma tentativa, `Unknown` sem reenvio e reconciliação uSendit por `GetPartnerEvents`. O que está feito e o que ainda bloqueia a ativação está em [COMUNICACOES.md](COMUNICACOES.md#antes-de-ligar-envios-reais).

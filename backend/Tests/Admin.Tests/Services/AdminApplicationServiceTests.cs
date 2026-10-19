@@ -1,8 +1,8 @@
 using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
-using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Tests.Fakes;
 using Moq;
 
@@ -72,21 +72,46 @@ public sealed class AdminApplicationServiceTests
         var org = new Organization(Guid.NewGuid(), "Clinica Alpha Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Alpha", "Europe/Lisbon", _now);
         // Subscrição com limite estrito de 2 utilizadores
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-5), _now.AddDays(25), maxActiveUsers: 2);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-5),
+            _now.AddDays(25),
+            maxActiveUsers: 2
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
         repo.Subscriptions.Add(sub);
 
         // 1º Utilizador: deve suceder
-        await service.AssociateUserAsync("admin-root", org.Id, est.Id, new AssociateUserRequest("user-1", EstablishmentRole.Admin), CancellationToken.None);
+        await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Admin),
+            CancellationToken.None
+        );
 
         // 2º Utilizador: deve suceder
-        await service.AssociateUserAsync("admin-root", org.Id, est.Id, new AssociateUserRequest("user-2", EstablishmentRole.Reception), CancellationToken.None);
+        await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est.Id,
+            new AssociateUserRequest("user-2", EstablishmentRole.Reception),
+            CancellationToken.None
+        );
 
         // 3º Utilizador: deve falhar com SubscriptionLimitExceededException
         var ex = await Assert.ThrowsAsync<SubscriptionLimitExceededException>(() =>
-            service.AssociateUserAsync("admin-root", org.Id, est.Id, new AssociateUserRequest("user-3", EstablishmentRole.Practitioner), CancellationToken.None)
+            service.AssociateUserAsync(
+                "admin-root",
+                org.Id,
+                est.Id,
+                new AssociateUserRequest("user-3", EstablishmentRole.Practitioner),
+                CancellationToken.None
+            )
         );
 
         Assert.Contains("atingiu o limite de 2 contas ativas", ex.Message);
@@ -102,26 +127,57 @@ public sealed class AdminApplicationServiceTests
         var est1 = new Establishment(Guid.NewGuid(), org.Id, "Unidade 1", "Europe/Lisbon", _now);
         var est2 = new Establishment(Guid.NewGuid(), org.Id, "Unidade 2", "Europe/Lisbon", _now);
         // Limite de 2 utilizadores
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-5), _now.AddDays(25), maxActiveUsers: 2);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-5),
+            _now.AddDays(25),
+            maxActiveUsers: 2
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.AddRange([est1, est2]);
         repo.Subscriptions.Add(sub);
 
         // Associar user-1 à Unidade 1
-        await service.AssociateUserAsync("admin-root", org.Id, est1.Id, new AssociateUserRequest("user-1", EstablishmentRole.Admin), CancellationToken.None);
+        await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est1.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Admin),
+            CancellationToken.None
+        );
 
         // Associar o MESMO user-1 à Unidade 2: deve contar como 1 utilizador ativo apenas!
-        await service.AssociateUserAsync("admin-root", org.Id, est2.Id, new AssociateUserRequest("user-1", EstablishmentRole.Practitioner), CancellationToken.None);
+        await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est2.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Practitioner),
+            CancellationToken.None
+        );
 
-        var distinctUsersCount = await repo.CountDistinctActiveUsersInOrganizationAsync(org.Id, CancellationToken.None);
+        var distinctUsersCount = await repo.CountDistinctActiveUsersInOrganizationAsync(
+            org.Id,
+            CancellationToken.None
+        );
         Assert.Equal(1, distinctUsersCount);
 
         // Logo, ainda é possível associar o user-2 sem estourar o limite de 2
-        var user2Access = await service.AssociateUserAsync("admin-root", org.Id, est1.Id, new AssociateUserRequest("user-2", EstablishmentRole.Reception), CancellationToken.None);
+        var user2Access = await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est1.Id,
+            new AssociateUserRequest("user-2", EstablishmentRole.Reception),
+            CancellationToken.None
+        );
         Assert.NotNull(user2Access);
 
-        var finalDistinctUsers = await repo.CountDistinctActiveUsersInOrganizationAsync(org.Id, CancellationToken.None);
+        var finalDistinctUsers = await repo.CountDistinctActiveUsersInOrganizationAsync(
+            org.Id,
+            CancellationToken.None
+        );
         Assert.Equal(2, finalDistinctUsers);
     }
 
@@ -133,14 +189,26 @@ public sealed class AdminApplicationServiceTests
 
         var org = new Organization(Guid.NewGuid(), "Clinica Beta Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Beta", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
         repo.Subscriptions.Add(sub);
 
         // Suspensão
-        await service.SuspendSubscriptionAsync("admin-root", org.Id, new SuspendSubscriptionRequest("Falta de pagamento"), CancellationToken.None);
+        await service.SuspendSubscriptionAsync(
+            "admin-root",
+            org.Id,
+            new SuspendSubscriptionRequest("Falta de pagamento"),
+            CancellationToken.None
+        );
         var suspendedSub = await repo.GetSubscriptionByOrganizationAsync(org.Id, CancellationToken.None);
         Assert.Equal(SubscriptionStatus.Suspended, suspendedSub!.Status);
         Assert.Equal("Falta de pagamento", suspendedSub.SuspensionReason);

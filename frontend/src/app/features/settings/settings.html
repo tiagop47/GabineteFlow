@@ -2,7 +2,10 @@
   <div>
     <span class="eyebrow">À MEDIDA DO SEU GABINETE</span>
     <h1>Configuração</h1>
-    <p class="subtle">Gira os serviços, as especialidades e os dados do seu gabinete. A equipa é gerida em Funcionários.</p>
+    <p class="subtle">
+      Gira os serviços, as especialidades e os dados do seu gabinete. A equipa é gerida em
+      Funcionários.
+    </p>
   </div>
   <a class="secondary" routerLink="/agenda">Abrir agenda</a>
 </div>
@@ -21,7 +24,8 @@
     <gf-icon name="settings" />
   </div>
   <p class="help">
-    Agrupe os serviços e, se necessário, defina especialidades como Fisioterapia ou Osteopatia. Funcionários e líder fazem parte da organização independentemente destas classificações.
+    Agrupe os serviços e, se necessário, defina especialidades como Fisioterapia ou Osteopatia.
+    Funcionários e líder fazem parte da organização independentemente destas classificações.
   </p>
   @if (typesError()) {
   <p class="alert" role="alert">{{ typesError() }}</p>
@@ -67,20 +71,78 @@
   </div>
   } @empty {
   <div class="empty-types-box">
-    <p class="help" style="margin-top: 0;">Ainda não tem tipos criados. Use o formulário acima ou adicione rapidamente com 1 clique:</p>
+    <p class="help" style="margin-top: 0">
+      Ainda não tem tipos criados. Use o formulário acima ou adicione rapidamente com 1 clique:
+    </p>
     <div class="preset-group">
       <span class="preset-label">Para Serviços:</span>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Consulta')">+ Consulta</button>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Tratamento')">+ Tratamento</button>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Fisioterapia')">+ Fisioterapia</button>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Service', 'Avaliação Inicial')">+ Avaliação Inicial</button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Service', 'Consulta')"
+      >
+        + Consulta
+      </button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Service', 'Tratamento')"
+      >
+        + Tratamento
+      </button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Service', 'Fisioterapia')"
+      >
+        + Fisioterapia
+      </button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Service', 'Avaliação Inicial')"
+      >
+        + Avaliação Inicial
+      </button>
     </div>
     <div class="preset-group">
       <span class="preset-label">Especialidades opcionais:</span>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Fisioterapeuta')">+ Fisioterapeuta</button>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Médico Dentista')">+ Médico Dentista</button>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Osteopata')">+ Osteopata</button>
-      <button type="button" class="chip-preset" [disabled]="savingType()" (click)="createPresetType('Practitioner', 'Terapeuta')">+ Terapeuta</button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Practitioner', 'Fisioterapeuta')"
+      >
+        + Fisioterapeuta
+      </button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Practitioner', 'Médico Dentista')"
+      >
+        + Médico Dentista
+      </button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Practitioner', 'Osteopata')"
+      >
+        + Osteopata
+      </button>
+      <button
+        type="button"
+        class="chip-preset"
+        [disabled]="savingType()"
+        (click)="createPresetType('Practitioner', 'Terapeuta')"
+      >
+        + Terapeuta
+      </button>
     </div>
   </div>
   }
@@ -240,29 +302,32 @@
     }
   </section>
   @if (session.user()?.organizationId) {
-    <section class="panel" aria-labelledby="employee-accounts-heading">
-      <h2 id="employee-accounts-heading">Contas de funcionários</h2>
-      <p>Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.</p>
-      @if (session.canManageTeam()) {
-        <a class="primary" routerLink="/funcionarios"><gf-icon name="people" />Criar e gerir funcionários</a>
-      } @else {
-        <p class="help">A criação de contas e a gestão de acessos pertencem ao líder da organização.</p>
-      }
-      @if (session.can('Availability.Manage')) {
-        <p><a routerLink="/horarios">Gerir horários e ausências</a></p>
-      }
-    </section>
+  <section class="panel" aria-labelledby="employee-accounts-heading">
+    <h2 id="employee-accounts-heading">Contas de funcionários</h2>
+    <p>Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.</p>
+    @if (session.canManageTeam()) {
+    <a class="primary" routerLink="/funcionarios"
+      ><gf-icon name="people" />Criar e gerir funcionários</a
+    >
+    } @else {
+    <p class="help">A criação de contas e a gestão de acessos pertencem ao líder da organização.</p>
+    } @if (session.can('Availability.Manage')) {
+    <p><a routerLink="/horarios">Gerir horários e ausências</a></p>
+    }
+  </section>
   } @else {
   <section class="panel" id="workspace-practitioners" aria-labelledby="practitioners-heading">
     @if (availabilityPractitioner(); as selected) {
-      <gf-availability-editor [practitioner]="selected" (closed)="availabilityPractitioner.set(null)" />
+    <gf-availability-editor
+      [practitioner]="selected"
+      (closed)="availabilityPractitioner.set(null)"
+    />
     }
     <div class="section-title">
       <h2 id="practitioners-heading">Perfis de agenda</h2>
       @if (session.canManageTeam()) {
-        <a class="primary" routerLink="/funcionarios"><gf-icon name="people" />Gerir funcionários</a>
-      }
-      @if (!session.user()?.organizationId) {
+      <a class="primary" routerLink="/funcionarios"><gf-icon name="people" />Gerir funcionários</a>
+      } @if (!session.user()?.organizationId) {
       <button
         type="button"
         class="primary"
@@ -383,8 +448,13 @@
       @for (p of practitioners.items(); track p.id) {
       <div class="list-row">
         <span class="avatar">{{ p.name.slice(0, 1) }}</span>
-        <div><strong>{{ p.name }}</strong><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small></div>
-          <button type="button" class="secondary" (click)="availabilityPractitioner.set(p)">Horário</button>
+        <div>
+          <strong>{{ p.name }}</strong
+          ><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small>
+        </div>
+        <button type="button" class="secondary" (click)="availabilityPractitioner.set(p)">
+          Horário
+        </button>
         <button
           class="secondary end"
           [disabled]="savingPractitioner()"
@@ -395,14 +465,20 @@
       </div>
       } @empty {
       <p class="help">
-        {{ practitioners.query.value ? 'Não encontrámos perfis com esse nome.' : 'Ainda não existem perfis de agenda neste gabinete. Crie a conta em Funcionários e atribua acesso ao gabinete.' }}
+        {{ practitioners.query.value ? 'Não encontrámos perfis com esse nome.' : 'Ainda não existem
+        perfis de agenda neste gabinete. Crie a conta em Funcionários e atribua acesso ao gabinete.'
+        }}
       </p>
       }
     </div>
     }
-    <p class="help">A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se também realizar consultas.</p>
-  </section>  }
-
+    <p class="help">
+      A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a
+      especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se
+      também realizar consultas.
+    </p>
+  </section>
+  }
 </div>
 @if (loading()) {
 <p class="loading" role="status">A carregar dados do gabinete…</p>
@@ -416,7 +492,8 @@
     <gf-icon name="settings" />
   </div>
   <p class="help">
-    Configure este espaço de trabalho e a sua impressão. Os pacientes pertencem à organização e são partilhados entre os seus gabinetes.
+    Configure este espaço de trabalho e a sua impressão. Os pacientes pertencem à organização e são
+    partilhados entre os seus gabinetes.
   </p>
   <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
     <div class="form-actions">
@@ -441,23 +518,38 @@
           <option value="UTC">UTC</option>
         </select></label
       >
-      <label>Formato do talão<select #ticketFormat [value]="ticketPreset()" (change)="setTicketPreset(ticketFormat.value)">
-        <option value="80">Rolo de 80 mm</option>
-        <option value="58">Rolo de 58 mm</option>
-        <option value="custom">Largura personalizada</option>
-      </select></label>
+      <label
+        >Formato do talão<select
+          #ticketFormat
+          [value]="ticketPreset()"
+          (change)="setTicketPreset(ticketFormat.value)"
+        >
+          <option value="80">Rolo de 80 mm</option>
+          <option value="58">Rolo de 58 mm</option>
+          <option value="custom">Largura personalizada</option>
+        </select></label
+      >
       @if (ticketPreset() === 'custom') {
-        <label>Largura do talão (mm)<input type="number" formControlName="ticketWidthMm" min="40" max="210" step="1" required /></label>
+      <label
+        >Largura do talão (mm)<input
+          type="number"
+          formControlName="ticketWidthMm"
+          min="40"
+          max="210"
+          step="1"
+          required
+      /></label>
       }
     </fieldset>
     <p class="help">
       O fuso define as horas apresentadas na agenda. A alteração mantém o instante das marcações
-      existentes, mas pode mudar a hora apresentada.
-      A largura de impressão é própria deste gabinete; a altura do talão adapta-se ao conteúdo.
+      existentes, mas pode mudar a hora apresentada. A largura de impressão é própria deste
+      gabinete; a altura do talão adapta-se ao conteúdo.
     </p>
     @if (workspaceForm.touched && workspaceForm.invalid) {
     <p class="field-error" role="alert">
-      Indique um nome com até 100 caracteres, um fuso horário e uma largura inteira entre 40 e 210 mm.
+      Indique um nome com até 100 caracteres, um fuso horário e uma largura inteira entre 40 e 210
+      mm.
     </p>
     }
   </form>
@@ -472,7 +564,8 @@
     <gf-icon name="wallet" />
   </div>
   <p class="help">
-    Os módulos opcionais podem ser adicionados ou removidos pela administração da organização através do portal de gestão comercial.
+    Os módulos opcionais podem ser adicionados ou removidos pela administração da organização
+    através do portal de gestão comercial.
   </p>
 
   <div class="modules-grid">
@@ -481,7 +574,9 @@
         <strong>Gestão Clínica & Agenda (Core)</strong>
         <span class="mod-badge active">Ativo</span>
       </div>
-      <p class="mod-desc">Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços.</p>
+      <p class="mod-desc">
+        Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços.
+      </p>
     </div>
 
     <div class="module-card" [class.enabled]="session.hasModule('Reports')">
@@ -491,7 +586,10 @@
           {{ session.hasModule('Reports') ? 'Ativo' : 'Não Subscrito' }}
         </span>
       </div>
-      <p class="mod-desc">Fecho de caixa cego com dupla conferência, conferência fiscal XD e produtividade por profissional.</p>
+      <p class="mod-desc">
+        Fecho de caixa cego com dupla conferência, conferência fiscal XD e produtividade por
+        profissional.
+      </p>
     </div>
 
     <div class="module-card" [class.enabled]="session.hasModule('Email')">
@@ -501,7 +599,9 @@
           {{ session.hasModule('Email') ? 'Ativo' : 'Não Subscrito' }}
         </span>
       </div>
-      <p class="mod-desc">Lembretes automáticos e confirmações de marcação por email para pacientes.</p>
+      <p class="mod-desc">
+        Lembretes automáticos e confirmações de marcação por email para pacientes.
+      </p>
     </div>
 
     <div class="module-card" [class.enabled]="session.hasModule('Sms')">
@@ -511,7 +611,9 @@
           {{ session.hasModule('Sms') ? 'Ativo' : 'Não Subscrito' }}
         </span>
       </div>
-      <p class="mod-desc">Envio de SMS com avisos de marcação prévia, reduzindo faltas às consultas.</p>
+      <p class="mod-desc">
+        Envio de SMS com avisos de marcação prévia, reduzindo faltas às consultas.
+      </p>
     </div>
 
     <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
@@ -521,7 +623,9 @@
           {{ session.hasModule('XdSync') ? 'Ativo' : 'Não Subscrito' }}
         </span>
       </div>
-      <p class="mod-desc">Sincronização de clientes com faturação XD, conferência de fecho e vendas por colaborador.</p>
+      <p class="mod-desc">
+        Sincronização de clientes com faturação XD, conferência de fecho e vendas por colaborador.
+      </p>
     </div>
   </div>
 </section>

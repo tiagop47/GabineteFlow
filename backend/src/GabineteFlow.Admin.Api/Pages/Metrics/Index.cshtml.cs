@@ -6,7 +6,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace GabineteFlow.Admin.Api.Pages.Metrics;
 
-public sealed class IndexModel(AdminApplicationService applicationService, IAdminRepository repository) : PageModel
+public sealed class IndexModel(AdminApplicationService applicationService, IAdminRepository repository)
+    : PageModel
 {
     public const int Days = 30;
 
@@ -18,12 +19,14 @@ public sealed class IndexModel(AdminApplicationService applicationService, IAdmi
     [BindProperty(SupportsGet = true)]
     public Guid? Org { get; set; }
 
-    public OrganizationUsageMetricsView? Selected => Metrics.OrganizationsUsage.FirstOrDefault(o => o.OrganizationId == Org);
+    public OrganizationUsageMetricsView? Selected =>
+        Metrics.OrganizationsUsage.FirstOrDefault(o => o.OrganizationId == Org);
 
     public async Task OnGetAsync(CancellationToken ct)
     {
         Metrics = await applicationService.GetPlatformMetricsAsync(ct);
-        if (Selected is null) Org = null;
+        if (Selected is null)
+            Org = null;
         Series = Org is null
             ? Metrics.RealDailyTelemetry ?? []
             : await repository.GetRealDailyTelemetryPointsAsync(Org, Days, ct);

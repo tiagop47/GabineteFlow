@@ -7,21 +7,28 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Infrastructure.Services;
 
 /// <summary>Removes technical rows that only matter for a while, so tables and backups do not grow forever:
-/// idempotency keys (a retry happens within seconds) and finished outbox messages. Audit entries are kept:
+/// idempotency keys (a retry happens within seconds) and finished outbox messages (unknown outcomes stay until
+/// reconciled). Audit entries are kept:
 /// they are the record of who did what with clinical data (Retention:AuditDays enables a limit if required).</summary>
-public sealed class DataRetentionService(IServiceScopeFactory scopes, IConfiguration configuration, TimeProvider clock,
-    ILogger<DataRetentionService> logger) : BackgroundService
+public sealed class DataRetentionService(
+    IServiceScopeFactory scopes,
+    IConfiguration configuration,
+    TimeProvider clock,
+    ILogger<DataRetentionService> logger
+) : BackgroundService
 {
     private const int Batch = 5000;
 
     public int IdempotencyDays => Days("Retention:IdempotencyDays", 30);
     public int OutboxDays => Days("Retention:OutboxDays", 180);
+
     /// <summary>0 = keep audit entries forever (default).</summary>
     public int AuditDays => Days("Retention:AuditDays", 0);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Retention:Enabled", true)) return;
+        if (!configuration.GetValue("Retention:Enabled", true))
+            return;
         var interval = TimeSpan.FromHours(Days("Retention:IntervalHours", 6));
         try
         {
@@ -32,8 +39,12 @@ public sealed class DataRetentionService(IServiceScopeFactory scopes, IConfigura
                 {
                     var removed = await RunOnceAsync(stoppingToken);
                     if (removed.Total > 0)
-                        logger.LogInformation("Retenção: {Idempotency} chaves de idempotência, {Outbox} mensagens e {Audit} auditorias removidas.",
-                            removed.Idempotency, removed.Outbox, removed.Audit);
+                        logger.LogInformation(
+                            "Retenção: {Idempotency} chaves de idempotência, {Outbox} mensagens e {Audit} auditorias removidas.",
+                            removed.Idempotency,
+                            removed.Outbox,
+                            removed.Audit
+                        );
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -43,9 +54,7 @@ public sealed class DataRetentionService(IServiceScopeFactory scopes, IConfigura
                 await Task.Delay(interval, stoppingToken);
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
     public async Task<(int Idempotency, int Outbox, int Audit, int Total)> RunOnceAsync(CancellationToken ct)
@@ -53,23 +62,46 @@ public sealed class DataRetentionService(IServiceScopeFactory scopes, IConfigura
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var now = clock.GetUtcNow();
-        var idempotency = await DeleteAsync(db, """
+        var idempotency = await DeleteAsync(
+            db,
+            """
             DELETE FROM "IdempotencyRecords" WHERE "Id" IN
               (SELECT "Id" FROM "IdempotencyRecords" WHERE "CreatedAt" < {0} LIMIT 5000)
-            """, now.AddDays(-IdempotencyDays), ct);
-        var outbox = await DeleteAsync(db, """
+            """,
+            now.AddDays(-IdempotencyDays),
+            ct
+        );
+        var outbox = await DeleteAsync(
+            db,
+            """
             DELETE FROM outbox_messages WHERE "Id" IN
-              (SELECT "Id" FROM outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3) LIMIT 5000)
-            """, now.AddDays(-OutboxDays), ct);
-        var audit = AuditDays <= 0 ? 0 : await DeleteAsync(db, """
-            DELETE FROM "AuditEntries" WHERE "Id" IN
-              (SELECT "Id" FROM "AuditEntries" WHERE "At" < {0} LIMIT 5000)
-            """, now.AddDays(-AuditDays), ct);
+              (SELECT "Id" FROM outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3, 4, 6) LIMIT 5000)
+            """,
+            now.AddDays(-OutboxDays),
+            ct
+        );
+        var audit =
+            AuditDays <= 0
+                ? 0
+                : await DeleteAsync(
+                    db,
+                    """
+                    DELETE FROM "AuditEntries" WHERE "Id" IN
+                      (SELECT "Id" FROM "AuditEntries" WHERE "At" < {0} LIMIT 5000)
+                    """,
+                    now.AddDays(-AuditDays),
+                    ct
+                );
         return (idempotency, outbox, audit, idempotency + outbox + audit);
     }
 
     // Small batches keep locks and WAL bursts short on a busy database.
-    private static async Task<int> DeleteAsync(ApplicationDbContext db, string sql, DateTimeOffset cutoff, CancellationToken ct)
+    private static async Task<int> DeleteAsync(
+        ApplicationDbContext db,
+        string sql,
+        DateTimeOffset cutoff,
+        CancellationToken ct
+    )
     {
         var total = 0;
         int removed;

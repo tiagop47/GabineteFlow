@@ -1,10 +1,10 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.AspNetCore.Http;
 
 namespace GabineteFlow.Infrastructure;
 
@@ -40,27 +40,46 @@ public sealed class AuthenticationService(
         var user = await users.FindByIdAsync(context.ActorId) ?? throw new NotFoundException();
         var tenantMode = configuration.GetValue<bool>("Tenancy:Enabled");
         var tenant = httpContextAccessor.HttpContext?.Features.Get<TenantExecutionContext>();
-        if (tenantMode
-            ? tenant is null || tenant.UserId != user.Id || tenant.EstablishmentId != context.ClinicId
-            : user.ClinicId != context.ClinicId)
+        if (
+            tenantMode
+                ? tenant is null || tenant.UserId != user.Id || tenant.EstablishmentId != context.ClinicId
+                : user.ClinicId != context.ClinicId
+        )
             throw new NotFoundException();
         var clinic = await db.Clinics.AsNoTracking().SingleAsync(c => c.Id == context.ClinicId, ct);
-        var activeModules = tenantMode && tenant?.ActiveModules is not null
-            ? tenant.ActiveModules.ToList()
-            : new List<string> { "Core", "Reports", "Email", "Sms", "XdSync", OnlineBookingModule.Code };
+        var activeModules =
+            tenantMode && tenant?.ActiveModules is not null
+                ? tenant.ActiveModules.ToList()
+                : new List<string> { "Core", "Reports", "Email", "Sms", "XdSync", OnlineBookingModule.Code };
 
-        var roles = tenantMode ? new List<string> { tenant!.UserRole } : (await users.GetRolesAsync(user)).ToList();
+        var roles = tenantMode
+            ? new List<string> { tenant!.UserRole }
+            : (await users.GetRolesAsync(user)).ToList();
         var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant?.OrganizationId, ct);
         var capabilities = new List<string>();
         var admin = roles.Contains("Admin");
         var reception = roles.Contains("Reception");
         if (admin || reception)
-            capabilities.AddRange(["Agenda.ReadTeam", "Appointments.Manage", "Patients.Manage", "Finance.Read", "Slots.Search"]);
-        if (admin) capabilities.AddRange(["Availability.Manage", "Clinical.Manage", "Communications.Manage"]);
-        if (tenant?.OrganizationRole == "Leader") capabilities.Add("Team.Manage");
+            capabilities.AddRange([
+                "Agenda.ReadTeam",
+                "Appointments.Manage",
+                "Patients.Manage",
+                "Finance.Read",
+                "Slots.Search",
+            ]);
+        if (admin)
+            capabilities.AddRange(["Availability.Manage", "Clinical.Manage", "Communications.Manage"]);
+        if (tenant?.OrganizationRole == "Leader")
+            capabilities.Add("Team.Manage");
         var profileRequired = !admin && !reception && roles.Contains("Practitioner") && profile is null;
         if (!admin && !reception && profile is not null)
-            capabilities.AddRange(["Agenda.ReadOwn", "Agenda.ReadBoard", "Appointments.Manage", "Availability.ReadOwn", "Slots.Search"]);
+            capabilities.AddRange([
+                "Agenda.ReadOwn",
+                "Agenda.ReadBoard",
+                "Appointments.Manage",
+                "Availability.ReadOwn",
+                "Slots.Search",
+            ]);
         return new(
             user.Id,
             user.UserName,

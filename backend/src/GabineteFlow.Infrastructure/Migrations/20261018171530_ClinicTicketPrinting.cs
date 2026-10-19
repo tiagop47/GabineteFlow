@@ -15,24 +15,22 @@ namespace GabineteFlow.Infrastructure.Migrations
                 table: "Clinics",
                 type: "integer",
                 nullable: false,
-                defaultValue: 80);
+                defaultValue: 80
+            );
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_Clinics_TicketWidthMm",
                 table: "Clinics",
-                sql: "\"TicketWidthMm\" BETWEEN 40 AND 210");
+                sql: "\"TicketWidthMm\" BETWEEN 40 AND 210"
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropCheckConstraint(
-                name: "CK_Clinics_TicketWidthMm",
-                table: "Clinics");
+            migrationBuilder.DropCheckConstraint(name: "CK_Clinics_TicketWidthMm", table: "Clinics");
 
-            migrationBuilder.DropColumn(
-                name: "TicketWidthMm",
-                table: "Clinics");
+            migrationBuilder.DropColumn(name: "TicketWidthMm", table: "Clinics");
         }
     }
 }

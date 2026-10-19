@@ -43,7 +43,9 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
 
         if (statusCode == StatusCodes.Status500InternalServerError)
         {
-            var cleanMessage = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(exception.Message);
+            var cleanMessage = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
+                exception.Message
+            );
             logger.LogError(
                 exception,
                 "Admin request 500 errorType={ErrorType} traceId={TraceId}: {ErrorMessage}",

@@ -29,10 +29,7 @@ public sealed record EstablishmentView(
     DateTimeOffset CreatedAt
 );
 
-public sealed record CreateEstablishmentRequest(
-    string Name,
-    string? TimeZone
-);
+public sealed record CreateEstablishmentRequest(string Name, string? TimeZone);
 
 public sealed record SubscriptionModuleView(
     Guid Id,
@@ -63,9 +60,7 @@ public sealed record AssignModuleRequest(
     Guid? EstablishmentId = null
 );
 
-public sealed record SuspendSubscriptionRequest(
-    string Reason
-);
+public sealed record SuspendSubscriptionRequest(string Reason);
 
 public sealed record UserAccessView(
     Guid Id,
@@ -77,10 +72,7 @@ public sealed record UserAccessView(
     DateTimeOffset GrantedAt
 );
 
-public sealed record AssociateUserRequest(
-    string UserId,
-    EstablishmentRole Role
-);
+public sealed record AssociateUserRequest(string UserId, EstablishmentRole Role);
 
 public sealed record CommercialAuditView(
     Guid Id,
@@ -138,11 +130,7 @@ public sealed record IntegrationConnectionView(
     string? ProviderDetail = null
 );
 
-public sealed record TestIntegrationResult(
-    bool Success,
-    string Message,
-    string? ServerVersion
-);
+public sealed record TestIntegrationResult(bool Success, string Message, string? ServerVersion);
 
 public sealed record OrganizationUsageMetricsView(
     Guid OrganizationId,
@@ -241,6 +229,3 @@ public sealed record PlatformGlobalMetricsView(
     VpsHostResourceMetricView? VpsInfrastructure = null,
     IReadOnlyList<DailyMetricPointView>? RealDailyTelemetry = null
 );
-
-
-

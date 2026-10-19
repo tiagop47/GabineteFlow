@@ -13,13 +13,24 @@ public sealed class TenantRowLevelSecurity : Migration
 {
     public static IReadOnlyList<string> OrganizationTables { get; } =
     [
-        "Patients", "StaffMembers", "PractitionerStaffLinks", "Appointments", "CashMovements",
-        "ClinicalRecords", "CustomerReferences", "outbox_messages",
+        "Patients",
+        "StaffMembers",
+        "PractitionerStaffLinks",
+        "Appointments",
+        "CashMovements",
+        "ClinicalRecords",
+        "CustomerReferences",
+        "outbox_messages",
     ];
 
     public static IReadOnlyList<string> ClinicTables { get; } =
     [
-        "Services", "Practitioners", "CatalogTypes", "AuditEntries", "IdempotencyRecords", "PractitionerAvailability",
+        "Services",
+        "Practitioners",
+        "CatalogTypes",
+        "AuditEntries",
+        "IdempotencyRecords",
+        "PractitionerAvailability",
     ];
 
     private const string TenantClinics =

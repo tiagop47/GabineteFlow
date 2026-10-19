@@ -13,6 +13,10 @@ public sealed class OrganizationLeaderConfiguration : IEntityTypeConfiguration<O
         builder.Property(x => x.UserId).HasMaxLength(100);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.HasIndex(x => new { x.UserId, x.Active });
-        builder.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne<Organization>()
+            .WithMany()
+            .HasForeignKey(x => x.OrganizationId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -164,12 +164,18 @@ public sealed class PlatformErrorServiceTests
     }
 
     [Theory]
-    [InlineData("Host=localhost;Database=flow;Username=postgres;Password=SuperSecret123!;Port=5432;", "Password=[REDACTED]")]
+    [InlineData(
+        "Host=localhost;Database=flow;Username=postgres;Password=SuperSecret123!;Port=5432;",
+        "Password=[REDACTED]"
+    )]
     [InlineData("Host=localhost;Database=flow;Username=postgres;Pwd=SecretPwd;Port=5432;", "Pwd=[REDACTED]")]
     [InlineData("api-key: my-secret-api-key-123456", "api-key: [REDACTED]")]
     [InlineData("client_secret=ultra_confidential_secret_here", "client_secret=[REDACTED]")]
     [InlineData("password: PlainTextPassword999", "password: [REDACTED]")]
-    public void PlatformErrorSanitizer_redacts_credentials_and_connection_strings(string input, string expectedSubstring)
+    public void PlatformErrorSanitizer_redacts_credentials_and_connection_strings(
+        string input,
+        string expectedSubstring
+    )
     {
         var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(input);
         Assert.Contains(expectedSubstring, sanitized);
@@ -183,7 +189,8 @@ public sealed class PlatformErrorServiceTests
     [Fact]
     public void PlatformErrorSanitizer_redacts_bearer_basic_and_jwt_tokens()
     {
-        var jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4ifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        var jwt =
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4ifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
         var input = $"Authorization header Bearer {jwt} or Basic dXNlcjpwYXNzd29yZA== failed validation.";
 
         var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(input);
@@ -197,7 +204,8 @@ public sealed class PlatformErrorServiceTests
     [Fact]
     public void PlatformErrorSanitizer_redacts_postgres_unique_constraint_pii()
     {
-        var input = "23505: duplicate key value violates unique constraint \"ix_patients_nif\". Key (nif)=(123456789) already exists. Also Key (email)=(paciente.segredo@clinica.pt) and Key (phone)=(912345678).";
+        var input =
+            "23505: duplicate key value violates unique constraint \"ix_patients_nif\". Key (nif)=(123456789) already exists. Also Key (email)=(paciente.segredo@clinica.pt) and Key (phone)=(912345678).";
 
         var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(input);
 
@@ -212,7 +220,8 @@ public sealed class PlatformErrorServiceTests
     [Fact]
     public void PlatformErrorSanitizer_redacts_json_payloads_with_sensitive_keys()
     {
-        var json = "{\"username\": \"admin\", \"password\": \"my-pass-word\", \"nif\": \"999888777\", \"other\": \"safe\"}";
+        var json =
+            "{\"username\": \"admin\", \"password\": \"my-pass-word\", \"nif\": \"999888777\", \"other\": \"safe\"}";
 
         var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(json);
 
@@ -227,7 +236,8 @@ public sealed class PlatformErrorServiceTests
     [Fact]
     public void PlatformErrorSanitizer_redacts_query_string_secrets_while_preserving_safe_params()
     {
-        var path = "/marcar/clinica-demo?page=2&token=secret-token-xyz&filter=active&sig=crypto-signature-abc&nif=123456789";
+        var path =
+            "/marcar/clinica-demo?page=2&token=secret-token-xyz&filter=active&sig=crypto-signature-abc&nif=123456789";
 
         var sanitized = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizePath(path);
 

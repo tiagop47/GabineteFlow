@@ -35,7 +35,7 @@ public sealed class SubscriptionLifecycleTests
             _baseTime.AddDays(-30),
             _baseTime.AddDays(-2), // 2 days past due
             maxActiveUsers: 5,
-            gracePeriodDays: 5     // within 5 days grace period
+            gracePeriodDays: 5 // within 5 days grace period
         );
 
         Assert.True(sub.IsOperational(_baseTime));
@@ -51,7 +51,7 @@ public sealed class SubscriptionLifecycleTests
             _baseTime.AddDays(-30),
             _baseTime.AddDays(-6), // 6 days past due
             maxActiveUsers: 5,
-            gracePeriodDays: 5     // 5 days grace period expired
+            gracePeriodDays: 5 // 5 days grace period expired
         );
 
         Assert.False(sub.IsOperational(_baseTime));

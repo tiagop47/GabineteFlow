@@ -13,15 +13,27 @@ public sealed class LegacyTenantScopeMiddleware(RequestDelegate next, IConfigura
 {
     // Clinic ownership is immutable (see ClinicOrganization), so a resolved mapping can be cached.
     private readonly ConcurrentDictionary<Guid, Guid> organizations = new();
-    private readonly string clinic = Guid.TryParse(configuration["Clinic:Id"], out var id) ? id.ToString() : "";
+    private readonly string clinic = Guid.TryParse(configuration["Clinic:Id"], out var id)
+        ? id.ToString()
+        : "";
 
     public async Task InvokeAsync(HttpContext http, ILegacyClinicOrganizationResolver resolver)
     {
-        var tenantEndpoint = http.GetEndpoint()?.Metadata.GetOrderedMetadata<IAuthorizeData>()
-            .Any(a => a.Policy is "Clinic" or "Admin") == true
+        var tenantEndpoint =
+            http.GetEndpoint()
+                ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
+                .Any(a => a.Policy is "Clinic" or "Admin") == true
             || http.GetEndpoint()?.Metadata.GetMetadata<RequireLegacyTenantScopeAttribute>() is not null;
-        if (!tenantEndpoint) { await next(http); return; }
-        if (clinic.Length > 0 && http.User.Identity?.IsAuthenticated == true && http.User.HasClaim("clinic_id", clinic))
+        if (!tenantEndpoint)
+        {
+            await next(http);
+            return;
+        }
+        if (
+            clinic.Length > 0
+            && http.User.Identity?.IsAuthenticated == true
+            && http.User.HasClaim("clinic_id", clinic)
+        )
         {
             var clinicId = Guid.Parse(clinic);
             if (!organizations.TryGetValue(clinicId, out var organization))

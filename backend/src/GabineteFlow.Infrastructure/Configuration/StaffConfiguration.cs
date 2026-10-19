@@ -17,7 +17,9 @@ public sealed class StaffMemberConfiguration : IEntityTypeConfiguration<StaffMem
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
-        builder.ToTable(t => t.HasCheckConstraint("staff_transfer_buffer", "\"TransferBufferMinutes\" BETWEEN 0 AND 180"));
+        builder.ToTable(t =>
+            t.HasCheckConstraint("staff_transfer_buffer", "\"TransferBufferMinutes\" BETWEEN 0 AND 180")
+        );
     }
 }
 
@@ -27,12 +29,24 @@ public sealed class PractitionerStaffLinkConfiguration : IEntityTypeConfiguratio
     {
         builder.ToTable("PractitionerStaffLinks");
         builder.HasKey(x => new { x.ClinicId, x.PractitionerId });
-        builder.HasOne<ClinicOrganization>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ClinicId })
-            .HasPrincipalKey(x => new { x.OrganizationId, x.ClinicId }).OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne<ClinicOrganization>()
+            .WithMany()
+            .HasForeignKey(x => new { x.OrganizationId, x.ClinicId })
+            .HasPrincipalKey(x => new { x.OrganizationId, x.ClinicId })
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.ClinicId, x.StaffMemberId }).IsUnique();
-        builder.HasOne<Practitioner>().WithMany().HasForeignKey(x => new { x.ClinicId, x.PractitionerId })
-            .HasPrincipalKey(x => new { x.ClinicId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<StaffMember>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.StaffMemberId })
-            .HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne<Practitioner>()
+            .WithMany()
+            .HasForeignKey(x => new { x.ClinicId, x.PractitionerId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne<StaffMember>()
+            .WithMany()
+            .HasForeignKey(x => new { x.OrganizationId, x.StaffMemberId })
+            .HasPrincipalKey(x => new { x.OrganizationId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

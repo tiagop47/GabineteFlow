@@ -21,9 +21,17 @@ public partial class AddCashMovements : Migration
                 Type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                 Method = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                 Amount = table.Column<decimal>(type: "numeric(8,2)", precision: 8, scale: 2, nullable: false),
-                Description = table.Column<string>(type: "character varying(250)", maxLength: 250, nullable: false),
+                Description = table.Column<string>(
+                    type: "character varying(250)",
+                    maxLength: 250,
+                    nullable: false
+                ),
                 CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                CreatedBy = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false)
+                CreatedBy = table.Column<string>(
+                    type: "character varying(100)",
+                    maxLength: 100,
+                    nullable: false
+                ),
             },
             constraints: table =>
             {
@@ -33,18 +41,20 @@ public partial class AddCashMovements : Migration
                     column: x => x.ClinicId,
                     principalTable: "Clinics",
                     principalColumn: "Id",
-                    onDelete: ReferentialAction.Cascade);
-            });
+                    onDelete: ReferentialAction.Cascade
+                );
+            }
+        );
 
         migrationBuilder.CreateIndex(
             name: "IX_CashMovements_ClinicId_CreatedAt",
             table: "CashMovements",
-            columns: new[] { "ClinicId", "CreatedAt" });
+            columns: new[] { "ClinicId", "CreatedAt" }
+        );
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropTable(
-            name: "CashMovements");
+        migrationBuilder.DropTable(name: "CashMovements");
     }
 }

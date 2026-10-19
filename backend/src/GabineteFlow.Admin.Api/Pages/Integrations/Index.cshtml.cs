@@ -7,10 +7,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace GabineteFlow.Admin.Api.Pages.Integrations;
 
-public sealed class IndexModel(
-    IAdminRepository repository,
-    AdminApplicationService applicationService
-) : PageModel
+public sealed class IndexModel(IAdminRepository repository, AdminApplicationService applicationService)
+    : PageModel
 {
     public sealed record OrgWithEstablishments(
         OrganizationView Organization,
@@ -146,7 +144,8 @@ public sealed class IndexModel(
                 ct
             );
 
-            TempData["Success"] = $"Ligação XD '{Name}' guardada com sucesso e associada aos estabelecimentos selecionados!";
+            TempData["Success"] =
+                $"Ligação XD '{Name}' guardada com sucesso e associada aos estabelecimentos selecionados!";
             return RedirectToPage();
         }
         catch (Exception ex)
@@ -277,7 +276,8 @@ public sealed class IndexModel(
                 ct
             );
 
-            TempData["Success"] = $"Configuração Mailgun '{MailgunName}' guardada. Envios de email bloqueados.";
+            TempData["Success"] =
+                $"Configuração Mailgun '{MailgunName}' guardada. Envios de email bloqueados.";
             return RedirectToPage();
         }
         catch (Exception ex)

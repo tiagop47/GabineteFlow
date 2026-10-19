@@ -15,22 +15,23 @@ namespace GabineteFlow.Infrastructure.Migrations
                 table: "Appointments",
                 type: "boolean",
                 nullable: false,
-                defaultValue: false);
+                defaultValue: false
+            );
             // Preserve every legacy movement, including duplicates, and prevent any new receipt for an already paid appointment.
-            migrationBuilder.Sql("""
+            migrationBuilder.Sql(
+                """
                 UPDATE "Appointments" AS appointment SET "PaymentRecorded" = TRUE
                 WHERE EXISTS (SELECT 1 FROM "CashMovements" AS movement
                   WHERE movement."ClinicId" = appointment."ClinicId" AND movement."AppointmentId" = appointment."Id"
                     AND movement."Type" = 'Income');
-                """);
+                """
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropColumn(
-                name: "PaymentRecorded",
-                table: "Appointments");
+            migrationBuilder.DropColumn(name: "PaymentRecorded", table: "Appointments");
         }
     }
 }

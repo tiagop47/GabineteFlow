@@ -6,7 +6,8 @@ public static class LogMask
     public static string Contact(string? value)
     {
         var text = value?.Trim() ?? "";
-        if (text.Length == 0) return "—";
+        if (text.Length == 0)
+            return "—";
         var at = text.IndexOf('@');
         if (at > 0)
             return $"{text[0]}***@{text[(at + 1)..]}";

@@ -6,7 +6,15 @@ namespace GabineteFlow.Application.Services;
 
 public sealed class SlotApplicationService(ISlotRepository slots) : ISlotApplicationService
 {
-    public Task<SlotSearchResult> SearchAsync(Guid clinicId, Guid practitionerId, Guid serviceId, string from, string to, int stepMinutes, CancellationToken ct) =>
+    public Task<SlotSearchResult> SearchAsync(
+        Guid clinicId,
+        Guid practitionerId,
+        Guid serviceId,
+        string from,
+        string to,
+        int stepMinutes,
+        CancellationToken ct
+    ) =>
         slots.SearchAsync(
             clinicId,
             practitionerId,

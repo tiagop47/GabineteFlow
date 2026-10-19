@@ -31,13 +31,20 @@ export class Settings {
   }
   private resetWorkspace(workspace: Workspace): void {
     const width = workspace.ticketWidthMm ?? 80;
-    this.workspaceForm.reset({ name: workspace.name, timeZone: workspace.timeZone, ticketWidthMm: width });
+    this.workspaceForm.reset({
+      name: workspace.name,
+      timeZone: workspace.timeZone,
+      ticketWidthMm: width,
+    });
     this.ticketPreset.set(width === 58 || width === 80 ? String(width) : 'custom');
   }
   protected readonly workspaceForm = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     timeZone: ['Europe/Lisbon', Validators.required],
-    ticketWidthMm: [80, [Validators.required, Validators.min(40), Validators.max(210), Validators.pattern(/^\d+$/)]],
+    ticketWidthMm: [
+      80,
+      [Validators.required, Validators.min(40), Validators.max(210), Validators.pattern(/^\d+$/)],
+    ],
   });
   protected async saveWorkspace(): Promise<void> {
     const original = this.workspace();
@@ -132,14 +139,13 @@ export class Settings {
   protected readonly savingQuickType = signal(false);
 
   protected async addQuickType(kind: CatalogType['kind']): Promise<void> {
-    const name = kind === 'Service' ? this.newServiceTypeName().trim() : this.newPractitionerTypeName().trim();
+    const name =
+      kind === 'Service' ? this.newServiceTypeName().trim() : this.newPractitionerTypeName().trim();
     if (!name || this.savingQuickType()) return;
     this.savingQuickType.set(true);
     this.typesError.set('');
     try {
-      const created = await firstValueFrom(
-        this.api.saveCatalogType({ kind, name }, null),
-      );
+      const created = await firstValueFrom(this.api.saveCatalogType({ kind, name }, null));
       this.types.update((current) => [...current, created]);
       if (kind === 'Service') {
         this.serviceForm.controls.typeId.setValue(created.id);

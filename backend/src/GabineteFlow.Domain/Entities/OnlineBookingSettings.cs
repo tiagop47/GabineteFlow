@@ -17,6 +17,7 @@ public sealed partial class OnlineBookingSettings
 
     public Guid ClinicId { get; private set; }
     public bool Enabled { get; private set; }
+
     /// <summary>Public address segment: /marcar/{slug}. Unique across all clinics.</summary>
     public string Slug { get; private set; } = "";
     public int MinNoticeHours { get; private set; } = 12;
@@ -25,7 +26,14 @@ public sealed partial class OnlineBookingSettings
     public string? Intro { get; private set; }
     public int Version { get; private set; } = 1;
 
-    public void Update(bool enabled, string slug, int minNoticeHours, int maxDaysAhead, IEnumerable<Guid> serviceIds, string? intro)
+    public void Update(
+        bool enabled,
+        string slug,
+        int minNoticeHours,
+        int maxDaysAhead,
+        IEnumerable<Guid> serviceIds,
+        string? intro
+    )
     {
         if (minNoticeHours is < 0 or > 168)
             throw new DomainException("Antecedência mínima: entre 0 e 168 horas.");
@@ -52,7 +60,9 @@ public sealed partial class OnlineBookingSettings
     {
         var slug = value?.Trim().ToLowerInvariant() ?? "";
         if (!SlugPattern().IsMatch(slug))
-            throw new DomainException("Endereço: 3 a 60 letras minúsculas, números ou hífenes (ex.: clinica-faro).");
+            throw new DomainException(
+                "Endereço: 3 a 60 letras minúsculas, números ou hífenes (ex.: clinica-faro)."
+            );
         return slug;
     }
 

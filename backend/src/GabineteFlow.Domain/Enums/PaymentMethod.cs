@@ -6,5 +6,5 @@ public enum PaymentMethod
     Card = 2,
     MbWay = 3,
     BankTransfer = 4,
-    Other = 5
+    Other = 5,
 }

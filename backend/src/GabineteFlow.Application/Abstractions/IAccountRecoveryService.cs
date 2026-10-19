@@ -15,13 +15,15 @@ public enum AccountResetStatus
     Success,
     InvalidToken,
     UserNotFound,
-    PasswordRequirementsFailed
+    PasswordRequirementsFailed,
 }
 
 public sealed record AccountResetResult(AccountResetStatus Status, string? Message = null)
 {
     public bool Succeeded => Status == AccountResetStatus.Success;
+
     public static AccountResetResult Success() => new(AccountResetStatus.Success);
+
     public static AccountResetResult Invalid(string message) => new(AccountResetStatus.InvalidToken, message);
 }
 

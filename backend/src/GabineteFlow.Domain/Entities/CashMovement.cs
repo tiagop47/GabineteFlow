@@ -5,14 +5,10 @@ namespace GabineteFlow.Domain.Entities;
 
 public sealed class CashMovement : ClinicEntity
 {
-    private CashMovement()
-    {
-    }
+    private CashMovement() { }
 
     private CashMovement(Guid clinicId)
-        : base(clinicId)
-    {
-    }
+        : base(clinicId) { }
 
     public Guid? AppointmentId { get; private set; }
     public Guid? PatientId { get; private set; }
@@ -37,7 +33,9 @@ public sealed class CashMovement : ClinicEntity
     {
         Rules.Identifier(clinicId, "Gabinete");
         if (amount <= 0 || amount > 999999.99m || decimal.Round(amount, 2) != amount)
-            throw new DomainException("O valor do movimento deve ser superior a zero e até duas casas decimais.");
+            throw new DomainException(
+                "O valor do movimento deve ser superior a zero e até duas casas decimais."
+            );
         var desc = Rules.Text(description, 250, "Descrição");
         var user = Rules.Text(createdBy, 100, "Utilizador");
 
@@ -50,7 +48,7 @@ public sealed class CashMovement : ClinicEntity
             CreatedBy = user,
             CreatedAt = createdAt.ToUniversalTime(),
             AppointmentId = appointmentId,
-            PatientId = patientId
+            PatientId = patientId,
         };
     }
 }

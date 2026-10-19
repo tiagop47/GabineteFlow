@@ -20,7 +20,9 @@ public sealed class ClinicApplicationTests
     public ClinicApplicationTests()
     {
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
-        repository.Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(context.ClinicId);
+        repository
+            .Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(context.ClinicId);
         service = new(repository.Object, xd.Object, new FixedClock());
     }
 
@@ -616,8 +618,11 @@ public sealed class ClinicApplicationTests
             );
         xd.SetupGet(x => x.ConnectionId).Returns(connection);
         xd.Setup(x => x.GetCustomerAsync(42, default)).ThrowsAsync(new XdUnavailableException());
-        repository.Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default)).ReturnsAsync(b.Patient);
-        repository.Setup(r => r.GetAppointmentPaymentAsync(context.ClinicId, b.Appointment.Id, default))
+        repository
+            .Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default))
+            .ReturnsAsync(b.Patient);
+        repository
+            .Setup(r => r.GetAppointmentPaymentAsync(context.ClinicId, b.Appointment.Id, default))
             .ReturnsAsync((CashMovementView?)null);
 
         // Act
@@ -636,11 +641,12 @@ public sealed class ClinicApplicationTests
         var practitioner = new Practitioner(context.ClinicId, "Dr. João");
         var practitionerId = practitioner.Id;
 
-        repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default))
-            .ReturnsAsync(patient);
-        repository.Setup(r => r.GetPractitionerAsync(context.ClinicId, practitionerId, default))
+        repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default)).ReturnsAsync(patient);
+        repository
+            .Setup(r => r.GetPractitionerAsync(context.ClinicId, practitionerId, default))
             .ReturnsAsync(practitioner);
-        repository.Setup(r => r.AddClinicalRecordAsync(It.IsAny<ClinicalRecord>(), context.ActorId, default))
+        repository
+            .Setup(r => r.AddClinicalRecordAsync(It.IsAny<ClinicalRecord>(), context.ActorId, default))
             .Returns<ClinicalRecord, string, CancellationToken>((rec, _, _) => Task.FromResult(rec));
 
         var request = new CreateClinicalRecord(
@@ -660,7 +666,15 @@ public sealed class ClinicApplicationTests
         Assert.Equal("Dr. João", result.PractitionerName);
         Assert.Equal("Primeira Consulta", result.Title);
         Assert.Equal("Anamnese completa realizada sem queixas agudas.", result.Notes);
-        repository.Verify(r => r.AddClinicalRecordAsync(It.Is<ClinicalRecord>(c => c.PatientId == patientId && c.PractitionerName == "Dr. João"), context.ActorId, default), Times.Once);
+        repository.Verify(
+            r =>
+                r.AddClinicalRecordAsync(
+                    It.Is<ClinicalRecord>(c => c.PatientId == patientId && c.PractitionerName == "Dr. João"),
+                    context.ActorId,
+                    default
+                ),
+            Times.Once
+        );
     }
 
     [Fact]
@@ -669,14 +683,26 @@ public sealed class ClinicApplicationTests
         var patientId = Guid.NewGuid();
         var recordId = Guid.NewGuid();
         var record = ClinicalRecord.Create(
-            context.ClinicId, patientId, Guid.NewGuid(), "Dr. João",
-            ClinicalRecordType.Consultation, "Inicial", "Nota inicial",
-            null, null, false, Now, Now, context.ActorId
+            context.ClinicId,
+            patientId,
+            Guid.NewGuid(),
+            "Dr. João",
+            ClinicalRecordType.Consultation,
+            "Inicial",
+            "Nota inicial",
+            null,
+            null,
+            false,
+            Now,
+            Now,
+            context.ActorId
         );
 
-        repository.Setup(r => r.GetClinicalRecordAsync(context.ClinicId, recordId, default))
+        repository
+            .Setup(r => r.GetClinicalRecordAsync(context.ClinicId, recordId, default))
             .ReturnsAsync(record);
-        repository.Setup(r => r.UpdateClinicalRecordAsync(record, context.ActorId, default))
+        repository
+            .Setup(r => r.UpdateClinicalRecordAsync(record, context.ActorId, default))
             .ReturnsAsync(record);
 
         var updateReq = new UpdateClinicalRecord(
@@ -688,7 +714,13 @@ public sealed class ClinicApplicationTests
             true
         );
 
-        var result = await service.UpdateClinicalRecordAsync(context, patientId, recordId, updateReq, default);
+        var result = await service.UpdateClinicalRecordAsync(
+            context,
+            patientId,
+            recordId,
+            updateReq,
+            default
+        );
 
         Assert.Equal("Atualizado", result.Title);
         Assert.Equal("Nova nota", result.Notes);
@@ -703,14 +735,24 @@ public sealed class ClinicApplicationTests
         var patientId = Guid.NewGuid();
         var patient = new Patient(context.ClinicId, "Ana Silva", Now);
         var record = ClinicalRecord.Create(
-            context.ClinicId, patientId, Guid.NewGuid(), "Dr. João",
-            ClinicalRecordType.Consultation, "Inicial", "Nota",
-            null, null, false, Now, Now, context.ActorId
+            context.ClinicId,
+            patientId,
+            Guid.NewGuid(),
+            "Dr. João",
+            ClinicalRecordType.Consultation,
+            "Inicial",
+            "Nota",
+            null,
+            null,
+            false,
+            Now,
+            Now,
+            context.ActorId
         );
 
-        repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default))
-            .ReturnsAsync(patient);
-        repository.Setup(r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default))
+        repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default)).ReturnsAsync(patient);
+        repository
+            .Setup(r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default))
             .ReturnsAsync(new List<ClinicalRecord> { record });
 
         var timeline = await service.GetPatientClinicalTimelineAsync(context, patientId, default);

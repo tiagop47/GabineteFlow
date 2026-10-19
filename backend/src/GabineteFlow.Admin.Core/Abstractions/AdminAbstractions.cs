@@ -12,6 +12,7 @@ public interface IAdminRepository
 {
     Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Establishment>>([]);
+
     // =========================================================================
     // Organizações (Clientes Contratantes)
     // =========================================================================
@@ -162,8 +163,10 @@ public interface IAdminRepository
     /// <param name="organizationId">Identificador da organização.</param>
     /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
     /// <returns>Lista de vínculos <see cref="EstablishmentAccess"/> registados.</returns>
-    Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(Guid organizationId,
-        CancellationToken ct);
+    Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(
+        Guid organizationId,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Obtém a lista de utilizadores com autorização de acesso a um estabelecimento específico.
@@ -171,8 +174,10 @@ public interface IAdminRepository
     /// <param name="establishmentId">Identificador do estabelecimento.</param>
     /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
     /// <returns>Lista de utilizadores e respetivos papéis atribuídos ao estabelecimento.</returns>
-    Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(Guid establishmentId,
-        CancellationToken ct);
+    Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(
+        Guid establishmentId,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Obtém todos os acessos ativos de um utilizador, independentemente da organização ou estabelecimento.
@@ -234,20 +239,37 @@ public interface IAdminRepository
     /// <param name="limit">Número máximo de entradas a devolver (por defeito 50, máximo 200).</param>
     /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
     /// <returns>Lista ordenada cronologicamente de forma descendente com os eventos registados.</returns>
-    Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(Guid? targetId, int limit, CancellationToken ct);
+    Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(
+        Guid? targetId,
+        int limit,
+        CancellationToken ct
+    );
 
     // =========================================================================
     // Ligações de Integração (XD / Faturação Externa)
     // =========================================================================
 
-    Task<IReadOnlyList<IntegrationConnection>> ListIntegrationsByOrganizationAsync(Guid organizationId, CancellationToken ct);
+    Task<IReadOnlyList<IntegrationConnection>> ListIntegrationsByOrganizationAsync(
+        Guid organizationId,
+        CancellationToken ct
+    );
     Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct);
-    Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(Guid establishmentId, CancellationToken ct);
+    Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
+        Guid establishmentId,
+        CancellationToken ct
+    );
     Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
     Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
     Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct);
-    Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(Guid integrationId, CancellationToken ct);
-    Task SetEstablishmentIntegrationsAsync(Guid integrationId, IEnumerable<Guid> establishmentIds, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
+        Guid integrationId,
+        CancellationToken ct
+    );
+    Task SetEstablishmentIntegrationsAsync(
+        Guid integrationId,
+        IEnumerable<Guid> establishmentIds,
+        CancellationToken ct
+    );
 
     // =========================================================================
     // Controlo Transacional e Concorrência
@@ -276,8 +298,16 @@ public interface IAdminRepository
     // Telemetria Operacional da Base de Dados e Séries Históricas
     // =========================================================================
 
-    Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(CancellationToken ct);
-    Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(Guid? organizationId, int days, CancellationToken ct);
-    Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(DateTimeOffset now, CancellationToken ct);
+    Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(
+        CancellationToken ct
+    );
+    Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(
+        Guid? organizationId,
+        int days,
+        CancellationToken ct
+    );
+    Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(
+        DateTimeOffset now,
+        CancellationToken ct
+    );
 }
-

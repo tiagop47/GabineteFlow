@@ -15,7 +15,10 @@ public sealed class LegacyClinicOrganizationResolver(ApplicationDbContext db, Te
     public async Task<Guid> ResolveAsync(Guid clinicId, CancellationToken ct)
     {
         using var system = scope.BeginSystem();
-        return await db.ClinicOrganizations.AsNoTracking().Where(x => x.ClinicId == clinicId)
-            .Select(x => x.OrganizationId).SingleOrDefaultAsync(ct);
+        return await db
+            .ClinicOrganizations.AsNoTracking()
+            .Where(x => x.ClinicId == clinicId)
+            .Select(x => x.OrganizationId)
+            .SingleOrDefaultAsync(ct);
     }
 }

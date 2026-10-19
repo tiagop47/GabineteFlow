@@ -6,7 +6,10 @@ namespace GabineteFlow.Infrastructure.Tenancy;
 /// <summary>Publishes the context's tenant to PostgreSQL (app.organization_id / app.tenant_bypass)
 /// so row-level security policies apply the same scope as the EF query filters.
 /// Re-applied before a command whenever the scope changed on an already open connection.</summary>
-public sealed class TenantSessionInterceptor : DbConnectionInterceptor, IDbCommandInterceptor, IDbTransactionInterceptor
+public sealed class TenantSessionInterceptor
+    : DbConnectionInterceptor,
+        IDbCommandInterceptor,
+        IDbTransactionInterceptor
 {
     public static TenantSessionInterceptor Instance { get; } = new();
 
@@ -18,85 +21,123 @@ public sealed class TenantSessionInterceptor : DbConnectionInterceptor, IDbComma
             Apply(connection, db, null);
     }
 
-    public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData,
-        CancellationToken cancellationToken = default)
+    public override async Task ConnectionOpenedAsync(
+        DbConnection connection,
+        ConnectionEndEventData eventData,
+        CancellationToken cancellationToken = default
+    )
     {
         if (eventData.Context is ApplicationDbContext db)
             await ApplyAsync(connection, db, null, cancellationToken);
     }
 
-    public override InterceptionResult ConnectionClosing(DbConnection connection, ConnectionEventData eventData,
-        InterceptionResult result)
+    public override InterceptionResult ConnectionClosing(
+        DbConnection connection,
+        ConnectionEventData eventData,
+        InterceptionResult result
+    )
     {
         if (eventData.Context is ApplicationDbContext db)
             db.AppliedTenantSession = null;
         return result;
     }
 
-    public override ValueTask<InterceptionResult> ConnectionClosingAsync(DbConnection connection,
-        ConnectionEventData eventData, InterceptionResult result)
+    public override ValueTask<InterceptionResult> ConnectionClosingAsync(
+        DbConnection connection,
+        ConnectionEventData eventData,
+        InterceptionResult result
+    )
     {
         if (eventData.Context is ApplicationDbContext db)
             db.AppliedTenantSession = null;
         return ValueTask.FromResult(result);
     }
 
-    public InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData,
-        InterceptionResult<DbDataReader> result)
+    public InterceptionResult<DbDataReader> ReaderExecuting(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<DbDataReader> result
+    )
     {
         Refresh(command, eventData);
         return result;
     }
 
-    public async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-        CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    public async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default
+    )
     {
         await RefreshAsync(command, eventData, cancellationToken);
         return result;
     }
 
-    public InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData,
-        InterceptionResult<object> result)
+    public InterceptionResult<object> ScalarExecuting(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<object> result
+    )
     {
         Refresh(command, eventData);
         return result;
     }
 
-    public async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command,
-        CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    public async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<object> result,
+        CancellationToken cancellationToken = default
+    )
     {
         await RefreshAsync(command, eventData, cancellationToken);
         return result;
     }
 
-    public InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData,
-        InterceptionResult<int> result)
+    public InterceptionResult<int> NonQueryExecuting(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<int> result
+    )
     {
         Refresh(command, eventData);
         return result;
     }
 
-    public async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
-        CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    public async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        InterceptionResult<int> result,
+        CancellationToken cancellationToken = default
+    )
     {
         await RefreshAsync(command, eventData, cancellationToken);
         return result;
     }
 
     // A rollback also reverts set_config issued inside the transaction: force re-application.
-    public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) => Forget(eventData);
+    public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData) =>
+        Forget(eventData);
 
-    public Task TransactionRolledBackAsync(DbTransaction transaction, TransactionEndEventData eventData,
-        CancellationToken cancellationToken = default)
+    public Task TransactionRolledBackAsync(
+        DbTransaction transaction,
+        TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default
+    )
     {
         Forget(eventData);
         return Task.CompletedTask;
     }
 
-    public void RolledBackToSavepoint(DbTransaction transaction, TransactionEventData eventData) => Forget(eventData);
+    public void RolledBackToSavepoint(DbTransaction transaction, TransactionEventData eventData) =>
+        Forget(eventData);
 
-    public Task RolledBackToSavepointAsync(DbTransaction transaction, TransactionEventData eventData,
-        CancellationToken cancellationToken = default)
+    public Task RolledBackToSavepointAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        CancellationToken cancellationToken = default
+    )
     {
         Forget(eventData);
         return Task.CompletedTask;
@@ -110,15 +151,25 @@ public sealed class TenantSessionInterceptor : DbConnectionInterceptor, IDbComma
 
     private static void Refresh(DbCommand command, CommandEventData eventData)
     {
-        if (eventData.Context is ApplicationDbContext db && command.Connection is { } connection
-            && db.AppliedTenantSession != Session(db))
+        if (
+            eventData.Context is ApplicationDbContext db
+            && command.Connection is { } connection
+            && db.AppliedTenantSession != Session(db)
+        )
             Apply(connection, db, command.Transaction);
     }
 
-    private static async Task RefreshAsync(DbCommand command, CommandEventData eventData, CancellationToken ct)
+    private static async Task RefreshAsync(
+        DbCommand command,
+        CommandEventData eventData,
+        CancellationToken ct
+    )
     {
-        if (eventData.Context is ApplicationDbContext db && command.Connection is { } connection
-            && db.AppliedTenantSession != Session(db))
+        if (
+            eventData.Context is ApplicationDbContext db
+            && command.Connection is { } connection
+            && db.AppliedTenantSession != Session(db)
+        )
             await ApplyAsync(connection, db, command.Transaction, ct);
     }
 
@@ -133,8 +184,12 @@ public sealed class TenantSessionInterceptor : DbConnectionInterceptor, IDbComma
         db.AppliedTenantSession = session;
     }
 
-    private static async Task ApplyAsync(DbConnection connection, ApplicationDbContext db, DbTransaction? transaction,
-        CancellationToken ct)
+    private static async Task ApplyAsync(
+        DbConnection connection,
+        ApplicationDbContext db,
+        DbTransaction? transaction,
+        CancellationToken ct
+    )
     {
         var session = Session(db);
         await using var command = Create(connection, transaction, session);

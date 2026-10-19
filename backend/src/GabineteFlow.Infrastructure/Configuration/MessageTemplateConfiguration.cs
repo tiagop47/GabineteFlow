@@ -9,7 +9,10 @@ public sealed class MessageTemplateConfiguration : IEntityTypeConfiguration<Mess
     public void Configure(EntityTypeBuilder<MessageTemplate> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
-        builder.ToTable("MessageTemplates", t => t.HasCheckConstraint("message_template_channel", "\"Channel\" IN ('sms','email')"));
+        builder.ToTable(
+            "MessageTemplates",
+            t => t.HasCheckConstraint("message_template_channel", "\"Channel\" IN ('sms','email')")
+        );
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Channel).HasMaxLength(10);
         builder.Property(x => x.Subject).HasMaxLength(150);

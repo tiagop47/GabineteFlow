@@ -5,7 +5,11 @@ public sealed class Practitioner : ClinicEntity
     private Practitioner() { }
 
     public Practitioner(Guid clinicId, string name, Guid? typeId = null)
-        : base(clinicId) { Name = Rules.Text(name, 100, "Profissional"); TypeId = typeId; }
+        : base(clinicId)
+    {
+        Name = Rules.Text(name, 100, "Profissional");
+        TypeId = typeId;
+    }
 
     public Guid? TypeId { get; private set; }
 

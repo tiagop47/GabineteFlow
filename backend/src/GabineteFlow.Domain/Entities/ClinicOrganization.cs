@@ -4,11 +4,13 @@ namespace GabineteFlow.Domain.Entities;
 public sealed class ClinicOrganization
 {
     private ClinicOrganization() { }
+
     public ClinicOrganization(Guid clinicId, Guid organizationId)
     {
         ClinicId = Rules.Identifier(clinicId, "Gabinete");
         OrganizationId = Rules.Identifier(organizationId, "Organização");
     }
+
     public Guid ClinicId { get; private set; }
     public Guid OrganizationId { get; private set; }
 }

@@ -21,7 +21,8 @@ public sealed class PublicBookingController(
     IOnlineBookingRepository repository,
     IOrganizationModules modules,
     OnlineBookingService booking,
-    TenantDataScope scope) : ControllerBase
+    TenantDataScope scope
+) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Page(string slug, CancellationToken ct)
@@ -32,8 +33,13 @@ public sealed class PublicBookingController(
     }
 
     [HttpGet("slots")]
-    public async Task<IActionResult> Slots(string slug, [FromQuery] Guid serviceId, [FromQuery] Guid? practitionerId,
-        [FromQuery] string date, CancellationToken ct)
+    public async Task<IActionResult> Slots(
+        string slug,
+        [FromQuery] Guid serviceId,
+        [FromQuery] Guid? practitionerId,
+        [FromQuery] string date,
+        CancellationToken ct
+    )
     {
         var target = await Resolve(slug, ct);
         using (scope.BeginOrganization(target.OrganizationId))
@@ -42,8 +48,12 @@ public sealed class PublicBookingController(
 
     [HttpPost("requests")]
     [EnableRateLimiting("public-booking-request")]
-    public async Task<IActionResult> Submit(string slug, [FromBody] OnlineBookingRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? key, CancellationToken ct)
+    public async Task<IActionResult> Submit(
+        string slug,
+        [FromBody] OnlineBookingRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
+        CancellationToken ct
+    )
     {
         if (string.IsNullOrWhiteSpace(key))
             return Problem(statusCode: 400, title: "Falta o cabeçalho Idempotency-Key.");
@@ -56,12 +66,21 @@ public sealed class PublicBookingController(
     private async Task<PublicBookingTarget> Resolve(string slug, CancellationToken ct)
     {
         string valid;
-        try { valid = OnlineBookingSettings.ValidSlug(slug); }
-        catch (DomainException) { throw new NotFoundException(); }
+        try
+        {
+            valid = OnlineBookingSettings.ValidSlug(slug);
+        }
+        catch (DomainException)
+        {
+            throw new NotFoundException();
+        }
         PublicBookingTarget? target;
         using (scope.BeginSystem())
             target = await repository.FindEnabledBySlugAsync(valid, ct);
-        if (target is null || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct))
+        if (
+            target is null
+            || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct)
+        )
             throw new NotFoundException();
         return target;
     }

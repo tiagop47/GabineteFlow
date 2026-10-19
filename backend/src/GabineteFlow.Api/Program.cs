@@ -13,6 +13,4 @@ if (await app.ExecuteCliCommandsAsync(args))
 app.UseApiPipeline();
 app.Run();
 
-public partial class Program
-{
-}
+public partial class Program { }

@@ -85,6 +85,22 @@ describe('Marcação online para o cliente', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('não apresenta pesquisa inútil de dias quando o gabinete não publicou a disponibilidade da equipa', async () => {
+    fixture.destroy();
+    const page = api.page.mock.results[0].value;
+    page.subscribe((value: object) =>
+      api.page.mockReturnValue(of({ ...value, practitioners: [] })),
+    );
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'sem-horarios');
+    fixture.detectChanges();
+    await settle();
+    expect(text()).toContain('Marcações online temporariamente indisponíveis');
+    expect(fixture.nativeElement.querySelector('input[type="date"]')).toBeNull();
+    expect(api.slots).not.toHaveBeenCalled();
+    expect(buttons()).toHaveLength(0);
+  });
+
   it('guia até à revisão, normaliza contactos e mostra comprovativo pendente sem criar conta', async () => {
     expect(api.slots).not.toHaveBeenCalled();
     await review();

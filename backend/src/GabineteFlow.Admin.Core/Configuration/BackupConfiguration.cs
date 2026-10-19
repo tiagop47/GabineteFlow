@@ -9,11 +9,18 @@ public sealed class BackupPolicyConfiguration : IEntityTypeConfiguration<BackupP
 {
     public void Configure(EntityTypeBuilder<BackupPolicy> builder)
     {
-        builder.ToTable("backup_policy", "admin", t =>
-        {
-            t.HasCheckConstraint("backup_policy_singleton", $"id = '{BackupPolicy.SingletonId}'");
-            t.HasCheckConstraint("backup_policy_retention", "local_retention_days BETWEEN 1 AND 365 AND remote_retention_days BETWEEN 1 AND 3650 AND restore_test_interval_days BETWEEN 0 AND 90");
-        });
+        builder.ToTable(
+            "backup_policy",
+            "admin",
+            t =>
+            {
+                t.HasCheckConstraint("backup_policy_singleton", $"id = '{BackupPolicy.SingletonId}'");
+                t.HasCheckConstraint(
+                    "backup_policy_retention",
+                    "local_retention_days BETWEEN 1 AND 365 AND remote_retention_days BETWEEN 1 AND 3650 AND restore_test_interval_days BETWEEN 0 AND 90"
+                );
+            }
+        );
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id");
         builder.Property(x => x.Enabled).HasColumnName("enabled");
@@ -22,7 +29,10 @@ public sealed class BackupPolicyConfiguration : IEntityTypeConfiguration<BackupP
         builder.Property(x => x.LocalRetentionDays).HasColumnName("local_retention_days");
         builder.Property(x => x.RemoteRetentionDays).HasColumnName("remote_retention_days");
         builder.Property(x => x.RestoreTestIntervalDays).HasColumnName("restore_test_interval_days");
-        builder.Property(x => x.EncryptionRecipients).HasColumnName("encryption_recipients").HasMaxLength(1000);
+        builder
+            .Property(x => x.EncryptionRecipients)
+            .HasColumnName("encryption_recipients")
+            .HasMaxLength(1000);
         builder.Property(x => x.AgentPublicKey).HasColumnName("agent_public_key").HasMaxLength(1000);
         builder.Property(x => x.AgentSeenAt).HasColumnName("agent_seen_at");
         builder.Property(x => x.UpdatedBy).HasColumnName("updated_by").HasMaxLength(256);
@@ -36,8 +46,11 @@ public sealed class BackupDestinationConfiguration : IEntityTypeConfiguration<Ba
 {
     public void Configure(EntityTypeBuilder<BackupDestination> builder)
     {
-        builder.ToTable("backup_destinations", "admin", t =>
-            t.HasCheckConstraint("backup_destination_port", "port BETWEEN 1 AND 65535"));
+        builder.ToTable(
+            "backup_destinations",
+            "admin",
+            t => t.HasCheckConstraint("backup_destination_port", "port BETWEEN 1 AND 65535")
+        );
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).HasColumnName("id");
         builder.Property(x => x.Name).HasColumnName("name").HasMaxLength(100);
@@ -80,7 +93,10 @@ public sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRun>
         builder.Property(x => x.Message).HasColumnName("message").HasMaxLength(2000);
         builder.HasIndex(x => x.RequestedAt);
         // At most one pending or running execution: the agent claims requests one at a time.
-        builder.HasIndex(x => x.Status).IsUnique().HasFilter("status IN ('Requested', 'Running')")
+        builder
+            .HasIndex(x => x.Status)
+            .IsUnique()
+            .HasFilter("status IN ('Requested', 'Running')")
             .HasDatabaseName("ix_backup_runs_single_active");
     }
 }

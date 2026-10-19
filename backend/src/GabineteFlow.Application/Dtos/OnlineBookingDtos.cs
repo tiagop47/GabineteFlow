@@ -33,6 +33,11 @@ public sealed record PublicService(Guid Id, string Name, int DurationMinutes);
 
 public sealed record PublicPractitioner(Guid Id, string Name);
 
+public sealed record OnlineBookingReadiness(
+    IReadOnlyList<PublicPractitioner> BookablePractitioners,
+    IReadOnlyList<PublicPractitioner> UnavailablePractitioners
+);
+
 /// <summary>Everything the public page shows. Never patient data, prices or internal notes.</summary>
 public sealed record PublicBookingPage(
     string ClinicName,
@@ -44,7 +49,12 @@ public sealed record PublicBookingPage(
     IReadOnlyList<PublicPractitioner> Practitioners
 );
 
-public sealed record PublicSlot(Guid PractitionerId, string PractitionerName, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
+public sealed record PublicSlot(
+    Guid PractitionerId,
+    string PractitionerName,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt
+);
 
 public sealed record OnlineBookingRequest(
     Guid ServiceId,

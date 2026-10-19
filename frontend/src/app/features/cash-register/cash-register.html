@@ -1,11 +1,19 @@
-<gf-page-header title="Caixa" description="Entradas e saídas do dia e conferência com a faturação do XD.">
+<gf-page-header
+  title="Caixa"
+  description="Entradas e saídas do dia e conferência com a faturação do XD."
+>
   <div actions class="cash-actions">
     <div class="date-selector">
       <gf-icon name="calendar" />
       <input type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
     </div>
 
-    <button type="button" class="secondary" aria-label="Registar movimento" (click)="openManualModal()">
+    <button
+      type="button"
+      class="secondary"
+      aria-label="Registar movimento"
+      (click)="openManualModal()"
+    >
       <gf-icon name="plus" /> Registar movimento
     </button>
 
@@ -228,8 +236,16 @@
         <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
       </div>
       @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
-      <div style="margin-top: 1rem; border-top: 1px dashed #cbd5e1; padding-top: 0.65rem;">
-        <h5 style="margin: 0 0 0.5rem 0; font-size: 0.8rem; color: #475569; text-transform: uppercase; letter-spacing: 0.04em;">
+      <div style="margin-top: 1rem; border-top: 1px dashed #cbd5e1; padding-top: 0.65rem">
+        <h5
+          style="
+            margin: 0 0 0.5rem 0;
+            font-size: 0.8rem;
+            color: #475569;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+          "
+        >
           Faturação por Colaborador (XD)
         </h5>
         @for (emp of rec.xdTotalsByEmployee; track emp.employeeId) {
@@ -239,8 +255,7 @@
         </div>
         }
       </div>
-      }
-      }
+      } }
     </div>
   </div>
 

@@ -13,7 +13,13 @@ public interface IClinicRepository : IAppointmentRepository
 {
     Task<CashMovementView?> GetAppointmentPaymentAsync(Guid clinic, Guid appointment, CancellationToken ct);
     Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct);
-    Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(Guid clinic, Guid patient, int page, int pageSize, CancellationToken ct);
+    Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
+        Guid clinic,
+        Guid patient,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    );
     Task<Patient> UpdatePatientAsync(
         ClinicContext context,
         Guid id,

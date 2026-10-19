@@ -10,7 +10,14 @@
       }}
     </p>
   </header>
-  @if (receipt(); as r) {
+  @if (!p.practitioners.length && !receipt()) {
+  <section gfCard class="p-6">
+    <gf-empty-state
+      title="Marcações online temporariamente indisponíveis"
+      description="O gabinete ainda não disponibilizou horários para marcação online. Contacte o gabinete para marcar a sua consulta."
+    />
+  </section>
+  } @else if (receipt(); as r) {
   <section
     gfCard
     class="mx-auto flex w-full max-w-2xl flex-col gap-5 p-6"

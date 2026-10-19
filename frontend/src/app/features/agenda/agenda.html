@@ -8,10 +8,10 @@
   </button>
   }
 </gf-page-header>
-@if (session.hasModule('OnlineBooking') && (session.isAdmin() || session.user()?.roles?.includes('Reception'))) {
+@if (session.hasModule('OnlineBooking') && (session.isAdmin() ||
+session.user()?.roles?.includes('Reception'))) {
 <gf-online-requests [timeZone]="session.timeZone()" (changed)="reload()" />
-}
-@if (session.user()?.staffProfileRequired) {
+} @if (session.user()?.staffProfileRequired) {
 <section gfCard>
   <gf-empty-state
     title="A sua agenda ainda não está associada"

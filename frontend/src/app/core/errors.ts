@@ -4,13 +4,21 @@ export function errorMessage(error: unknown): string {
     const code = error.error?.code;
     if (code === 'SubscriptionRestricted') {
       const reasons: Record<string, string> = {
-        SubscriptionSuspended: 'A subscrição da organização foi suspensa. Contacte a administração da plataforma.',
-        SubscriptionCancelled: 'A subscrição da organização foi cancelada. Contacte a administração da plataforma.',
-        SubscriptionExpired: 'O prazo da subscrição da organização terminou. Contacte a administração da plataforma.',
-        SubscriptionNotStarted: 'A subscrição da organização ainda não começou. Contacte a administração da plataforma.',
-        SubscriptionMissing: 'A organização não tem uma subscrição configurada. Contacte a administração da plataforma.',
+        SubscriptionSuspended:
+          'A subscrição da organização foi suspensa. Contacte a administração da plataforma.',
+        SubscriptionCancelled:
+          'A subscrição da organização foi cancelada. Contacte a administração da plataforma.',
+        SubscriptionExpired:
+          'O prazo da subscrição da organização terminou. Contacte a administração da plataforma.',
+        SubscriptionNotStarted:
+          'A subscrição da organização ainda não começou. Contacte a administração da plataforma.',
+        SubscriptionMissing:
+          'A organização não tem uma subscrição configurada. Contacte a administração da plataforma.',
       };
-      return reasons[error.error?.reason] ?? 'A subscrição da organização não permite o acesso neste momento. Contacte a administração da plataforma.';
+      return (
+        reasons[error.error?.reason] ??
+        'A subscrição da organização não permite o acesso neste momento. Contacte a administração da plataforma.'
+      );
     }
     if (code === 'ModuleNotLicensed')
       return 'Este módulo não está ativo neste estabelecimento. Contacte o administrador da organização.';

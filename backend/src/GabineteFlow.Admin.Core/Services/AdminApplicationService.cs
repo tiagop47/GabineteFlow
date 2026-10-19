@@ -455,8 +455,10 @@ public sealed class AdminApplicationService(
             var hasComms = modules.Any(m => m.ModuleCode == "Communications" && m.Active);
             var hasXd = modules.Any(m => m.ModuleCode == "Xd" && m.Active);
 
-            var usage = activity.GetValueOrDefault(org.Id) ?? new OrganizationActivityView(0, 0, 0, 0, 0, null);
-            var lastActivity = Latest(usage.LastActivityAt, recentAudits.FirstOrDefault()?.CreatedAt) ?? org.CreatedAt;
+            var usage =
+                activity.GetValueOrDefault(org.Id) ?? new OrganizationActivityView(0, 0, 0, 0, 0, null);
+            var lastActivity =
+                Latest(usage.LastActivityAt, recentAudits.FirstOrDefault()?.CreatedAt) ?? org.CreatedAt;
             var daysInactive = (now - lastActivity).TotalDays;
 
             string health;
@@ -491,16 +493,23 @@ public sealed class AdminApplicationService(
             var activeDays = usage.ActiveDaysLast30;
             var weeklyActions = usage.ActionsLast7Days;
             // Adoption tier from real active days (audited actions) in the last 30 days.
-            var adoptionTier = !operational || activeDays == 0 ? "Dormant"
+            var adoptionTier =
+                !operational || activeDays == 0 ? "Dormant"
                 : activeDays >= 15 ? "PowerUser"
                 : activeDays >= 6 ? "Regular"
                 : "LowUsage";
             var retentionScore = Math.Round(activeDays / 30.0 * 100, 1);
             switch (adoptionTier)
             {
-                case "PowerUser": powerUsersCount++; break;
-                case "Dormant": dormantUsersCount++; break;
-                default: regularUsersCount++; break;
+                case "PowerUser":
+                    powerUsersCount++;
+                    break;
+                case "Dormant":
+                    dormantUsersCount++;
+                    break;
+                default:
+                    regularUsersCount++;
+                    break;
             }
 
             totalAppointments += apptsMonth;
@@ -573,5 +582,8 @@ public sealed class AdminApplicationService(
     }
 
     private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) =>
-        a is null ? b : b is null ? a : a > b ? a : b;
+        a is null ? b
+        : b is null ? a
+        : a > b ? a
+        : b;
 }

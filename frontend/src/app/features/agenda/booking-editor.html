@@ -16,7 +16,7 @@
     gabinete.
   </p>
   @if (session.can('Patients.Manage')) {
-    <a routerLink="/configuracao" class="text-button" (click)="closed.emit()">Abrir configuração</a>
+  <a routerLink="/configuracao" class="text-button" (click)="closed.emit()">Abrir configuração</a>
   } }
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset [disabled]="busy()" class="plain-fieldset">
@@ -29,13 +29,11 @@
             maxlength="100"
             autocomplete="off"
         /></label>
-        @if (session.can('Patients.Manage')) {
         <div class="patient-create">
           <button type="button" class="text-button" (click)="creatingPatient.set(true)">
             <gf-icon name="plus" />Novo paciente
           </button>
         </div>
-        }
         @if (selected(); as patient) {
         <div class="selected-patient">
           <span class="avatar">{{ patient.name.slice(0, 1) }}</span
@@ -52,7 +50,11 @@
             ><span>{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span>
           </button>
           } @empty {
-          <p class="help">{{ session.ownAgendaOnly() ? 'Pesquise pelo menos dois caracteres. Se faltar a ficha, peça a sua criação ao responsável.' : 'Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.' }}</p>
+          <p class="help">
+            {{ session.ownAgendaOnly() && (!search.value || search.value.trim().length < 2) ?
+            'Pesquise pelo menos dois caracteres ou use «Novo paciente» para criar a ficha.' :
+            'Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.' }}
+          </p>
           }
         </div>
         } @if (searchError()) {
@@ -108,7 +110,10 @@
         </label>
       </div>
     </fieldset>
-    <p class="help">Pode marcar fora do horário habitual, por exemplo em horas extra. Confirme a disponibilidade com o profissional.</p>
+    <p class="help">
+      Pode marcar fora do horário habitual, por exemplo em horas extra. Confirme a disponibilidade
+      com o profissional.
+    </p>
     @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
     }

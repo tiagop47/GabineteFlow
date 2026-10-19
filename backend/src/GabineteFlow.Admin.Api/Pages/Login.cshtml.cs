@@ -64,7 +64,7 @@ public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
             {
                 IsPersistent = false,
                 AllowRefresh = false,
-                ExpiresUtc = DateTimeOffset.UtcNow.AddHours(2)
+                ExpiresUtc = DateTimeOffset.UtcNow.AddHours(2),
             }
         );
 

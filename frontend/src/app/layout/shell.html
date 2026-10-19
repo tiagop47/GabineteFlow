@@ -79,11 +79,10 @@
         ><gf-icon name="settings" />Configuração</a
       >
       @if (session.hasModule('OnlineBooking')) {
-        <a routerLink="/marcacao-online" routerLinkActive="active" ariaCurrentWhenActive="page"
-          ><gf-icon name="link" />Marcação online</a
-        >
-      }
-      }
+      <a routerLink="/marcacao-online" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="link" />Marcação online</a
+      >
+      } }
     </nav>
     <div class="sidebar-bottom">
       <div class="quiet-note">
@@ -222,8 +221,7 @@
     <main id="main" tabindex="-1">
       @if (error()) {
       <p class="alert" role="alert">{{ error() }}</p>
-      }
-      @for (slot of activeEstablishmentSlots(); track slot.id) {
+      } @for (slot of activeEstablishmentSlots(); track slot.id) {
       <router-outlet />
       }
     </main>

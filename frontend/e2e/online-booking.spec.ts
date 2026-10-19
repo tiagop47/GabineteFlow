@@ -69,12 +69,52 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
     });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    // Reproduce a published legacy page whose team has no online availability.
+    const allPeople = await (await staff.get('/api/practitioners')).json();
+    for (const person of allPeople.filter((person: { active: boolean }) => person.active)) {
+      const hours = await (await staff.get(`/api/practitioners/${person.id}/availability`)).json();
+      await write(staff, 'PUT', `/api/practitioners/${person.id}/availability`, {
+        enforced: true,
+        windows: [],
+        closedDates: [],
+        version: hours.version,
+      });
+    }
+    await page.goto(`/marcar/${slug}`);
+    await expect(
+      page.getByText('Marcações online temporariamente indisponíveis', { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('input[type="date"]')).toHaveCount(0);
+    // A leader can repair the setup in the module itself, without guessing dates in the public page.
+    await page.context().addCookies((await staff.storageState()).cookies);
+    await page.goto('/marcacao-online');
+    await expect(
+      page.getByText(/A página não tem profissionais disponíveis para marcação online/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Guardar alterações', exact: true }),
+    ).toBeDisabled();
+    await page
+      .getByRole('button', { name: `${people[1].name} · Configurar disponibilidade`, exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: 'Preencher dias úteis, 09–13 e 14–18', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Guardar horário', exact: true }).click();
+    await expect(page.getByText('Horário guardado.', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Guardar alterações', exact: true }),
+    ).toBeEnabled();
+    await page.getByRole('button', { name: 'Fechar horário', exact: true }).click();
+    await page.screenshot({ path: 'test-results/online-booking-setup.png', fullPage: true });
+    await page.context().clearCookies();
     await page.goto(`/marcar/${slug}`);
     await expect(page.getByRole('heading', { name: 'Serviço', exact: true })).toBeVisible();
     await page.getByRole('button', { name: new RegExp(service.name) }).click();
     const tomorrow = await page.evaluate(() => {
       const now = new Date();
       now.setDate(now.getDate() + 1);
+      while (now.getDay() === 0 || now.getDay() === 6) now.setDate(now.getDate() + 1);
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     });
     await page.getByLabel('Escolher dia', { exact: true }).fill(tomorrow);

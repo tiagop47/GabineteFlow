@@ -6,8 +6,17 @@ public enum OutboxMessageStatus
 {
     Pending = 0,
     Processing = 1,
+    /// <summary>Confirmed delivered to the handset (delivery report), not just accepted.</summary>
     Delivered = 2,
-    Failed = 3
+    /// <summary>Definitively not sent: rejected by the provider or out of retries.</summary>
+    Failed = 3,
+    /// <summary>Queued by the provider; delivery not yet confirmed.</summary>
+    Accepted = 4,
+    /// <summary>The provider may or may not have queued it (timeout, ambiguous error). Never retried
+    /// automatically: reconcile with the provider first (uSendit API spec, section 7).</summary>
+    Unknown = 5,
+    /// <summary>Withdrawn before any attempt (e.g. reminder of a cancelled appointment).</summary>
+    Cancelled = 6,
 }
 
 public sealed class OutboxMessage : ClinicEntity
@@ -20,18 +29,27 @@ public sealed class OutboxMessage : ClinicEntity
     public string Content { get; private set; } = string.Empty;
     public string EventKey { get; private set; } = string.Empty;
     public string MessageType { get; private set; } = "general";
+    /// <summary>"transactional" or "promotional": consent rules differ.</summary>
+    public string Purpose { get; private set; } = "transactional";
+    public Guid? AppointmentId { get; private set; }
+    public Guid? TemplateId { get; private set; }
+    /// <summary>Estimated SMS segments (0 for email or not estimated); the processor estimates again before
+    /// reserving credits, so a stale value is never billed.</summary>
+    public int Segments { get; private set; }
     public OutboxMessageStatus Status { get; private set; }
     public int AttemptCount { get; private set; }
     public int MaxAttempts { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset NextAttemptAt { get; private set; }
+    public DateTimeOffset? AcceptedAt { get; private set; }
     public DateTimeOffset? DeliveredAt { get; private set; }
     public string? LastError { get; private set; }
     public string? ExternalMessageId { get; private set; }
 
     private OutboxMessage() { }
 
-    private OutboxMessage(Guid clinicId) : base(clinicId) { }
+    private OutboxMessage(Guid clinicId)
+        : base(clinicId) { }
 
     public static OutboxMessage Create(
         Guid clinicId,
@@ -43,7 +61,13 @@ public sealed class OutboxMessage : ClinicEntity
         string content,
         string eventKey,
         string? messageType = "general",
-        int maxAttempts = 5)
+        int maxAttempts = 5,
+        DateTimeOffset? notBefore = null,
+        string purpose = "transactional",
+        Guid? appointmentId = null,
+        Guid? templateId = null,
+        int segments = 0
+    )
     {
         Rules.Identifier(clinicId, "Gabinete");
         Rules.Identifier(organizationId, "Organização");
@@ -60,6 +84,10 @@ public sealed class OutboxMessage : ClinicEntity
         var normalizedChannel = channel.Trim().ToLowerInvariant();
         if (normalizedChannel is not ("sms" or "email"))
             throw new DomainException("Canal de comunicação deve ser 'sms' ou 'email'.");
+        if (purpose is not ("transactional" or "promotional"))
+            throw new DomainException("Finalidade da comunicação inválida.");
+        if (segments < 0)
+            throw new DomainException("Número de segmentos SMS inválido.");
 
         var now = DateTimeOffset.UtcNow;
         return new OutboxMessage(clinicId)
@@ -72,11 +100,15 @@ public sealed class OutboxMessage : ClinicEntity
             Content = content.Trim(),
             EventKey = eventKey.Trim(),
             MessageType = string.IsNullOrWhiteSpace(messageType) ? "general" : messageType.Trim(),
+            Purpose = purpose,
+            AppointmentId = appointmentId,
+            TemplateId = templateId,
+            Segments = normalizedChannel == "sms" ? segments : 0,
             Status = OutboxMessageStatus.Pending,
             AttemptCount = 0,
             MaxAttempts = maxAttempts > 0 ? maxAttempts : 5,
             CreatedAt = now,
-            NextAttemptAt = now
+            NextAttemptAt = (notBefore ?? now).ToUniversalTime(),
         };
     }
 
@@ -85,18 +117,73 @@ public sealed class OutboxMessage : ClinicEntity
         Status = OutboxMessageStatus.Processing;
     }
 
-    public void MarkDelivered(string? externalMessageId, DateTimeOffset deliveredAt)
+    /// <summary>Provider queued the message. Not a delivery confirmation.</summary>
+    public void MarkAccepted(string? externalMessageId, DateTimeOffset acceptedAt)
     {
-        Status = OutboxMessageStatus.Delivered;
-        DeliveredAt = deliveredAt;
+        AttemptCount++;
+        Status = OutboxMessageStatus.Accepted;
+        AcceptedAt = acceptedAt;
         ExternalMessageId = externalMessageId;
         LastError = null;
     }
 
+    /// <summary>Delivery confirmed (provider delivery report).</summary>
+    public void MarkDelivered(string? externalMessageId, DateTimeOffset deliveredAt)
+    {
+        Status = OutboxMessageStatus.Delivered;
+        DeliveredAt = deliveredAt;
+        ExternalMessageId = externalMessageId ?? ExternalMessageId;
+        LastError = null;
+    }
+
+    /// <summary>The provider refused it; repeating the same request would fail again.</summary>
+    public void MarkRejected(string error)
+    {
+        AttemptCount++;
+        Status = OutboxMessageStatus.Failed;
+        LastError = Error(error);
+    }
+
+    /// <summary>The outcome cannot be known from our side: no automatic retry.</summary>
+    public void MarkUnknown(string error)
+    {
+        AttemptCount++;
+        Status = OutboxMessageStatus.Unknown;
+        LastError = Error(error);
+    }
+
+    /// <summary>Back to the queue without counting an attempt (e.g. promotional message inside quiet hours).</summary>
+    public void Postpone(DateTimeOffset until)
+    {
+        if (Status != OutboxMessageStatus.Processing)
+            return;
+        Status = OutboxMessageStatus.Pending;
+        NextAttemptAt = until;
+    }
+
+    /// <summary>Spaces out reconciliation queries of a message whose outcome is still unknown.</summary>
+    public void AwaitReconciliation(DateTimeOffset next)
+    {
+        if (Status == OutboxMessageStatus.Unknown)
+            NextAttemptAt = next;
+    }
+
+    /// <summary>Withdraws a message nobody tried to send yet. Sent or in-flight messages are not touched.</summary>
+    public bool Cancel(string reason)
+    {
+        if (Status != OutboxMessageStatus.Pending)
+            return false;
+        Status = OutboxMessageStatus.Cancelled;
+        LastError = Error(reason);
+        return true;
+    }
+
+    /// <summary>Nothing left our side (e.g. connection refused, credits unavailable): safe to try again later,
+    /// with exponential backoff, until <see cref="MaxAttempts"/>.</summary>
     public void MarkFailed(string error, DateTimeOffset now)
     {
         AttemptCount++;
-        LastError = string.IsNullOrWhiteSpace(error) ? "Erro desconhecido no envio." : error.Trim();
+        LastError = Error(error);
 
         if (AttemptCount >= MaxAttempts)
         {
@@ -110,4 +197,7 @@ public sealed class OutboxMessage : ClinicEntity
             NextAttemptAt = now.AddMinutes(delayMinutes);
         }
     }
+
+    private static string Error(string error) =>
+        string.IsNullOrWhiteSpace(error) ? "Erro desconhecido no envio." : error.Trim()[..Math.Min(error.Trim().Length, 2000)];
 }

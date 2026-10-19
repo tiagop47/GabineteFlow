@@ -17,8 +17,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Npgsql;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace GabineteFlow.Admin.Tests.Http;
 
@@ -27,13 +27,18 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     public const string TestUsername = "admin@gabineteflow.com";
     public const string TestPassword = "CorrectHorseBatteryStaple123!";
     public InMemoryAdminRepository Repository { get; } = new();
-    private readonly string server = TestPostgres.ConnectionString
-        ?? throw new InvalidOperationException("Configure GABINETEFLOW_TEST_POSTGRES or POSTGRES_PASSWORD in the repository .env for isolated authentication tests.");
+    private readonly string server =
+        TestPostgres.ConnectionString
+        ?? throw new InvalidOperationException(
+            "Configure GABINETEFLOW_TEST_POSTGRES or POSTGRES_PASSWORD in the repository .env for isolated authentication tests."
+        );
     private readonly string database = "gabineteflow_admin_auth_" + Guid.NewGuid().ToString("N");
     private bool dropped;
-    public string DatabaseConnection => new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
+    public string DatabaseConnection =>
+        new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
 
-    public AdminApiFixture() : this(true) { }
+    public AdminApiFixture()
+        : this(true) { }
 
     internal AdminApiFixture(bool seed)
     {
@@ -41,12 +46,23 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
         root.Open();
         using var command = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", root);
         command.ExecuteNonQuery();
-        using var db = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(DatabaseConnection).Options);
+        using var db = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(DatabaseConnection).Options
+        );
         db.Database.Migrate();
         if (seed)
         {
-            db.PlatformAdministrators.Add(new PlatformAdministrator { Username = TestUsername, NormalizedUsername = TestUsername.ToUpperInvariant(),
-                PasswordHash = new PasswordHasher<string>().HashPassword(PlatformOwnerCredentials.OwnerId, TestPassword) });
+            db.PlatformAdministrators.Add(
+                new PlatformAdministrator
+                {
+                    Username = TestUsername,
+                    NormalizedUsername = TestUsername.ToUpperInvariant(),
+                    PasswordHash = new PasswordHasher<string>().HashPassword(
+                        PlatformOwnerCredentials.OwnerId,
+                        TestPassword
+                    ),
+                }
+            );
             db.SaveChanges();
         }
         ClientOptions.BaseAddress = new Uri("https://localhost");
@@ -62,16 +78,20 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
 
         builder.UseEnvironment("Development");
         builder.ConfigureLogging(logging => logging.ClearProviders());
-        builder.ConfigureAppConfiguration((_, config) =>
-        {
-            config.AddInMemoryCollection(new Dictionary<string, string?>
+        builder.ConfigureAppConfiguration(
+            (_, config) =>
             {
-                ["PlatformOwner:Username"] = TestUsername,
-                ["PlatformOwner:PasswordHash"] = passwordHash,
-                ["ConnectionStrings:Admin"] = DatabaseConnection,
-                ["Setup:InitializeOnStart"] = "false",
-            });
-        });
+                config.AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["PlatformOwner:Username"] = TestUsername,
+                        ["PlatformOwner:PasswordHash"] = passwordHash,
+                        ["ConnectionStrings:Admin"] = DatabaseConnection,
+                        ["Setup:InitializeOnStart"] = "false",
+                    }
+                );
+            }
+        );
 
         builder.ConfigureTestServices(services =>
         {
@@ -87,16 +107,19 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     }
 
     public HttpClient CreateHttpsClient() =>
-        CreateClient(new WebApplicationFactoryClientOptions
-        {
-            HandleCookies = true,
-            BaseAddress = new Uri("https://localhost")
-        });
+        CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                HandleCookies = true,
+                BaseAddress = new Uri("https://localhost"),
+            }
+        );
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (!disposing || dropped) return;
+        if (!disposing || dropped)
+            return;
         dropped = true;
         using var root = new NpgsqlConnection(server);
         root.Open();
@@ -166,10 +189,9 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
 
         var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
         {
-            Content = JsonContent.Create(new AuthController.LoginRequest(
-                AdminApiFixture.TestUsername,
-                "WrongPassword123!"
-            ))
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, "WrongPassword123!")
+            ),
         };
         loginMsg.Headers.Add("X-CSRF-TOKEN", csrfToken);
 
@@ -191,10 +213,9 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         // 2. Login with owner credentials + CSRF token
         var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
         {
-            Content = JsonContent.Create(new AuthController.LoginRequest(
-                AdminApiFixture.TestUsername,
-                AdminApiFixture.TestPassword
-            ))
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)
+            ),
         };
         loginMsg.Headers.Add("X-CSRF-TOKEN", csrfToken);
 
@@ -211,14 +232,16 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         // 4. Mutating request WITHOUT CSRF token fails with 400 Bad Request
         var unauthenticatedMutation = new HttpRequestMessage(HttpMethod.Post, "/admin/api/organizations")
         {
-            Content = JsonContent.Create(new CreateOrganizationRequest(
-                "Clínica Exemplo Lda",
-                "Clínica Exemplo",
-                "501234567",
-                "Sede",
-                "Europe/Lisbon",
-                5
-            ))
+            Content = JsonContent.Create(
+                new CreateOrganizationRequest(
+                    "Clínica Exemplo Lda",
+                    "Clínica Exemplo",
+                    "501234567",
+                    "Sede",
+                    "Europe/Lisbon",
+                    5
+                )
+            ),
         };
         var noCsrfResponse = await client.SendAsync(unauthenticatedMutation);
         Assert.Equal(HttpStatusCode.BadRequest, noCsrfResponse.StatusCode);
@@ -232,14 +255,16 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         // 5. Mutating request WITH authenticated CSRF token succeeds with 201 Created
         var authenticatedMutation = new HttpRequestMessage(HttpMethod.Post, "/admin/api/organizations")
         {
-            Content = JsonContent.Create(new CreateOrganizationRequest(
-                "Clínica Exemplo Lda",
-                "Clínica Exemplo",
-                "501234567",
-                "Sede",
-                "Europe/Lisbon",
-                5
-            ))
+            Content = JsonContent.Create(
+                new CreateOrganizationRequest(
+                    "Clínica Exemplo Lda",
+                    "Clínica Exemplo",
+                    "501234567",
+                    "Sede",
+                    "Europe/Lisbon",
+                    5
+                )
+            ),
         };
         authenticatedMutation.Headers.Add("X-CSRF-TOKEN", authCsrfToken);
         var successResponse = await client.SendAsync(authenticatedMutation);
@@ -269,10 +294,9 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         // 2. Login
         var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
         {
-            Content = JsonContent.Create(new AuthController.LoginRequest(
-                AdminApiFixture.TestUsername,
-                AdminApiFixture.TestPassword
-            ))
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)
+            ),
         };
         loginMsg.Headers.Add("X-CSRF-TOKEN", csrfToken);
         var loginResponse = await client.SendAsync(loginMsg);
@@ -280,7 +304,9 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
 
         // 3. Post to /admin/logout
         var logoutResponse = await client.PostAsync("/admin/logout", new StringContent(""));
-        Assert.True(logoutResponse.IsSuccessStatusCode || logoutResponse.StatusCode == HttpStatusCode.Redirect);
+        Assert.True(
+            logoutResponse.IsSuccessStatusCode || logoutResponse.StatusCode == HttpStatusCode.Redirect
+        );
 
         // 4. Verify session is cleared: /admin/api/auth/me returns 401
         var afterLogout = await client.GetAsync("/admin/api/auth/me");

@@ -17,11 +17,16 @@ public sealed class BackupRulesTests
 {
     // Values produced by the real tools (age-keygen, ssh-keygen -lf) in the backup agent image.
     private const string Recipient = "age1c3dduq6qdzj39ewjg9se303nw2uuf9n0k9y5tvpzqkgjlvxsxpmq732347";
-    private const string HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    private const string HostKey =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
-    private static BackupDestination Destination(string host = "203.0.113.10", int port = 22, string user = "backup",
-        string dir = "/backups/gabineteflow", string? key = null) =>
-        new(Guid.NewGuid(), "NAS", host, port, user, dir, key, DateTimeOffset.UtcNow);
+    private static BackupDestination Destination(
+        string host = "203.0.113.10",
+        int port = 22,
+        string user = "backup",
+        string dir = "/backups/gabineteflow",
+        string? key = null
+    ) => new(Guid.NewGuid(), "NAS", host, port, user, dir, key, DateTimeOffset.UtcNow);
 
     [Theory]
     [InlineData("203.0.113.10", "203.0.113.10")]
@@ -53,7 +58,8 @@ public sealed class BackupRulesTests
     [Theory]
     [InlineData(0)]
     [InlineData(65536)]
-    public void Rejects_invalid_ports(int port) => Assert.Throws<AdminDomainException>(() => Destination(port: port));
+    public void Rejects_invalid_ports(int port) =>
+        Assert.Throws<AdminDomainException>(() => Destination(port: port));
 
     [Theory]
     [InlineData(HostKey)]
@@ -66,8 +72,13 @@ public sealed class BackupRulesTests
     [Fact]
     public void Host_key_rejects_garbage_and_fingerprint_matches_ssh_keygen()
     {
-        Assert.Throws<AdminDomainException>(() => Destination(key: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"));
-        Assert.Equal("SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU", BackupDestination.Fingerprint(HostKey));
+        Assert.Throws<AdminDomainException>(() =>
+            Destination(key: "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU")
+        );
+        Assert.Equal(
+            "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU",
+            BackupDestination.Fingerprint(HostKey)
+        );
     }
 
     [Fact]
@@ -82,19 +93,65 @@ public sealed class BackupRulesTests
     public void Policy_accepts_age_public_keys_only()
     {
         var policy = new BackupPolicy(DateTimeOffset.UtcNow);
-        policy.Update(true, new TimeOnly(2, 30), "Europe/Lisbon", 30, 90, 7, Recipient + "\r\n" + Recipient, "owner", DateTimeOffset.UtcNow);
+        policy.Update(
+            true,
+            new TimeOnly(2, 30),
+            "Europe/Lisbon",
+            30,
+            90,
+            7,
+            Recipient + "\r\n" + Recipient,
+            "owner",
+            DateTimeOffset.UtcNow
+        );
         Assert.Equal([Recipient], policy.Recipients);
-        Assert.Throws<AdminDomainException>(() => policy.Update(true, new TimeOnly(2, 30), "Europe/Lisbon", 30, 90, 7,
-            "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ", "owner", DateTimeOffset.UtcNow));
-        Assert.Throws<AdminDomainException>(() => policy.Update(true, new TimeOnly(2, 30), "Europe/Lisbon", 0, 90, 7, null, "owner", DateTimeOffset.UtcNow));
-        Assert.Throws<AdminDomainException>(() => policy.Update(true, new TimeOnly(2, 30), "Marte/Base", 30, 90, 7, null, "owner", DateTimeOffset.UtcNow));
+        Assert.Throws<AdminDomainException>(() =>
+            policy.Update(
+                true,
+                new TimeOnly(2, 30),
+                "Europe/Lisbon",
+                30,
+                90,
+                7,
+                "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+                "owner",
+                DateTimeOffset.UtcNow
+            )
+        );
+        Assert.Throws<AdminDomainException>(() =>
+            policy.Update(
+                true,
+                new TimeOnly(2, 30),
+                "Europe/Lisbon",
+                0,
+                90,
+                7,
+                null,
+                "owner",
+                DateTimeOffset.UtcNow
+            )
+        );
+        Assert.Throws<AdminDomainException>(() =>
+            policy.Update(
+                true,
+                new TimeOnly(2, 30),
+                "Marte/Base",
+                30,
+                90,
+                7,
+                null,
+                "owner",
+                DateTimeOffset.UtcNow
+            )
+        );
     }
 }
 
 public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
 {
     private const string Recipient = "age1c3dduq6qdzj39ewjg9se303nw2uuf9n0k9y5tvpzqkgjlvxsxpmq732347";
-    private const string HostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    private const string HostKey =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     [Fact]
     public async Task Destination_lifecycle_pins_only_the_key_observed_by_the_agent_and_is_audited()
@@ -102,15 +159,22 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
         await using var scope = factory.Services.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<BackupAdministrationService>();
         var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
-        var id = await service.AddDestinationAsync("owner", new("NAS", "203.0.113.20", 2222, "backup", "/srv/backup", null), default);
+        var id = await service.AddDestinationAsync(
+            "owner",
+            new("NAS", "203.0.113.20", 2222, "backup", "/srv/backup", null),
+            default
+        );
         var created = await db.BackupDestinations.AsNoTracking().SingleAsync(x => x.Id == id);
         Assert.NotNull(created.TestRequestedAt);
         Assert.Null(created.HostKey);
-        await Assert.ThrowsAsync<AdminDomainException>(() => service.TrustObservedHostKeyAsync("owner", id, default));
+        await Assert.ThrowsAsync<AdminDomainException>(() =>
+            service.TrustObservedHostKeyAsync("owner", id, default)
+        );
 
         // What the agent writes after a test (deploy/vps/backup/agente.sh).
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE admin.backup_destinations SET observed_host_key = {HostKey}, last_test_at = now() WHERE id = {id}");
+            $"UPDATE admin.backup_destinations SET observed_host_key = {HostKey}, last_test_at = now() WHERE id = {id}"
+        );
         db.ChangeTracker.Clear();
         await service.TrustObservedHostKeyAsync("owner", id, default);
         var trusted = await db.BackupDestinations.AsNoTracking().SingleAsync(x => x.Id == id);
@@ -119,8 +183,15 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
 
         await service.SetDestinationActiveAsync("owner", id, false, default);
         await Assert.ThrowsAsync<AdminDomainException>(() => service.RequestTestAsync(id, default));
-        var actions = await db.CommercialAuditEntries.AsNoTracking().Where(x => x.TargetId == id).Select(x => x.Action).ToListAsync();
-        Assert.Equal(["Backup.DestinationCreated", "Backup.DestinationDeactivated", "Backup.HostKeyTrusted"], actions.Order());
+        var actions = await db
+            .CommercialAuditEntries.AsNoTracking()
+            .Where(x => x.TargetId == id)
+            .Select(x => x.Action)
+            .ToListAsync();
+        Assert.Equal(
+            ["Backup.DestinationCreated", "Backup.DestinationDeactivated", "Backup.HostKeyTrusted"],
+            actions.Order()
+        );
     }
 
     [Fact]
@@ -129,14 +200,35 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
         await using var scope = factory.Services.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<BackupAdministrationService>();
         var current = (await service.GetAsync(default)).Policy;
-        var request = new SaveBackupPolicy(true, new TimeOnly(1, 15), "Europe/Lisbon", 14, 60, 3, Recipient, current.Version);
+        var request = new SaveBackupPolicy(
+            true,
+            new TimeOnly(1, 15),
+            "Europe/Lisbon",
+            14,
+            60,
+            3,
+            Recipient,
+            current.Version
+        );
         await service.SavePolicyAsync("owner", request, default);
-        await Assert.ThrowsAsync<AdminDomainException>(() => service.SavePolicyAsync("owner", request, default));
+        await Assert.ThrowsAsync<AdminDomainException>(() =>
+            service.SavePolicyAsync("owner", request, default)
+        );
         var saved = (await service.GetAsync(default)).Policy;
-        Assert.Equal((new TimeOnly(1, 15), 14, 60, 3), (saved.DailyAt, saved.LocalRetentionDays, saved.RemoteRetentionDays, saved.RestoreTestIntervalDays));
+        Assert.Equal(
+            (new TimeOnly(1, 15), 14, 60, 3),
+            (
+                saved.DailyAt,
+                saved.LocalRetentionDays,
+                saved.RemoteRetentionDays,
+                saved.RestoreTestIntervalDays
+            )
+        );
 
         var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
-        await db.Database.ExecuteSqlRawAsync("UPDATE admin.backup_runs SET status = 'Failed' WHERE status = 'Requested'");
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE admin.backup_runs SET status = 'Failed' WHERE status = 'Requested'"
+        );
         await service.RequestRunAsync("owner", default);
         await Assert.ThrowsAsync<AdminDomainException>(() => service.RequestRunAsync("owner", default));
         Assert.False((await service.GetAsync(default)).AgentOnline);
@@ -145,27 +237,58 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
     [Fact]
     public async Task Backups_page_requires_login_and_saves_a_destination_through_the_form()
     {
-        using var anonymous = factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        using var anonymous = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
         var denied = await anonymous.GetAsync("/admin/backups");
-        Assert.True(denied.StatusCode is HttpStatusCode.Redirect or HttpStatusCode.Unauthorized, denied.StatusCode.ToString());
+        Assert.True(
+            denied.StatusCode is HttpStatusCode.Redirect or HttpStatusCode.Unauthorized,
+            denied.StatusCode.ToString()
+        );
         Assert.DoesNotContain("Novo destino SFTP", await denied.Content.ReadAsStringAsync());
 
-        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false, HandleCookies = true });
+        using var client = factory.CreateClient(
+            new()
+            {
+                BaseAddress = new("https://localhost"),
+                AllowAutoRedirect = false,
+                HandleCookies = true,
+            }
+        );
         await Login(client);
         var page = await client.GetStringAsync("/admin/backups");
         Assert.Contains("Novo destino SFTP", page);
-        var token = Regex.Match(page, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+        var token = Regex
+            .Match(page, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")
+            .Groups[1]
+            .Value;
         Assert.NotEmpty(token);
-        using var post = await client.PostAsync("/admin/backups?handler=Destination", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["__RequestVerificationToken"] = token, ["DestinationName"] = "Servidor do escritório", ["Host"] = "198.51.100.7",
-            ["Port"] = "22", ["Username"] = "gfbackup", ["RemoteDirectory"] = "/data/gabineteflow", ["HostKey"] = "",
-        }));
+        using var post = await client.PostAsync(
+            "/admin/backups?handler=Destination",
+            new FormUrlEncodedContent(
+                new Dictionary<string, string>
+                {
+                    ["__RequestVerificationToken"] = token,
+                    ["DestinationName"] = "Servidor do escritório",
+                    ["Host"] = "198.51.100.7",
+                    ["Port"] = "22",
+                    ["Username"] = "gfbackup",
+                    ["RemoteDirectory"] = "/data/gabineteflow",
+                    ["HostKey"] = "",
+                }
+            )
+        );
         Assert.Equal(HttpStatusCode.Redirect, post.StatusCode);
         var after = await client.GetStringAsync("/admin/backups");
-        Assert.True(after.Contains("198.51.100.7"), Regex.Match(after, @"<span>([^<]*)</span>\s*</div>").Groups[1].Value);
+        Assert.True(
+            after.Contains("198.51.100.7"),
+            Regex.Match(after, @"<span>([^<]*)</span>\s*</div>").Groups[1].Value
+        );
 
-        using var forged = await client.PostAsync("/admin/backups?handler=Run", new FormUrlEncodedContent([]));
+        using var forged = await client.PostAsync(
+            "/admin/backups?handler=Run",
+            new FormUrlEncodedContent([])
+        );
         Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
     }
 
@@ -174,7 +297,9 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
         var csrf = await client.GetFromJsonAsync<JsonElement>("/admin/api/auth/csrf");
         using var login = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
         {
-            Content = JsonContent.Create(new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)),
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)
+            ),
         };
         login.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(login)).StatusCode);

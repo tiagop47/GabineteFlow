@@ -1,0 +1,109 @@
+@page "/admin/credits"
+@model GabineteFlow.Admin.Api.Pages.Credits.IndexModel
+@using GabineteFlow.Admin.Core.Credits
+@{
+    ViewData["Title"] = "Créditos SMS";
+    var input = "w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-black";
+    var allocated = Model.Wallets.Sum(x => x.Balance);
+}
+
+<div class="space-y-6">
+    <div>
+        <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Créditos SMS</h1>
+        <p class="text-sm text-zinc-500">
+            Os SMS saem da conta uSendit da plataforma. Cada empresa só gasta os créditos atribuídos aqui; cada envio reserva os créditos antes de sair e devolve-os se não sair.
+        </p>
+    </div>
+
+    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Créditos atribuídos às empresas</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@allocated.ToString("N0")</dd>
+        </div>
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Saldo da conta uSendit</dt>
+            <dd class="mt-1 text-sm text-zinc-700">Não consultado: os envios e os pedidos ao fornecedor estão bloqueados nesta versão. Confirme na área de cliente da uSendit que o saldo cobre os créditos atribuídos.</dd>
+        </div>
+    </dl>
+
+    <section class="bg-white rounded-xl border border-zinc-300 p-6">
+        <h2 class="text-lg font-semibold text-zinc-900 mb-4">Empresas</h2>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm border-collapse">
+                <thead>
+                    <tr class="border-b border-zinc-300 bg-zinc-50 text-zinc-600">
+                        <th class="py-2 px-3">Empresa</th>
+                        <th class="py-2 px-3">Saldo</th>
+                        <th class="py-2 px-3">Último movimento</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var wallet in Model.Wallets)
+                    {
+                        <tr class="border-b border-zinc-200 @(wallet.OrganizationId == Model.Org ? "bg-zinc-100" : "")">
+                            <td class="py-2 px-3"><a class="underline" href="?org=@wallet.OrganizationId">@wallet.OrganizationName</a></td>
+                            <td class="py-2 px-3 font-semibold">@wallet.Balance.ToString("N0")</td>
+                            <td class="py-2 px-3">@(wallet.UpdatedAt is { } at ? at.ToString("yyyy-MM-dd HH:mm") + " UTC" : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (Model.Wallets.Count == 0)
+            {
+                <p class="mt-3 text-sm text-zinc-500">Ainda não há empresas.</p>
+            }
+        </div>
+    </section>
+
+    @if (Model.Selected is { } selected)
+    {
+        <section class="bg-white rounded-xl border border-zinc-300 p-6 space-y-4">
+            <h2 class="text-lg font-semibold text-zinc-900">@selected.OrganizationName — @selected.Balance.ToString("N0") crédito(s)</h2>
+            <form method="post" asp-page-handler="Adjust" class="grid gap-3 sm:grid-cols-3 items-end">
+                <input type="hidden" name="Org" value="@selected.OrganizationId" />
+                <label class="text-sm text-zinc-700">
+                    <span class="block font-medium mb-1">Quantidade</span>
+                    <input name="Amount" type="number" min="-1000000" max="1000000" step="1" required class="@input" />
+                </label>
+                <label class="text-sm text-zinc-700">
+                    <span class="block font-medium mb-1">Motivo</span>
+                    <input name="Reason" maxlength="200" required placeholder="Ex.: pacote de 1000 SMS de outubro" class="@input" />
+                </label>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm">Registar</button>
+            </form>
+            <p class="text-xs text-zinc-500">Positivo atribui, negativo retira. Não é possível retirar mais do que o saldo. Cada movimento fica registado e não pode ser alterado.</p>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm border-collapse">
+                    <thead>
+                        <tr class="border-b border-zinc-300 bg-zinc-50 text-zinc-600">
+                            <th class="py-2 px-3">Data</th>
+                            <th class="py-2 px-3">Tipo</th>
+                            <th class="py-2 px-3">Quantidade</th>
+                            <th class="py-2 px-3">Saldo após</th>
+                            <th class="py-2 px-3">Motivo</th>
+                            <th class="py-2 px-3">Por</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in Model.Ledger)
+                        {
+                            <tr class="border-b border-zinc-200">
+                                <td class="py-2 px-3 whitespace-nowrap">@entry.At.ToString("yyyy-MM-dd HH:mm") UTC</td>
+                                <td class="py-2 px-3">@(entry.Kind switch { SmsLedgerKind.Credit => "Atribuição", SmsLedgerKind.Debit => "Retirada", SmsLedgerKind.Reserve => "Envio", SmsLedgerKind.Refund => "Devolução", _ => "Acerto" })</td>
+                                <td class="py-2 px-3">@entry.Amount.ToString("+#;-#;0")</td>
+                                <td class="py-2 px-3">@entry.BalanceAfter</td>
+                                <td class="py-2 px-3">@entry.Reason</td>
+                                <td class="py-2 px-3">@entry.ActorId</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (Model.Ledger.Count == 0)
+                {
+                    <p class="mt-3 text-sm text-zinc-500">Sem movimentos.</p>
+                }
+            </div>
+        </section>
+    }
+</div>

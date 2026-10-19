@@ -29,6 +29,11 @@ export interface PublicSlot {
   endsAt: string;
 }
 
+export interface OnlineBookingReadiness {
+  bookablePractitioners: { id: string; name: string }[];
+  unavailablePractitioners: { id: string; name: string }[];
+}
+
 export interface OnlineBookingRequest {
   serviceId: string;
   practitionerId: string | null;
@@ -72,17 +77,26 @@ export class OnlineBookingApi {
   slots(slug: string, serviceId: string, date: string, practitionerId: string | null) {
     const params: Record<string, string> = { serviceId, date };
     if (practitionerId) params['practitionerId'] = practitionerId;
-    return this.http.get<PublicSlot[]>(`/api/public/booking/${encodeURIComponent(slug)}/slots`, { params });
+    return this.http.get<PublicSlot[]>(`/api/public/booking/${encodeURIComponent(slug)}/slots`, {
+      params,
+    });
   }
   request(slug: string, body: OnlineBookingRequest, key: string) {
-    return this.http.post<OnlineBookingReceipt>(`/api/public/booking/${encodeURIComponent(slug)}/requests`, body, {
-      headers: { 'Idempotency-Key': key },
-    });
+    return this.http.post<OnlineBookingReceipt>(
+      `/api/public/booking/${encodeURIComponent(slug)}/requests`,
+      body,
+      {
+        headers: { 'Idempotency-Key': key },
+      },
+    );
   }
 
   // Clinic side ---------------------------------------------------------------------------------------
   settings() {
     return this.http.get<OnlineBookingSettings | null>('/api/online-booking/settings');
+  }
+  readiness() {
+    return this.http.get<OnlineBookingReadiness>('/api/online-booking/readiness');
   }
   saveSettings(value: OnlineBookingSettings) {
     return this.http.put<OnlineBookingSettings>('/api/online-booking/settings', value);
@@ -91,9 +105,13 @@ export class OnlineBookingApi {
     return this.http.get<PendingOnlineRequest[]>('/api/online-booking/requests');
   }
   approve(appointment: Pick<Appointment, 'id' | 'version'>) {
-    return this.http.post<Appointment>(`/api/online-booking/requests/${appointment.id}/approve`, null, {
-      headers: { 'If-Match': `"${appointment.version}"` },
-    });
+    return this.http.post<Appointment>(
+      `/api/online-booking/requests/${appointment.id}/approve`,
+      null,
+      {
+        headers: { 'If-Match': `"${appointment.version}"` },
+      },
+    );
   }
   decline(appointment: Pick<Appointment, 'id' | 'version'>) {
     return this.http.post<Appointment>(`/api/appointments/${appointment.id}/cancel`, null, {

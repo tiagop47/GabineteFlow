@@ -14,7 +14,8 @@ namespace GabineteFlow.Admin.Core.Migrations
                 name: "IX_establishment_accesses_UserId_Active",
                 schema: "admin",
                 table: "establishment_accesses",
-                columns: new[] { "UserId", "Active" });
+                columns: new[] { "UserId", "Active" }
+            );
         }
 
         /// <inheritdoc />
@@ -23,7 +24,8 @@ namespace GabineteFlow.Admin.Core.Migrations
             migrationBuilder.DropIndex(
                 name: "IX_establishment_accesses_UserId_Active",
                 schema: "admin",
-                table: "establishment_accesses");
+                table: "establishment_accesses"
+            );
         }
     }
 }

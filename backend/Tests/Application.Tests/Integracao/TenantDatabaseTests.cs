@@ -129,10 +129,14 @@ public sealed class TenantDatabaseTests
             var provider = new DatabaseTenantEntitlementService(connectionString, TimeProvider.System);
             await using (var licensingWriter = new AdminDbContext(options))
             {
-                var error = await Assert.ThrowsAsync<PostgresException>(() => licensingWriter.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO admin.subscription_modules ("Id", "SubscriptionId", "ModuleCode", "Scope", "EstablishmentId", "Active", "EnabledAt")
-                    VALUES ({Guid.NewGuid()}, {subA.Id}, 'Reports', 'Establishment', {establishmentA.Id}, TRUE, {now})
-                    """));
+                var error = await Assert.ThrowsAsync<PostgresException>(() =>
+                    licensingWriter.Database.ExecuteSqlInterpolatedAsync(
+                        $"""
+                        INSERT INTO admin.subscription_modules ("Id", "SubscriptionId", "ModuleCode", "Scope", "EstablishmentId", "Active", "EnabledAt")
+                        VALUES ({Guid.NewGuid()}, {subA.Id}, 'Reports', 'Establishment', {establishmentA.Id}, TRUE, {now})
+                        """
+                    )
+                );
                 Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
                 Assert.Equal("module_organization_scope", error.ConstraintName);
             }

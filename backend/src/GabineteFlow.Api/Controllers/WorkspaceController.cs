@@ -9,7 +9,8 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/workspace")]
 [Authorize(Policy = "Clinic")]
-public sealed class WorkspaceController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+public sealed class WorkspaceController(IClinicApplicationService service, ClinicContext context)
+    : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken ct) =>
