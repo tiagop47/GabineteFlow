@@ -7,8 +7,16 @@
   text-decoration: line-through;
 }
 
-/* Day view: quarter rows are quiet; full hours get a stronger top line (Tailwind, in the template). */
+/* Day view: a header row and 96 quarter-hour rows of 44px; the corner cell sits over both sticky edges. */
+.day-rows {
+  grid-template-rows: 3.5rem repeat(96, 2.75rem);
+}
+.day-rows > .corner-cell {
+  grid-area: 1 / 1;
+}
+/* Quarter rows are quiet; full hours get a stronger top line (Tailwind, in the template). */
 .now-line {
+  grid-column: 2 / -1;
   pointer-events: none;
   border-top: 2px solid var(--color-danger);
 }

@@ -324,4 +324,17 @@
   </div>
   }
 </section>
-} }
+} } @if (removing(); as member) {
+<gf-dialog title="Remover funcionário" [busy]="busy()" (closed)="removing.set(null)">
+  <p>
+    Remover <strong>{{ member.name }}</strong> da organização? Todos os acessos aos gabinetes são revogados e a
+    conta deixa de poder entrar. O histórico de consultas e dados clínicos é conservado.
+  </p>
+  <div class="actions">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="removing.set(null)">Cancelar</button>
+    <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmRemoval()">
+      Remover funcionário
+    </button>
+  </div>
+</gf-dialog>
+}

@@ -17,7 +17,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted);
+  color: var(--color-muted);
   display: block;
   margin-bottom: 0.35rem;
 }
@@ -26,7 +26,7 @@
   margin: 0 0 0.5rem 0;
   font-size: 1.85rem;
   font-weight: 800;
-  color: var(--ink);
+  color: var(--color-ink);
   letter-spacing: -0.02em;
 }
 
@@ -44,8 +44,8 @@
   padding: 0.3rem 0.75rem;
   border-radius: 999px;
   background: var(--color-subtle);
-  border: 1px solid var(--line);
-  color: var(--muted);
+  border: 1px solid var(--color-line);
+  color: var(--color-muted);
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -70,7 +70,7 @@
 .tab-nav {
   display: flex;
   gap: 0.75rem;
-  border-bottom: 2px solid var(--line);
+  border-bottom: 2px solid var(--color-line);
   margin-bottom: 2rem;
 }
 
@@ -81,7 +81,7 @@
   background: none;
   border: none;
   border-bottom: 3px solid transparent;
-  color: var(--muted);
+  color: var(--color-muted);
   cursor: pointer;
   margin-bottom: -2px;
   display: inline-flex;
@@ -91,7 +91,7 @@
 }
 
 .tab-btn:hover {
-  color: var(--ink);
+  color: var(--color-ink);
 }
 
 .tab-btn.active {
@@ -113,7 +113,7 @@
 /* Filter Box / Blind Box */
 .blind-box {
   background: var(--color-canvas);
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   border-radius: 12px;
   padding: 1.5rem;
   margin-bottom: 2rem;
@@ -121,11 +121,11 @@
 
 .blind-box input[type='date'] {
   background: var(--color-surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
   padding: 0.5rem 0.85rem;
   font-size: 0.95rem;
-  color: var(--ink);
+  color: var(--color-ink);
   outline: none;
   transition: border-color 0.2s;
 }
@@ -148,7 +148,7 @@
   gap: 0.4rem;
   font-size: 0.875rem;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--color-ink);
 }
 
 .field-currency {
@@ -161,12 +161,12 @@
   width: 100%;
   font-size: 1.2rem;
   font-weight: 700;
-  font-family: monospace;
+  font-variant-numeric: tabular-nums;
   padding: 0.65rem 2.5rem 0.65rem 0.85rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   border-radius: 8px;
   background: var(--color-surface);
-  color: var(--ink);
+  color: var(--color-ink);
   outline: none;
   transition: border-color 0.2s;
 }
@@ -179,7 +179,7 @@
 .field-currency .curr-symbol {
   position: absolute;
   right: 1rem;
-  color: var(--muted);
+  color: var(--color-muted);
   font-weight: 700;
   font-size: 1.1rem;
   pointer-events: none;
@@ -197,7 +197,7 @@
 
 .kpi-card {
   background: var(--color-surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   border-radius: 12px;
   padding: 1.35rem 1.5rem;
   display: flex;
@@ -226,21 +226,21 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--muted);
+  color: var(--color-muted);
   margin-bottom: 0.35rem;
 }
 
 .kpi-value {
   font-size: 1.85rem;
   font-weight: 800;
-  color: var(--ink);
+  color: var(--color-ink);
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
 
 .kpi-sub {
   font-size: 0.8125rem;
-  color: var(--muted);
+  color: var(--color-muted);
   margin-top: 0.45rem;
   line-height: 1.4;
 }
@@ -373,16 +373,16 @@
   }
 
   .report-table {
-    border: 1px solid #09090b !important;
+    border: 1px solid var(--color-ink) !important;
   }
 
   .report-table th,
   .report-table td {
-    border-bottom: 1px solid #09090b !important;
+    border-bottom: 1px solid var(--color-ink) !important;
   }
 
   .report-table tr.total-row {
-    border-top: 2px solid #09090b !important;
+    border-top: 2px solid var(--color-ink) !important;
   }
 
   .signature-row {
@@ -396,7 +396,7 @@
 
   .signature-box {
     width: 45%;
-    border-top: 1px solid #09090b;
+    border-top: 1px solid var(--color-ink);
     text-align: center;
     font-size: 0.875rem;
     padding-top: 0.5rem;
@@ -425,7 +425,7 @@
   padding: 4px 12px;
   font-size: 0.75rem;
   font-weight: 700;
-  font-family: monospace;
+  font-variant-numeric: tabular-nums;
   border-radius: 999px;
   background: var(--color-brand-700);
   color: var(--color-surface);
@@ -436,13 +436,13 @@
 .upgrade-header h2 {
   font-size: 1.75rem;
   font-weight: 800;
-  color: var(--ink);
+  color: var(--color-ink);
   margin: 0 0 0.75rem;
 }
 
 .upgrade-header .lead {
   font-size: 1.05rem;
-  color: var(--muted);
+  color: var(--color-muted);
   margin: 0;
   line-height: 1.5;
 }
@@ -460,7 +460,7 @@
   padding: 1.25rem;
   border-radius: 12px;
   background: var(--color-surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
 }
 
 .icon-circle {
@@ -469,7 +469,7 @@
   border-radius: 10px;
   background: var(--color-subtle);
   color: var(--color-ink);
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -479,19 +479,19 @@
 .upgrade-item h3 {
   font-size: 0.95rem;
   font-weight: 700;
-  color: var(--ink);
+  color: var(--color-ink);
   margin: 0 0 0.35rem;
 }
 
 .upgrade-item p {
   font-size: 0.825rem;
-  color: var(--muted);
+  color: var(--color-muted);
   margin: 0;
   line-height: 1.45;
 }
 
 .upgrade-footer {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--color-line);
   padding-top: 1.5rem;
 }
 

@@ -131,8 +131,8 @@
           <th>Método</th>
           <th>Descrição / Utente</th>
           <th>Registado por</th>
-          <th style="text-align: right">Valor</th>
-          <th style="text-align: center">Ações</th>
+          <th class="text-right">Valor</th>
+          <th class="text-center">Ações</th>
         </tr>
       </thead>
       <tbody>
@@ -151,7 +151,7 @@
             } } @else { {{ m.description || '—' }} }
           </td>
           <td>{{ session.operatorName(m.createdBy) }}</td>
-          <td style="text-align: right">
+          <td class="text-right">
             <span
               [class.amount-income]="m.type === 'Income' || m.type === 'Float'"
               [class.amount-expense]="m.type === 'Expense' || m.type === 'Withdrawal'"
@@ -160,7 +160,7 @@
               number: '1.2-2' }} €
             </span>
           </td>
-          <td style="text-align: center">
+          <td class="text-center">
             @if (m.type === 'Income') {
             <button
               type="button"
@@ -236,15 +236,8 @@
         <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
       </div>
       @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
-      <div style="margin-top: 1rem; border-top: 1px dashed #cbd5e1; padding-top: 0.65rem">
-        <h5
-          style="
-            margin: 0 0 0.5rem 0;
-            font-size: 0.8rem;
-            color: #475569;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-          "
+      <div class="mt-4 border-t border-dashed border-line pt-2.5">
+        <h5 class="m-0 mb-2 text-xs text-muted uppercase tracking-wide"
         >
           Faturação por Colaborador (XD)
         </h5>
@@ -259,7 +252,7 @@
     </div>
   </div>
 
-  <div class="rec-box" style="margin-top: 1rem; background: #fff">
+  <div class="rec-box mt-4 bg-surface">
     <h4>Auditoria de Fecho e Diferenças</h4>
     <div class="rec-row">
       <span>Total Recebido GabineteFlow:</span>
@@ -270,7 +263,8 @@
       <span>Total Faturado XD:</span>
       <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
     </div>
-    <div class="rec-row bold" [style.color]="rec.difference !== 0 ? '#b02a37' : '#0f5132'">
+    <div class="rec-row bold" [class.text-danger]="rec.difference !== 0"
+      [class.text-success]="rec.difference === 0">
       <span>Diferença / Ajuste Pendente:</span>
       <span>{{ rec.difference | number: '1.2-2' }} €</span>
     </div>
@@ -278,7 +272,7 @@
     <p class="alert">Não foi possível consultar a faturação XD. A comparação está indisponível.</p>
     }
 
-    <p class="subtle" style="margin-top: 1rem; font-size: 0.9rem; line-height: 1.4">
+    <p class="subtle mt-4 text-sm leading-snug">
       Este comparativo apresenta os recebimentos registados no GabineteFlow e os totais obtidos do
       XD para o mesmo dia. A confirmação de cada diferença exige conferir os documentos e os
       pagamentos correspondentes.
@@ -332,7 +326,7 @@
     <p class="field-error">Preencha um valor válido superior a zero e a respetiva descrição.</p>
     }
 
-    <div class="form-actions" style="margin-top: 1.5rem">
+    <div class="form-actions mt-6">
       <button type="button" class="secondary" [disabled]="busy()" (click)="closeManualModal()">
         Cancelar
       </button>

@@ -12,7 +12,13 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  AbstractControl,
+  FormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+  Validators,
+} from '@angular/forms';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -25,6 +31,12 @@ import {
 } from './online-booking-api';
 
 /** Anonymous journey. Availability is advisory; submission uses the transactional booking API. */
+/** 9 digits, or + and 9–15 digits, ignoring spaces, brackets, dots and hyphens. */
+function phoneNumber(control: AbstractControl<string>): ValidationErrors | null {
+  const value = (control.value ?? '').replace(/[\s().-]/g, '');
+  return !value || /^(\+\d{9,15}|\d{9})$/.test(value) ? null : { phone: true };
+}
+
 @Component({
   selector: 'gf-public-booking',
   imports: [ReactiveFormsModule, ...UI_PRIMITIVES],
@@ -45,7 +57,8 @@ export class PublicBooking implements OnInit {
   protected readonly step = signal(0);
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(100)]],
-    phone: ['', [Validators.required, Validators.pattern(/^(\+\d{9,15}|\d{9})$/)]],
+    // Checked as the client types it ("912 789 456"): the same normalization review() applies before sending.
+    phone: ['', [Validators.required, phoneNumber]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
     consent: [false, Validators.requiredTrue],
     website: [''],

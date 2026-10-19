@@ -13,11 +13,12 @@ import {
 } from '../../core/team-api';
 import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
+import { Dialog } from '../../shared/dialog';
 import { TeamAgendaSetup } from './team-agenda-setup';
 
 @Component({
   selector: 'gf-team',
-  imports: [ReactiveFormsModule, PageHeader, TeamAgendaSetup],
+  imports: [ReactiveFormsModule, PageHeader, TeamAgendaSetup, Dialog],
   templateUrl: './team.html',
   styleUrl: './team.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -318,15 +319,14 @@ export class Team {
   protected toggleShowInactive(): void {
     this.showInactive.update((v) => !v);
   }
-  protected async delete(member: TeamMember): Promise<void> {
-    if (this.busy()) return;
-    if (
-      !confirm(
-        `Tem a certeza que deseja remover o funcionário "${member.name}"? Todos os acessos aos gabinetes serão revogados e a conta desativada.`,
-      )
-    ) {
-      return;
-    }
+  /** Member waiting for confirmation in the app's own dialog (no blocking browser confirm). */
+  protected readonly removing = signal<TeamMember | null>(null);
+  protected delete(member: TeamMember): void {
+    if (!this.busy()) this.removing.set(member);
+  }
+  protected async confirmRemoval(): Promise<void> {
+    const member = this.removing();
+    if (!member || this.busy()) return;
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
@@ -334,6 +334,7 @@ export class Team {
       await firstValueFrom(this.api.delete(member.id));
       this.selected.set(null);
       await this.load(this.page());
+      this.removing.set(null);
       this.notice.set(`Funcionário "${member.name}" removido com sucesso.`);
     } catch (e) {
       this.error.set(errorMessage(e));

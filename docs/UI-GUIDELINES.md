@@ -190,6 +190,13 @@ Por fases, cada uma com capturas antes/depois em 390px e 1440px e o E2E verde. N
 3. **Ecrãs por ordem de uso diário:** Agenda → Pacientes/ficha → Caixa → Configuração/Serviços → Funcionários/Horários → Relatórios → Comunicações (esta por último e alinhada com o estado real dos envios).
 4. **Fecho:** remover CSS antigo e variáveis duplicadas, ativar preflight, `lint:ui` passa a erro, alinhar o painel Admin à mesma paleta.
 
+**Estado (2026-10-19): fase 4 concluída.**
+- **Camadas:** o CSS antigo vive na camada `legacy` (`@layer theme, base, legacy, components, utilities`), abaixo das utilities e acima do reset. Por isso as utilities já não usam `!important` e o CSS de cada componente volta a ter precedência normal.
+- **Preflight:** ativo. Em `legacy`, com especificidade zero (`:where`), ficam só o peso dos títulos (600) e o sublinhado dos links de texto, de que os ecrãs dependiam.
+- **Tokens:** zero hexadecimais, `px` de letra ou `font-family` nas features. As variáveis antigas (`--green`, `--ink`, `--line`…) foram substituídas pelos tokens e removidas, e `lint:ui` corre em modo estrito.
+- **Templates:** sem estilos inline estáticos (só ligações dinâmicas `[style.x]`).
+- **Revisão visual:** com `GF_VISUAL_SWEEP=1 GF_SWEEP_LABEL=<nome> python scripts/testes_e2e.py` (capturas de todas as rotas em 1440 e 390 px em `.local/sweep/<nome>`) e `node scripts/compare-sweep.mjs <antes> <depois>` em `frontend/`.
+
 **Coordenação:** o AGY é responsável pela UI; antes de cada fase registar em `COORDENACAO-AGENTES.md` os ficheiros reservados. Não migrar ficheiros reservados por outro agente (ex.: horários, marcação/reagendamento, definições e talão térmico em curso pelo Codex).
 
 ## 11. Checklist de revisão de UI (copiar para cada PR)

@@ -5,6 +5,7 @@ import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi } from '../../core/team-api';
 import { Team } from './team';
+import { Dialog } from '../../shared/dialog';
 import { ClinicApi } from '../../core/clinic-api';
 import { provideRouter } from '@angular/router';
 
@@ -290,7 +291,9 @@ describe('Equipa e Gabinetes da organização', () => {
       assignments: [],
     };
     mockTeamApi.delete.mockReturnValue(of(undefined));
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const nativeConfirm = vi.spyOn(window, 'confirm');
+    // jsdom has no <dialog>.showModal; the app dialog itself is covered by its own tests.
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
 
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
@@ -301,8 +304,17 @@ describe('Equipa e Gabinetes da organização', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('Remover colaborador da organização');
 
-    await instance['delete'](employee);
+    // Asks in the app's own dialog; nothing is removed until confirmed, and cancelling removes nothing.
+    instance['delete'](employee);
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog')?.textContent).toContain('Dra. Sofia Mendes');
+    expect(mockTeamApi.delete).not.toHaveBeenCalled();
+    instance['removing'].set(null);
+    instance['delete'](employee);
+    await instance['confirmRemoval']();
+    expect(nativeConfirm).not.toHaveBeenCalled();
     expect(mockTeamApi.delete).toHaveBeenCalledWith('emp-1');
+    expect(instance['removing']()).toBeNull();
     expect(instance['selected']()).toBeNull();
     expect(instance['notice']()).toContain('removido com sucesso');
   });

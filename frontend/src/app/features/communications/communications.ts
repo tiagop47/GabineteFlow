@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -178,8 +179,12 @@ export class Communications implements OnInit {
   });
 
   constructor() {
-    this.form.controls.body.valueChanges.subscribe((value) => this.body.set(value));
-    this.form.controls.channel.valueChanges.subscribe((value) => this.channel.set(value));
+    this.form.controls.body.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe((value) => this.body.set(value));
+    this.form.controls.channel.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe((value) => this.channel.set(value));
   }
 
   async ngOnInit(): Promise<void> {

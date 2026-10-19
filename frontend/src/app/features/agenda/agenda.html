@@ -124,13 +124,11 @@ session.user()?.roles?.includes('Reception'))) {
   >
     <div
       gfGrid
-      class="resource-grid relative isolate"
+      class="resource-grid day-rows relative isolate"
       [style.grid-template-columns]="'4rem repeat(' + (resourceGrid().resources.length || 1) + ', minmax(15rem, 1fr))'"
-      style="grid-template-rows: 3.5rem repeat(96, 2.75rem)"
     >
       <div
-        class="sticky top-0 left-0 z-30 border border-line bg-subtle p-3 text-xs font-semibold text-ink"
-        style="grid-area: 1 / 1"
+        class="corner-cell sticky top-0 left-0 z-30 border border-line bg-subtle p-3 text-xs font-semibold text-ink"
       >
         Hora
       </div>
@@ -197,7 +195,6 @@ session.user()?.roles?.includes('Reception'))) {
         class="now-line relative z-10 h-0 self-start"
         role="presentation"
         [title]="'Agora · ' + now.label"
-        style="grid-column: 2 / -1"
         [style.grid-row]="now.row"
         [style.top.%]="now.offset"
       ></div>

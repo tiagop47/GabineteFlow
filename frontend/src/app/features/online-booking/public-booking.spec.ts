@@ -85,6 +85,14 @@ describe('Marcação online para o cliente', () => {
   });
   afterEach(() => fixture.destroy());
 
+  it('aceita o telemóvel escrito com espaços sem acusar erro ao sair do campo', () => {
+    const phone = fixture.componentInstance['form'].controls.phone;
+    for (const valid of ['912 789 456', '912789456', '+351 912 789 456', '(+44) 20-7946-0958'])
+      expect(phone.setValue(valid) ?? phone.valid, valid).toBe(true);
+    for (const invalid of ['91278945', '912 789 4567', 'telemóvel', '+351'])
+      expect(phone.setValue(invalid) ?? phone.valid, invalid).toBe(false);
+  });
+
   it('não apresenta pesquisa inútil de dias quando o gabinete não publicou a disponibilidade da equipa', async () => {
     fixture.destroy();
     const page = api.page.mock.results[0].value;

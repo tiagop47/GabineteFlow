@@ -1,5 +1,20 @@
-@import './styles-components.css';
-@import './responsive.css';
+/* Cascade (docs/UI-GUIDELINES.md §2): the legacy global CSS lives in its own layer, below Tailwind's utilities and
+   above its reset. A class written in a template therefore wins without !important, and component CSS (unlayered)
+   still wins over both. The same order is declared in tailwind.css; this file is loaded first and fixes it. */
+@layer theme, base, legacy, components, utilities;
+@import './styles-components.css' layer(legacy);
+@import './responsive.css' layer(legacy);
+
+@layer legacy {
+/* What the screens took from the browser before Tailwind's reset (preflight): headings stand out and text links are
+   underlined. Zero specificity (:where), so any class or component rule still decides. */
+:where(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+}
+:where(a) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 /* GabineteFlow Global Print Stylesheet: Clean A4 Output & Receipts */
 @media print {
@@ -131,18 +146,9 @@
 }
 
 :root {
-  /* Brand palette (UI-GUIDELINES.md §3); legacy names until every screen uses tokens.css. */
-  --green: #285548;
-  --green-dark: #1e4339;
-  --ink: #243b32;
-  --muted: #5b685d;
-  --line: #e3e7dc;
-  --paper: #fffefa;
-  --canvas: #f6f7f1;
-  --danger: #9e4339;
-  font-family: Inter, 'Segoe UI', Arial, sans-serif;
-  color: var(--ink);
-  background: var(--canvas);
+  /* Colours come from tokens.css (UI-GUIDELINES.md §3); the font is set once, in tailwind.css. */
+  color: var(--color-ink);
+  background: var(--color-canvas);
   font-synthesis: none;
   color-scheme: light;
 }
@@ -173,7 +179,7 @@ button:disabled {
   opacity: 0.55;
 }
 a {
-  color: var(--green);
+  color: var(--color-brand-700);
 }
 button:focus-visible,
 a:focus-visible,
@@ -207,13 +213,13 @@ p {
 }
 .subtle {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .eyebrow {
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 1.8px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .page-header {
   display: flex;
@@ -241,16 +247,16 @@ p {
   border: 1px solid transparent;
 }
 .primary {
-  background: var(--green);
+  background: var(--color-brand-700);
   color: #fff;
 }
 .primary:hover {
-  background: var(--green-dark);
+  background: var(--color-brand-800);
 }
 .secondary {
-  background: var(--paper);
-  border-color: var(--line);
-  color: var(--ink);
+  background: var(--color-surface);
+  border-color: var(--color-line);
+  color: var(--color-ink);
 }
 .secondary:hover {
   background: #edf1e7;
@@ -258,31 +264,31 @@ p {
 .danger-button {
   background: #fcf0ed;
   border-color: #f0d9d1;
-  color: var(--danger);
+  color: var(--color-danger);
 }
 .icon-button {
   width: 35px;
   height: 35px;
   display: inline-grid;
   place-items: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--color-line);
   background: transparent;
-  color: var(--ink);
+  color: var(--color-ink);
   border-radius: 7px;
   flex-shrink: 0;
 }
 .text-button {
   border: 0;
   background: none;
-  color: var(--green);
+  color: var(--color-brand-700);
   padding: 7px 0;
   text-decoration: underline;
   text-underline-offset: 3px;
   font-size: 12px;
 }
 .panel {
-  background: var(--paper);
-  border: 1px solid var(--line);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
   border-radius: 13px;
   padding: 24px;
 }
@@ -307,7 +313,7 @@ p {
 }
 .field-error {
   font-size: 12px;
-  color: var(--danger);
+  color: var(--color-danger);
 }
 label {
   display: flex;
@@ -336,7 +342,7 @@ textarea {
   background: #fffefb;
   border: 1px solid #d9dfd2;
   border-radius: 7px;
-  color: var(--ink);
+  color: var(--color-ink);
   padding: 11px 12px;
   font-size: 13px;
 }
@@ -358,7 +364,7 @@ textarea {
 }
 input.ng-invalid.ng-touched,
 select.ng-invalid.ng-touched {
-  border-color: var(--danger);
+  border-color: var(--color-danger);
 }
 .form-grid {
   display: grid;
@@ -374,12 +380,12 @@ select.ng-invalid.ng-touched {
   gap: 10px;
   margin-top: 24px;
   padding-top: 20px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--color-line);
 }
 .help {
   font-size: 11px;
   font-weight: 400;
-  color: var(--muted);
+  color: var(--color-muted);
   line-height: 1.6;
 }
 .badge {
@@ -420,7 +426,7 @@ select.ng-invalid.ng-touched {
 .empty {
   text-align: center;
   padding: 45px 20px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .empty gf-icon {
   width: 30px;
@@ -429,7 +435,7 @@ select.ng-invalid.ng-touched {
   color: #93a18a;
 }
 .empty h3 {
-  color: var(--ink);
+  color: var(--color-ink);
   font-size: 16px;
   font-weight: 500;
   margin-bottom: 8px;
@@ -440,7 +446,7 @@ select.ng-invalid.ng-touched {
 .loading {
   padding: 35px;
   text-align: center;
-  color: var(--muted);
+  color: var(--color-muted);
   font-size: 13px;
 }
 .avatar {
@@ -459,7 +465,7 @@ select.ng-invalid.ng-touched {
   align-items: center;
   gap: 13px;
   padding: 17px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-line);
 }
 .list-row:last-child {
   border-bottom: 0;
@@ -470,7 +476,7 @@ select.ng-invalid.ng-touched {
 }
 .list-row small {
   display: block;
-  color: var(--muted);
+  color: var(--color-muted);
   font-size: 11px;
   margin-top: 5px;
 }
@@ -496,7 +502,7 @@ select.ng-invalid.ng-touched {
   position: absolute;
   left: 12px;
   top: 13px;
-  color: var(--muted);
+  color: var(--color-muted);
 }
 .search-box input {
   padding-left: 38px;
@@ -568,4 +574,5 @@ select.ng-invalid.ng-touched {
     scroll-behavior: auto !important;
     transition: none !important;
   }
+}
 }
