@@ -17,3 +17,8 @@ services:
       retries: 10
 volumes:
   clinic-data:
+networks:
+    default:
+        ipam:
+            config:
+                - subnet: 172.30.76.0/24

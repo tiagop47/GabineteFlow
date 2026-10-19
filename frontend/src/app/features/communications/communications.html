@@ -1,353 +1,304 @@
 @if (!session.hasModule('Communications')) {
 <div class="mx-auto max-w-3xl space-y-4">
-  <gf-page-header
-    title="Comunicações"
-    description="Módulo adicional: modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email."
-  />
-  <gf-alert tone="info"
-    >Este módulo é ativado ao nível da organização, na gestão administrativa central.</gf-alert
-  >
+    <gf-page-header title="Comunicações"
+        description="Módulo adicional: modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email." />
+    <gf-alert tone="info">Este módulo é ativado ao nível da organização, na gestão administrativa central.</gf-alert>
 </div>
 } @else {
 <div class="mx-auto max-w-6xl space-y-6">
-  <gf-page-header
-    title="Comunicações"
-    description="Modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email."
-  />
+    <gf-page-header title="Comunicações"
+        description="Modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email." />
 
-  @if (summary(); as s) {
-  <section gfCard class="mb-4 p-4" aria-labelledby="delivery-status">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="delivery-status" class="m-0 text-base font-semibold">Estado dos envios</h2>
-      <gf-badge [tone]="s.mode === 'Live' ? 'success' : s.mode === 'Sandbox' ? 'info' : 'neutral'">{{
-        modeLabels[s.mode] ?? s.mode
-      }}</gf-badge>
-    </div>
-    @if (s.mode === 'Sandbox') {
-    <p class="m-0 mt-2 text-sm text-muted">
-      Modo de teste: só os destinatários autorizados na configuração da plataforma recebem mensagens.
-    </p>
-    } @if (!s.sendingEnabled) {
-    <p class="m-0 mt-2 text-sm text-muted">Nenhuma mensagem é enviada a pacientes enquanto nenhum canal estiver pronto.</p>
-    }
-    <ul class="m-0 mt-3 grid list-none gap-3 p-0 md:grid-cols-2">
-      @for (channel of s.channels ?? []; track channel.channel) {
-      <li class="rounded-md border border-line p-3" [attr.data-channel]="channel.channel">
-        <div class="flex items-center justify-between gap-2">
-          <strong class="text-sm">{{ channel.channel === 'sms' ? 'SMS (uSendit)' : 'Email (Mailgun)' }}</strong>
-          <gf-badge [tone]="channel.ready ? 'success' : 'warning'">{{
-            channel.ready ? 'Pronto' : 'Por configurar'
-          }}</gf-badge>
+    @if (summary(); as s) {
+    <section gfCard class="mb-4 p-4" aria-labelledby="delivery-status">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="delivery-status" class="m-0 text-base font-semibold">Estado dos envios</h2>
+            <gf-badge [tone]="s.mode === 'Live' ? 'success' : s.mode === 'Sandbox' ? 'info' : 'neutral'">{{
+                modeLabels[s.mode]
+                }}</gf-badge>
         </div>
-        @if (channel.missing.length) {
-        <p class="m-0 mt-2 text-xs text-muted">Falta configurar na plataforma:</p>
-        <ul class="m-0 mt-1 pl-4 text-xs text-muted">
-          @for (item of channel.missing; track item) {
-          <li>{{ item }}</li>
-          }
-        </ul>
-        }
-      </li>
-      }
-    </ul>
-  </section>
-  <dl class="m-0 grid grid-cols-2 gap-3 md:grid-cols-5">
-    <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Pacientes com telemóvel</dt>
-      <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.patientsWithPhone }}
-        <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span>
-      </dd>
-    </div>
-    <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Pacientes com email</dt>
-      <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.patientsWithEmail }}
-        <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span>
-      </dd>
-    </div>
-    <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Taxa de comparência</dt>
-      <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.attendanceRate === null ? '—' : s.attendanceRate + '%' }}
-      </dd>
-    </div>
-    <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Enviados este mês</dt>
-      <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.smsSentMonth }} SMS · {{ s.emailsSentMonth }} email
-      </dd>
-    </div>
-    <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Créditos SMS</dt>
-      <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.smsCreditsAvailable ?? '—' }}
-        <span class="block text-xs font-normal text-muted">atribuídos pela plataforma</span>
-      </dd>
-    </div>
-  </dl>
-  } @if (error()) {
-  <gf-alert tone="danger">{{ error() }}</gf-alert>
-  }
-
-  <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
-    @for (tab of tabs; track tab.id) {
-    <button
-      gfButton
-      [variant]="activeTab() === tab.id ? 'primary' : 'quiet'"
-      [attr.aria-current]="activeTab() === tab.id ? 'page' : null"
-      (click)="activeTab.set(tab.id)"
-    >
-      {{ tab.label }}
-    </button>
-    }
-  </nav>
-
-  @if (loading()) {
-  <p class="text-sm text-muted" role="status">A carregar…</p>
-  } @else { @switch (activeTab()) { @case ('templates') {
-  <div class="grid items-start gap-6 md:grid-cols-12">
-    <div gfCard class="p-4 md:col-span-4">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="m-0 text-sm font-semibold">Modelos</h2>
-        @if (session.isAdmin()) {
-        <button gfButton variant="secondary" (click)="edit(null)">Novo modelo</button>
-        }
-      </div>
-      <ul class="m-0 flex list-none flex-col gap-1 p-0">
-        @for (template of templates(); track template.id) {
-        <li>
-          <button
-            gfButton
-            layout="stack"
-            class="w-full"
-            [variant]="editing()?.id === template.id ? 'primary' : 'quiet'"
-            (click)="edit(template)"
-          >
-            <span>{{ template.name }}</span>
-            <span class="text-xs font-normal"
-              >{{ template.channel === 'sms' ? 'SMS' : 'Email' }}{{ template.active ? '' : ' ·
-              inativo' }}</span
-            >
-          </button>
-        </li>
-        } @empty {
-        <li>
-          <gf-empty-state
-            title="Ainda não há modelos"
-            description="Crie o primeiro modelo de mensagem do gabinete."
-          />
-        </li>
-        }
-      </ul>
-    </div>
-
-    <form
-      gfCard
-      class="flex flex-col gap-4 p-4 md:col-span-8"
-      [formGroup]="form"
-      (ngSubmit)="save()"
-    >
-      <h2 class="m-0 text-sm font-semibold">{{ editing() ? 'Editar modelo' : 'Novo modelo' }}</h2>
-      <div class="grid gap-4 sm:grid-cols-3">
-        <label class="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
-          Nome
-          <input gfField formControlName="name" maxlength="100" [readOnly]="!session.isAdmin()" />
-        </label>
-        <label class="flex flex-col gap-1 text-sm font-medium">
-          Canal
-          <select
-            gfField
-            formControlName="channel"
-            [attr.disabled]="session.isAdmin() ? null : true"
-          >
-            <option value="sms">SMS</option>
-            <option value="email">Email</option>
-          </select>
-        </label>
-      </div>
-      @if (isEmail()) {
-      <label class="flex flex-col gap-1 text-sm font-medium">
-        Assunto
-        <input gfField formControlName="subject" maxlength="150" [readOnly]="!session.isAdmin()" />
-      </label>
-      }
-      <label class="flex flex-col gap-1 text-sm font-medium">
-        Texto da mensagem
-        <textarea
-          gfField
-          rows="6"
-          formControlName="body"
-          aria-describedby="body-help"
-          [readOnly]="!session.isAdmin()"
-        ></textarea>
-        <span id="body-help" class="text-xs font-normal text-muted">
-          {{ form.controls.body.value.length }} caracteres @if (!isEmail()) { · {{ sms().segments }}
-          SMS ({{ sms().encoding }}) @if (sms().encoding === 'UCS-2') { — acentos como «á», «ã» ou
-          «ç» limitam cada SMS a 70 caracteres } @if (sms().unsupported) { — contém emoji, que não
-          pode ser enviado } }
-        </span>
-      </label>
-      @if (session.isAdmin()) {
-      <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
-        Inserir variável: @for (tag of placeholders; track tag.key) {
-        <button gfButton variant="secondary" (click)="insert(tag.key)">{{ tag.label }}</button>
-        }
-      </div>
-      <label class="flex flex-row items-center gap-2 text-sm">
-        <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" />
-        Modelo ativo
-      </label>
-      }
-
-      <section aria-labelledby="preview-title" class="rounded-sm border border-line bg-subtle p-3">
-        <h3 id="preview-title" class="m-0 mb-2 text-xs font-semibold text-muted">
-          Pré-visualização com dados do gabinete
-        </h3>
-        <p class="m-0 text-sm whitespace-pre-wrap">{{ preview() || '—' }}</p>
-        <p class="m-0 mt-2 text-xs text-muted">
-          As variáveis sem dados reais ficam visíveis; a data e a hora são preenchidas no envio de
-          cada consulta.
+        @if (s.mode === 'Sandbox') {
+        <p class="m-0 mt-2 text-sm text-muted">
+            Modo de teste: só os destinatários autorizados na configuração da plataforma recebem mensagens.
         </p>
-      </section>
-
-      @if (notice()) {
-      <gf-alert tone="success">{{ notice() }}</gf-alert>
-      } @if (session.isAdmin()) {
-      <div class="flex justify-end">
-        <button gfButton variant="primary" type="submit" [disabled]="form.invalid || saving()">
-          {{ saving() ? 'A guardar…' : 'Guardar modelo' }}
-        </button>
-      </div>
-      }
-    </form>
-  </div>
-  } @case ('automatic') {
-  <form
-    gfCard
-    class="flex flex-col gap-4 p-4"
-    [formGroup]="settingsForm"
-    (ngSubmit)="saveSettings()"
-    aria-labelledby="automatic-title"
-  >
-    <h2 id="automatic-title" class="m-0 text-sm font-semibold">Envios automáticos</h2>
-    <p class="m-0 text-sm text-muted">
-      Mensagens que a agenda envia sozinha ao paciente. Só são enviadas a pacientes que autorizaram
-      o canal na ficha (Dados pessoais) e com telefone no formato internacional (+351…). Cada SMS
-      gasta créditos da organização.
-    </p>
-    @if (!summary()?.sendingEnabled) {
-    <gf-alert tone="warning"
-      >Nenhum canal está pronto a enviar (ver Estado dos envios): as definições ficam guardadas, mas
-      nenhuma mensagem é colocada em fila nem enviada.</gf-alert
-    >
-    }
-    <fieldset class="m-0 flex flex-wrap gap-6 border-0 p-0">
-      <legend class="mb-2 text-sm font-medium">Canais</legend>
-      <label class="flex flex-row items-center gap-2 text-sm">
-        <input type="checkbox" formControlName="smsEnabled" class="size-5 accent-brand-700" /> SMS
-      </label>
-      <label class="flex flex-row items-center gap-2 text-sm">
-        <input type="checkbox" formControlName="emailEnabled" class="size-5 accent-brand-700" />
-        Email
-      </label>
-    </fieldset>
-    <label class="flex flex-col gap-1 text-sm font-medium">
-      Remetente SMS
-      <input
-        gfField
-        formControlName="smsSender"
-        maxlength="16"
-        aria-describedby="sender-help"
-        autocomplete="off"
-      />
-      <span id="sender-help" class="text-xs font-normal text-muted"
-        >Até 11 letras ou números sem espaços (ex.: ClinicaSol), ou até 16 dígitos. Tem de estar
-        autorizado na conta uSendit da plataforma.</span
-      >
-    </label>
-    <div class="grid gap-4 sm:grid-cols-2">
-      @for (event of events; track event.key) {
-      <label class="flex flex-col gap-1 text-sm font-medium">
-        {{ event.label }}
-        <select gfField [formControlName]="event.key">
-          <option value="">Não enviar</option>
-          @for (template of eventTemplates(); track template.id) {
-          <option [value]="template.id">
-            {{ template.name }} ({{ template.channel === 'sms' ? 'SMS' : 'Email' }})
-          </option>
-          }
-        </select>
-      </label>
-      }
-    </div>
-    <div class="grid gap-4 sm:grid-cols-3">
-      <label class="flex flex-col gap-1 text-sm font-medium">
-        Lembrete (horas antes)
-        <input gfField type="number" min="1" max="72" formControlName="reminderHoursBefore" />
-      </label>
-      <label class="flex flex-col gap-1 text-sm font-medium">
-        Silêncio para campanhas — início
-        <input gfField type="time" formControlName="quietHoursStart" />
-      </label>
-      <label class="flex flex-col gap-1 text-sm font-medium">
-        Silêncio para campanhas — fim
-        <input gfField type="time" formControlName="quietHoursEnd" />
-      </label>
-    </div>
-    @if (settingsError()) {
-    <gf-alert tone="danger">{{ settingsError() }}</gf-alert>
-    } @if (settingsNotice()) {
-    <gf-alert tone="success">{{ settingsNotice() }}</gf-alert>
-    } @if (session.isAdmin()) {
-    <div class="flex justify-end">
-      <button
-        gfButton
-        variant="primary"
-        type="submit"
-        [disabled]="settingsForm.invalid || saving()"
-      >
-        {{ saving() ? 'A guardar…' : 'Guardar definições' }}
-      </button>
-    </div>
-    }
-  </form>
-  } @case ('logs') {
-  <div gfCard class="overflow-x-auto">
-    @if (logs().length) {
-    <table gfTable>
-      <thead>
-        <tr>
-          <th>Data</th>
-          <th>Destinatário</th>
-          <th>Contacto</th>
-          <th>Canal</th>
-          <th>Tipo</th>
-          <th>Estado</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (log of logs(); track log.id) {
-        <tr>
-          <td class="whitespace-nowrap">{{ log.sentAt | date: 'short' }}</td>
-          <td>{{ log.recipientName }}</td>
-          <td class="font-mono text-xs">{{ log.recipientContact }}</td>
-          <td>{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
-          <td>{{ log.type ?? '—' }}</td>
-          <td>
-            <gf-badge [tone]="status[log.status].tone">{{ status[log.status].label }}</gf-badge>
-          </td>
-        </tr>
+        } @if (!s.sendingEnabled) {
+        <p class="m-0 mt-2 text-sm text-muted">Nenhuma mensagem é enviada a pacientes enquanto nenhum canal estiver
+            pronto.</p>
         }
-      </tbody>
-    </table>
-    } @else {
-    <gf-empty-state
-      title="Sem envios registados"
-      description="Os últimos 50 envios deste gabinete aparecem aqui."
-    />
+        <ul class="m-0 mt-3 grid list-none gap-3 p-0 md:grid-cols-2">
+            @for (channel of s.channels ?? []; track channel.channel) {
+            <li class="rounded-md border border-line p-3" [attr.data-channel]="channel.channel">
+                <div class="flex items-center justify-between gap-2">
+                    <strong class="text-sm">{{ channel.channel === 'sms' ? 'SMS (uSendit)' : 'Email (Mailgun)'
+                        }}</strong>
+                    <gf-badge [tone]="channel.ready ? 'success' : 'warning'">{{
+                        channel.ready ? 'Pronto' : 'Por configurar'
+                        }}</gf-badge>
+                </div>
+                @if (channel.missing.length) {
+                <p class="m-0 mt-2 text-xs text-muted">Falta configurar na plataforma:</p>
+                <ul class="m-0 mt-1 pl-4 text-xs text-muted">
+                    @for (item of channel.missing; track item) {
+                    <li>{{ item }}</li>
+                    }
+                </ul>
+                }
+            </li>
+            }
+        </ul>
+    </section>
+    <dl class="m-0 grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div gfCard class="p-4">
+            <dt class="text-xs text-muted">Pacientes com telemóvel</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold">
+                {{ s.patientsWithPhone }}
+                <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span>
+            </dd>
+        </div>
+        <div gfCard class="p-4">
+            <dt class="text-xs text-muted">Pacientes com email</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold">
+                {{ s.patientsWithEmail }}
+                <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span>
+            </dd>
+        </div>
+        <div gfCard class="p-4">
+            <dt class="text-xs text-muted">Taxa de comparência</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold">
+                {{ s.attendanceRate === null ? '—' : s.attendanceRate + '%' }}
+            </dd>
+        </div>
+        <div gfCard class="p-4">
+            <dt class="text-xs text-muted">Enviados este mês</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold">
+                {{ s.smsSentMonth }} SMS · {{ s.emailsSentMonth }} email
+            </dd>
+        </div>
+        <div gfCard class="p-4">
+            <dt class="text-xs text-muted">Créditos SMS</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold">
+                {{ s.smsCreditsAvailable ?? '—' }}
+                <span class="block text-xs font-normal text-muted">atribuídos pela plataforma</span>
+            </dd>
+        </div>
+    </dl>
+    } @if (error()) {
+    <gf-alert tone="danger">{{ error() }}</gf-alert>
     }
-  </div>
-  } } }
+
+    <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
+        @for (tab of tabs; track tab.id) {
+        <button gfButton [variant]="activeTab() === tab.id ? 'primary' : 'quiet'"
+            [attr.aria-current]="activeTab() === tab.id ? 'page' : null" (click)="activeTab.set(tab.id)">
+            {{ tab.label }}
+        </button>
+        }
+    </nav>
+
+    @if (loading()) {
+    <p class="text-sm text-muted" role="status">A carregar…</p>
+    } @else { @switch (activeTab()) { @case ('templates') {
+    <div class="grid items-start gap-6 md:grid-cols-12">
+        <div gfCard class="p-4 md:col-span-4">
+            <div class="mb-3 flex items-center justify-between gap-2">
+                <h2 class="m-0 text-sm font-semibold">Modelos</h2>
+                @if (session.isAdmin()) {
+                <button gfButton variant="secondary" (click)="edit(null)">Novo modelo</button>
+                }
+            </div>
+            <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                @for (template of templates(); track template.id) {
+                <li>
+                    <button gfButton layout="stack" class="w-full"
+                        [variant]="editing()?.id === template.id ? 'primary' : 'quiet'" (click)="edit(template)">
+                        <span>{{ template.name }}</span>
+                        <span class="text-xs font-normal">{{ template.channel === 'sms' ? 'SMS' : 'Email' }}{{
+                            template.active ? '' : ' ·
+                            inativo' }}</span>
+                    </button>
+                </li>
+                } @empty {
+                <li>
+                    <gf-empty-state title="Ainda não há modelos"
+                        description="Crie o primeiro modelo de mensagem do gabinete." />
+                </li>
+                }
+            </ul>
+        </div>
+
+        <form gfCard class="flex flex-col gap-4 p-4 md:col-span-8" [formGroup]="form" (ngSubmit)="save()">
+            <h2 class="m-0 text-sm font-semibold">{{ editing() ? 'Editar modelo' : 'Novo modelo' }}</h2>
+            <div class="grid gap-4 sm:grid-cols-3">
+                <label class="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
+                    Nome
+                    <input gfField formControlName="name" maxlength="100" [readOnly]="!session.isAdmin()" />
+                </label>
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                    Canal
+                    <select gfField formControlName="channel" [attr.disabled]="session.isAdmin() ? null : true">
+                        <option value="sms">SMS</option>
+                        <option value="email">Email</option>
+                    </select>
+                </label>
+            </div>
+            @if (isEmail()) {
+            <label class="flex flex-col gap-1 text-sm font-medium">
+                Assunto
+                <input gfField formControlName="subject" maxlength="150" [readOnly]="!session.isAdmin()" />
+            </label>
+            }
+            <label class="flex flex-col gap-1 text-sm font-medium">
+                Texto da mensagem
+                <textarea gfField rows="6" formControlName="body" aria-describedby="body-help"
+                    [readOnly]="!session.isAdmin()"></textarea>
+                <span id="body-help" class="text-xs font-normal text-muted">
+                    {{ form.controls.body.value.length }} caracteres @if (!isEmail()) { · {{ sms().segments }}
+                    SMS ({{ sms().encoding }}) @if (sms().encoding === 'UCS-2') { — acentos como «á», «ã» ou
+                    «ç» limitam cada SMS a 70 caracteres } @if (sms().unsupported) { — contém emoji, que não
+                    pode ser enviado } }
+                </span>
+            </label>
+            @if (session.isAdmin()) {
+            <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+                Inserir variável: @for (tag of placeholders; track tag.key) {
+                <button gfButton variant="secondary" (click)="insert(tag.key)">{{ tag.label }}</button>
+                }
+            </div>
+            <label class="flex flex-row items-center gap-2 text-sm">
+                <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" />
+                Modelo ativo
+            </label>
+            }
+
+            <section aria-labelledby="preview-title" class="rounded-sm border border-line bg-subtle p-3">
+                <h3 id="preview-title" class="m-0 mb-2 text-xs font-semibold text-muted">
+                    Pré-visualização com dados do gabinete
+                </h3>
+                <p class="m-0 text-sm whitespace-pre-wrap">{{ preview() || '—' }}</p>
+                <p class="m-0 mt-2 text-xs text-muted">
+                    As variáveis sem dados reais ficam visíveis; a data e a hora são preenchidas no envio de
+                    cada consulta.
+                </p>
+            </section>
+
+            @if (notice()) {
+            <gf-alert tone="success">{{ notice() }}</gf-alert>
+            } @if (session.isAdmin()) {
+            <div class="flex justify-end">
+                <button gfButton variant="primary" type="submit" [disabled]="form.invalid || saving()">
+                    {{ saving() ? 'A guardar…' : 'Guardar modelo' }}
+                </button>
+            </div>
+            }
+        </form>
+    </div>
+    } @case ('automatic') {
+    <form gfCard class="flex flex-col gap-4 p-4" [formGroup]="settingsForm" (ngSubmit)="saveSettings()"
+        aria-labelledby="automatic-title">
+        <h2 id="automatic-title" class="m-0 text-sm font-semibold">Envios automáticos</h2>
+        <p class="m-0 text-sm text-muted">
+            Mensagens que a agenda envia sozinha ao paciente. Só são enviadas a pacientes que autorizaram
+            o canal na ficha (Dados pessoais) e com telefone no formato internacional (+351…). Cada SMS
+            gasta créditos da organização.
+        </p>
+        @if (!summary()?.sendingEnabled) {
+        <gf-alert tone="warning">Nenhum canal está pronto a enviar (ver Estado dos envios): as definições ficam
+            guardadas, mas
+            nenhuma mensagem é colocada em fila nem enviada.</gf-alert>
+        }
+        <fieldset class="m-0 flex flex-wrap gap-6 border-0 p-0">
+            <legend class="mb-2 text-sm font-medium">Canais</legend>
+            <label class="flex flex-row items-center gap-2 text-sm">
+                <input type="checkbox" formControlName="smsEnabled" class="size-5 accent-brand-700" /> SMS
+            </label>
+            <label class="flex flex-row items-center gap-2 text-sm">
+                <input type="checkbox" formControlName="emailEnabled" class="size-5 accent-brand-700" />
+                Email
+            </label>
+        </fieldset>
+        <label class="flex flex-col gap-1 text-sm font-medium">
+            Remetente SMS
+            <input gfField formControlName="smsSender" maxlength="16" aria-describedby="sender-help"
+                autocomplete="off" />
+            <span id="sender-help" class="text-xs font-normal text-muted">Até 11 letras ou números sem espaços (ex.:
+                ClinicaSol), ou até 16 dígitos. Tem de estar
+                autorizado na conta uSendit da plataforma.</span>
+        </label>
+        <div class="grid gap-4 sm:grid-cols-2">
+            @for (event of events; track event.key) {
+            <label class="flex flex-col gap-1 text-sm font-medium">
+                {{ event.label }}
+                <select gfField [formControlName]="event.key">
+                    <option value="">Não enviar</option>
+                    @for (template of eventTemplates(); track template.id) {
+                    <option [value]="template.id">
+                        {{ template.name }} ({{ template.channel === 'sms' ? 'SMS' : 'Email' }})
+                    </option>
+                    }
+                </select>
+            </label>
+            }
+        </div>
+        <div class="grid gap-4 sm:grid-cols-3">
+            <label class="flex flex-col gap-1 text-sm font-medium">
+                Lembrete (horas antes)
+                <input gfField type="number" min="1" max="72" formControlName="reminderHoursBefore" />
+            </label>
+            <label class="flex flex-col gap-1 text-sm font-medium">
+                Silêncio para campanhas — início
+                <input gfField type="time" formControlName="quietHoursStart" />
+            </label>
+            <label class="flex flex-col gap-1 text-sm font-medium">
+                Silêncio para campanhas — fim
+                <input gfField type="time" formControlName="quietHoursEnd" />
+            </label>
+        </div>
+        @if (settingsError()) {
+        <gf-alert tone="danger">{{ settingsError() }}</gf-alert>
+        } @if (settingsNotice()) {
+        <gf-alert tone="success">{{ settingsNotice() }}</gf-alert>
+        } @if (session.isAdmin()) {
+        <div class="flex justify-end">
+            <button gfButton variant="primary" type="submit" [disabled]="settingsForm.invalid || saving()">
+                {{ saving() ? 'A guardar…' : 'Guardar definições' }}
+            </button>
+        </div>
+        }
+    </form>
+    } @case ('logs') {
+    <div gfCard class="overflow-x-auto">
+        @if (logs().length) {
+        <table gfTable>
+            <thead>
+                <tr>
+                    <th>Data</th>
+                    <th>Destinatário</th>
+                    <th>Contacto</th>
+                    <th>Canal</th>
+                    <th>Tipo</th>
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (log of logs(); track log.id) {
+                <tr>
+                    <td class="whitespace-nowrap">{{ log.sentAt | date: 'short' }}</td>
+                    <td>{{ log.recipientName }}</td>
+                    <td class="font-mono text-xs">{{ log.recipientContact }}</td>
+                    <td>{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
+                    <td>{{ log.type ?? '—' }}</td>
+                    <td>
+                        <gf-badge [tone]="status[log.status].tone">{{ status[log.status].label }}</gf-badge>
+                    </td>
+                </tr>
+                }
+            </tbody>
+        </table>
+        } @else {
+        <gf-empty-state title="Sem envios registados"
+            description="Os últimos 50 envios deste gabinete aparecem aqui." />
+        }
+    </div>
+    } } }
 </div>
 }
