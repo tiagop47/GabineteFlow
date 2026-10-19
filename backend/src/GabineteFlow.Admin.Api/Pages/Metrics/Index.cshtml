@@ -39,19 +39,27 @@
             <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Métricas</h1>
             <p class="text-sm text-zinc-500">Atividade real das organizações, lida das tabelas da aplicação. Dias em UTC.</p>
         </div>
-        <form method="get" class="flex items-end gap-2">
-            <label class="text-sm text-zinc-700">
-                <span class="block font-medium mb-1">Âmbito</span>
-                <select name="org" class="px-3 py-2 border border-zinc-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-black">
-                    <option value="">Toda a plataforma</option>
-                    @foreach (var o in m.OrganizationsUsage.OrderBy(Name))
-                    {
-                        <option value="@o.OrganizationId" selected="@(o.OrganizationId == Model.Org)">@Name(o)</option>
-                    }
-                </select>
-            </label>
-            <button type="submit" class="px-4 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm">Ver</button>
-        </form>
+        <div class="flex items-end gap-2">
+            <a href="/admin/analytics@(Model.Org.HasValue ? $"?org={Model.Org}" : "")" class="px-4 py-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 font-semibold text-sm flex items-center gap-1.5 transition">
+                <svg class="w-4 h-4 text-zinc-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
+                </svg>
+                <span>Gráficos & Regressão</span>
+            </a>
+            <form method="get" class="flex items-end gap-2">
+                <label class="text-sm text-zinc-700">
+                    <span class="block font-medium mb-1">Âmbito</span>
+                    <select name="org" class="px-3 py-2 border border-zinc-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-black">
+                        <option value="">Toda a plataforma</option>
+                        @foreach (var o in m.OrganizationsUsage.OrderBy(Name))
+                        {
+                            <option value="@o.OrganizationId" selected="@(o.OrganizationId == Model.Org)">@Name(o)</option>
+                        }
+                    </select>
+                </label>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm">Ver</button>
+            </form>
+        </div>
     </div>
 
     <dl class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
