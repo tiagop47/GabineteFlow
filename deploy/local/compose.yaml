@@ -12,6 +12,8 @@ x-application: &application
     Clinic__Id: ${CLINIC_ID:?Execute scripts/Local-Prod.ps1}
     Clinic__Name: Gabinete de testes
     Clinic__TimeZone: Europe/Lisbon
+    # Single-clinic stack: appsettings.json enables multi-tenancy, which needs administrative provisioning.
+    Tenancy__Enabled: 'false'
     ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
