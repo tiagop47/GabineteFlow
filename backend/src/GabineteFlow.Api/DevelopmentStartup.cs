@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -22,28 +23,9 @@ public static class DevelopmentStartup
 
         if (string.IsNullOrWhiteSpace(config.GetConnectionString("Clinic")))
         {
-            var root = new DirectoryInfo(builder.Environment.ContentRootPath);
-            while (root is not null && !File.Exists(Path.Combine(root.FullName, "compose.yaml")))
-                root = root.Parent;
-            var envFile = root is null ? null : Path.Combine(root.FullName, ".env");
-            var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD");
-            if (string.IsNullOrWhiteSpace(password) && envFile is not null && File.Exists(envFile))
-                password = File.ReadLines(envFile)
-                    .Select(line => line.Trim())
-                    .FirstOrDefault(line => line.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal))
-                    ?["POSTGRES_PASSWORD=".Length..]?.Trim()
-                    .Trim('"', '\'');
-            if (string.IsNullOrWhiteSpace(password))
-                password = "password123";
-
-            config["ConnectionStrings:Clinic"] = new NpgsqlConnectionStringBuilder
-            {
-                Host = "localhost",
-                Port = 55432,
-                Database = "gabineteflow",
-                Username = "gabineteflow",
-                Password = password,
-            }.ConnectionString;
+            config["ConnectionStrings:Clinic"] = HostingDefaults.LocalDevelopmentConnectionString(
+                builder.Environment.ContentRootPath
+            );
         }
 
         var clinicConn = config.GetConnectionString("Clinic");

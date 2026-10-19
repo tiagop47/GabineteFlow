@@ -156,35 +156,39 @@
                 <span class="font-mono text-zinc-500">@Model.Uptime.UptimePercent.ToString("0.00")% uptime</span>
             </div>
 
-            <!-- 60 blocos horizontais -->
-            <div class="flex items-center gap-[3px] py-1">
-                @foreach (var day in Model.Uptime.PlatformDays)
-                {
-                    var bg = day.Status switch
-                    {
-                        "Outage" => "bg-red-500 hover:bg-red-600",
-                        "Degraded" => "bg-amber-400 hover:bg-amber-500",
-                        _ => "bg-emerald-500 hover:bg-emerald-600"
-                    };
-                    <div class="relative flex-1 group">
-                        <div class="h-8 rounded-sm @bg transition-colors cursor-pointer"></div>
-                        <!-- Tooltip flutuante -->
-                        <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
-                            <div class="bg-zinc-950 text-white text-[11px] font-mono py-1.5 px-2.5 rounded-lg shadow-lg whitespace-nowrap space-y-0.5">
-                                <div class="font-bold text-zinc-200">@day.Date.ToString("dd/MM/yyyy")</div>
-                                <div class="text-emerald-400 font-semibold">@day.UptimePercent.ToString("0.0")% Disponível</div>
-                                <div class="text-zinc-400 text-[10px]">@day.Details</div>
+            <!-- 60 blocos horizontais com scroll suave em mobile -->
+            <div class="overflow-x-auto pb-2 -mx-1 px-1">
+                <div class="min-w-[620px]">
+                    <div class="flex items-center gap-[3px] py-1">
+                        @foreach (var day in Model.Uptime.PlatformDays)
+                        {
+                            var bg = day.Status switch
+                            {
+                                "Outage" => "bg-red-500 hover:bg-red-600",
+                                "Degraded" => "bg-amber-400 hover:bg-amber-500",
+                                _ => "bg-emerald-500 hover:bg-emerald-600"
+                            };
+                            <div class="relative flex-1 group">
+                                <div class="h-8 rounded-sm @bg transition-colors cursor-pointer"></div>
+                                <!-- Tooltip flutuante -->
+                                <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
+                                    <div class="bg-zinc-950 text-white text-[11px] font-mono py-1.5 px-2.5 rounded-lg shadow-lg whitespace-nowrap space-y-0.5">
+                                        <div class="font-bold text-zinc-200">@day.Date.ToString("dd/MM/yyyy")</div>
+                                        <div class="text-emerald-400 font-semibold">@day.UptimePercent.ToString("0.0")% Disponível</div>
+                                        <div class="text-zinc-400 text-[10px]">@day.Details</div>
+                                    </div>
+                                    <div class="w-2 h-2 bg-zinc-950 rotate-45 -mt-1"></div>
+                                </div>
                             </div>
-                            <div class="w-2 h-2 bg-zinc-950 rotate-45 -mt-1"></div>
-                        </div>
+                        }
                     </div>
-                }
-            </div>
 
-            <div class="flex justify-between text-[11px] text-zinc-400 font-mono">
-                <span>60 dias atrás</span>
-                <span class="text-zinc-500 font-medium">Cada barra vertical representa 24 horas</span>
-                <span>Hoje</span>
+                    <div class="flex justify-between text-[11px] text-zinc-400 font-mono">
+                        <span>60 dias atrás</span>
+                        <span class="text-zinc-500 font-medium">Cada barra vertical representa 24 horas</span>
+                        <span>Hoje</span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -208,25 +212,27 @@
                             </div>
                         </div>
 
-                        <!-- Mini régua do subsistema -->
-                        <div class="flex items-center gap-[2px]">
-                            @foreach (var day in sub.Days)
-                            {
-                                var subBg = day.Status switch
+                        <!-- Mini régua do subsistema com scroll adaptativo -->
+                        <div class="overflow-x-auto pb-1">
+                            <div class="flex items-center gap-[2px] min-w-[580px]">
+                                @foreach (var day in sub.Days)
                                 {
-                                    "Outage" => "bg-red-500",
-                                    "Degraded" => "bg-amber-400",
-                                    _ => "bg-emerald-500"
-                                };
-                                <div class="relative flex-1 group">
-                                    <div class="h-3.5 rounded-[1px] @subBg transition-opacity hover:opacity-80"></div>
-                                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
-                                        <div class="bg-zinc-950 text-white text-[10px] font-mono py-1 px-2 rounded shadow whitespace-nowrap">
-                                            @day.Date.ToString("dd/MM"): @day.Details
+                                    var subBg = day.Status switch
+                                    {
+                                        "Outage" => "bg-red-500",
+                                        "Degraded" => "bg-amber-400",
+                                        _ => "bg-emerald-500"
+                                    };
+                                    <div class="relative flex-1 group">
+                                        <div class="h-3.5 rounded-[1px] @subBg transition-opacity hover:opacity-80"></div>
+                                        <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 hidden group-hover:flex flex-col items-center z-30 pointer-events-none">
+                                            <div class="bg-zinc-950 text-white text-[10px] font-mono py-1 px-2 rounded shadow whitespace-nowrap">
+                                                @day.Date.ToString("dd/MM"): @day.Details
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                            }
+                                }
+                            </div>
                         </div>
                     </div>
                 }
@@ -337,9 +343,9 @@
             <span class="text-zinc-900 font-semibold cursor-pointer hover:underline" data-zoom-root="true">GabineteFlow VPS</span>
         </div>
 
-        <!-- Container do Flamegraph SVG/Canvas -->
-        <div class="relative bg-zinc-950 rounded-xl p-4 overflow-hidden shadow-inner border border-zinc-900">
-            <div id="flamegraphContainer" class="w-full h-80 relative select-none">
+        <!-- Container do Flamegraph SVG/Canvas com scroll adaptativo -->
+        <div class="relative bg-zinc-950 rounded-xl p-4 overflow-x-auto shadow-inner border border-zinc-900">
+            <div id="flamegraphContainer" class="w-full h-80 relative select-none min-w-[540px]">
                 <!-- SVG gerado dinamicamente via JS -->
             </div>
             <!-- Tooltip do Flamegraph -->
@@ -399,8 +405,8 @@
 </div>
 
 @section Scripts {
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3"></script>
+    <script src="/lib/chart.umd.js"></script>
+    <script src="/lib/chartjs-plugin-annotation.min.js"></script>
     <script>
         // ──────────────────────────────────────────────────────────────────
         // Data from server

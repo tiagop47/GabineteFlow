@@ -10,18 +10,14 @@ namespace GabineteFlow.Admin.Api.Pages.Analytics;
 public sealed class IndexModel(
     AdminApplicationService applicationService,
     IAdminRepository repository,
-    IPlatformErrorService? errorService = null,
-    IDockerTelemetryService? dockerTelemetryService = null
+    IPlatformErrorService errorService,
+    IDockerTelemetryService dockerTelemetryService
 ) : PageModel
 {
     private static readonly JsonSerializerOptions CamelCase = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
-
-    // Retain backward compatibility for tests or callers with 2 arguments
-    public IndexModel(AdminApplicationService applicationService, IAdminRepository repository)
-        : this(applicationService, repository, null, null) { }
 
     // ── Bound properties ────────────────────────────────────────────────
 
@@ -88,7 +84,9 @@ public sealed class IndexModel(
 
         // Fetch 60 days to satisfy the GitHub-style 60-day uptime graph
         var fullSeries = Org is null
-            ? (Metrics.RealDailyTelemetry ?? [])
+            ? (Metrics.RealDailyTelemetry?.Count >= 60
+                ? Metrics.RealDailyTelemetry
+                : await repository.GetRealDailyTelemetryPointsAsync(null, 60, ct))
             : await repository.GetRealDailyTelemetryPointsAsync(Org, 60, ct);
 
         // If Series has more than PeriodDays for line charts, slice for line charts
@@ -205,8 +203,8 @@ public sealed class IndexModel(
         }
 
         // Query docker telemetry for real daemon status
-        var dockerDaemonOk = true;
-        if (dockerTelemetryService is not null)
+        var dockerDaemonOk = Metrics?.VpsInfrastructure?.DockerDaemonConnected ?? true;
+        if (dockerTelemetryService is not null && Metrics?.VpsInfrastructure is null)
         {
             try
             {

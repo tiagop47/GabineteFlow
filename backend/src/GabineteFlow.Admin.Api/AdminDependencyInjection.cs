@@ -5,6 +5,7 @@ using System.Threading.RateLimiting;
 using GabineteFlow.Admin.Api.Middleware;
 using GabineteFlow.Admin.Api.Security;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Application.Abstractions;
@@ -48,28 +49,9 @@ public static class AdminDependencyInjection
 
         if (string.IsNullOrWhiteSpace(connectionString) && builder.Environment.IsDevelopment())
         {
-            var root = new DirectoryInfo(builder.Environment.ContentRootPath);
-            while (root is not null && !File.Exists(Path.Combine(root.FullName, "compose.yaml")))
-                root = root.Parent;
-            var envFile = root is null ? null : Path.Combine(root.FullName, ".env");
-            var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD");
-            if (string.IsNullOrWhiteSpace(password) && envFile is not null && File.Exists(envFile))
-            {
-                password = File.ReadLines(envFile)
-                    .Select(line => line.Trim())
-                    .FirstOrDefault(line => line.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal))
-                    ?["POSTGRES_PASSWORD=".Length..]?.Trim()
-                    .Trim('"', '\'');
-            }
-            password = string.IsNullOrWhiteSpace(password) ? "password123" : password;
-            connectionString = new Npgsql.NpgsqlConnectionStringBuilder
-            {
-                Host = "localhost",
-                Port = 55432,
-                Database = "gabineteflow",
-                Username = "gabineteflow",
-                Password = password,
-            }.ConnectionString;
+            connectionString = HostingDefaults.LocalDevelopmentConnectionString(
+                builder.Environment.ContentRootPath
+            );
         }
 
         if (string.IsNullOrWhiteSpace(connectionString) && !builder.Environment.IsDevelopment())
@@ -197,47 +179,29 @@ public static class AdminDependencyInjection
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
+            var loginLimit = builder.Environment.IsDevelopment() ? 120 : 15;
             options.AddPolicy(
                 "admin-login",
                 http =>
-                {
-                    if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
-                    {
-                        return RateLimitPartition.GetNoLimiter("no-limit-login-get");
-                    }
-
-                    var limit = builder.Environment.IsDevelopment() ? 120 : 15;
-                    var clientKey = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
-                    return RateLimitPartition.GetFixedWindowLimiter(
-                        clientKey,
-                        _ =>
-                            new()
-                            {
-                                PermitLimit = limit,
-                                Window = TimeSpan.FromMinutes(1),
-                                QueueLimit = 0,
-                            }
-                    );
-                }
+                    HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method)
+                        ? RateLimitPartition.GetNoLimiter("no-limit-login-get")
+                        : RateLimitPartition.GetFixedWindowLimiter(
+                            HostingDefaults.ClientAddress(http),
+                            _ =>
+                                new()
+                                {
+                                    PermitLimit = loginLimit,
+                                    Window = TimeSpan.FromMinutes(1),
+                                    QueueLimit = 0,
+                                }
+                        )
             );
         });
     }
 
     public static void AddWebServices(this WebApplicationBuilder builder)
     {
-        builder.Services.Configure<ForwardedHeadersOptions>(options =>
-        {
-            var proxies = builder.Configuration.GetSection("Proxy:KnownProxies").Get<string[]>() ?? [];
-            if (proxies.Length == 0)
-                return;
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-            options.ForwardLimit = 1;
-            options.KnownProxies.Clear();
-            options.KnownIPNetworks.Clear();
-            foreach (var proxy in proxies)
-                options.KnownProxies.Add(IPAddress.Parse(proxy));
-        });
+        builder.ConfigureForwardedHeaders();
 
         builder.Services.AddControllers();
         builder.Services.AddRazorPages(options =>
