@@ -94,22 +94,6 @@ public sealed record ConfigureXdIntegrationRequest(
     int CustomerEntityType
 );
 
-public sealed record ConfigureUSenditIntegrationRequest(
-    string Name,
-    string ApiKey,
-    string? Username,
-    string SenderName
-);
-
-public sealed record ConfigureMailgunIntegrationRequest(
-    string Name,
-    string ApiKey,
-    string Domain,
-    string Region,
-    string FromEmail,
-    string FromName
-);
-
 public sealed record IntegrationConnectionView(
     Guid Id,
     Guid OrganizationId,

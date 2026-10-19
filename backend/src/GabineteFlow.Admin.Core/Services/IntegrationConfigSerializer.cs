@@ -11,16 +11,6 @@ public sealed record XdConnectionConfig(
     int CustomerEntityType
 );
 
-public sealed record USenditConnectionConfig(string ApiKey, string? Username, string SenderName);
-
-public sealed record MailgunConnectionConfig(
-    string ApiKey,
-    string Domain,
-    string Region,
-    string FromEmail,
-    string FromName
-);
-
 public static class IntegrationConfigSerializer
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -39,40 +29,6 @@ public static class IntegrationConfigSerializer
         try
         {
             return JsonSerializer.Deserialize<XdConnectionConfig>(raw, JsonOptions);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    public static string SerializeUSendit(USenditConnectionConfig config) =>
-        JsonSerializer.Serialize(config, JsonOptions);
-
-    public static USenditConnectionConfig? DeserializeUSendit(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-            return null;
-        try
-        {
-            return JsonSerializer.Deserialize<USenditConnectionConfig>(raw, JsonOptions);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    public static string SerializeMailgun(MailgunConnectionConfig config) =>
-        JsonSerializer.Serialize(config, JsonOptions);
-
-    public static MailgunConnectionConfig? DeserializeMailgun(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-            return null;
-        try
-        {
-            return JsonSerializer.Deserialize<MailgunConnectionConfig>(raw, JsonOptions);
         }
         catch
         {

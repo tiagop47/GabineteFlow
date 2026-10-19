@@ -2,16 +2,16 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Communications;
 
-public enum SmsEncoding
+internal enum SmsEncoding
 {
     Gsm7,
     Ucs2,
 }
 
-public sealed record SmsEstimate(SmsEncoding Encoding, int Units, int Segments);
+internal sealed record SmsEstimate(SmsEncoding Encoding, int Units, int Segments);
 
 /// <summary>Estimates transport segments, not a provider charge or confirmed delivery.</summary>
-public static class SmsSegmentEstimator
+internal static class SmsSegmentEstimator
 {
     private const string BasicAlphabet =
         "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";

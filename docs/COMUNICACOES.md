@@ -4,16 +4,25 @@ SMS e email transacionais do GabineteFlow: confirmações, lembretes, alteraçõ
 
 ## Onde está cada coisa
 
-| Responsabilidade | Onde |
-|---|---|
-| Regras puras: variáveis dos modelos, segmentos SMS, política (canal, licença, preferências, finalidade, silêncio), definições por gabinete, planeamento de notificações de consultas, contratos de fornecedores/créditos/cooldown/gate | `backend/src/GabineteFlow.Communications` (só depende de `Domain`) |
-| Fila e histórico (`outbox_messages`), modelos (`MessageTemplates`), definições (`CommunicationSettings`), preferências do paciente | `ApplicationDbContext` (filtros EF + RLS por organização/gabinete) |
-| Ligação à Agenda | `Infrastructure/Communications/AppointmentNotificationInterceptor` — no mesmo `SaveChanges` da consulta |
-| Envio | `Infrastructure/Communications/OutboxProcessorService` (só alojado quando o gate está aberto) |
-| uSendit | `Infrastructure/Communications/UsenditSmsGateway` |
-| Mailgun | `Infrastructure/Communications/MailgunEmailGateway` |
-| Carteira de créditos SMS | `admin.sms_wallets` + `admin.sms_ledger`, `Admin.Core/Credits/SmsCreditService`; página Admin **Créditos SMS** |
-| Intervalo/duplicados por destinatário | `admin.communication_reservations` (`CommunicationRecipientGuard`, ver `SEGURANCA-COMUNICACOES.md`) |
+Um só módulo, `backend/src/GabineteFlow.Communications`, com tudo o que é email, SMS e marketing. Depende só de `Domain`; a implementação é `internal` e os outros projetos veem apenas os contratos públicos (`CommunicationsArchitectureTests` falha se isto mudar). Uma só base de dados: as tabelas do módulo estão no esquema `communications`.
+
+| Responsabilidade | Onde (dentro do módulo) | Tabelas (`communications.`) |
+|---|---|---|
+| Regras puras: variáveis dos modelos, segmentos SMS, política (canal, licença, preferências, finalidade, silêncio), planeamento de notificações de consultas | raiz do projeto | — |
+| Modelos de mensagem, definições por gabinete, preferências/consentimento do paciente, painel e histórico | `Application/` (`IMessageTemplateService`, `ICommunicationSettingsService`, `IRecipientPreferencesService`, `ICommunicationsService`) | `MessageTemplates`, `CommunicationSettings`, `recipient_preferences`, `outbox_messages` |
+| Ligação à Agenda | `Delivery/AppointmentNotificationInterceptor` — no mesmo `SaveChanges` da consulta | `outbox_messages` |
+| Envio, reconciliação e limpeza | `Delivery/OutboxProcessor` (só alojado quando o gate está aberto), `Delivery/OutboxRetention` | `outbox_messages` |
+| uSendit / Mailgun | `Delivery/UsenditSmsGateway`, `Delivery/MailgunEmailGateway`; barreira HTTP `Delivery/ExternalHttpSafety` | — |
+| Carteira de créditos SMS | `Credits/SmsCreditService` (`ISmsCreditAdministration` para a página Admin **Créditos SMS**) | `sms_wallets`, `sms_ledger` |
+| Intervalo/duplicados por destinatário | `Delivery/RecipientGuard` (ver `SEGURANCA-COMUNICACOES.md`) | `communication_reservations` |
+
+Os anfitriões só tocam em `CommunicationsModule`:
+
+- `services.AddCommunications(configuration, CommunicationsHost.Api | Admin, connectionString)` — a API clínica compõe tudo; o painel Admin só a carteira;
+- `model.ApplyCommunications(organizationOwned, clinicOwned)` — tabelas do módulo no modelo da aplicação; o anfitrião aplica os seus filtros de organização/gabinete;
+- `options.UseCommunications(sp)` — gancho de `SaveChanges` da agenda.
+
+O anfitrião fornece três portas: `ICommunicationsDatabase` (o `DbContext` da clínica, para mensagens e consulta na mesma transação), `ICommunicationsTenantScope` (organização fora de pedidos HTTP) e `ICommunicationsLicensing` (módulo «Communications» contratado). As tabelas transacionais têm filtros EF e RLS por organização/gabinete; a carteira e as reservas são livros da plataforma, escritos só pelo módulo em ligações próprias.
 
 Não há Hangfire nem event bus: a outbox em PostgreSQL já dá fila persistente, agendamento (`NextAttemptAt`), concorrência entre instâncias (`FOR UPDATE SKIP LOCKED`) e consistência transacional com a consulta.
 
@@ -43,11 +52,11 @@ Não há Hangfire nem event bus: a outbox em PostgreSQL já dá fila persistente
 
 ## Carteira de créditos
 
-Cada movimento é uma linha imutável em `admin.sms_ledger` (`Credit`, `Debit`, `Reserve`, `Refund`, `Settle`); `(MessageId, Kind)` é único, por isso reservar, devolver ou acertar a mesma mensagem duas vezes não tem efeito. As operações correm em transações próprias com bloqueio da linha da carteira: 40 reservas simultâneas com saldo 10 dão exatamente 10 envios. Uma reserva devolvida nunca é reutilizada.
+Cada movimento é uma linha imutável em `communications.sms_ledger` (um trigger recusa `UPDATE`/`DELETE`) (`Credit`, `Debit`, `Reserve`, `Refund`, `Settle`); `(MessageId, Kind)` é único, por isso reservar, devolver ou acertar a mesma mensagem duas vezes não tem efeito. As operações correm em transações próprias com bloqueio da linha da carteira: 40 reservas simultâneas com saldo 10 dão exatamente 10 envios. Uma reserva devolvida nunca é reutilizada.
 
 ## Preferências e consentimento
 
-No paciente: `TransactionalSmsAllowed`, `TransactionalEmailAllowed` (confirmações/lembretes), `PromotionalSmsConsent`, `PromotionalEmailConsent` (campanhas), com data e autor da última alteração. Começam desligadas: ninguém recebe mensagens sem autorização registada. Paciente inativo/anonimizado não recebe nada. O período de silêncio aplica-se só a mensagens promocionais (adiadas, não perdidas).
+Em `communications.recipient_preferences`, por organização e paciente (já não no próprio paciente): `TransactionalSmsAllowed`, `TransactionalEmailAllowed` (confirmações/lembretes), `PromotionalSmsConsent`, `PromotionalEmailConsent` (campanhas), com data, autor e versão próprios; cada autorização dada ou retirada fica na auditoria (`Patient.<autorização>.Granted/Revoked`). A anonimização retira todas na mesma transação. Começam desligadas: ninguém recebe mensagens sem autorização registada. Paciente inativo/anonimizado não recebe nada. O período de silêncio aplica-se só a mensagens promocionais (adiadas, não perdidas).
 
 ## Antes de ligar envios reais
 
@@ -61,4 +70,4 @@ Em falta (bloqueia a ativação):
 - `Unknown` de email fica para análise manual (o Mailgun não tem consulta equivalente a `GetPartnerEvents` neste adaptador);
 - relatórios de entrega (DR Forwarder) para passar de `Accepted` a `Delivered`.
 
-Ligar exige: credenciais de sandbox, os pontos acima, mudar `CommunicationDeliveryPolicy.SendingEnabled` numa alteração revista e aplicar as migrations `CommunicationsModule` (clínica) e `SmsCreditWallet` (admin).
+Ligar exige: credenciais de sandbox, os pontos acima, mudar `CommunicationDeliveryPolicy.SendingEnabled` numa alteração revista e aplicar as migrations `CommunicationsModule` e `CommunicationsSchema` (clínica) e `SmsCreditWallet` e `CommunicationsLeaveAdmin` (admin), seguidas de `permissoes-runtime.sh` (permissões no esquema `communications`). `CommunicationsSchema` move as tabelas com as linhas (preferências copiadas do paciente, carteira e reservas do esquema admin); `CommunicationsLeaveAdmin` só apaga as cópias admin depois de existirem as do módulo, por isso a ordem das duas APIs não importa (`CommunicationsSchemaMigrationTests`).

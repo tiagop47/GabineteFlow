@@ -282,40 +282,6 @@
     </div>
     }
   </form>
-  } @case ('campaigns') {
-  <div gfCard class="overflow-x-auto">
-    @if (campaigns().length) {
-    <table gfTable>
-      <thead>
-        <tr>
-          <th>Campanha</th>
-          <th>Público</th>
-          <th>Canal</th>
-          <th>Destinatários</th>
-          <th>Data</th>
-          <th>Estado</th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (campaign of campaigns(); track campaign.id) {
-        <tr>
-          <td>{{ campaign.title }}</td>
-          <td>{{ campaign.segment }}</td>
-          <td>{{ campaign.channel }}</td>
-          <td>{{ campaign.audienceCount }}</td>
-          <td>{{ campaign.sentDate ? (campaign.sentDate | date: 'short') : '—' }}</td>
-          <td>{{ campaign.status }}</td>
-        </tr>
-        }
-      </tbody>
-    </table>
-    } @else {
-    <gf-empty-state
-      title="Sem campanhas"
-      description="A criação de campanhas está desligada enquanto o envio de mensagens estiver bloqueado."
-    />
-    }
-  </div>
   } @case ('logs') {
   <div gfCard class="overflow-x-auto">
     @if (logs().length) {

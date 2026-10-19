@@ -1,3 +1,4 @@
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Tenancy;
@@ -20,7 +21,7 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
             {
                 await using var scope = fixture.Factory.Services.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                db.OutboxMessages.Add(Message(clinic, organization, eventKey));
+                db.Set<OutboxMessage>().Add(Message(clinic, organization, eventKey));
                 try
                 {
                     await db.SaveChangesAsync();
@@ -43,12 +44,12 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var message = Message(a, organization, Guid.NewGuid().ToString());
-        db.OutboxMessages.Add(message);
+        db.Set<OutboxMessage>().Add(message);
         await db.SaveChangesAsync();
         // Raw SQL proves the database constraint independently of EF write guards.
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             db.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE outbox_messages SET \"OrganizationId\" = {foreignOrganization} WHERE \"Id\" = {message.Id}"
+                $"UPDATE communications.outbox_messages SET \"OrganizationId\" = {foreignOrganization} WHERE \"Id\" = {message.Id}"
             )
         );
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
@@ -62,13 +63,13 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var own = Message(a, organization, Guid.NewGuid().ToString());
         var foreign = Message(foreignClinic, foreignOrganization, Guid.NewGuid().ToString());
-        db.OutboxMessages.AddRange(own, foreign);
+        db.Set<OutboxMessage>().AddRange(own, foreign);
         await db.SaveChangesAsync();
-        Assert.True(await db.OutboxMessages.AnyAsync(x => x.Id == foreign.Id));
+        Assert.True(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == foreign.Id));
         db.ChangeTracker.Clear();
         using (scope.ServiceProvider.GetRequiredService<TenantDataScope>().BeginOrganization(organization))
         {
-            var visible = await db.OutboxMessages.AsNoTracking().ToListAsync();
+            var visible = await db.Set<OutboxMessage>().AsNoTracking().ToListAsync();
             Assert.Contains(visible, row => row.Id == own.Id);
             Assert.DoesNotContain(visible, row => row.Id == foreign.Id);
             Assert.All(visible, row => Assert.Equal(organization, row.OrganizationId));

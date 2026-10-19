@@ -1,17 +1,16 @@
 using System.Globalization;
 using System.Xml.Linq;
-using GabineteFlow.Communications;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Infrastructure.Communications;
+namespace GabineteFlow.Communications;
 
 /// <summary>uSendit through the HTTPS POST binding of RemoteUsendit (API spec v2.3.2, 5.2 SendMessage and
 /// 5.4 GetPartnerEvents; WSDL namespace http://api.usendit.pt/v2/). One platform account; credentials only from
 /// configuration. Our message id is sent as partnerEventId/partnerMsgId so an unknown outcome can be reconciled.
 /// The default endpoint is the sandbox, where nothing reaches the mobile operators (spec 4.2).</summary>
-public sealed class UsenditSmsGateway(
+internal sealed class UsenditSmsGateway(
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
     ILogger<UsenditSmsGateway> logger

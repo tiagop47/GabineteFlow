@@ -7,7 +7,7 @@ namespace GabineteFlow.Communications;
 
 /// <summary>What one clinic sends automatically, through which channels and with which templates.
 /// Everything starts switched off: a clinic opts in deliberately.</summary>
-public sealed partial class CommunicationSettings : ClinicEntity
+internal sealed partial class CommunicationSettings : ClinicEntity
 {
     private CommunicationSettings() { }
 

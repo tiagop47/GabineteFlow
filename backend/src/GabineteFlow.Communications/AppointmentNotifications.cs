@@ -3,7 +3,7 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Communications;
 
-public enum AppointmentEvent
+internal enum AppointmentEvent
 {
     /// <summary>Created by the clinic, or an online request accepted by the reception.</summary>
     Booked,
@@ -11,7 +11,7 @@ public enum AppointmentEvent
     Cancelled,
 }
 
-public sealed record AppointmentFacts(
+internal sealed record AppointmentFacts(
     Guid AppointmentId,
     Guid ClinicId,
     Guid OrganizationId,
@@ -21,7 +21,7 @@ public sealed record AppointmentFacts(
     string ServiceName
 );
 
-public sealed record NotificationRecipient(
+internal sealed record NotificationRecipient(
     string Name,
     string? Phone,
     string? Email,
@@ -30,10 +30,10 @@ public sealed record NotificationRecipient(
     bool TransactionalEmailAllowed
 );
 
-public sealed record TemplateFacts(Guid Id, string Channel, string? Subject, string Body, bool Active);
+internal sealed record TemplateFacts(Guid Id, string Channel, string? Subject, string Body, bool Active);
 
 /// <summary>Everything is resolved by the server from its own records; nothing comes from the request.</summary>
-public sealed record AppointmentNotificationContext(
+internal sealed record AppointmentNotificationContext(
     AppointmentEvent Event,
     AppointmentFacts Appointment,
     CommunicationSettings Settings,
@@ -47,7 +47,7 @@ public sealed record AppointmentNotificationContext(
     bool CommunicationsLicensed
 );
 
-public sealed record PlannedMessage(
+internal sealed record PlannedMessage(
     string Channel,
     string Recipient,
     string RecipientName,
@@ -61,14 +61,14 @@ public sealed record PlannedMessage(
 );
 
 /// <summary>What an appointment change sends, and why something is not sent (for the log, never the patient).</summary>
-public sealed record NotificationPlan(
+internal sealed record NotificationPlan(
     IReadOnlyList<PlannedMessage> Messages,
     bool WithdrawPendingMessages,
     IReadOnlyList<string> Skipped
 );
 
 /// <summary>Turns an appointment change into transactional messages. Pure: no database, clock or provider.</summary>
-public static class AppointmentNotificationPlanner
+internal static class AppointmentNotificationPlanner
 {
     public const string Confirmation = "appointment.confirmation";
     public const string Reminder = "appointment.reminder";

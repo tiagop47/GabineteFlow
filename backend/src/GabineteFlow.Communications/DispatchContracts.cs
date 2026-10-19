@@ -2,7 +2,7 @@ namespace GabineteFlow.Communications;
 
 /// <summary>Internal SMS credits of each organization, drawn from the platform's uSendit account.
 /// Every operation is keyed by the outbox message, so repeating it never charges or refunds twice.</summary>
-public interface ISmsCredits
+internal interface ISmsCredits
 {
     /// <summary>Debits the estimate before any provider call. True also when this message was already reserved.</summary>
     Task<bool> TryReserveAsync(Guid organizationId, Guid messageId, int credits, CancellationToken ct);
@@ -18,7 +18,7 @@ public interface ISmsCredits
 }
 
 /// <summary>Persistent per-recipient/event lock taken before an attempt (never released by failures).</summary>
-public interface IRecipientCooldown
+internal interface IRecipientCooldown
 {
     Task<bool> TryReserveAsync(Guid organizationId, string channel, string recipient, string eventKey, string? clientId,
         CancellationToken ct);
@@ -26,14 +26,14 @@ public interface IRecipientCooldown
 
 /// <summary>Global switch over every real delivery. Production reads CommunicationDeliveryPolicy;
 /// only tests substitute it.</summary>
-public interface IDeliveryGate
+internal interface IDeliveryGate
 {
     bool SendingEnabled { get; }
 }
 
 /// <summary>Uses the uSendit pricing in the API spec (5.2.4): 1 credit per segment in Portugal, 4 elsewhere,
 /// overridable because the provider may change them.</summary>
-public sealed record SmsPricing(int CreditsPerSegmentPortugal = 1, int CreditsPerSegmentInternational = 4)
+internal sealed record SmsPricing(int CreditsPerSegmentPortugal = 1, int CreditsPerSegmentInternational = 4)
 {
     public int Credits(string msisdn, int segments) =>
         segments * (msisdn.StartsWith("351", StringComparison.Ordinal) ? CreditsPerSegmentPortugal : CreditsPerSegmentInternational);

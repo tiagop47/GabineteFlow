@@ -1,33 +1,32 @@
-using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Application.Dtos;
-using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
-namespace GabineteFlow.Infrastructure.Repositories;
+namespace GabineteFlow.Communications;
 
-public sealed class CommunicationSettingsRepository(ApplicationDbContext db, TimeProvider clock)
-    : ICommunicationSettingsRepository
+/// <summary>Automatic sends of one clinic: channels, sender, template per event, reminder lead time, quiet hours.</summary>
+internal sealed class SettingsService(ICommunicationsDatabase database, TimeProvider clock) : ICommunicationSettingsService
 {
-    public async Task<CommunicationSettingsView> GetAsync(Guid clinic, CancellationToken ct)
+    private DbContext Db => database.Context;
+
+    public async Task<CommunicationSettingsView> GetAsync(Guid clinicId, CancellationToken ct)
     {
-        var settings = await db.CommunicationSettings.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
-        return settings is null ? View(new CommunicationSettings(clinic, clock.GetUtcNow()), saved: false, version: 0) : View(settings);
+        var settings = await Db.Set<CommunicationSettings>().AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
+        return settings is null
+            ? View(new CommunicationSettings(clinicId, clock.GetUtcNow()), saved: false, version: 0)
+            : View(settings);
     }
 
-    public async Task<CommunicationSettingsView> SaveAsync(
-        ClinicContext context,
-        SaveCommunicationSettings request,
-        CancellationToken ct
-    )
+    public async Task<CommunicationSettingsView> SaveAsync(Guid clinicId, string actorId, SaveCommunicationSettings request,
+        CancellationToken ct)
     {
-        var settings = await db.CommunicationSettings.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId, ct);
+        var settings = await Db.Set<CommunicationSettings>().SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
         if (settings is null)
         {
             if (request.Version != 0)
                 throw new StaleVersionException();
-            settings = new CommunicationSettings(context.ClinicId, clock.GetUtcNow());
-            db.CommunicationSettings.Add(settings);
+            settings = new CommunicationSettings(clinicId, clock.GetUtcNow());
+            Db.Set<CommunicationSettings>().Add(settings);
         }
         else if (settings.Version != request.Version)
             throw new StaleVersionException();
@@ -46,10 +45,10 @@ public sealed class CommunicationSettingsRepository(ApplicationDbContext db, Tim
             clock.GetUtcNow()
         );
         await EnsureTemplatesUsableAsync(settings, ct);
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, "CommunicationSettings.Updated", settings.Id, clock.GetUtcNow()));
+        Db.Set<AuditEntry>().Add(new(clinicId, actorId, "CommunicationSettings.Updated", settings.Id, clock.GetUtcNow()));
         try
         {
-            await db.SaveChangesAsync(ct);
+            await Db.SaveChangesAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -73,7 +72,7 @@ public sealed class CommunicationSettingsRepository(ApplicationDbContext db, Tim
         }.Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
         if (ids.Length == 0)
             return;
-        var templates = await db.MessageTemplates.AsNoTracking()
+        var templates = await Db.Set<MessageTemplate>().AsNoTracking()
             .Where(x => x.ClinicId == settings.ClinicId && ids.Contains(x.Id))
             .Select(x => new { x.Id, x.Name, x.Channel, x.Active })
             .ToListAsync(ct);
@@ -84,7 +83,8 @@ public sealed class CommunicationSettingsRepository(ApplicationDbContext db, Tim
                 throw new DomainException($"O modelo «{template.Name}» está inativo.");
             var channel = template.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
             if (!settings.ChannelEnabled(channel))
-                throw new DomainException($"O modelo «{template.Name}» usa {(channel == CommunicationChannel.Sms ? "SMS" : "email")}, que está desligado.");
+                throw new DomainException(
+                    $"O modelo «{template.Name}» usa {(channel == CommunicationChannel.Sms ? "SMS" : "email")}, que está desligado.");
         }
     }
 

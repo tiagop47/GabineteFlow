@@ -1,10 +1,10 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Communications;
 using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -32,7 +32,7 @@ public sealed class OutboxCommunicationsTests
         using var provider = services.BuildServiceProvider();
         Assert.DoesNotContain(
             provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>(),
-            service => service is OutboxProcessorService
+            service => service is OutboxProcessor
         );
     }
 
@@ -168,7 +168,7 @@ public sealed class OutboxCommunicationsTests
             .Build();
         // The real HTTP safety barrier of both APIs: every IHttpClientFactory client refuses before sending.
         var services = new ServiceCollection();
-        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(services, config);
+        services.AddExternalHttpSafety();
         using var provider = services.BuildServiceProvider();
         var factory = provider.GetRequiredService<IHttpClientFactory>();
         var sms = new UsenditSmsGateway(factory, config, NullLogger<UsenditSmsGateway>.Instance);
@@ -198,12 +198,12 @@ public sealed class OutboxCommunicationsTests
         var gate = new Mock<GabineteFlow.Communications.IDeliveryGate>();
         gate.SetupGet(x => x.SendingEnabled).Returns(false);
         var config = new ConfigurationBuilder().Build();
-        using var worker = new OutboxProcessorService(
+        using var worker = new OutboxProcessor(
             scopes.Object,
             gate.Object,
             TimeProvider.System,
             config,
-            NullLogger<OutboxProcessorService>.Instance
+            NullLogger<OutboxProcessor>.Instance
         );
         var results = await Task.WhenAll(
             Enumerable.Range(0, 30).Select(i => i % 2 == 0 ? worker.ProcessBatchAsync(default) : worker.ReconcileAsync(default))
@@ -212,103 +212,5 @@ public sealed class OutboxCommunicationsTests
         scopes.VerifyNoOtherCalls();
         // Production reads the code-level switch, which stays off.
         Assert.False(new PolicyDeliveryGate().SendingEnabled);
-    }
-
-    [Fact]
-    public async Task Disabled_repository_refuses_enqueue_before_accessing_database()
-    {
-        await using var db = new ApplicationDbContext(
-            new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                .Options
-        );
-        var repository = new CommunicationsRepository(db);
-        await Assert.ThrowsAsync<CommunicationDeliveryDisabledException>(() =>
-            repository.EnqueueAsync(
-                clinicId,
-                organizationId,
-                "email",
-                "nobody@example.invalid",
-                null,
-                "Never send",
-                "Never send",
-                "key",
-                "test",
-                default
-            )
-        );
-        Assert.Empty(db.ChangeTracker.Entries<OutboxMessage>());
-    }
-
-    [Fact]
-    public async Task CommunicationsApplicationService_enqueues_via_repository()
-    {
-        var repo = new Mock<ICommunicationsRepository>();
-        var expectedDto = new OutboxMessageDto(
-            Guid.NewGuid(),
-            clinicId,
-            organizationId,
-            "sms",
-            "+351912345678",
-            "Ana",
-            null,
-            "Olá Ana",
-            "ev_1",
-            "test",
-            "Pending",
-            0,
-            DateTimeOffset.UtcNow,
-            null,
-            null
-        );
-
-        repo.Setup(r =>
-                r.EnqueueAsync(
-                    clinicId,
-                    organizationId,
-                    "sms",
-                    "+351912345678",
-                    "Ana",
-                    null,
-                    "Olá Ana",
-                    "ev_1",
-                    "test",
-                    default
-                )
-            )
-            .ReturnsAsync(expectedDto);
-
-        var service = new CommunicationsApplicationService(repo.Object);
-        var result = await service.EnqueueAsync(
-            clinicId,
-            organizationId,
-            "sms",
-            "+351912345678",
-            "Ana",
-            null,
-            "Olá Ana",
-            "ev_1",
-            "test",
-            default
-        );
-
-        Assert.Equal(expectedDto.Id, result.Id);
-        Assert.Equal("Pending", result.Status);
-        repo.Verify(
-            r =>
-                r.EnqueueAsync(
-                    clinicId,
-                    organizationId,
-                    "sms",
-                    "+351912345678",
-                    "Ana",
-                    null,
-                    "Olá Ana",
-                    "ev_1",
-                    "test",
-                    default
-                ),
-            Times.Once
-        );
     }
 }

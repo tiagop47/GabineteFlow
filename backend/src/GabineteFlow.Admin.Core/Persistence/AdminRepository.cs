@@ -445,7 +445,7 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                          WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
             cash AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "CashMovements"
                      WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
-            outbox AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM outbox_messages
+            outbox AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM communications.outbox_messages
                        WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
             audits AS (SELECT (a."At" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "AuditEntries" a
                        JOIN scope s ON s."ClinicId" = a."ClinicId"
@@ -499,7 +499,7 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             messages AS (SELECT "OrganizationId" AS o,
                                 count(*) FILTER (WHERE "Channel" = 'sms')::int AS sms,
                                 count(*) FILTER (WHERE "Channel" = 'email')::int AS email
-                         FROM outbox_messages WHERE "Status" IN (2, 4) AND COALESCE("AcceptedAt", "DeliveredAt") >= @month GROUP BY 1),
+                         FROM communications.outbox_messages WHERE "Status" IN (2, 4) AND COALESCE("AcceptedAt", "DeliveredAt") >= @month GROUP BY 1),
             audits AS (SELECT c."OrganizationId" AS o,
                               count(DISTINCT (a."At" AT TIME ZONE 'UTC')::date)::int AS days,
                               count(*) FILTER (WHERE a."At" >= @week)::int AS week,

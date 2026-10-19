@@ -1,7 +1,6 @@
-using GabineteFlow.Admin.Core.Persistence;
-using GabineteFlow.Admin.Core.Safety;
-using Microsoft.EntityFrameworkCore;
+using GabineteFlow.Communications;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 
 namespace GabineteFlow.Admin.Tests.Services;
 
@@ -12,7 +11,7 @@ public sealed class CommunicationRecipientNormalizationTests
     [InlineData("sms", "00351912345678", "+351912345678")]
     [InlineData("email", " Client+tag@Example.invalid ", "client+tag@example.invalid")]
     public void Equivalent_contacts_share_the_same_key(string channel, string input, string expected) =>
-        Assert.Equal(expected, CommunicationRecipientGuard.NormalizeRecipient(channel, input));
+        Assert.Equal(expected, RecipientGuard.NormalizeRecipient(channel, input));
 
     [Theory]
     [InlineData("sms", "912345678")]
@@ -22,14 +21,14 @@ public sealed class CommunicationRecipientNormalizationTests
     [InlineData("other", "+351912345678")]
     public void Ambiguous_or_invalid_contacts_fail_closed(string channel, string input) =>
         Assert.Throws<ArgumentException>(() =>
-            CommunicationRecipientGuard.NormalizeRecipient(channel, input)
+            RecipientGuard.NormalizeRecipient(channel, input)
         );
 
     [Fact]
     public async Task Missing_stable_hash_secret_blocks_before_any_database_connection()
     {
-        var options = new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql("Host=unused").Options;
-        var guard = new CommunicationRecipientGuard(options, new ConfigurationBuilder().Build());
+        await using var unused = NpgsqlDataSource.Create("Host=unused");
+        var guard = new RecipientGuard(unused, new ConfigurationBuilder().Build());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             guard.TryReserveAsync(Guid.NewGuid(), "sms", "+351912345678", "event", null, default)
         );

@@ -1,0 +1,91 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+
+namespace GabineteFlow.Communications;
+
+/// <summary>Composition of the communications module (email, SMS, marketing). Hosts touch only this class:
+/// <list type="bullet">
+/// <item><see cref="AddCommunications"/> — services of the module;</item>
+/// <item><see cref="ApplyCommunications"/> — its tables (schema <c>communications</c>) in the application model;</item>
+/// <item><see cref="UseCommunications"/> — its SaveChanges hook, so appointment changes queue notifications in the same
+/// transaction.</item>
+/// </list>
+/// The host provides <see cref="ICommunicationsDatabase"/>, <see cref="ICommunicationsTenantScope"/> and
+/// <see cref="ICommunicationsLicensing"/>.</summary>
+public static class CommunicationsModule
+{
+    internal const string LedgerConnection = "communications-ledger";
+
+    public static IServiceCollection AddCommunications(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        CommunicationsHost host,
+        string connectionString
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        services.TryAddSingleton(TimeProvider.System);
+        // Every HTTP client of the host refuses before reaching a provider (second barrier).
+        services.AddExternalHttpSafety();
+        services.TryAddSingleton<IDeliveryGate, PolicyDeliveryGate>();
+
+        // Platform ledgers (credits, recipient reservations): own connections, autocommit, row locks.
+        services.AddKeyedSingleton(LedgerConnection, (_, _) => NpgsqlDataSource.Create(connectionString));
+        services.AddSingleton(sp => new SmsCreditService(
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ISmsCredits>(sp => sp.GetRequiredService<SmsCreditService>());
+        services.AddSingleton<ISmsCreditAdministration>(sp => sp.GetRequiredService<SmsCreditService>());
+        if (host == CommunicationsHost.Admin)
+            return services;
+
+        services.AddScoped<ICommunicationsService, CommunicationsService>();
+        services.AddScoped<IMessageTemplateService, TemplatesService>();
+        services.AddScoped<ICommunicationSettingsService, SettingsService>();
+        services.AddScoped<IRecipientPreferencesService, PreferencesService>();
+        services.AddSingleton<IRecipientCooldown>(sp => new RecipientGuard(
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), configuration));
+        services.AddSingleton<ISmsGateway, UsenditSmsGateway>();
+        services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
+        services.AddScoped<AppointmentNotificationInterceptor>();
+        services.AddSingleton<OutboxProcessor>();
+        // The dispatcher runs only once delivery is deliberately enabled in code.
+        if (CommunicationDeliveryPolicy.SendingEnabled)
+            services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
+        services.AddSingleton<OutboxRetention>();
+        services.AddHostedService(sp => sp.GetRequiredService<OutboxRetention>());
+        return services;
+    }
+
+    /// <summary>Adds the module's tables to the application model. The host applies its tenant filters to the
+    /// organization-owned and clinic-owned entity types it is given.</summary>
+    public static ModelBuilder ApplyCommunications(
+        this ModelBuilder model,
+        Action<Type> organizationOwned,
+        Action<Type> clinicOwned
+    )
+    {
+        model.ApplyConfiguration(new MessageTemplateConfiguration());
+        model.ApplyConfiguration(new CommunicationSettingsConfiguration());
+        model.ApplyConfiguration(new OutboxMessageConfiguration());
+        model.ApplyConfiguration(new CommunicationPreferencesConfiguration());
+        model.ApplyConfiguration(new SmsWalletConfiguration());
+        model.ApplyConfiguration(new SmsLedgerEntryConfiguration());
+        model.ApplyConfiguration(new CommunicationReservationConfiguration());
+        organizationOwned(typeof(OutboxMessage));
+        organizationOwned(typeof(CommunicationPreferences));
+        clinicOwned(typeof(MessageTemplate));
+        clinicOwned(typeof(CommunicationSettings));
+        return model;
+    }
+
+    /// <summary>Registers the appointment notification hook when the module is composed in this host.</summary>
+    public static DbContextOptionsBuilder UseCommunications(this DbContextOptionsBuilder options, IServiceProvider services)
+    {
+        if (services.GetService<AppointmentNotificationInterceptor>() is { } interceptor)
+            options.AddInterceptors(interceptor);
+        return options;
+    }
+}

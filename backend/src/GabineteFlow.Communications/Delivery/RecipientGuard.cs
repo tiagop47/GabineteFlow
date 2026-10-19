@@ -1,17 +1,15 @@
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
-using GabineteFlow.Admin.Core.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 
-namespace GabineteFlow.Admin.Core.Safety;
+namespace GabineteFlow.Communications;
 
-/// <summary>Reserves permission to attempt once; never sends or retries anything.</summary>
-public sealed class CommunicationRecipientGuard(
-    DbContextOptions<AdminDbContext> options,
-    IConfiguration configuration
-)
+/// <summary>Reserves permission to attempt once; never sends or retries anything.
+/// One autocommit statement on its own connection: it survives a rollback or crash of the caller, and database
+/// time plus exclusion constraints arbitrate concurrent processes (no read-then-write race, no memory lock).</summary>
+internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration configuration) : IRecipientCooldown
 {
     public const int MinimumIntervalSeconds = 60;
 
@@ -48,26 +46,21 @@ public sealed class CommunicationRecipientGuard(
                 )
             );
 
-        var recipientKey = Hash(channel, contact);
-        var eventKey = Hash("event", businessEventId.Trim());
-        var clientKey = clientId is null ? null : Hash("client", clientId.Trim());
-        var id = Guid.NewGuid();
-
-        // An independent autocommit statement survives caller rollback/crash. Database time and
-        // exclusion constraints arbitrate concurrent processes; no read-then-write race or memory lock.
-        await using var db = new AdminDbContext(options);
-        var affected = await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
+        await using var command = dataSource.CreateCommand($"""
             WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS now)
-            INSERT INTO admin.communication_reservations
+            INSERT INTO {CommunicationsSchema.Name}.communication_reservations
                 ("Id", "OrganizationId", "Channel", "RecipientKey", "ClientKey", "EventKey", "ReservedAt", "BlockedUntil")
-            SELECT {id}, {organizationId}, {channel}, {recipientKey}, {clientKey}, {eventKey},
-                now, now + {MinimumIntervalSeconds} * interval '1 second' FROM instant
+            SELECT $1, $2, $3, $4, $5, $6, now, now + $7 * interval '1 second' FROM instant
             ON CONFLICT DO NOTHING
-            """,
-            ct
-        );
-        return affected == 1;
+            """);
+        command.Parameters.Add(new() { Value = Guid.NewGuid() });
+        command.Parameters.Add(new() { Value = organizationId });
+        command.Parameters.Add(new() { Value = channel });
+        command.Parameters.Add(new() { Value = Hash(channel, contact) });
+        command.Parameters.Add(new() { Value = clientId is null ? DBNull.Value : Hash("client", clientId.Trim()) });
+        command.Parameters.Add(new() { Value = Hash("event", businessEventId.Trim()) });
+        command.Parameters.Add(new() { Value = MinimumIntervalSeconds });
+        return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
     public static string NormalizeRecipient(string channel, string recipient)

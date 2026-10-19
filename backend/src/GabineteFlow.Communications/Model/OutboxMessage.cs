@@ -1,8 +1,10 @@
+using GabineteFlow.Domain;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 
-namespace GabineteFlow.Domain.Entities;
+namespace GabineteFlow.Communications;
 
-public enum OutboxMessageStatus
+internal enum OutboxMessageStatus
 {
     Pending = 0,
     Processing = 1,
@@ -19,7 +21,7 @@ public enum OutboxMessageStatus
     Cancelled = 6,
 }
 
-public sealed class OutboxMessage : ClinicEntity
+internal sealed class OutboxMessage : ClinicEntity
 {
     public Guid OrganizationId { get; private set; }
     public string Channel { get; private set; } = string.Empty; // "sms" | "email"

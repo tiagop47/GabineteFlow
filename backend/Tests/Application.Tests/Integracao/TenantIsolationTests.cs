@@ -44,10 +44,28 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
         "OnlineBookingSettings",
         "MessageTemplates",
         "CommunicationSettings",
+        "recipient_preferences",
+    ];
+
+    private static readonly string[] CommunicationsTables =
+    [
+        "outbox_messages",
+        "recipient_preferences",
+        "MessageTemplates",
+        "CommunicationSettings",
     ];
 
     // Identity lookup by username happens before any tenant is known; AspNetUsers holds no clinical data.
-    private static readonly string[] UnscopedTables = ["AspNetUsers", "ClinicOrganizations"];
+    // Platform ledgers of the communications module (SMS credits, recipient reservations) are written only by
+    // the module on its own connections, across organizations, exactly like the admin schema they came from.
+    private static readonly string[] UnscopedTables =
+    [
+        "AspNetUsers",
+        "ClinicOrganizations",
+        "sms_wallets",
+        "sms_ledger",
+        "communication_reservations",
+    ];
 
     [Fact]
     public void Every_tenant_owned_entity_has_the_tenant_query_filter_and_a_row_level_security_policy()
@@ -86,8 +104,8 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
         await using var command = new NpgsqlCommand(
             """
             SELECT DISTINCT c.relname, c.relrowsecurity FROM pg_class c
-            JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-            JOIN information_schema.columns col ON col.table_schema = 'public' AND col.table_name = c.relname
+            JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname IN ('public', 'communications')
+            JOIN information_schema.columns col ON col.table_schema = n.nspname AND col.table_name = c.relname
             WHERE c.relkind = 'r' AND (col.column_name IN ('ClinicId', 'OrganizationId') OR c.relname = 'Clinics')
             """,
             connection
@@ -97,6 +115,7 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
             while (await reader.ReadAsync())
                 tables.Add((reader.GetString(0), reader.GetBoolean(1)));
         Assert.Contains(tables, t => t.Name == "ClinicalRecords");
+        Assert.Contains(tables, t => t.Name == "outbox_messages");
         foreach (var (name, rls) in tables.Where(t => !UnscopedTables.Contains(t.Name)))
             Assert.True(rls, $"{name} não tem row-level security ativa.");
     }
@@ -311,12 +330,15 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
             await using (var connection = new NpgsqlConnection(restricted))
             {
                 await connection.OpenAsync();
+                // The communications module's tables live in their own schema, under the same policies and grants.
                 var tables = TenantRowLevelSecurity
                     .OrganizationTables.Concat(TenantRowLevelSecurity.ClinicTables)
                     .Append("Clinics")
+                    .Concat(["recipient_preferences", "MessageTemplates", "CommunicationSettings"])
+                    .Select(table => CommunicationsTables.Contains(table) ? $"communications.\"{table}\"" : $"\"{table}\"")
                     .ToArray();
                 foreach (var table in tables)
-                    Assert.Equal(0L, await Scalar(connection, $"SELECT count(*) FROM \"{table}\""));
+                    Assert.Equal(0L, await Scalar(connection, $"SELECT count(*) FROM {table}"));
 
                 await Execute(
                     connection,

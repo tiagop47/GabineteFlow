@@ -1,6 +1,9 @@
-namespace GabineteFlow.Admin.Core.Safety;
+namespace GabineteFlow.Communications;
 
-public sealed class CommunicationReservation
+/// <summary>Persistent lock taken before any attempt: recipient/client per organization and channel within a minimum
+/// interval, and each business event once. Written only by <see cref="RecipientGuard"/> (raw SQL with exclusion
+/// constraints); mapped so migrations own the table. Platform table: no tenant RLS, contacts stored as HMAC.</summary>
+internal sealed class CommunicationReservation
 {
     public Guid Id { get; private set; }
     public Guid OrganizationId { get; private set; }

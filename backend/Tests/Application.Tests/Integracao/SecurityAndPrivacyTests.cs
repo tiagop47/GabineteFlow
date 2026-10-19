@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Communications;
 using GabineteFlow.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -206,12 +206,12 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 "retention-" + Guid.NewGuid()
             );
             fresh.MarkDelivered("ext", DateTimeOffset.UtcNow);
-            db.OutboxMessages.AddRange(old, waiting, fresh);
+            db.Set<OutboxMessage>().AddRange(old, waiting, fresh);
             await db.SaveChangesAsync();
             (delivered, pending, recent) = (old.Id, waiting.Id, fresh.Id);
         }
         await Sql(
-            $"UPDATE outbox_messages SET \"CreatedAt\" = now() - interval '400 days' WHERE \"Id\" IN ('{delivered}', '{pending}')"
+            $"UPDATE communications.outbox_messages SET \"CreatedAt\" = now() - interval '400 days' WHERE \"Id\" IN ('{delivered}', '{pending}')"
         );
         await Sql(
             $"UPDATE \"IdempotencyRecords\" SET \"CreatedAt\" = now() - interval '40 days' WHERE \"Key\" = '{key}'"
@@ -220,14 +220,16 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         var removed = await fixture
             .Factory.Services.GetRequiredService<DataRetentionService>()
             .RunOnceAsync(default);
-        Assert.True(removed.Idempotency >= 1 && removed.Outbox >= 1);
+        // Finished messages are cleaned by the communications module itself.
+        var outbox = await fixture.Factory.Services.GetRequiredService<OutboxRetention>().RunOnceAsync(default);
+        Assert.True(removed.Idempotency >= 1 && outbox >= 1);
         Assert.Equal(0, removed.Audit);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             Assert.False(await db.IdempotencyRecords.AnyAsync(x => x.Key == key));
             var left = await db
-                .OutboxMessages.Where(x => x.Id == delivered || x.Id == pending || x.Id == recent)
+                .Set<OutboxMessage>().Where(x => x.Id == delivered || x.Id == pending || x.Id == recent)
                 .Select(x => x.Id)
                 .ToListAsync();
             Assert.Equal(new[] { pending, recent }.Order(), left.Order());

@@ -70,7 +70,6 @@ async function load(
   });
   http.expectOne('/api/communications/templates').flush(templates);
   http.expectOne('/api/communications/logs').flush([]);
-  http.expectOne('/api/communications/campaigns').flush([]);
   http.expectOne('/api/communications/settings').flush(settings);
   await new Promise((resolve) => setTimeout(resolve));
 }
@@ -86,7 +85,6 @@ describe('Comunicações: só dados da base de dados', () => {
     for (const tab of [
       'Modelos de mensagem',
       'Envios automáticos',
-      'Campanhas',
       'Histórico de envios',
     ])
       expect(page.textContent).toContain(tab);

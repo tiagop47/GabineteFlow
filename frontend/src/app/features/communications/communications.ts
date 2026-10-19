@@ -38,16 +38,6 @@ export interface CommunicationLog {
   status: 'Pending' | 'Processing' | 'Delivered' | 'Failed' | 'Accepted' | 'Unknown' | 'Cancelled';
 }
 
-export interface CommunicationCampaign {
-  id: string;
-  title: string;
-  segment: string;
-  channel: string;
-  audienceCount: number;
-  sentDate: string | null;
-  status: string;
-}
-
 export interface CommunicationsSummary {
   clinicName: string;
   totalPatients: number;
@@ -87,7 +77,7 @@ export interface CommunicationSettings {
   version: number;
 }
 
-type Tab = 'templates' | 'automatic' | 'campaigns' | 'logs';
+type Tab = 'templates' | 'automatic' | 'logs';
 
 export const AUTOMATIC_EVENTS = [
   { key: 'confirmationTemplateId', label: 'Confirmação ao marcar' },
@@ -133,7 +123,6 @@ export class Communications implements OnInit {
   protected readonly tabs: { id: Tab; label: string }[] = [
     { id: 'templates', label: 'Modelos de mensagem' },
     { id: 'automatic', label: 'Envios automáticos' },
-    { id: 'campaigns', label: 'Campanhas' },
     { id: 'logs', label: 'Histórico de envios' },
   ];
   protected readonly activeTab = signal<Tab>('templates');
@@ -145,7 +134,6 @@ export class Communications implements OnInit {
   protected readonly summary = signal<CommunicationsSummary | null>(null);
   protected readonly templates = signal<MessageTemplate[]>([]);
   protected readonly logs = signal<CommunicationLog[]>([]);
-  protected readonly campaigns = signal<CommunicationCampaign[]>([]);
   protected readonly settings = signal<CommunicationSettings | null>(null);
   protected readonly events = AUTOMATIC_EVENTS;
   protected readonly settingsForm = inject(FormBuilder).nonNullable.group({
@@ -200,18 +188,16 @@ export class Communications implements OnInit {
       return;
     }
     try {
-      const [summary, templates, logs, campaigns, settings] = await Promise.all([
+      const [summary, templates, logs, settings] = await Promise.all([
         firstValueFrom(this.http.get<CommunicationsSummary>('/api/communications/summary')),
         firstValueFrom(this.http.get<MessageTemplate[]>('/api/communications/templates')),
         firstValueFrom(this.http.get<CommunicationLog[]>('/api/communications/logs')),
-        firstValueFrom(this.http.get<CommunicationCampaign[]>('/api/communications/campaigns')),
         firstValueFrom(this.http.get<CommunicationSettings>('/api/communications/settings')),
       ]);
       this.applySettings(settings);
       this.summary.set(summary);
       this.templates.set(templates);
       this.logs.set(logs);
-      this.campaigns.set(campaigns);
       if (templates.length) this.edit(templates[0]);
     } catch (error) {
       this.error.set(errorMessage(error));

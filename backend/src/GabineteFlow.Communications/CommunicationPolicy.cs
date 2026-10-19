@@ -2,28 +2,28 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Communications;
 
-public enum CommunicationPurpose
+internal enum CommunicationPurpose
 {
     Transactional,
     Promotional,
 }
 
-public enum CommunicationChannel
+internal enum CommunicationChannel
 {
     Sms,
     Email,
 }
 
-public sealed record ChannelPreferences(bool TransactionalAllowed, bool PromotionalConsent);
+internal sealed record ChannelPreferences(bool TransactionalAllowed, bool PromotionalConsent);
 
-public sealed record RecipientPreferences(
+internal sealed record RecipientPreferences(
     bool BlockedAll,
     ChannelPreferences Sms,
     ChannelPreferences Email
 );
 
 /// <summary>Daily local time window, including its start and excluding its end; may cross midnight.</summary>
-public sealed record QuietHours
+internal sealed record QuietHours
 {
     public QuietHours(TimeOnly start, TimeOnly end)
     {
@@ -42,7 +42,7 @@ public sealed record QuietHours
 }
 
 /// <summary>All facts must be resolved by trusted server state, never client-supplied permission flags.</summary>
-public sealed record CommunicationPolicyContext(
+internal sealed record CommunicationPolicyContext(
     CommunicationChannel Channel,
     CommunicationPurpose Purpose,
     bool SendingEnabled,
@@ -58,10 +58,10 @@ public sealed record CommunicationPolicyContext(
     QuietHours? QuietHours = null
 );
 
-public sealed record CommunicationPolicyDecision(bool Allowed, string Code);
+internal sealed record CommunicationPolicyDecision(bool Allowed, string Code);
 
 /// <summary>Pure eligibility checks. Allowed does not replace persistent cooldown, idempotency or budget reservation.</summary>
-public static class CommunicationPolicy
+internal static class CommunicationPolicy
 {
     public static CommunicationPolicyDecision Evaluate(CommunicationPolicyContext context)
     {

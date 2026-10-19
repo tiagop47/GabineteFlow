@@ -1,17 +1,20 @@
 using System.ComponentModel.DataAnnotations;
-using GabineteFlow.Admin.Core.Credits;
-using GabineteFlow.Admin.Domain.Exceptions;
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Communications;
+using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace GabineteFlow.Admin.Api.Pages.Credits;
 
 /// <summary>SMS credits of each organization, drawn from the platform's own uSendit account.</summary>
-public sealed class IndexModel(SmsCreditService credits) : PageModel
+public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepository organizations) : PageModel
 {
-    public IReadOnlyList<SmsWalletView> Wallets { get; private set; } = [];
+    public sealed record WalletRow(Guid OrganizationId, string OrganizationName, int Balance, DateTimeOffset? UpdatedAt);
+
+    public IReadOnlyList<WalletRow> Wallets { get; private set; } = [];
     public IReadOnlyList<SmsLedgerView> Ledger { get; private set; } = [];
-    public SmsWalletView? Selected => Wallets.FirstOrDefault(x => x.OrganizationId == Org);
+    public WalletRow? Selected => Wallets.FirstOrDefault(x => x.OrganizationId == Org);
 
     [BindProperty(SupportsGet = true)]
     public Guid? Org { get; set; }
@@ -26,7 +29,13 @@ public sealed class IndexModel(SmsCreditService credits) : PageModel
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        Wallets = await credits.ListAsync(ct);
+        // Every company is listed; one that never had credits shows a zero balance.
+        var wallets = (await credits.ListAsync(ct)).ToDictionary(x => x.OrganizationId);
+        Wallets = (await organizations.ListOrganizationsAsync(ct))
+            .Select(x => new WalletRow(x.Id, x.TradeName ?? x.LegalName,
+                wallets.GetValueOrDefault(x.Id)?.Balance ?? 0, wallets.GetValueOrDefault(x.Id)?.UpdatedAt))
+            .OrderBy(x => x.OrganizationName)
+            .ToList();
         if (Selected is null)
             Org = null;
         if (Org is { } organization)
@@ -45,7 +54,7 @@ public sealed class IndexModel(SmsCreditService credits) : PageModel
             var balance = await credits.AdjustAsync(Actor, organization, Amount, Reason, ct);
             TempData["Success"] = $"Saldo atualizado: {balance} crédito(s).";
         }
-        catch (AdminDomainException ex)
+        catch (DomainException ex)
         {
             TempData["Error"] = ex.Message;
         }

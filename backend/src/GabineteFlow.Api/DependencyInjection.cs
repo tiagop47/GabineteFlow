@@ -8,6 +8,7 @@ using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Antiforgery;
@@ -24,10 +25,6 @@ public static class DependencyInjection
 {
     public static WebApplicationBuilder AddApiDependencies(this WebApplicationBuilder builder)
     {
-        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(
-            builder.Services,
-            builder.Configuration
-        );
         var tenancyEnabled = builder.Configuration.GetValue<bool>("Tenancy:Enabled");
         Guid.TryParse(builder.Configuration["Clinic:Id"], out var clinicId);
         if (!tenancyEnabled && clinicId == Guid.Empty)
@@ -36,10 +33,14 @@ public static class DependencyInjection
         builder.ConfigureForwardedHeaders();
         builder.ConfigureLogging();
         builder.Services.AddInfrastructureServices(builder.Configuration);
-        // The dispatcher runs only once delivery is deliberately enabled in code (CommunicationDeliveryPolicy).
-        if (CommunicationDeliveryPolicy.SendingEnabled)
-            builder.Services.AddHostedService(sp =>
-                sp.GetRequiredService<GabineteFlow.Infrastructure.Communications.OutboxProcessorService>());
+        // Email, SMS and marketing: one module, same database (schema "communications"). Delivery stays off in
+        // CommunicationDeliveryPolicy and every HTTP client refuses before reaching a provider.
+        builder.Services.AddCommunications(
+            builder.Configuration,
+            CommunicationsHost.Api,
+            builder.Configuration.GetConnectionString("Clinic")!
+        );
+        builder.Services.AddScoped<ICommunicationsLicensing, CommunicationsLicensing>();
         builder.AddDatabaseAndTenancy(tenancyEnabled);
         builder.AddSecurityServices(tenancyEnabled, clinicId);
         builder.AddControllersAndSerialization();
@@ -87,13 +88,6 @@ public static class DependencyInjection
 
         if (!string.IsNullOrWhiteSpace(adminDbConn))
         {
-            builder.Services.AddScoped<GabineteFlow.Admin.Core.Safety.CommunicationRecipientGuard>();
-            // Communications module ports backed by the admin schema (credits wallet, recipient cooldown).
-            builder.Services.AddScoped<GabineteFlow.Admin.Core.Credits.SmsCreditService>();
-            builder.Services.AddScoped<GabineteFlow.Communications.ISmsCredits>(sp =>
-                sp.GetRequiredService<GabineteFlow.Admin.Core.Credits.SmsCreditService>());
-            builder.Services.AddScoped<GabineteFlow.Communications.IRecipientCooldown,
-                GabineteFlow.Admin.Core.Safety.RecipientCooldown>();
             builder.Services.AddDbContext<GabineteFlow.Admin.Core.Persistence.AdminDbContext>(options =>
                 options.UseNpgsql(adminDbConn)
             );
@@ -353,7 +347,6 @@ public static class DependencyInjection
         );
         builder.Services.AddScoped<GabineteFlow.Scheduling.SmartScheduling.Matching.WaitlistMatcher>();
         builder.Services.AddScoped<ILegacyClinicOrganizationResolver, LegacyClinicOrganizationResolver>();
-        builder.Services.AddScoped<ICommunicationsApplicationService, CommunicationsApplicationService>();
         builder.Services.AddScoped<
             IAvailabilityApplicationService,
             GabineteFlow.Application.Services.AvailabilityApplicationService
@@ -509,4 +502,11 @@ public static class DependencyInjection
 
         return app;
     }
+}
+
+/// <summary>The module sends only for organizations that bought "Communications".</summary>
+internal sealed class CommunicationsLicensing(IOrganizationModules modules) : ICommunicationsLicensing
+{
+    public Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct) =>
+        modules.HasModuleAsync(organizationId, "Communications", ct);
 }

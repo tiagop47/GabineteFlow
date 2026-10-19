@@ -7,8 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Infrastructure.Services;
 
 /// <summary>Removes technical rows that only matter for a while, so tables and backups do not grow forever:
-/// idempotency keys (a retry happens within seconds) and finished outbox messages (unknown outcomes stay until
-/// reconciled). Audit entries are kept:
+/// idempotency keys (a retry happens within seconds). Outbox messages are the communications module's
+/// (OutboxRetention). Audit entries are kept:
 /// they are the record of who did what with clinical data (Retention:AuditDays enables a limit if required).</summary>
 public sealed class DataRetentionService(
     IServiceScopeFactory scopes,
@@ -20,7 +20,6 @@ public sealed class DataRetentionService(
     private const int Batch = 5000;
 
     public int IdempotencyDays => Days("Retention:IdempotencyDays", 30);
-    public int OutboxDays => Days("Retention:OutboxDays", 180);
 
     /// <summary>0 = keep audit entries forever (default).</summary>
     public int AuditDays => Days("Retention:AuditDays", 0);
@@ -40,9 +39,8 @@ public sealed class DataRetentionService(
                     var removed = await RunOnceAsync(stoppingToken);
                     if (removed.Total > 0)
                         logger.LogInformation(
-                            "Retenção: {Idempotency} chaves de idempotência, {Outbox} mensagens e {Audit} auditorias removidas.",
+                            "Retenção: {Idempotency} chaves de idempotência e {Audit} auditorias removidas.",
                             removed.Idempotency,
-                            removed.Outbox,
                             removed.Audit
                         );
                 }
@@ -57,7 +55,7 @@ public sealed class DataRetentionService(
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
-    public async Task<(int Idempotency, int Outbox, int Audit, int Total)> RunOnceAsync(CancellationToken ct)
+    public async Task<(int Idempotency, int Audit, int Total)> RunOnceAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -69,15 +67,6 @@ public sealed class DataRetentionService(
               (SELECT "Id" FROM "IdempotencyRecords" WHERE "CreatedAt" < {0} LIMIT 5000)
             """,
             now.AddDays(-IdempotencyDays),
-            ct
-        );
-        var outbox = await DeleteAsync(
-            db,
-            """
-            DELETE FROM outbox_messages WHERE "Id" IN
-              (SELECT "Id" FROM outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3, 4, 6) LIMIT 5000)
-            """,
-            now.AddDays(-OutboxDays),
             ct
         );
         var audit =
@@ -92,7 +81,7 @@ public sealed class DataRetentionService(
                     now.AddDays(-AuditDays),
                     ct
                 );
-        return (idempotency, outbox, audit, idempotency + outbox + audit);
+        return (idempotency, audit, idempotency + audit);
     }
 
     // Small batches keep locks and WAL bursts short on a busy database.

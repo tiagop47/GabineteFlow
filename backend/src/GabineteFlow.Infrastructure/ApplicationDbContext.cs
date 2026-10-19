@@ -1,3 +1,5 @@
+using System.Reflection;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure.Configuration;
 using GabineteFlow.Infrastructure.Tenancy;
@@ -37,10 +39,6 @@ public sealed class ApplicationDbContext(
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
-    public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
-    public DbSet<GabineteFlow.Communications.CommunicationSettings> CommunicationSettings =>
-        Set<GabineteFlow.Communications.CommunicationSettings>();
-    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
@@ -135,12 +133,14 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new ExternalCustomerReferenceConfiguration());
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
-        model.ApplyConfiguration(new OutboxMessageConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
-        model.ApplyConfiguration(new MessageTemplateConfiguration());
-        model.ApplyConfiguration(new CommunicationSettingsConfiguration());
 
         ApplyTenantFilters(model);
+        // Communications module: its tables live in schema "communications"; the tenant filters stay the host's.
+        model.ApplyCommunications(
+            type => Filter(nameof(OrganizationOwned), type, model),
+            type => Filter(nameof(ClinicOwned), type, model)
+        );
     }
 
     // Every tenant-owned entity must be listed here; ModelTests fails when one is missing.
@@ -167,7 +167,6 @@ public sealed class ApplicationDbContext(
         OrganizationOwned<CashMovement>(model);
         OrganizationOwned<ClinicalRecord>(model);
         OrganizationOwned<ExternalCustomerReference>(model);
-        OrganizationOwned<OutboxMessage>(model);
 
         ClinicOwned<Service>(model);
         ClinicOwned<Practitioner>(model);
@@ -175,10 +174,14 @@ public sealed class ApplicationDbContext(
         ClinicOwned<AuditEntry>(model);
         ClinicOwned<IdempotencyRecord>(model);
         ClinicOwned<OnlineBookingSettings>(model);
-        ClinicOwned<MessageTemplate>(model);
-        ClinicOwned<GabineteFlow.Communications.CommunicationSettings>(model);
         ClinicOwned<GabineteFlow.Scheduling.Availability.PractitionerAvailability>(model);
     }
+
+    private void Filter(string method, Type entity, ModelBuilder model) =>
+        GetType()
+            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .MakeGenericMethod(entity)
+            .Invoke(this, [model]);
 
     private void OrganizationOwned<T>(ModelBuilder model)
         where T : class =>

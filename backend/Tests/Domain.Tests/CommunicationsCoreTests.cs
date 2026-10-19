@@ -63,21 +63,22 @@ public sealed class CommunicationsCoreTests
     }
 
     [Theory]
-    [InlineData('a', 0, SmsEncoding.Gsm7, 0, 0)]
-    [InlineData('a', 160, SmsEncoding.Gsm7, 160, 1)]
-    [InlineData('a', 161, SmsEncoding.Gsm7, 161, 2)]
-    [InlineData('a', 306, SmsEncoding.Gsm7, 306, 2)]
-    [InlineData('a', 307, SmsEncoding.Gsm7, 307, 3)]
-    [InlineData('€', 80, SmsEncoding.Gsm7, 160, 1)]
-    [InlineData('€', 81, SmsEncoding.Gsm7, 162, 2)]
-    [InlineData('€', 153, SmsEncoding.Gsm7, 306, 3)]
-    [InlineData('ã', 70, SmsEncoding.Ucs2, 70, 1)]
-    [InlineData('ã', 71, SmsEncoding.Ucs2, 71, 2)]
-    [InlineData('ã', 134, SmsEncoding.Ucs2, 134, 2)]
-    [InlineData('ã', 135, SmsEncoding.Ucs2, 135, 3)]
-    public void Sms_estimates_transport_segments(char character, int count, SmsEncoding encoding, int units, int segments)
+    [InlineData('a', 0, (int)SmsEncoding.Gsm7, 0, 0)]
+    [InlineData('a', 160, (int)SmsEncoding.Gsm7, 160, 1)]
+    [InlineData('a', 161, (int)SmsEncoding.Gsm7, 161, 2)]
+    [InlineData('a', 306, (int)SmsEncoding.Gsm7, 306, 2)]
+    [InlineData('a', 307, (int)SmsEncoding.Gsm7, 307, 3)]
+    [InlineData('€', 80, (int)SmsEncoding.Gsm7, 160, 1)]
+    [InlineData('€', 81, (int)SmsEncoding.Gsm7, 162, 2)]
+    [InlineData('€', 153, (int)SmsEncoding.Gsm7, 306, 3)]
+    [InlineData('ã', 70, (int)SmsEncoding.Ucs2, 70, 1)]
+    [InlineData('ã', 71, (int)SmsEncoding.Ucs2, 71, 2)]
+    [InlineData('ã', 134, (int)SmsEncoding.Ucs2, 134, 2)]
+    [InlineData('ã', 135, (int)SmsEncoding.Ucs2, 135, 3)]
+    // The encoding arrives as int: the enum is internal to the module and test methods are public.
+    public void Sms_estimates_transport_segments(char character, int count, int encoding, int units, int segments)
     {
-        Assert.Equal(new SmsEstimate(encoding, units, segments), SmsSegmentEstimator.Estimate(new string(character, count)));
+        Assert.Equal(new SmsEstimate((SmsEncoding)encoding, units, segments), SmsSegmentEstimator.Estimate(new string(character, count)));
     }
 
     [Fact]

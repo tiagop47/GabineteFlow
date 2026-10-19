@@ -16,9 +16,6 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
     public DbSet<PlatformAdministrator> PlatformAdministrators => Set<PlatformAdministrator>();
     public DbSet<Organization> Organizations => Set<Organization>();
 
-    public DbSet<GabineteFlow.Admin.Core.Safety.CommunicationReservation> CommunicationReservations =>
-        Set<GabineteFlow.Admin.Core.Safety.CommunicationReservation>();
-
     public DbSet<OrganizationLeader> OrganizationLeaders => Set<OrganizationLeader>();
     public DbSet<Establishment> Establishments => Set<Establishment>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
@@ -32,8 +29,6 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
     public DbSet<BackupDestination> BackupDestinations => Set<BackupDestination>();
     public DbSet<BackupRun> BackupRuns => Set<BackupRun>();
     public DbSet<PlatformError> PlatformErrors => Set<PlatformError>();
-    public DbSet<GabineteFlow.Admin.Core.Credits.SmsWallet> SmsWallets => Set<GabineteFlow.Admin.Core.Credits.SmsWallet>();
-    public DbSet<GabineteFlow.Admin.Core.Credits.SmsLedgerEntry> SmsLedger => Set<GabineteFlow.Admin.Core.Credits.SmsLedgerEntry>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -70,7 +65,7 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
                     "Os módulos ativos só podem pertencer à organização inteira."
                 );
             if (
-                entry.Entity is CommercialAuditEntry or GabineteFlow.Admin.Core.Credits.SmsLedgerEntry
+                entry.Entity is CommercialAuditEntry
                 && entry.State is EntityState.Modified or EntityState.Deleted
             )
                 throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
@@ -95,8 +90,6 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
         model.HasPostgresExtension("btree_gist");
 
         model.ApplyConfiguration(new PlatformAdministratorConfiguration());
-        model.ApplyConfiguration(new SmsWalletConfiguration());
-        model.ApplyConfiguration(new SmsLedgerEntryConfiguration());
         model.ApplyConfiguration(new OrganizationConfiguration());
         model.ApplyConfiguration(new OrganizationLeaderConfiguration());
         model.ApplyConfiguration(new EstablishmentConfiguration());
@@ -107,7 +100,6 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
         model.ApplyConfiguration(new IntegrationConnectionConfiguration());
         model.ApplyConfiguration(new EstablishmentIntegrationConfiguration());
         model.ApplyConfiguration(new OperationalClinicConfiguration());
-        model.ApplyConfiguration(new CommunicationReservationConfiguration());
         model.ApplyConfiguration(new BackupPolicyConfiguration());
         model.ApplyConfiguration(new BackupDestinationConfiguration());
         model.ApplyConfiguration(new BackupRunConfiguration());

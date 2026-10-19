@@ -1,8 +1,10 @@
 using GabineteFlow.Admin.Core.Persistence;
-using GabineteFlow.Admin.Core.Safety;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Communications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace GabineteFlow.Application.Tests.Integracao;
 
@@ -11,9 +13,12 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
     private DbContextOptions<AdminDbContext> Options =>
         new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options;
 
-    private CommunicationRecipientGuard Guard() =>
+    private NpgsqlDataSource? source;
+
+    // The module's ledger connections: autocommit, outside any caller transaction.
+    private RecipientGuard Guard() =>
         new(
-            Options,
+            source ??= NpgsqlDataSource.Create(fixture.Connection),
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
                     new Dictionary<string, string?>
@@ -65,8 +70,9 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
         Assert.False(
             await Guard().TryReserveAsync(org, "sms", "+351912345678", "another-event", null, default)
         );
-        await using var db = new AdminDbContext(Options);
-        var row = await db.CommunicationReservations.SingleAsync(x => x.OrganizationId == org);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+        var row = await db.Set<CommunicationReservation>().SingleAsync(x => x.OrganizationId == org);
         Assert.Equal(TimeSpan.FromSeconds(60), row.BlockedUntil - row.ReservedAt);
         Assert.DoesNotContain("912345678", row.RecipientKey);
     }
@@ -120,7 +126,7 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
         // Simulate passage of time without sleeping or changing the production clock.
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            UPDATE admin.communication_reservations
+            UPDATE communications.communication_reservations
             SET "ReservedAt" = "ReservedAt" - interval '2 minutes',
                 "BlockedUntil" = "BlockedUntil" - interval '2 minutes'
             WHERE "OrganizationId" = {org}

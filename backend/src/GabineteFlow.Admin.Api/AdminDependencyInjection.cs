@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using GabineteFlow.Communications;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,11 +22,15 @@ public static class AdminDependencyInjection
 {
     public static WebApplicationBuilder AddAdminDependencies(this WebApplicationBuilder builder)
     {
-        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(
-            builder.Services,
-            builder.Configuration
-        );
         builder.AddAdminDatabase();
+        // Only the SMS credits wallet of the communications module (same database, schema "communications").
+        // It also blocks every outbound HTTP client of the panel before it reaches a provider.
+        builder.Services.AddCommunications(
+            builder.Configuration,
+            CommunicationsHost.Admin,
+            builder.Configuration.GetConnectionString("Admin")
+                ?? throw new InvalidOperationException("Configure ConnectionStrings__Admin.")
+        );
         builder.AddDomainAndApplicationServices();
         builder.AddAdminSecurity();
         builder.AddWebServices();
@@ -91,10 +96,8 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<IntegrationAdminService>();
         builder.Services.AddScoped<AdminApplicationService>();
         builder.Services.AddScoped<BackupAdministrationService>();
-        builder.Services.AddScoped<GabineteFlow.Admin.Core.Credits.SmsCreditService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
-        builder.Services.AddScoped<GabineteFlow.Admin.Core.Safety.CommunicationRecipientGuard>();
         builder.Services.AddScoped<ITenantEntitlementService, TenantEntitlementService>();
     }
 

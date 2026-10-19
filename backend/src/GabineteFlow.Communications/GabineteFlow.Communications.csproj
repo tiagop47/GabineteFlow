@@ -1,5 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <!-- Communications module (email, SMS, marketing). Depends only on Domain; hosts compose it through
+         CommunicationsModule (AddCommunications / ApplyCommunications / UseCommunications). -->
     <ItemGroup>
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Application.Tests" />
+        <InternalsVisibleTo Include="Admin.Tests" />
+        <InternalsVisibleTo Include="Domain.Tests" />
+        <!-- Moq proxies of internal ports in the tests. -->
+        <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
     </ItemGroup>
 </Project>

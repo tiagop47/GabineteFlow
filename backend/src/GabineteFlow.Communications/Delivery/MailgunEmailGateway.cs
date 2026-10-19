@@ -1,14 +1,13 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using GabineteFlow.Communications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Infrastructure.Communications;
+namespace GabineteFlow.Communications;
 
 /// <summary>Mailgun messages API (HTTP Basic "api" + key). Logs never carry the address or the provider body.</summary>
-public sealed class MailgunEmailGateway(
+internal sealed class MailgunEmailGateway(
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
     ILogger<MailgunEmailGateway> logger

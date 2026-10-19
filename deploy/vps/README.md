@@ -54,7 +54,7 @@ Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na In
 
 ## Comunicações (SMS/email)
 
-Os envios estão desligados no código; configurar credenciais não envia nada. Quando forem ativados (ver `docs/COMUNICACOES.md`), acrescentar ao `.env`/`environment` da app: `USendit__Username`, `USendit__Password`, `USendit__Endpoint` (por omissão o sandbox `https://apitest.usendit.pt/v2/remoteusendit.asmx`), `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres). Os créditos SMS de cada empresa atribuem-se no painel Admin, em **Créditos SMS**.
+Os envios estão desligados no código; configurar credenciais não envia nada. Quando forem ativados (ver `docs/COMUNICACOES.md`), acrescentar ao `.env`/`environment` da app: `USendit__Username`, `USendit__Password`, `USendit__Endpoint` (por omissão o sandbox `https://apitest.usendit.pt/v2/remoteusendit.asmx`), `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres). Os créditos SMS de cada empresa atribuem-se no painel Admin, em **Créditos SMS**. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
 
 ## Configurar ou trocar o IP do XD (noutra VPS ou servidor)
 
