@@ -9,7 +9,7 @@ public sealed record LegacyTenantScope(Guid OrganizationId);
 /// <summary>Decides which organization's rows an <see cref="ApplicationDbContext"/> may read or write.
 /// Requests are fail-closed: an HTTP request without a resolved tenant sees no tenant rows.
 /// Code outside a request (CLI, startup, tests) runs as system unless it opts into an organization.</summary>
-public sealed class TenantDataScope(IHttpContextAccessor http)
+public sealed class TenantDataScope(IHttpContextAccessor http) : GabineteFlow.Communications.ICommunicationsTenantScope
 {
     private Override? current;
 

@@ -1,19 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using GabineteFlow.Admin.Core.Credits;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Communications;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 
 namespace GabineteFlow.Application.Tests.Integracao;
 
@@ -52,7 +51,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
     public async Task Wallet_never_overspends_and_each_message_is_charged_or_refunded_once()
     {
         var organization = await OrganizationAsync(Guid.NewGuid());
-        var credits = new SmsCreditService(AdminOptions(), TimeProvider.System);
+        var credits = new SmsCreditService(Ledger, TimeProvider.System);
         await credits.AdjustAsync("operador", organization, 10, "Pacote de teste", default);
 
         var reservations = await Task.WhenAll(Enumerable.Range(0, 40)
@@ -77,7 +76,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         await credits.SettleAsync(organization, settled, 1, default);
         Assert.Equal(4, await credits.BalanceAsync(organization, default));
 
-        await Assert.ThrowsAsync<GabineteFlow.Admin.Domain.Exceptions.AdminDomainException>(() =>
+        await Assert.ThrowsAsync<GabineteFlow.Domain.Exceptions.DomainException>(() =>
             credits.AdjustAsync("operador", organization, -5, "Retirar demais", default));
         var ledger = await credits.LedgerAsync(organization, 500, default);
         Assert.Equal(await credits.BalanceAsync(organization, default), ledger.Sum(x => x.Amount));
@@ -124,7 +123,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         }))
             Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync());
 
-        var credits = new SmsCreditService(AdminOptions(), TimeProvider.System);
+        var credits = new SmsCreditService(Ledger, TimeProvider.System);
         await credits.AdjustAsync("operador", organization, 20, "Créditos do teste", default);
         var balance = await credits.BalanceAsync(organization, default);
 
@@ -136,7 +135,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         Assert.Equal(["appointment.confirmation:Pending", "appointment.reminder:Pending"], await MessagesAsync(appointment));
 
         // Two workers at once: the confirmation leaves exactly once; the reminder is not due yet.
-        var worker = open.Services.GetRequiredService<OutboxProcessorService>();
+        var worker = open.Services.GetRequiredService<OutboxProcessor>();
         await Task.WhenAll(worker.ProcessBatchAsync(default), worker.ProcessBatchAsync(default));
         Assert.Single(sms.Sent);
         Assert.Equal("Gabinete", sms.Sent[0].Sender);
@@ -157,9 +156,9 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         Assert.Single(sms.Sent);
         Assert.Contains("appointment.reschedule:Pending", await MessagesAsync(appointment));
         await SqlAsync($"""
-            UPDATE admin.communication_reservations SET "ReservedAt" = "ReservedAt" - interval '2 minutes',
+            UPDATE communications.communication_reservations SET "ReservedAt" = "ReservedAt" - interval '2 minutes',
                 "BlockedUntil" = "BlockedUntil" - interval '2 minutes' WHERE "OrganizationId" = '{organization}';
-            UPDATE outbox_messages SET "NextAttemptAt" = now() WHERE "AppointmentId" = '{appointment}' AND "MessageType" = 'appointment.reschedule';
+            UPDATE communications.outbox_messages SET "NextAttemptAt" = now() WHERE "AppointmentId" = '{appointment}' AND "MessageType" = 'appointment.reschedule';
             """);
         await worker.ProcessBatchAsync(default);
         Assert.Contains("appointment.reschedule:Unknown", await MessagesAsync(appointment));
@@ -169,7 +168,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         // Unknown is never resent; the provider says it never scheduled it, so the credits come back.
         await worker.ProcessBatchAsync(default);
         Assert.Equal(2, sms.Sent.Count);
-        await SqlAsync($"UPDATE outbox_messages SET \"NextAttemptAt\" = now() - interval '10 minutes' WHERE \"AppointmentId\" = '{appointment}' AND \"Status\" = 5");
+        await SqlAsync($"UPDATE communications.outbox_messages SET \"NextAttemptAt\" = now() - interval '10 minutes' WHERE \"AppointmentId\" = '{appointment}' AND \"Status\" = 5");
         sms.Reconciliation = new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "usendit_not_scheduled");
         Assert.Equal(1, await worker.ReconcileAsync(default));
         Assert.Contains("appointment.reschedule:Failed", await MessagesAsync(appointment));
@@ -192,6 +191,9 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         var silent = (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Assert.Empty(await MessagesAsync(silent));
     }
+
+    private NpgsqlDataSource? ledger;
+    private NpgsqlDataSource Ledger => ledger ??= NpgsqlDataSource.Create(fixture.Connection);
 
     private DbContextOptions<AdminDbContext> AdminOptions() =>
         new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options;
@@ -220,7 +222,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        return (await db.OutboxMessages.AsNoTracking().Where(x => x.AppointmentId == appointment)
+        return (await db.Set<OutboxMessage>().AsNoTracking().Where(x => x.AppointmentId == appointment)
                 .Select(x => new { x.MessageType, x.Status }).ToListAsync())
             .Select(x => $"{x.MessageType}:{x.Status}").Order(StringComparer.Ordinal).ToList();
     }

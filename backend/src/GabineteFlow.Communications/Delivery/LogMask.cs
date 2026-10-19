@@ -1,7 +1,7 @@
-namespace GabineteFlow.Infrastructure.Communications;
+namespace GabineteFlow.Communications;
 
 /// <summary>Patient contacts never reach the logs in clear: enough to tell messages apart, not to contact anyone.</summary>
-public static class LogMask
+internal static class LogMask
 {
     public static string Contact(string? value)
     {

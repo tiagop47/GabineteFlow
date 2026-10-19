@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

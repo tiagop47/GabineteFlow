@@ -2,7 +2,7 @@
 
 ## Contrato desta entrega
 
-Envios reais de SMS/email estão bloqueados em todos os ambientes, incluindo produção. Configurar gateways, credenciais ou contratar o módulo não ativa envios. `Communications:Mode` só aceita `Disabled`; qualquer outro valor impede o arranque. Existe um rascunho de outbox e adaptadores de fornecedores, sem processamento automático nem permissão para enfileirar ou enviar.
+Envios reais de SMS/email estão bloqueados em todos os ambientes, incluindo produção. Configurar gateways, credenciais ou contratar o módulo não ativa envios. Tudo o que envia está no módulo `GabineteFlow.Communications` (ver [COMUNICACOES.md](COMUNICACOES.md#onde-está-cada-coisa)); não existe envio, teste de envio nem campanha fora dele.
 
 `CommunicationDeliveryPolicy` mantém o bloqueio independente da configuração: o repositório recusa enqueue antes de escrever, os adaptadores devolvem falha sem criar cliente HTTP e o worker devolve zero antes de abrir scope ou consultar mensagens. O worker não está registado como serviço alojado. Não devolver sucesso simulado nem um identificador de entrega quando não houve envio.
 
@@ -10,11 +10,11 @@ O esquema da outbox tem unicidade de organização/canal/evento, FK composta par
 
 O algoritmo de envio/retry existente no rascunho permanece inacessível e não está aprovado para ativação: não integra ainda a reserva por destinatário, orçamento e reconciliação de resultados ambíguos. Uma futura implementação tem de abrir `TenantDataScope.BeginOrganization` para cada organização antes de ler ou alterar as suas mensagens; contexto sem pedido HTTP é contexto de sistema.
 
-`POST /api/communications/send-test` exige Admin do gabinete, sessão, módulo e CSRF; devolve 503 com `code=communications_disabled`, sem criar mensagem, evento, fila ou identificador de envio. Pedidos repetidos, concorrentes e provenientes de eventos não podem originar um envio. Não repetir automaticamente esta resposta. `GET /api/communications/summary` indica explicitamente o bloqueio; saldos e contagens de fornecedores não consultados são nulos.
+Não há endpoint de envio manual nem de campanhas (`send-test` e campanhas foram removidos). Alterar modelos e definições exige Admin do gabinete, sessão, módulo e CSRF, com limite próprio. `GET /api/communications/summary` indica explicitamente o bloqueio; saldos e contagens de fornecedores não consultados são nulos.
 
-Os botões de validação USendit/Mailgun verificam apenas o formato local. Não consultam saldo, credenciais nem fazem pedidos HTTP. A resposta distingue esta validação de uma ligação verificada. O frontend identifica os dados de demonstração e bloqueia testes, campanhas e ativação de automações.
+A conta uSendit é central da plataforma (credenciais só em configuração); o painel Admin já não configura uSendit/Mailgun por empresa e mostra registos antigos como sem efeito.
 
-Como segunda barreira, todos os clientes HTTP criados por `IHttpClientFactory`, em ambas as APIs, rejeitam pedidos antes de chegar ao transporte. Inclui clientes nomeados e tipados, todos os métodos e destinos. Esta barreira não cobre `new HttpClient()`, SMTP, sockets ou acessos SQL XD; não introduzir caminhos alternativos. Uma integração HTTP futura exige alterar deliberadamente esta política e rever os custos. Não foram alteradas operações XD existentes.
+Como segunda barreira (`ExternalHttpSafety`, composta por `AddCommunications`), todos os clientes HTTP criados por `IHttpClientFactory`, em ambas as APIs, rejeitam pedidos antes de chegar ao transporte. Inclui clientes nomeados e tipados, todos os métodos e destinos. Esta barreira não cobre `new HttpClient()`, SMTP, sockets ou acessos SQL XD; não introduzir caminhos alternativos. Uma integração HTTP futura exige alterar deliberadamente esta política e rever os custos. Não foram alteradas operações XD existentes.
 
 ## Requisitos antes de permitir envios reais
 

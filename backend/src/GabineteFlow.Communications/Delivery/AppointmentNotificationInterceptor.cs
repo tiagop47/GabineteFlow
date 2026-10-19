@@ -1,18 +1,17 @@
-using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Infrastructure.Communications;
+namespace GabineteFlow.Communications;
 
 /// <summary>Turns appointment changes into outbox messages in the same SaveChanges, so the appointment and its
-/// notifications commit or roll back together. No provider is called here: a provider outage can never block the
-/// agenda. With delivery switched off (the default) it does nothing at all.</summary>
-public sealed class AppointmentNotificationInterceptor(
+/// notifications commit or roll back together. The agenda does not know this module exists. No provider is called
+/// here: a provider outage never blocks the agenda. With delivery switched off (the default) it does nothing.</summary>
+internal sealed class AppointmentNotificationInterceptor(
     IDeliveryGate gate,
     IServiceProvider services,
     TimeProvider clock,
@@ -27,7 +26,7 @@ public sealed class AppointmentNotificationInterceptor(
         CancellationToken cancellationToken = default
     )
     {
-        if (gate.SendingEnabled && !planning && eventData.Context is ApplicationDbContext db)
+        if (gate.SendingEnabled && !planning && eventData.Context is { } db && Composed(db))
         {
             planning = true;
             try
@@ -45,13 +44,15 @@ public sealed class AppointmentNotificationInterceptor(
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
         // The agenda saves asynchronously; a synchronous save of a notifying change would block on I/O.
-        if (gate.SendingEnabled && eventData.Context is ApplicationDbContext db
-            && Changes(db).Any())
+        if (gate.SendingEnabled && eventData.Context is { } db && Composed(db) && Changes(db).Any())
             throw new InvalidOperationException("Use SaveChangesAsync para alterações de consultas com notificações.");
         return result;
     }
 
-    private async Task PlanAsync(ApplicationDbContext db, CancellationToken ct)
+    private static bool Composed(DbContext db) =>
+        db.Model.FindEntityType(typeof(Appointment)) is not null && db.Model.FindEntityType(typeof(OutboxMessage)) is not null;
+
+    private async Task PlanAsync(DbContext db, CancellationToken ct)
     {
         var changes = Changes(db).ToList();
         if (changes.Count == 0)
@@ -62,7 +63,7 @@ public sealed class AppointmentNotificationInterceptor(
             if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
                 await WithdrawPendingAsync(db, appointment.Id, ct);
 
-            var settings = await db.CommunicationSettings.AsNoTracking()
+            var settings = await db.Set<CommunicationSettings>().AsNoTracking()
                 .SingleOrDefaultAsync(x => x.ClinicId == appointment.ClinicId, ct);
             if (settings is null)
                 continue;
@@ -74,17 +75,18 @@ public sealed class AppointmentNotificationInterceptor(
             if (templateIds.Length == 0)
                 continue;
 
-            var templates = await db.MessageTemplates.AsNoTracking()
+            var templates = await db.Set<MessageTemplate>().AsNoTracking()
                 .Where(x => x.ClinicId == appointment.ClinicId && templateIds.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, x => new TemplateFacts(x.Id, x.Channel, x.Subject, x.Body, x.Active), ct);
-            var patient = await db.Patients.AsNoTracking()
+            var patient = await db.Set<Patient>().AsNoTracking()
                 .Where(x => x.OrganizationId == appointment.OrganizationId && x.Id == appointment.PatientId)
-                .Select(x => new NotificationRecipient(x.Name, x.Phone, x.Email, x.Active,
-                    x.TransactionalSmsAllowed, x.TransactionalEmailAllowed))
+                .Select(x => new { x.Name, x.Phone, x.Email, x.Active })
                 .SingleOrDefaultAsync(ct);
-            var clinic = await db.Clinics.AsNoTracking().Where(x => x.Id == appointment.ClinicId)
+            var preferences = await db.Set<CommunicationPreferences>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.OrganizationId == appointment.OrganizationId && x.PatientId == appointment.PatientId, ct);
+            var clinic = await db.Set<Clinic>().AsNoTracking().Where(x => x.Id == appointment.ClinicId)
                 .Select(x => new { x.Name, x.TimeZone }).SingleAsync(ct);
-            var practitioner = await db.Practitioners.AsNoTracking()
+            var practitioner = await db.Set<Practitioner>().AsNoTracking()
                 .Where(x => x.ClinicId == appointment.ClinicId && x.Id == appointment.PractitionerId)
                 .Select(x => x.Name).SingleOrDefaultAsync(ct);
             if (patient is null || practitioner is null)
@@ -96,18 +98,19 @@ public sealed class AppointmentNotificationInterceptor(
                     appointment.StartsAt, appointment.Version, appointment.ServiceName),
                 settings,
                 templates,
-                patient,
+                new NotificationRecipient(patient.Name, patient.Phone, patient.Email, patient.Active,
+                    preferences?.TransactionalSmsAllowed ?? false, preferences?.TransactionalEmailAllowed ?? false),
                 clinic.Name,
                 practitioner,
                 TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone),
                 now,
                 gate.SendingEnabled,
-                await Licensed(appointment.OrganizationId, ct)));
+                await LicensedAsync(appointment.OrganizationId, ct)));
 
             foreach (var reason in plan.Skipped)
                 logger.LogInformation("Notificação da consulta {Appointment} não planeada: {Reason}", appointment.Id, reason);
             foreach (var message in plan.Messages)
-                db.OutboxMessages.Add(OutboxMessage.Create(
+                db.Set<OutboxMessage>().Add(OutboxMessage.Create(
                     appointment.ClinicId,
                     appointment.OrganizationId,
                     message.Channel,
@@ -125,22 +128,22 @@ public sealed class AppointmentNotificationInterceptor(
     }
 
     // Resolved only when something is planned, so contexts built outside the API keep working.
-    private Task<bool> Licensed(Guid organizationId, CancellationToken ct) =>
-        services.GetService(typeof(IOrganizationModules)) is IOrganizationModules modules
-            ? modules.HasModuleAsync(organizationId, "Communications", ct)
+    private Task<bool> LicensedAsync(Guid organizationId, CancellationToken ct) =>
+        services.GetService<ICommunicationsLicensing>() is { } licensing
+            ? licensing.IsLicensedAsync(organizationId, ct)
             : Task.FromResult(false);
 
     // Messages of the old time or of a cancelled appointment that nobody tried to send yet.
-    private static async Task WithdrawPendingAsync(ApplicationDbContext db, Guid appointmentId, CancellationToken ct)
+    private static async Task WithdrawPendingAsync(DbContext db, Guid appointmentId, CancellationToken ct)
     {
-        var pending = await db.OutboxMessages
+        var pending = await db.Set<OutboxMessage>()
             .Where(x => x.AppointmentId == appointmentId && x.Status == OutboxMessageStatus.Pending)
             .ToListAsync(ct);
         foreach (var message in pending)
             message.Cancel("Consulta alterada ou cancelada antes do envio.");
     }
 
-    private static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(ApplicationDbContext db)
+    private static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(DbContext db)
     {
         foreach (var entry in db.ChangeTracker.Entries<Appointment>())
         {

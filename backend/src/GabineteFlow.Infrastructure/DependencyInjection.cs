@@ -1,5 +1,5 @@
 using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Infrastructure.Communications;
+using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -24,10 +24,11 @@ public static class DependencyInjection
         {
             o.UseNpgsql(connection);
             // Appointment changes queue their notifications in the same transaction (no-op while sending is off).
-            o.AddInterceptors(sp.GetRequiredService<AppointmentNotificationInterceptor>());
+            o.UseCommunications(sp);
         });
-        services.TryAddSingleton<GabineteFlow.Communications.IDeliveryGate, PolicyDeliveryGate>();
-        services.AddScoped<AppointmentNotificationInterceptor>();
+        // Ports of the communications module: same database and tenant scope as the rest of the clinic.
+        services.AddScoped<ICommunicationsDatabase, CommunicationsDatabase>();
+        services.AddScoped<ICommunicationsTenantScope>(sp => sp.GetRequiredService<Tenancy.TenantDataScope>());
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.AddScoped<Tenancy.TenantDataScope>();
@@ -42,23 +43,18 @@ public static class DependencyInjection
         services.Configure<XdOptions>(configuration.GetSection("Xd"));
         services.AddScoped<IXdIntegrationService, XdReadAdapter>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
-        services.AddScoped<ICommunicationsRepository, CommunicationsRepository>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
-        services.AddScoped<IMessageTemplateRepository, MessageTemplateRepository>();
-        services.AddScoped<ICommunicationSettingsRepository, CommunicationSettingsRepository>();
         services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();
         services.AddScoped<IAccountRecoveryService, Services.AccountRecoveryService>();
         services.AddScoped<ActiveStaffProfileResolver>();
-
-        // Comunicações & Transactional Outbox
         services.AddHttpClient();
-        // Provider adapters of the communications module (every HTTP client is still blocked by
-        // ExternalCommunicationSafety; delivery stays off in CommunicationDeliveryPolicy).
-        services.AddSingleton<GabineteFlow.Communications.ISmsGateway, UsenditSmsGateway>();
-        services.AddSingleton<GabineteFlow.Communications.IEmailGateway, MailgunEmailGateway>();
-        // Delivery remains disabled; never start the draft dispatcher automatically.
-        services.AddSingleton<OutboxProcessorService>();
 
         return services;
     }
+}
+
+/// <summary>The communications module works on the clinic's own DbContext, so its writes share the transaction.</summary>
+internal sealed class CommunicationsDatabase(ApplicationDbContext context) : ICommunicationsDatabase
+{
+    public DbContext Context => context;
 }

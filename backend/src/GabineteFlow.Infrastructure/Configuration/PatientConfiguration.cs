@@ -15,11 +15,6 @@ public sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.Property(x => x.Email).HasMaxLength(254);
         builder.Property(x => x.Phone).HasMaxLength(30);
         builder.Property(x => x.TaxNumber).HasMaxLength(30);
-        builder.Property(x => x.TransactionalSmsAllowed).HasDefaultValue(false);
-        builder.Property(x => x.TransactionalEmailAllowed).HasDefaultValue(false);
-        builder.Property(x => x.PromotionalSmsConsent).HasDefaultValue(false);
-        builder.Property(x => x.PromotionalEmailConsent).HasDefaultValue(false);
-        builder.Property(x => x.CommunicationPreferencesUpdatedBy).HasMaxLength(450);
         builder.HasIndex(x => new { x.OrganizationId, x.Name });
         // ILIKE '%…%' cannot use a btree: trigram indexes keep the search fast with millions of patients.
         builder

@@ -1,6 +1,6 @@
 using GabineteFlow.Api.Tenancy;
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,9 +11,9 @@ namespace GabineteFlow.Api.Controllers;
 [Authorize(Policy = "Clinic")]
 [RequireModule("Communications")]
 public sealed class CommunicationsController(
-    ICommunicationsApplicationService communications,
-    IMessageTemplateRepository templates,
-    ICommunicationSettingsRepository settings,
+    ICommunicationsService communications,
+    IMessageTemplateService templates,
+    ICommunicationSettingsService settings,
     ClinicContext context
 ) : ControllerBase
 {
@@ -23,9 +23,10 @@ public sealed class CommunicationsController(
         Ok(await settings.GetAsync(context.ClinicId, ct));
 
     [HttpPut("settings")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
     public async Task<IActionResult> SaveSettings([FromBody] SaveCommunicationSettings request, CancellationToken ct) =>
-        Ok(await settings.SaveAsync(context, request, ct));
+        Ok(await settings.SaveAsync(context.ClinicId, context.ActorId, request, ct));
 
     // Message templates live in the database; the page only edits them.
     [HttpGet("templates")]
@@ -33,19 +34,21 @@ public sealed class CommunicationsController(
         Ok(await templates.ListAsync(context.ClinicId, ct));
 
     [HttpPost("templates")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
     public async Task<IActionResult> CreateTemplate(
         [FromBody] SaveMessageTemplate request,
         CancellationToken ct
-    ) => StatusCode(201, await templates.CreateAsync(context, request, ct));
+    ) => StatusCode(201, await templates.CreateAsync(context.ClinicId, context.ActorId, request, ct));
 
     [HttpPut("templates/{id:guid}")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
     public async Task<IActionResult> UpdateTemplate(
         Guid id,
         [FromBody] SaveMessageTemplate request,
         CancellationToken ct
-    ) => Ok(await templates.UpdateAsync(context, id, request, ct));
+    ) => Ok(await templates.UpdateAsync(context.ClinicId, context.ActorId, id, request, ct));
 
     [HttpGet("summary")]
     public async Task<IActionResult> GetSummary(CancellationToken ct) =>
@@ -54,24 +57,4 @@ public sealed class CommunicationsController(
     [HttpGet("logs")]
     public async Task<IActionResult> GetLogs(CancellationToken ct) =>
         Ok(await communications.GetLogsAsync(context.ClinicId, ct));
-
-    [HttpGet("campaigns")]
-    public async Task<IActionResult> GetCampaigns(CancellationToken ct) =>
-        Ok(await communications.GetCampaignsAsync(context.ClinicId, ct));
-
-    [HttpPost("send-test")]
-    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
-    [Authorize(Policy = "Admin")]
-    public IActionResult SendTest([FromBody] SendTestMessageRequest request)
-    {
-        return Problem(
-            statusCode: StatusCodes.Status503ServiceUnavailable,
-            title: "Envios desativados",
-            detail: CommunicationDeliveryPolicy.DisabledMessage,
-            extensions: new Dictionary<string, object?>
-            {
-                ["code"] = CommunicationDeliveryPolicy.DisabledCode,
-            }
-        );
-    }
 }

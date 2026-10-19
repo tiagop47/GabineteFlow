@@ -1,27 +1,24 @@
-using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
-using GabineteFlow.Infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Infrastructure.Communications;
+namespace GabineteFlow.Communications;
 
 /// <summary>Sends due outbox messages, one attempt each:
 /// rules re-checked at send time → SMS credits reserved → persistent recipient cooldown → one provider call.
 /// Accepted keeps the credits; rejected or not attempted returns them; unknown keeps them until the provider is
 /// asked (GetPartnerEvents) — never resent automatically (uSendit API spec, section 7).
 /// Does nothing while <see cref="IDeliveryGate.SendingEnabled"/> is false and is only hosted when it is true.</summary>
-public sealed class OutboxProcessorService(
+internal sealed class OutboxProcessor(
     IServiceScopeFactory scopeFactory,
     IDeliveryGate gate,
     TimeProvider clock,
     IConfiguration configuration,
-    ILogger<OutboxProcessorService> logger
+    ILogger<OutboxProcessor> logger
 ) : BackgroundService
 {
     private const int BatchSize = 10;
@@ -70,21 +67,21 @@ public sealed class OutboxProcessorService(
             return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var db = services.GetRequiredService<ApplicationDbContext>();
+        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
 
         // A crash between claim and result leaves "Processing": its outcome cannot be known, so it is reconciled.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE outbox_messages SET "Status" = {(int)OutboxMessageStatus.Unknown},
+            UPDATE communications.outbox_messages SET "Status" = {(int)OutboxMessageStatus.Unknown},
                 "LastError" = 'Processamento interrompido; resultado por confirmar com o fornecedor.'
             WHERE "Status" = {(int)OutboxMessageStatus.Processing} AND "NextAttemptAt" < {now - StaleProcessing}
             """, ct);
 
         // Claim atomically: concurrent instances skip each other's rows (FOR UPDATE SKIP LOCKED).
         var claimed = await db.Database.SqlQuery<Claimed>($"""
-            UPDATE outbox_messages SET "Status" = {(int)OutboxMessageStatus.Processing}, "NextAttemptAt" = {now}
+            UPDATE communications.outbox_messages SET "Status" = {(int)OutboxMessageStatus.Processing}, "NextAttemptAt" = {now}
             WHERE "Id" IN (
-                SELECT "Id" FROM outbox_messages
+                SELECT "Id" FROM communications.outbox_messages
                 WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {now}
                 ORDER BY "NextAttemptAt" LIMIT {BatchSize}
                 FOR UPDATE SKIP LOCKED)
@@ -102,18 +99,18 @@ public sealed class OutboxProcessorService(
             return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        var db = services.GetRequiredService<ApplicationDbContext>();
+        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
-        var due = await db.OutboxMessages.AsNoTracking()
+        var due = await db.Set<OutboxMessage>().AsNoTracking()
             .Where(x => x.Status == OutboxMessageStatus.Unknown && x.Channel == "sms" && x.NextAttemptAt <= now - ReconcileEvery)
             .OrderBy(x => x.NextAttemptAt).Take(BatchSize)
             .Select(x => new Claimed(x.Id, x.OrganizationId))
             .ToListAsync(ct);
         foreach (var item in due)
         {
-            using var tenant = services.GetRequiredService<TenantDataScope>().BeginOrganization(item.OrganizationId);
+            using var tenant = services.GetRequiredService<ICommunicationsTenantScope>().BeginOrganization(item.OrganizationId);
             db.ChangeTracker.Clear();
-            var message = await db.OutboxMessages.SingleAsync(x => x.Id == item.Id, ct);
+            var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
             var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
             var credits = services.GetRequiredService<ISmsCredits>();
             switch (result.Outcome)
@@ -136,11 +133,11 @@ public sealed class OutboxProcessorService(
 
     private async Task DispatchAsync(IServiceProvider services, Claimed item, CancellationToken ct)
     {
-        var db = services.GetRequiredService<ApplicationDbContext>();
+        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         // Every read and write of this message happens inside its organization (EF filters + RLS).
-        using var tenant = services.GetRequiredService<TenantDataScope>().BeginOrganization(item.OrganizationId);
+        using var tenant = services.GetRequiredService<ICommunicationsTenantScope>().BeginOrganization(item.OrganizationId);
         db.ChangeTracker.Clear();
-        var message = await db.OutboxMessages.SingleAsync(x => x.Id == item.Id, ct);
+        var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
         var credits = services.GetRequiredService<ISmsCredits>();
         try
         {
@@ -222,12 +219,12 @@ public sealed class OutboxProcessorService(
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
     /// preferences, licence and appointment state.</summary>
-    private static async Task<DispatchContext> ResolveAsync(IServiceProvider services, ApplicationDbContext db,
+    private static async Task<DispatchContext> ResolveAsync(IServiceProvider services, DbContext db,
         OutboxMessage message, DateTimeOffset now, CancellationToken ct)
     {
-        var clinic = await db.Clinics.AsNoTracking().Where(x => x.Id == message.ClinicId)
+        var clinic = await db.Set<Clinic>().AsNoTracking().Where(x => x.Id == message.ClinicId)
             .Select(x => new { x.Name, x.TimeZone }).SingleAsync(ct);
-        var settings = await db.CommunicationSettings.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
+        var settings = await db.Set<CommunicationSettings>().AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         DispatchContext Deny(string code) => new(code, clinic.Name, settings?.SmsSender);
         if (settings is null)
@@ -235,26 +232,29 @@ public sealed class OutboxProcessorService(
         if (channel == CommunicationChannel.Sms && settings.SmsSender is null)
             return Deny("remetente SMS não configurado");
 
-        var licensed = services.GetService<IOrganizationModules>() is { } modules
-            && await modules.HasModuleAsync(message.OrganizationId, "Communications", ct);
-        var preferences = new RecipientPreferences(false, new(true, false), new(true, false));
+        var licensed = services.GetService<ICommunicationsLicensing>() is { } licensing
+            && await licensing.IsLicensedAsync(message.OrganizationId, ct);
+        // Without a known recipient record nothing is authorized.
+        var preferences = new RecipientPreferences(false, new(false, false), new(false, false));
         if (message.AppointmentId is { } appointmentId)
         {
-            var appointment = await db.Appointments.AsNoTracking().Where(x => x.Id == appointmentId)
+            var appointment = await db.Set<Appointment>().AsNoTracking().Where(x => x.Id == appointmentId)
                 .Select(x => new { x.PatientId, x.Status }).SingleOrDefaultAsync(ct);
             if (appointment is null)
                 return Deny("consulta inexistente");
             if (appointment.Status == AppointmentStatus.Cancelled && message.MessageType != AppointmentNotificationPlanner.Cancellation)
                 return Deny("consulta cancelada");
-            var patient = await db.Patients.AsNoTracking()
+            var active = await db.Set<Patient>().AsNoTracking()
                 .Where(x => x.OrganizationId == message.OrganizationId && x.Id == appointment.PatientId)
-                .Select(x => new { x.Active, x.TransactionalSmsAllowed, x.TransactionalEmailAllowed, x.PromotionalSmsConsent, x.PromotionalEmailConsent })
+                .Select(x => (bool?)x.Active)
                 .SingleOrDefaultAsync(ct);
-            if (patient is null)
+            if (active is null)
                 return Deny("paciente inexistente");
-            preferences = new RecipientPreferences(!patient.Active,
-                new(patient.TransactionalSmsAllowed, patient.PromotionalSmsConsent),
-                new(patient.TransactionalEmailAllowed, patient.PromotionalEmailConsent));
+            var granted = await db.Set<CommunicationPreferences>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.OrganizationId == message.OrganizationId && x.PatientId == appointment.PatientId, ct);
+            preferences = new RecipientPreferences(!active.Value,
+                new(granted?.TransactionalSmsAllowed ?? false, granted?.PromotionalSmsConsent ?? false),
+                new(granted?.TransactionalEmailAllowed ?? false, granted?.PromotionalEmailConsent ?? false));
         }
 
         var decision = CommunicationPolicy.Evaluate(new CommunicationPolicyContext(

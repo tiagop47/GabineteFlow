@@ -40,104 +40,45 @@ public sealed class ControllerTests
     }
 
     [Fact]
-    public async Task Communications_have_a_dedicated_rate_limit_with_retry_after()
+    public async Task Communications_writes_have_a_dedicated_rate_limit_with_retry_after()
     {
         using var factory = new ControllerFactory();
         using var client = factory.Client();
+        // Malformed bodies are refused after the limiter counted them: no database is needed.
         for (var i = 0; i < 30; i++)
         {
-            using var blocked = await Send(
-                client,
-                "/api/communications/send-test",
-                new
-                {
-                    channel = "sms",
-                    recipient = "+351912345678",
-                    message = "Never send",
-                }
-            );
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, blocked.StatusCode);
+            using var counted = await SendRaw(client, HttpMethod.Put, "/api/communications/settings", "not json");
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, counted.StatusCode);
         }
-        using var limited = await Send(
-            client,
-            "/api/communications/send-test",
-            new
-            {
-                channel = "sms",
-                recipient = "+351912345678",
-                message = "Never send",
-            }
-        );
+        using var limited = await SendRaw(client, HttpMethod.Put, "/api/communications/settings", "not json");
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.NotNull(limited.Headers.RetryAfter);
         factory.Repository.VerifyNoOtherCalls();
     }
 
-    [Theory]
-    [InlineData("sms")]
-    [InlineData("email")]
-    public async Task Repeated_parallel_communication_requests_never_report_delivery_or_write_work(
-        string channel
-    )
+    [Fact]
+    public async Task Only_admins_change_communication_settings_and_templates()
     {
         using var factory = new ControllerFactory();
         using var client = factory.Client();
-        // Establish the antiforgery cookie before issuing simultaneous requests.
-        await client.GetAsync("/api/auth/csrf");
-        var responses = await Task.WhenAll(
-            Enumerable
-                .Range(0, 12)
-                .Select(_ =>
-                    Send(
-                        client,
-                        "/api/communications/send-test",
-                        new
-                        {
-                            channel,
-                            recipient = "test@example.invalid",
-                            message = "Never send this",
-                            mode = "Live",
-                            origin = "delivery-webhook",
-                            depth = 0,
-                        },
-                        "same-business-event"
-                    )
-                )
-        );
-        foreach (var response in responses)
-        {
-            using (response)
-            {
-                Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-                var result = await response.Content.ReadFromJsonAsync<JsonElement>();
-                Assert.Equal("communications_disabled", result.GetProperty("code").GetString());
-                Assert.False(result.TryGetProperty("messageId", out _));
-                Assert.False(result.TryGetProperty("sentAt", out _));
-            }
-        }
+        client.DefaultRequestHeaders.Remove("X-Test-Role");
+        client.DefaultRequestHeaders.Add("X-Test-Role", "Reception");
+        using var settings = await SendRaw(client, HttpMethod.Put, "/api/communications/settings", "{}");
+        Assert.Equal(HttpStatusCode.Forbidden, settings.StatusCode);
+        using var template = await SendRaw(client, HttpMethod.Post, "/api/communications/templates", "{}");
+        Assert.Equal(HttpStatusCode.Forbidden, template.StatusCode);
         factory.Repository.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task Communication_status_is_explicit_and_non_admins_cannot_request_test_sends()
+    private static async Task<HttpResponseMessage> SendRaw(HttpClient client, HttpMethod method, string url, string body)
     {
-        using var factory = new ControllerFactory();
-        using var client = factory.Client();
-        // The summary reads the database (no fallback zeros); its explicit status is checked in MessageTemplateTests.
-        client.DefaultRequestHeaders.Remove("X-Test-Role");
-        client.DefaultRequestHeaders.Add("X-Test-Role", "Reception");
-        using var response = await Send(
-            client,
-            "/api/communications/send-test",
-            new
-            {
-                channel = "sms",
-                recipient = "+351900000000",
-                message = "Blocked",
-            }
-        );
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        factory.Repository.VerifyNoOtherCalls();
+        var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
+        var request = new HttpRequestMessage(method, url)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        return await client.SendAsync(request);
     }
 
     [Theory]

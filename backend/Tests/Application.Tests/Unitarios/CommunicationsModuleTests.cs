@@ -1,7 +1,6 @@
 using System.Net;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure.Communications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 

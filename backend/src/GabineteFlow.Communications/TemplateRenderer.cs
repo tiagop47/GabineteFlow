@@ -5,7 +5,7 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Communications;
 
 /// <summary>Resolves the existing UI variables once. Inserted values are never interpreted as templates.</summary>
-public static class TemplateRenderer
+internal static class TemplateRenderer
 {
     public static IReadOnlyList<string> Placeholders { get; } = Array.AsReadOnly<string>(
         ["nome_paciente", "data_consulta", "hora_consulta", "profissional", "servico", "nome_gabinete"]

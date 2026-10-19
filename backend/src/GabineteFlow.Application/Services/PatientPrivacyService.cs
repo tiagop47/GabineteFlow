@@ -11,22 +11,27 @@ namespace GabineteFlow.Application.Services;
 public sealed class PatientPrivacyService(
     IClinicApplicationService clinic,
     IPatientPrivacyRepository store,
+    GabineteFlow.Communications.IRecipientPreferencesService preferences,
     TimeProvider clock,
     AgendaAccessContext access
 )
 {
     public const string AnonymizedName = "Paciente anonimizado";
 
-    public async Task<PatientCommunicationPreferences> GetCommunicationPreferencesAsync(ClinicContext context, Guid patientId, CancellationToken ct)
+    // Authorizations live in the communications module; the patient is resolved here with the clinic's own scope.
+    public async Task<GabineteFlow.Communications.PatientCommunicationPreferences> GetCommunicationPreferencesAsync(
+        ClinicContext context, Guid patientId, CancellationToken ct)
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
-        return await store.GetCommunicationPreferencesAsync(patient.OrganizationId, patientId, ct);
+        return await preferences.GetAsync(patient.OrganizationId, patientId, ct);
     }
 
-    public async Task<PatientCommunicationPreferences> UpdateCommunicationPreferencesAsync(ClinicContext context, Guid patientId, UpdatePatientCommunicationPreferences request, CancellationToken ct)
+    public async Task<GabineteFlow.Communications.PatientCommunicationPreferences> UpdateCommunicationPreferencesAsync(
+        ClinicContext context, Guid patientId, GabineteFlow.Communications.UpdatePatientCommunicationPreferences request,
+        CancellationToken ct)
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
-        return await store.UpdateCommunicationPreferencesAsync(context, patient.OrganizationId, patientId, request, ct);
+        return await preferences.UpdateAsync(context.ClinicId, context.ActorId, patient.OrganizationId, patientId, request, ct);
     }
 
     /// <summary>Admins see every record. A practitioner (scope set by EmployeeAccessFilter) sees only patients with
@@ -119,8 +124,8 @@ public sealed class PatientPrivacyService(
         }
         var records = await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct);
         await store.AuditAsync(context, "Patient.Exported", patientId, ct);
-        var preferences = await store.GetCommunicationPreferencesAsync(patient.OrganizationId, patientId, ct);
-        return new(clock.GetUtcNow(), patient, appointments, records, preferences);
+        var authorizations = await preferences.GetAsync(patient.OrganizationId, patientId, ct);
+        return new(clock.GetUtcNow(), patient, appointments, records, authorizations);
     }
 
     public async Task AnonymizeAsync(
@@ -150,6 +155,8 @@ public sealed class PatientPrivacyService(
             await store.HasUpcomingAppointmentsAsync(patient.OrganizationId, patientId, clock.GetUtcNow(), ct)
         )
             throw new ConflictException("O paciente tem consultas futuras. Cancele-as antes de anonimizar.");
+        // Tracked in the shared DbContext: committed by the anonymization's SaveChanges, all or nothing.
+        await preferences.WithdrawAllAsync(patient.OrganizationId, patientId, context.ActorId, ct);
         await store.AnonymizeAsync(context, patient.OrganizationId, patientId, request.Version, ct);
     }
 }

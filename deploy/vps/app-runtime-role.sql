@@ -17,6 +17,13 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO gabineteflow_runtime;
 -- The runtime never changes the schema or migration history.
 REVOKE INSERT, UPDATE, DELETE ON "__EFMigrationsHistory" FROM gabineteflow_runtime;
 
+-- Communications module (email, SMS, marketing): same database, its own schema. Transactional tables carry
+-- row-level security like public; the platform ledgers (SMS credits, recipient reservations) are written only
+-- by the module, and the credits ledger refuses UPDATE/DELETE by trigger.
+GRANT USAGE ON SCHEMA communications TO gabineteflow_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA communications TO gabineteflow_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA communications TO gabineteflow_runtime;
+
 -- Assign the group to a dedicated, non-owner LOGIN role:
 -- CREATE ROLE <login> LOGIN PASSWORD '<secret>' NOSUPERUSER NOBYPASSRLS IN ROLE gabineteflow_runtime;
 -- GRANT CONNECT ON DATABASE <database> TO <login>;

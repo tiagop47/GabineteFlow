@@ -1,4 +1,4 @@
-using GabineteFlow.Admin.Core.Safety;
+using GabineteFlow.Communications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -6,13 +6,8 @@ namespace GabineteFlow.Admin.Tests.Services;
 
 public sealed class ExternalCommunicationSafetyTests
 {
-    [Theory]
-    [InlineData(null)]
-    [InlineData("Disabled")]
-    [InlineData("disabled")]
-    public async Task Default_and_named_clients_never_reach_transport_even_for_parallel_repeated_requests(
-        string? mode
-    )
+    [Fact]
+    public async Task Default_and_named_clients_never_reach_transport_even_for_parallel_repeated_requests()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -20,7 +15,6 @@ public sealed class ExternalCommunicationSafetyTests
             .AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
-                    ["Communications:Mode"] = mode,
                     ["USendit:ApiKey"] = "configured-does-not-enable-sending",
                     ["Mailgun:ApiKey"] = "configured-does-not-enable-sending",
                 }
@@ -29,7 +23,7 @@ public sealed class ExternalCommunicationSafetyTests
         var probe = new TransportProbe();
         services.AddHttpClient("paid-provider").ConfigurePrimaryHttpMessageHandler(() => probe);
         services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => probe);
-        services.AddExternalCommunicationSafety(config);
+        services.AddExternalHttpSafety();
         await using var provider = services.BuildServiceProvider();
         var factory = provider.GetRequiredService<IHttpClientFactory>();
         var tasks = Enumerable
@@ -45,21 +39,6 @@ public sealed class ExternalCommunicationSafetyTests
             });
         await Task.WhenAll(tasks);
         Assert.Equal(0, probe.Calls);
-    }
-
-    [Theory]
-    [InlineData("Live")]
-    [InlineData("Sandbox")]
-    [InlineData("Enabled")]
-    [InlineData("")]
-    public void Configuration_cannot_activate_sending(string mode)
-    {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Communications:Mode"] = mode })
-            .Build();
-        Assert.Throws<InvalidOperationException>(() =>
-            new ServiceCollection().AddExternalCommunicationSafety(config)
-        );
     }
 
     private sealed class TransportProbe : HttpMessageHandler

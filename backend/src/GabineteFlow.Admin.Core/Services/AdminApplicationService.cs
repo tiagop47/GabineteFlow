@@ -372,50 +372,6 @@ public sealed class AdminApplicationService(
         CancellationToken ct
     ) => integrations.TestXdIntegrationAsync(request, ct);
 
-    public Task<IntegrationConnectionView> ConfigureUSenditIntegrationAsync(
-        string actorId,
-        Guid organizationId,
-        Guid? integrationId,
-        ConfigureUSenditIntegrationRequest request,
-        IEnumerable<Guid> assignedEstablishmentIds,
-        CancellationToken ct
-    ) =>
-        integrations.ConfigureUSenditIntegrationAsync(
-            actorId,
-            organizationId,
-            integrationId,
-            request,
-            assignedEstablishmentIds,
-            ct
-        );
-
-    public Task<TestIntegrationResult> TestUSenditIntegrationAsync(
-        ConfigureUSenditIntegrationRequest request,
-        CancellationToken ct
-    ) => integrations.TestUSenditIntegrationAsync(request, ct);
-
-    public Task<IntegrationConnectionView> ConfigureMailgunIntegrationAsync(
-        string actorId,
-        Guid organizationId,
-        Guid? integrationId,
-        ConfigureMailgunIntegrationRequest request,
-        IEnumerable<Guid> assignedEstablishmentIds,
-        CancellationToken ct
-    ) =>
-        integrations.ConfigureMailgunIntegrationAsync(
-            actorId,
-            organizationId,
-            integrationId,
-            request,
-            assignedEstablishmentIds,
-            ct
-        );
-
-    public Task<TestIntegrationResult> TestMailgunIntegrationAsync(
-        ConfigureMailgunIntegrationRequest request,
-        CancellationToken ct
-    ) => integrations.TestMailgunIntegrationAsync(request, ct);
-
     public Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct) =>
         integrations.DeleteIntegrationAsync(actorId, integrationId, ct);
 

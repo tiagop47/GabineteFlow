@@ -1,10 +1,12 @@
+using GabineteFlow.Domain;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 
-namespace GabineteFlow.Domain.Entities;
+namespace GabineteFlow.Communications;
 
 /// <summary>Reusable SMS/email text of one clinic, with {{placeholders}} resolved at send time.
 /// Stored in the database: the page never holds templates of its own.</summary>
-public sealed class MessageTemplate : ClinicEntity
+internal sealed class MessageTemplate : ClinicEntity
 {
     public static readonly string[] Channels = ["sms", "email"];
 
