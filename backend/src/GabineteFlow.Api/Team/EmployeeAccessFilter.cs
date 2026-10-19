@@ -70,7 +70,7 @@ public sealed class EmployeeAccessFilter(
         var allowed = permission.Operation switch
         {
             EmployeeOperation.Read or EmployeeOperation.ReadOwnAvailability => read,
-            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn => HttpMethods.IsPost(
+            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn or EmployeeOperation.ReceiveClient => HttpMethods.IsPost(
                 action.HttpContext.Request.Method
             ),
             EmployeeOperation.OwnPatientsClinical => read
@@ -109,6 +109,10 @@ public sealed class EmployeeAccessFilter(
             return;
         }
 
+        // Narrow action-specific permission: the arrival endpoint fixes the transition server-side.
+        // Tenant/workspace and active staff authorization above still apply.
+        if (permission.Operation == EmployeeOperation.ReceiveClient)
+            scope.OwnAgendaOnly = false;
         await next();
     }
 }

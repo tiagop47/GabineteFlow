@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -55,9 +56,11 @@ def main():
     connection = 'Host=127.0.0.1;Port=55432;Database=' + DATABASE + ';Username=gabineteflow;Password="' + password.replace('"', '""') + '";Timeout=5'
     for name in ("Clinic", "Admin", "Entitlements"):
         env["ConnectionStrings__" + name] = connection
-    run(["npm.cmd" if os.name == "nt" else "npm", "run", "publish:api"], env, ROOT / "frontend")
+    # Build and stage only inside this disposable run; never replace the live API's wwwroot.
+    run(["npm.cmd" if os.name == "nt" else "npm", "run", "build"], env, ROOT / "frontend")
     app = RUN / "app"
     run(["dotnet", "publish", str(ROOT / "backend/src/GabineteFlow.Api"), "--artifacts-path", str(RUN / "build"), "--disable-build-servers", "-m:1", "-o", str(app)], env)
+    shutil.copytree(ROOT / "frontend/dist/web/browser", app / "wwwroot", dirs_exist_ok=True)
     env["ASPNETCORE_CONTENTROOT"] = str(app)
     command = ["dotnet", str(app / "GabineteFlow.Api.dll")]
     created = False

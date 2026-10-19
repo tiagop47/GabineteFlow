@@ -12,12 +12,148 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace GabineteFlow.Application.Tests.Integracao;
 
 public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
+    [PostgresFact]
+    public async Task Smart_waitlist_is_licensed_scoped_atomic_and_retained_after_revocation()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        Assert.Equal(HttpStatusCode.Forbidden, (await leader.GetAsync("/api/smart-scheduling/waitlist")).StatusCode);
+        await using (var admin = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options))
+        {
+            var subscription = await admin.Subscriptions.SingleAsync(s => s.OrganizationId == world.Organization);
+            admin.SubscriptionModules.Add(new(Guid.NewGuid(), subscription.Id, "SmartScheduling", ModuleScope.Organization, null, DateTimeOffset.UtcNow));
+            await admin.SaveChangesAsync();
+        }
+        var person = await Employee(world, leader);
+        var original = await Resources(world.Clinic);
+        var waiting = await Resources(world.Clinic);
+        var next = DateTimeOffset.UtcNow.AddDays(2);
+        using var booking = await Send(leader, HttpMethod.Post, "/api/appointments", Booking(original, person.Practitioner, next.ToString("O")), Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        var vacancy = (await booking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var cancelled = await Send(leader, HttpMethod.Post, $"/api/appointments/{vacancy}/cancel", version: 1);
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        using var added = await Send(leader, HttpMethod.Post, "/api/smart-scheduling/waitlist", new {
+            patientId = waiting.Patient, serviceId = original.Service,
+            preferredPractitionerId = person.Practitioner, earliestStart = next.ToString("O"), latestEnd = next.AddHours(2).ToString("O")
+        });
+        Assert.True(added.StatusCode == HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        var entry = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var suggestions = await leader.GetFromJsonAsync<JsonElement>($"/api/smart-scheduling/vacancies/{vacancy}/suggestions");
+        Assert.Equal(entry, Assert.Single(suggestions.EnumerateArray()).GetProperty("entryId").GetGuid());
+        using var employee = await Login(world, person.Username);
+        Assert.Equal(HttpStatusCode.Forbidden, (await employee.GetAsync("/api/smart-scheduling/waitlist")).StatusCode);
+        using var otherClinic = await Login(world, clinic: world.SecondClinic);
+        using var outside = await Send(otherClinic, HttpMethod.Post, $"/api/smart-scheduling/waitlist/{entry}/approve", new { vacancyId = vacancy, version = 1 });
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        using var secondReception = await Login(world);
+        var results = await Task.WhenAll(
+            Send(leader, HttpMethod.Post, $"/api/smart-scheduling/waitlist/{entry}/approve", new { vacancyId = vacancy, version = 1 }),
+            Send(secondReception, HttpMethod.Post, $"/api/smart-scheduling/waitlist/{entry}/approve", new { vacancyId = vacancy, version = 1 }));
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.PreconditionFailed);
+        foreach (var response in results) response.Dispose();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var row = await db.WaitlistEntries.SingleAsync(e => e.Id == entry);
+            Assert.Equal("Booked", row.Status);
+            Assert.NotNull(row.AppointmentId);
+            Assert.Single(await db.Appointments.Where(a => a.ClinicId == world.Clinic && a.PatientId == waiting.Patient).ToListAsync());
+        }
+        await using (var admin = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options))
+        {
+            var subId = await admin.Subscriptions.Where(s => s.OrganizationId == world.Organization).Select(s => s.Id).SingleAsync();
+            var module = await admin.SubscriptionModules.SingleAsync(m => m.SubscriptionId == subId && m.ModuleCode == "SmartScheduling");
+            module.Deactivate(); await admin.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await leader.GetAsync("/api/smart-scheduling/waitlist")).StatusCode);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().WaitlistEntries.AnyAsync(e => e.Id == entry && e.Status == "Booked"));
+    }
+
+    [PostgresFact]
+    public async Task Smart_waitlist_racing_different_patients_has_one_winner_and_leaves_loser_waiting()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        await using (var admin = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options))
+        {
+            var sub = await admin.Subscriptions.SingleAsync(s => s.OrganizationId == world.Organization);
+            admin.SubscriptionModules.Add(new(Guid.NewGuid(), sub.Id, "SmartScheduling", ModuleScope.Organization, null, DateTimeOffset.UtcNow));
+            await admin.SaveChangesAsync();
+        }
+        var person = await Employee(world, leader);
+        var original = await Resources(world.Clinic);
+        var next = DateTimeOffset.UtcNow.AddDays(3);
+        using var booking = await Send(leader, HttpMethod.Post, "/api/appointments", Booking(original, person.Practitioner, next.ToString("O")), Guid.NewGuid().ToString());
+        var vacancy = (await booking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var cancelled = await Send(leader, HttpMethod.Post, $"/api/appointments/{vacancy}/cancel", version: 1);
+        var ids = new List<Guid>();
+        for (var i = 0; i < 2; i++)
+        {
+            var patient = await Resources(world.Clinic);
+            using var added = await Send(leader, HttpMethod.Post, "/api/smart-scheduling/waitlist", new {
+                patientId = patient.Patient, serviceId = original.Service, earliestStart = next.ToString("O"), latestEnd = next.AddHours(1).ToString("O")
+            });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+            ids.Add((await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        }
+        using var other = await Login(world);
+        var responses = await Task.WhenAll(
+            Send(leader, HttpMethod.Post, $"/api/smart-scheduling/waitlist/{ids[0]}/approve", new { vacancyId = vacancy, version = 1 }),
+            Send(other, HttpMethod.Post, $"/api/smart-scheduling/waitlist/{ids[1]}/approve", new { vacancyId = vacancy, version = 1 }));
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+        foreach (var response in responses) response.Dispose();
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var rows = await db.WaitlistEntries.Where(e => ids.Contains(e.Id)).ToListAsync();
+        Assert.Single(rows, e => e.Status == "Booked" && e.AppointmentId != null);
+        Assert.Single(rows, e => e.Status == "Waiting" && e.AppointmentId == null && e.Version == 1);
+    }
+
+    [PostgresFact]
+    public async Task Employee_receives_colleague_client_without_clinical_access_and_stale_arrival_is_rejected()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var first = await Employee(world, leader);
+        var second = await Employee(world, leader);
+        var resources = await Resources(world.Clinic);
+        using var booking = await Send(leader, HttpMethod.Post, "/api/appointments",
+            Booking(resources, second.Practitioner), Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        var id = (await booking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var employee = await Login(world, first.Username);
+        using var arrived = await Send(employee, HttpMethod.Post, $"/api/appointments/{id}/arrival", version: 1);
+        Assert.Equal(HttpStatusCode.OK, arrived.StatusCode);
+        var view = await arrived.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Arrived", view.GetProperty("attendance").GetString());
+        Assert.Equal(2, view.GetProperty("version").GetInt32());
+        Assert.False(view.TryGetProperty("expectedPrice", out _));
+        Assert.False(view.TryGetProperty("administrativeNotes", out _));
+        Assert.False(view.TryGetProperty("payment", out _));
+        using var stale = await Send(employee, HttpMethod.Post, $"/api/appointments/{id}/arrival", version: 1);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var clinical = await Send(employee, HttpMethod.Post, $"/api/appointments/{id}/attendance",
+            new { state = "InService" }, version: 2);
+        Assert.Equal(HttpStatusCode.NotFound, clinical.StatusCode);
+        using var otherWorkspace = await Login(world, clinic: world.SecondClinic);
+        using var outside = await Send(otherWorkspace, HttpMethod.Post, $"/api/appointments/{id}/arrival", version: 2);
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        using var foreign = await Login(world, clinic: world.ForeignClinic);
+        using var denied = await Send(foreign, HttpMethod.Post, $"/api/appointments/{id}/arrival", version: 2);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+    }
+
     private sealed class TenantFactory(string connection) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -211,6 +347,142 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             practitionerId = practitioner,
             startsAt = start,
         };
+
+    [PostgresFact]
+    public async Task Organization_agenda_uses_team_profiles_reuses_assignments_and_preserves_legacy_bookings()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        Guid legacyId;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var legacy = new Practitioner(world.Clinic, "Legacy booked professional");
+            legacyId = legacy.Id;
+            db.Practitioners.AddRange(legacy, new Practitioner(world.Clinic, "Unlinked test profile"),
+                new Practitioner(world.SecondClinic, "Other workspace profile"));
+            await db.SaveChangesAsync();
+        }
+        using var changed = await Send(leader, HttpMethod.Put, $"/api/team/members/{employee.Member.Id}",
+            new UpdateTeamMember("Sofia da equipa", true, 0, employee.Member.Version));
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        var updated = (await changed.Content.ReadFromJsonAsync<TeamMemberView>())!;
+        using var reassigned = await Send(leader, HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.Clinic}",
+            new AssignTeamMember("Practitioner", Version: 1));
+        Assert.True(reassigned.StatusCode == HttpStatusCode.OK, await reassigned.Content.ReadAsStringAsync());
+        var assignment = (await reassigned.Content.ReadFromJsonAsync<TeamMemberView>())!;
+        Assert.Equal(employee.Practitioner, Assert.Single(assignment.Assignments).PractitionerId);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            // Both profiles have real hours: the public organization catalogue must still exclude the orphan.
+            foreach (var profileId in new[] { employee.Practitioner, legacyId })
+            {
+                var availability = new GabineteFlow.Scheduling.Availability.PractitionerAvailability(
+                    world.Clinic, profileId, "Europe/Lisbon",
+                    new(true, [new(1, 540, 720)], [], 0));
+                db.Add(availability);
+            }
+            await db.SaveChangesAsync();
+            var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Tenancy:Enabled"] = "true" }).Build();
+            var catalogue = await new GabineteFlow.Infrastructure.Repositories.OnlineBookingRepository(db, config)
+                .ListBookablePractitionersAsync(world.Clinic, default);
+            Assert.Equal(employee.Practitioner, Assert.Single(catalogue).Id);
+        }
+
+        const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
+        var board = await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
+        var resource = Assert.Single(board.GetProperty("resources").EnumerateArray());
+        Assert.Equal(employee.Practitioner, resource.GetProperty("id").GetGuid());
+        Assert.Equal("Sofia da equipa", resource.GetProperty("name").GetString());
+        var choices = await leader.GetFromJsonAsync<JsonElement>("/api/practitioners");
+        var choice = Assert.Single(choices.EnumerateArray());
+        Assert.Equal(employee.Practitioner, choice.GetProperty("id").GetGuid());
+        using var divergentName = await Send(leader, HttpMethod.Put, $"/api/practitioners/{employee.Practitioner}",
+            new { name = "Different agenda identity", typeId = (Guid?)null, version = choice.GetProperty("version").GetInt32() });
+        Assert.Equal(HttpStatusCode.BadRequest, divergentName.StatusCode);
+        using var bare = await Send(leader, HttpMethod.Post, "/api/practitioners", new { name = "Orphan" });
+        Assert.Equal(HttpStatusCode.BadRequest, bare.StatusCode);
+
+        var data = await Resources(world.Clinic);
+        using var booking = await Send(leader, HttpMethod.Post, "/api/appointments",
+            Booking(data, legacyId), Guid.NewGuid().ToString());
+        Assert.True(booking.StatusCode == HttpStatusCode.Created, await booking.Content.ReadAsStringAsync());
+        board = await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
+        var historical = Assert.Single(board.GetProperty("resources").EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == legacyId);
+        Assert.False(historical.GetProperty("active").GetBoolean());
+        Assert.Single(board.GetProperty("appointments").EnumerateArray());
+
+        using var deactivated = await Send(leader, HttpMethod.Put, $"/api/team/members/{employee.Member.Id}",
+            new UpdateTeamMember(updated.Name, false, 0, updated.Version));
+        Assert.True(deactivated.StatusCode == HttpStatusCode.OK, await deactivated.Content.ReadAsStringAsync());
+        board = await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
+        Assert.Equal(legacyId, Assert.Single(board.GetProperty("resources").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Empty((await leader.GetFromJsonAsync<JsonElement>("/api/practitioners")).EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task Leader_gives_an_old_agenda_profile_to_a_team_member_only_while_the_current_one_is_unused()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        Guid legacyId, otherId;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var legacy = new Practitioner(world.Clinic, "Perfil antigo com consultas");
+            var other = new Practitioner(world.Clinic, "Outro perfil antigo");
+            (legacyId, otherId) = (legacy.Id, other.Id);
+            db.Practitioners.AddRange(legacy, other);
+            await db.SaveChangesAsync();
+        }
+        var data = await Resources(world.Clinic);
+        using (var booked = await Send(leader, HttpMethod.Post, "/api/appointments", Booking(data, legacyId), Guid.NewGuid().ToString()))
+            Assert.True(booked.StatusCode == HttpStatusCode.Created, await booked.Content.ReadAsStringAsync());
+
+        // The leader sees whose each profile is and how much history it holds.
+        var profiles = await leader.GetFromJsonAsync<AgendaProfileView[]>($"/api/team/establishments/{world.Clinic}/agenda-profiles");
+        var old = Assert.Single(profiles!, x => x.Id == legacyId);
+        Assert.Null(old.StaffMemberId);
+        Assert.Equal((1, 1), (old.Appointments, old.UpcomingAppointments));
+        Assert.Equal(employee.Member.Id, Assert.Single(profiles!, x => x.Id == employee.Practitioner).StaffMemberId);
+        using (var foreign = await leader.GetAsync($"/api/team/establishments/{world.ForeignClinic}/agenda-profiles"))
+            Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+
+        const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
+        var column = Assert.Single((await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
+            .GetProperty("resources").EnumerateArray(), x => x.GetProperty("id").GetGuid() == legacyId);
+        Assert.False(column.GetProperty("active").GetBoolean());
+        Assert.False(column.GetProperty("linked").GetBoolean());
+
+        // The employee's own profile was never used: it gives way to the old one, which keeps its appointment.
+        var version = Assert.Single(employee.Member.Assignments).Version;
+        using var swapped = await Send(leader, HttpMethod.Put, $"/api/team/members/{employee.Member.Id}/assignments/{world.Clinic}",
+            new AssignTeamMember("Practitioner", legacyId, version));
+        Assert.True(swapped.StatusCode == HttpStatusCode.OK, await swapped.Content.ReadAsStringAsync());
+        var assignment = Assert.Single((await swapped.Content.ReadFromJsonAsync<TeamMemberView>())!.Assignments);
+        Assert.Equal(legacyId, assignment.PractitionerId);
+        column = Assert.Single((await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
+            .GetProperty("resources").EnumerateArray(), x => x.GetProperty("id").GetGuid() == legacyId);
+        Assert.True(column.GetProperty("active").GetBoolean());
+        Assert.True(column.GetProperty("linked").GetBoolean());
+        Assert.Equal("Employee", column.GetProperty("name").GetString());
+        profiles = await leader.GetFromJsonAsync<AgendaProfileView[]>($"/api/team/establishments/{world.Clinic}/agenda-profiles");
+        Assert.False(Assert.Single(profiles!, x => x.Id == employee.Practitioner).Active);
+
+        // Now the current profile has history: it is never swapped away.
+        using var refused = await Send(leader, HttpMethod.Put, $"/api/team/members/{employee.Member.Id}/assignments/{world.Clinic}",
+            new AssignTeamMember("Practitioner", otherId, assignment.Version));
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(legacyId, Assert.Single((await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
+            .GetProperty("resources").EnumerateArray(), x => x.GetProperty("linked").GetBoolean()).GetProperty("id").GetGuid());
+    }
 
     [PostgresFact]
     public async Task Different_staff_can_book_the_exact_same_interval_and_share_a_minimal_board()

@@ -2,10 +2,12 @@ using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http;
+using GabineteFlow.Application.Dtos;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class TeamAgendaReader(ApplicationDbContext db) : ITeamAgendaReader
+public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccessor? http = null) : ITeamAgendaReader
 {
     public async Task<TeamAgenda> ReadAsync(
         Guid clinic,
@@ -60,12 +62,17 @@ public sealed class TeamAgendaReader(ApplicationDbContext db) : ITeamAgendaReade
         if (items.Count > 5000)
             throw new DomainException("Demasiadas marcações. Consulte um intervalo mais curto.");
         var booked = items.Select(x => x.PractitionerId).Distinct().ToArray();
+        var organizationMode = http?.HttpContext?.Features.Get<TenantExecutionContext>() is not null;
+        var activeTeam = TeamPractitioners.Active(db, clinic).Select(x => x.Id);
         var resources = await db
             .Practitioners.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && (x.Active || booked.Contains(x.Id)))
+            .Where(x => x.ClinicId == clinic
+                && ((organizationMode ? activeTeam.Contains(x.Id) : x.Active) || booked.Contains(x.Id)))
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
-            .Select(x => new AgendaResource(x.Id, x.Name, x.Active))
+            .Select(x => new AgendaResource(x.Id, x.Name,
+                organizationMode ? activeTeam.Contains(x.Id) : x.Active,
+                !organizationMode || db.PractitionerStaffLinks.Any(l => l.ClinicId == clinic && l.PractitionerId == x.Id)))
             .ToListAsync(ct);
         return new(resources, items);
     }

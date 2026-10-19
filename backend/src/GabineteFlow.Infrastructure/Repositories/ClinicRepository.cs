@@ -346,8 +346,8 @@ public sealed class ClinicRepository(
         Guid clinic,
         CancellationToken ct
     ) =>
-        await db
-            .Practitioners.AsNoTracking()
+        await (SessionOrganization.HasValue ? TeamPractitioners.Active(db, clinic) : db.Practitioners)
+            .AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic
                 && (access == null || !access.OwnAgendaOnly || x.Id == access.PractitionerId)
@@ -403,7 +403,9 @@ public sealed class ClinicRepository(
     {
         if (access?.OwnAgendaOnly == true && appointment.PractitionerId != access.PractitionerId)
             throw new NotFoundException();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // An outer use case may atomically consume a waitlist entry with this booking.
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct) : null;
         // Serialize retries of the same intention across API instances. Otherwise concurrent
         // inserts can deadlock between the exclusion constraints and the idempotency index.
         var requestIdentity = $"{context.ClinicId}:{context.ActorId}:{key}";
@@ -414,7 +416,7 @@ public sealed class ClinicRepository(
         var existing = await ReplayAsync(context, key, hash, ct);
         if (existing is not null)
         {
-            await transaction.CommitAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
             return existing;
         }
         await AvailabilityRepository.LockAsync(db, context.ClinicId, appointment.PractitionerId, ct);
@@ -444,6 +446,7 @@ public sealed class ClinicRepository(
         catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: "23505" or "23P01" })
         {
+            if (transaction is null) throw new ConflictException(AppointmentConflictMessage(ex));
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             var replay = await ReplayAsync(context, key, hash, ct);
@@ -451,7 +454,7 @@ public sealed class ClinicRepository(
                 return replay;
             throw new ConflictException(AppointmentConflictMessage(ex));
         }
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return new(
             await GetAppointmentAsync(context.ClinicId, appointment.Id, ct) ?? throw new NotFoundException(),
             false
@@ -834,6 +837,15 @@ public sealed class ClinicRepository(
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
             throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+        var teamName = await (
+            from link in db.PractitionerStaffLinks
+            join member in db.StaffMembers
+                on new { link.OrganizationId, Id = link.StaffMemberId }
+                equals new { member.OrganizationId, member.Id }
+            where link.ClinicId == context.ClinicId && link.PractitionerId == id
+            select member.Name).SingleOrDefaultAsync(ct);
+        if (teamName is not null && request.Name.Trim() != teamName)
+            throw new DomainException("Altere o nome em Funcionários para atualizar todos os gabinetes da pessoa.");
         entity.Update(request.Name, request.TypeId);
         Audit(context.ClinicId, context.ActorId, "Practitioner.Updated", id);
         await Save(ct);

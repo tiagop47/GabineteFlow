@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { administrator, authenticated, teamManager, permitted, agendaReader } from './core/auth';
+import { administrator, authenticated, teamManager, permitted, agendaReader, licensed } from './core/auth';
 export const routes: Routes = [
   {
     path: 'recuperar-acesso',
@@ -37,6 +37,16 @@ export const routes: Routes = [
     canActivate: [authenticated],
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
+      {
+        path: 'modulos', title: 'Módulos · GabineteFlow',
+        loadComponent: () => import('./features/modules/modules').then(m => m.Modules),
+      },
+      {
+        path: 'agenda-inteligente', title: 'Agenda Inteligente · GabineteFlow',
+        canActivate: [permitted('Patients.Manage'), licensed('SmartScheduling')],
+        runGuardsAndResolvers: 'always',
+        loadComponent: () => import('./features/smart-scheduling/smart-scheduling').then(m => m.SmartScheduling),
+      },
       {
         path: 'funcionarios',
         title: 'Funcionários · GabineteFlow',
@@ -117,14 +127,14 @@ export const routes: Routes = [
       {
         path: 'relatorios',
         runGuardsAndResolvers: 'always',
-        canActivate: [permitted('Finance.Read')],
+        canActivate: [permitted('Finance.Read'), licensed('Reports')],
         title: 'Relatórios · GabineteFlow',
         loadComponent: () => import('./features/reports/reports').then((m) => m.Reports),
       },
       {
         path: 'comunicacoes',
         runGuardsAndResolvers: 'always',
-        canActivate: [permitted('Communications.Manage')],
+        canActivate: [permitted('Communications.Manage'), licensed('Communications')],
         title: 'Comunicações · GabineteFlow',
         loadComponent: () =>
           import('./features/communications/communications').then((m) => m.Communications),
@@ -132,7 +142,7 @@ export const routes: Routes = [
       {
         path: 'marcacao-online',
         title: 'Marcação online · GabineteFlow',
-        canActivate: [administrator],
+        canActivate: [administrator, licensed('OnlineBooking')],
         loadComponent: () =>
           import('./features/online-booking/online-booking-settings').then(
             (m) => m.OnlineBookingSettingsPage,

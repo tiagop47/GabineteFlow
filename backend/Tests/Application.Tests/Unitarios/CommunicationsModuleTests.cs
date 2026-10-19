@@ -9,6 +9,13 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 // Pure planning rules and the uSendit protocol (API spec v2.3.2), without network or database.
 public sealed class CommunicationsModuleTests
 {
+    [Fact]
+    public void Generic_communications_license_does_not_grant_sms_channel()
+    {
+        var plan = AppointmentNotificationPlanner.Plan(Context(AppointmentEvent.Booked) with { SmsLicensed = false });
+        Assert.Empty(plan.Messages);
+        Assert.NotEmpty(plan.Skipped);
+    }
     private static readonly DateTimeOffset Now = new(2031, 3, 1, 9, 0, 0, TimeSpan.Zero);
     private static readonly Guid Confirmation = Guid.NewGuid();
     private static readonly Guid Reminder = Guid.NewGuid();
@@ -41,7 +48,9 @@ public sealed class CommunicationsModuleTests
             TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon"),
             Now,
             sending,
-            CommunicationsLicensed: true
+            CommunicationsLicensed: true,
+            SmsLicensed: true,
+            EmailLicensed: true
         );
     }
 

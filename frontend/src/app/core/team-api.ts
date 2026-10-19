@@ -22,6 +22,16 @@ export interface TeamMember {
   email?: string | null;
   emailConfirmed?: boolean;
 }
+/** Agenda profile of a workspace: whose it is in the team and how many appointments it holds. */
+export interface AgendaProfile {
+  id: string;
+  name: string;
+  active: boolean;
+  staffMemberId: string | null;
+  staffMemberName: string | null;
+  appointments: number;
+  upcomingAppointments: number;
+}
 export interface CreatedEstablishment {
   id: string;
   organizationId: string;
@@ -60,15 +70,25 @@ export class TeamApi {
       version: member.version,
     });
   }
-  assign(member: TeamMember, establishmentId: string, role: string) {
+  delete(id: string) {
+    return this.http.delete<void>(`/api/team/members/${id}`);
+  }
+  /** practitionerId: an existing agenda profile of the workspace to give to this person (keeps its history). */
+  assign(member: TeamMember, establishmentId: string, role: string, practitionerId?: string | null) {
     const existing = member.assignments.find((a) => a.establishmentId === establishmentId);
     return this.http.put<TeamMember>(
       `/api/team/members/${member.id}/assignments/${establishmentId}`,
       {
         role,
         version: existing?.version ?? 0,
-        practitionerId: role === 'Practitioner' ? (existing?.practitionerId ?? null) : null,
+        practitionerId:
+          role === 'Practitioner' ? practitionerId || (existing?.practitionerId ?? null) : null,
       },
+    );
+  }
+  agendaProfiles(establishmentId: string) {
+    return this.http.get<AgendaProfile[]>(
+      `/api/team/establishments/${establishmentId}/agenda-profiles`,
     );
   }
   revoke(member: TeamMember, assignment: TeamAssignment) {

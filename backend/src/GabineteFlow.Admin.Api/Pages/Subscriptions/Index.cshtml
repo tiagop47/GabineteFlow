@@ -1,4 +1,5 @@
 @page "/admin/subscriptions"
+@using GabineteFlow.Domain.Commercial
 @model GabineteFlow.Admin.Api.Pages.Subscriptions.IndexModel
 @{
     ViewData["Title"] = "Gestão de Subscrições & Módulos";
@@ -35,12 +36,7 @@
                     }
                     @foreach (var item in Model.Items)
                     {
-                        var hasReports = item.Modules.Any(m => m.ModuleCode.Equals("Reports", StringComparison.OrdinalIgnoreCase) && m.Active);
-                        var hasEmail = item.Modules.Any(m => m.ModuleCode.Equals("Email", StringComparison.OrdinalIgnoreCase) && m.Active);
-                        var hasSms = item.Modules.Any(m => m.ModuleCode.Equals("Sms", StringComparison.OrdinalIgnoreCase) && m.Active);
-                        var hasXd = item.Modules.Any(m => m.ModuleCode.Equals("XdSync", StringComparison.OrdinalIgnoreCase) && m.Active);
-                        var hasSmartScheduling = item.Modules.Any(m => m.ModuleCode.Equals("SmartScheduling", StringComparison.OrdinalIgnoreCase) && m.Active);
-                        var hasOnlineBooking = item.Modules.Any(m => m.ModuleCode.Equals("OnlineBooking", StringComparison.OrdinalIgnoreCase) && m.Active);
+                        var activeModules = item.Modules.Where(m => m.Active).Select(m => m.ModuleCode).ToArray();
 
                         <tr class="hover:bg-zinc-50 transition-colors">
                             <td class="py-3 px-4">
@@ -83,101 +79,22 @@
                                         CORE
                                     </span>
 
-                                    <!-- Agenda Inteligente (piloto) -->
-                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                        <input type="hidden" name="moduleCode" value="SmartScheduling" />
-                                        <input type="hidden" name="activate" value="@(hasSmartScheduling ? "false" : "true")" />
-                                        <button type="submit"
-                                                title="Licença piloto da Agenda Inteligente para toda a empresa."
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
-                                                @(hasSmartScheduling
-                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
-                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
-                                            @(hasSmartScheduling ? "✓ AGENDA INTELIGENTE" : "+ AGENDA INTELIGENTE")
-                                        </button>
-                                    </form>
-
-                                    <!-- Módulo Marcação online -->
-                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                        <input type="hidden" name="moduleCode" value="OnlineBooking" />
-                                        <input type="hidden" name="activate" value="@(hasOnlineBooking ? "false" : "true")" />
-                                        <button type="submit"
-                                                title="@(hasOnlineBooking ? "Desativar Marcação online" : "Ativar Marcação online (página pública com aprovação pela receção)")"
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
-                                                @(hasOnlineBooking
-                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
-                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
-                                            @(hasOnlineBooking ? "✓ MARCAÇÃO ONLINE" : "+ MARCAÇÃO ONLINE")
-                                        </button>
-                                    </form>
-
-                                    <!-- Módulo Relatórios -->
-                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                        <input type="hidden" name="moduleCode" value="Reports" />
-                                        <input type="hidden" name="activate" value="@(hasReports ? "false" : "true")" />
-                                        <button type="submit"
-                                                title="@(hasReports ? "Desativar Relatórios" : "Ativar Relatórios")"
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
-                                                @(hasReports
-                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
-                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
-                                            @(hasReports ? "✓ RELATÓRIOS" : "+ RELATÓRIOS")
-                                        </button>
-                                    </form>
-
-                                    <!-- Módulo Email -->
-                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                        <input type="hidden" name="moduleCode" value="Email" />
-                                        <input type="hidden" name="activate" value="@(hasEmail ? "false" : "true")" />
-                                        <button type="submit"
-                                                title="@(hasEmail ? "Desativar Email" : "Ativar Email")"
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
-                                                @(hasEmail
-                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
-                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
-                                            @(hasEmail ? "✓ EMAIL" : "+ EMAIL")
-                                        </button>
-                                    </form>
-
-                                    <!-- Módulo SMS -->
-                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                        <input type="hidden" name="moduleCode" value="Sms" />
-                                        <input type="hidden" name="activate" value="@(hasSms ? "false" : "true")" />
-                                        <button type="submit"
-                                                title="@(hasSms ? "Desativar SMS" : "Ativar SMS")"
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
-                                                @(hasSms
-                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
-                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
-                                            @(hasSms ? "✓ SMS" : "+ SMS")
-                                        </button>
-                                    </form>
-
-                                    <!-- Módulo XD Sync -->
-                                    <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                        <input type="hidden" name="moduleCode" value="XdSync" />
-                                        <input type="hidden" name="activate" value="@(hasXd ? "false" : "true")" />
-                                        <button type="submit"
-                                                title="@(hasXd ? "Desativar XD" : "Ativar XD")"
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono transition
-                                                @(hasXd
-                                                    ? "bg-black text-white font-bold border border-black hover:bg-zinc-800"
-                                                    : "bg-white text-zinc-500 border border-dashed border-zinc-300 hover:border-black hover:text-black")">
-                                            @(hasXd ? "✓ XD FATURAÇÃO" : "+ XD FATURAÇÃO")
-                                        </button>
-                                    </form>
+                                    @foreach (var module in ModuleCatalog.All.Where(m => m.Code != ModuleCatalog.Core))
+                                    {
+                                        var active = activeModules.Contains(module.Code, StringComparer.OrdinalIgnoreCase);
+                                        var missingDependency = module.Dependencies.Any(d => !ModuleCatalog.IsLicensed(activeModules, d));
+                                        <form method="post" asp-page-handler="ToggleModule" class="inline">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="orgId" value="@item.Organization.Id" />
+                                            <input type="hidden" name="moduleCode" value="@module.Code" />
+                                            <input type="hidden" name="activate" value="@(active ? "false" : "true")" />
+                                            <button type="submit" disabled="@(!active && missingDependency)"
+                                                title="@(missingDependency ? "Requer: " + string.Join(", ", module.Dependencies) : (active ? "Desativar " : "Ativar ") + module.Name)"
+                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono border border-zinc-300 disabled:opacity-50 @(active ? "bg-black text-white" : "bg-white text-zinc-600")">
+                                                @(active ? "Ativo: " : "+ ")@module.Name
+                                            </button>
+                                        </form>
+                                    }
                                 </div>
                             </td>
                         </tr>

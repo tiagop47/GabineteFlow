@@ -70,4 +70,19 @@ describe('Escolha de organização e gabinete', () => {
     });
     expect(router.navigate).not.toHaveBeenCalled();
   });
+
+  it('apresenta ecrã de conta suspensa com email de contacto quando todos os gabinetes estão suspensos', async () => {
+    auth.establishments.mockResolvedValue([
+      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede', operational: false },
+      { id: 'b', organizationId: 'org-a', organizationName: 'Organização A', name: 'Porto', operational: false },
+    ]);
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Conta suspensa');
+    expect(el.textContent).toContain('suporte@gabineteflow.pt');
+    expect(el.querySelector('ul')).toBeNull();
+  });
 });

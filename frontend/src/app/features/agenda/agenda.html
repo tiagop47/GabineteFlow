@@ -76,7 +76,10 @@ session.user()?.roles?.includes('Reception'))) {
       >
         <option value="">Todos os profissionais</option>
         @for (person of practitioners(); track person.id) {
-        <option [value]="person.id">{{ person.name }}</option>
+        <option [value]="person.id">
+          {{ person.name }}@switch (resourceState(person)) { @case ('unlinked') { · sem funcionário }
+          @case ('inactive') { · inativo } }
+        </option>
         }
       </select>
     </label>
@@ -106,7 +109,12 @@ session.user()?.roles?.includes('Reception'))) {
   } @else { @if (!filtered().length) {<gf-empty-state
     title="Sem consultas neste período"
     description="As horas continuam disponíveis para marcação."
-  />} @if (mode() === 'day') {
+  />} @if (mode() === 'day' && canReadBoard() && !resourceGrid().resources.length) {
+  <gf-empty-state
+    title="Nenhum profissional com agenda neste gabinete"
+    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem dá consultas aqui (pode reutilizar um perfil antigo com as suas consultas).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
+  />
+  } @else if (mode() === 'day') {
   <div
     #resourceScroll
     class="resource-scroll max-h-160 overflow-auto overscroll-contain"
@@ -128,25 +136,49 @@ session.user()?.roles?.includes('Reception'))) {
       </div>
       @for (person of resourceGrid().resources; track person.id; let column = $index) {
       <div
-        class="resource-heading sticky top-0 z-20 border border-line bg-subtle p-3 text-sm font-semibold text-ink"
+        class="resource-heading sticky top-0 z-20 flex items-center gap-2 border border-line px-3 py-2 text-ink"
+        [class]="resourceState(person) === 'active' ? 'bg-subtle' : 'bg-canvas'"
+        [attr.data-state]="resourceState(person)"
         [style.grid-column]="column + 2"
         [style.grid-row]="1"
       >
-        {{ person.name }}@if (!person.active) {<small class="block text-xs text-muted"
-          >Inativo · histórico</small
-        >}
+        <span class="resource-avatar text-xs" aria-hidden="true">{{ initials(person.name) }}</span>
+        <span class="min-w-0">
+          <strong class="block truncate text-sm font-semibold" [title]="person.name">{{
+            person.name
+          }}</strong>
+          @switch (resourceState(person)) { @case ('active') {
+          <small class="block text-xs text-muted"
+            >{{ dayLoad().get(person.id) ?? 0 }} consulta{{ (dayLoad().get(person.id) ?? 0) === 1 ? '' : 's' }}</small
+          >
+          } @case ('unlinked') {
+          <small class="block text-xs text-warning"
+            >Sem funcionário associado @if (isLeader()) {·
+            <a class="underline" href="/equipa">associar em Equipa</a>}</small
+          >
+          } @default {
+          <small class="block text-xs text-muted">Inativo · só histórico</small>
+          } }
+        </span>
       </div>
       } @for (minute of resourceGrid().slots; track minute; let row = $index) {
       <div
-        class="sticky left-0 z-10 border-b border-line bg-surface p-2 text-xs text-muted"
+        class="sticky left-0 z-10 border-b border-line bg-surface px-2 pt-1 text-xs text-muted"
+        [class.border-t]="minute % 60 === 0"
+        [class.border-t-line-strong]="minute % 60 === 0"
+        [class.font-semibold]="minute % 60 === 0"
+        [class.text-ink]="minute % 60 === 0"
         [style.grid-column]="1"
         [style.grid-row]="row + 2"
       >
-        {{ minuteLabel(minute) }}
+        @if (minute % 30 === 0) {{{ minuteLabel(minute) }}}
       </div>
       @for (person of resourceGrid().resources; track person.id; let column = $index) {
       <div
         class="relative border-r border-b border-line"
+        [class.border-t]="minute % 60 === 0"
+        [class.border-t-line-strong]="minute % 60 === 0"
+        [class.slot-closed]="!person.active"
         [style.grid-column]="column + 2"
         [style.grid-row]="row + 2"
       >
@@ -160,11 +192,22 @@ session.user()?.roles?.includes('Reception'))) {
         </button>
         }
       </div>
-      } } @for (entry of resourceGrid().entries; track entry.appointment.id) {
+      } } @if (nowMarker(); as now) {
+      <div
+        class="now-line relative z-10 h-0 self-start"
+        role="presentation"
+        [title]="'Agora · ' + now.label"
+        style="grid-column: 2 / -1"
+        [style.grid-row]="now.row"
+        [style.top.%]="now.offset"
+      ></div>
+      } @for (entry of resourceGrid().entries; track entry.appointment.id) {
       <button
-        class="appointment resource-appointment relative z-1 m-1 min-h-0 overflow-auto rounded-sm border border-l-4 border-brand-200 border-l-brand-700 bg-brand-50 p-2 text-left text-xs text-ink focus-visible:outline-2 focus-visible:outline-brand-700"
+        class="appointment resource-appointment status-card relative z-1 m-1 flex min-h-0 flex-col items-start justify-start overflow-hidden rounded-sm border border-l-4 border-line p-2 text-left text-xs text-ink focus-visible:outline-2 focus-visible:outline-brand-700"
+        [class]="statusEdge(entry.appointment.status) + ' ' + statusTint(entry.appointment.status)"
         [attr.data-status]="entry.appointment.status"
         [attr.data-id]="entry.appointment.id"
+        [attr.aria-label]="entry.appointment.patientName + ', ' + timeLabel(entry.appointment.startsAt, session.timeZone()) + ' – ' + timeLabel(entry.appointment.endsAt, session.timeZone()) + ', ' + entry.appointment.serviceName + ', ' + statusLabels[entry.appointment.status]"
         [class.search-match]="search().trim() && matches(entry.appointment)"
         [class.ring-2]="search().trim() && matches(entry.appointment)"
         [class.ring-brand-700]="search().trim() && matches(entry.appointment)"
@@ -175,15 +218,24 @@ session.user()?.roles?.includes('Reception'))) {
         [style.margin-left]="'calc(' + (entry.lane * 100 / entry.lanes) + '% + 0.25rem)'"
         (click)="selectAppointment(entry.appointment)"
       >
-        <strong class="block text-sm font-semibold wrap-anywhere"
+        @if (entry.span <= 2) {
+        <!-- 30 minutes or less: one line that still says who, when and what. -->
+        <span class="block truncate"
+          ><strong class="card-title font-semibold">{{ entry.appointment.patientName }}</strong> ·
+          {{ timeLabel(entry.appointment.startsAt, session.timeZone()) }} ·
+          {{ entry.appointment.serviceName }}</span
+        >
+        } @else {
+        <strong class="card-title block truncate text-sm font-semibold" [title]="entry.appointment.patientName"
           >{{ entry.appointment.patientName }}</strong
         >
-        <span class="block wrap-anywhere">{{ entry.appointment.serviceName }}</span>
-        <span class="block"
+        <span class="block truncate">{{ entry.appointment.serviceName }}</span>
+        <span class="block text-muted"
           >{{ timeLabel(entry.appointment.startsAt, session.timeZone()) }} – {{
           timeLabel(entry.appointment.endsAt, session.timeZone()) }}</span
         >
-        <gf-status [status]="entry.appointment.status" />
+        @if (entry.span >= 4) {<gf-status class="mt-1 inline-block" [status]="entry.appointment.status" />}
+        }
         @if (entry.appointment.status === 'Scheduled' || entry.appointment.status === 'Confirmed') {
         @if (entry.appointment.attendance === 'Arrived') {<gf-badge tone="info"
           >Na receção · Chegou</gf-badge
@@ -230,10 +282,12 @@ session.user()?.roles?.includes('Reception'))) {
         <button
           gfButton
           layout="stack"
-          class="appointment mb-1 w-full overflow-hidden"
+          class="appointment status-card mb-1 w-full overflow-hidden border-l-4"
+          [class]="statusEdge(appointment.status)"
+          [attr.data-status]="appointment.status"
           (click)="selectAppointment(appointment)"
         >
-          <strong class="block w-full min-w-0 wrap-anywhere">{{ appointment.patientName }}</strong
+          <strong class="card-title block w-full min-w-0 wrap-anywhere">{{ appointment.patientName }}</strong
           ><span class="block w-full min-w-0 font-normal wrap-anywhere"
             >{{ appointment.serviceName }}</span
           >
@@ -332,6 +386,7 @@ session.user()?.roles?.includes('Reception'))) {
     session.timeZone()) }}
   </p>
   <gf-status [status]="appointment.status" />
-  <p class="text-sm text-muted">A gestão desta marcação pertence ao colega e à receção.</p>
+  <gf-reception-actions [appointment]="appointment" (changed)="preview.set($event); reload()" />
+  <p class="text-sm text-muted">Pode receber o cliente. A gestão clínica e financeira mantém as permissões atribuídas.</p>
 </gf-dialog>
 } }

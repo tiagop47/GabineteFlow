@@ -105,7 +105,9 @@ internal sealed class AppointmentNotificationInterceptor(
                 TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone),
                 now,
                 gate.SendingEnabled,
-                await LicensedAsync(appointment.OrganizationId, ct)));
+                await LicensedAsync(appointment.OrganizationId, ct),
+                await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
+                await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)));
 
             foreach (var reason in plan.Skipped)
                 logger.LogInformation("Notificação da consulta {Appointment} não planeada: {Reason}", appointment.Id, reason);
@@ -131,6 +133,11 @@ internal sealed class AppointmentNotificationInterceptor(
     private Task<bool> LicensedAsync(Guid organizationId, CancellationToken ct) =>
         services.GetService<ICommunicationsLicensing>() is { } licensing
             ? licensing.IsLicensedAsync(organizationId, ct)
+            : Task.FromResult(false);
+
+    private Task<bool> ChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
+        services.GetService<ICommunicationsLicensing>() is { } licensing
+            ? licensing.IsChannelLicensedAsync(organizationId, channel, ct)
             : Task.FromResult(false);
 
     // Messages of the old time or of a cancelled appointment that nobody tried to send yet.

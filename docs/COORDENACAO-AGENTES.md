@@ -1,8 +1,60 @@
 # Coordenação — Codex e Antigravity (AGY)
 
-### 2026-10-19 — Codex — auditoria de dados fixos e coerência (em curso)
+### 2026-10-19 — Codex — catálogo comercial e Agenda Inteligente (em curso)
+
+Pedido explícito do utilizador após revisão comercial. Reservo catálogo de módulos em Domain, validação no SubscriptionAdminService, licenciamento por canal nas portas/interceptor/dispatcher de Communications, fallback/guards frontend; SmartScheduling: entidade persistente de lista de espera, configuração/migration com isolamento, serviço/controller limitados a gestores/receção, UI própria sem redesenhar a Agenda e testes. Reutilizar WaitlistMatcher e criação transacional de consultas existente; aprovação humana obrigatória, sem envios automáticos. Não alterar dados operacionais nem aplicar migrations à BD em uso sem processo de atualização controlado. Preservar perfis/vista Dia do Claude.
+
+### 2026-10-19 — Claude Code — coleção Postman de stress (concluído; não commitado)
+
+Pedido do utilizador: carregar mais dados e testar tudo sob carga. O gerador principal `scripts/generate_postman_collection.py` foi alterado às 13:42 por outro agente sem reserva: **não lhe toco**. Crio ficheiros novos: `scripts/generate_postman_stress.py` → `postman/GabineteFlow_Stress.postman_collection.json`, e o executor `scripts/stress_postman.py` (newman em paralelo, resumo p50/p95, modo descartável com BD própria como `testes_e2e.py`). Sem alterações ao backend nem a dados reais na validação.
+
+**Feito:** 37 pedidos em 3 pastas: preparação na 1.ª iteração, carga por iteração e invariante na última.
+- **Por iteração:** paciente com NIF válido, marcação passada ou futura, réplica idempotente, rival no mesmo horário (409), versão antiga (412), um ciclo sorteado (confirmar/chegada/concluir+pagamento/cancelar/falta/reagendar) e leituras de agenda dia/semana, pesquisa, histórico, horários, caixa e relatório.
+- **Invariante:** sem sobreposições por profissional, percorrido em janelas de 7 dias (a agenda aceita no máximo 8).
+- **Em todos os pedidos:** sem 5xx e tempo máximo (login com teto próprio).
+- **Executor:** `--workers` paralelos, resumo p50/p95/máx/estados, `--disposable` com BD própria e `--ref` para compilar um commit em worktree temporária (necessário porque a árvore tinha a entidade de lista de espera do Codex ainda sem migration).
+
+**Verificação:** descartável `--ref HEAD`, 4 workers × 50 iterações = 2854 pedidos, todas as asserções passaram, sem sobreposições, BD apagada no fim. Não corri contra a BD em uso.
+
+### 2026-10-19 — Codex — equipa/horários, receção e WhatsApp (concluído)
+
+Confirmação final da instância atualizada: login HTTP 204, sessão 200 com Gabinete Principal/Leader e organização corretos, agenda HTTP 200 com 10 consultas. Verificação apenas de leitura após autenticação; sem alteração de dados de negócio.
+
+Componentes novos `team-agenda-setup` e `reception-actions`, montados seletivamente sem substituir a vista Dia ou a escolha de perfis reservadas ao Claude. Equipa mostra a agenda realmente associada ao gabinete, abre o AvailabilityEditor existente e permite ao próprio líder ativar explicitamente a sua agenda. Receção permite registar chegada de cliente de colega através de `POST /api/appointments/{id}/arrival`, com If-Match e transição Arrived fixa no servidor. O endpoint não concede gestão clínica/financeira; testes verificam versão desatualizada, fronteira do gabinete e recusa de InService para colega. Coleção/gerador Postman atualizados; não executados contra a BD de utilização.
+
+Pedido adicional do utilizador: componente partilhado `whatsapp-contact` no contacto do detalhe da marcação. Botão «Abrir WhatsApp» abre apenas conversa manual para número internacional validado; sem telefone/indicativo fica visível, desativado e explica como completar a ficha. Não presume país, não inclui dados clínicos no URL e não envia mensagens. E2E verifica o href sem navegar para o fornecedor.
+
+Validação: build da solução 0 erros/avisos; 20/20 testes HTTP/PostgreSQL de equipa/receção em BD descartável; 142/142 Angular; build frontend e ESLint aprovados; lint:ui mantém 134; E2E 3/3 aprovados após corrigir espera pelo fecho do talão antes de selecionar o diálogo subjacente. Logs `.local/team-reception-*`, E2E `.local/e2e-a8c18d174a1749538538be5da9db7912`. Frontend publicado e API local 7240 recompilada/reiniciada (PID 19680), preservando Tenancy=true e desativando inicialização/migrations/retenção. Nenhuma alteração a dados operacionais, nenhuma mensagem enviada e nenhuma migration aplicada à BD em uso.
+
+### 2026-10-19 — Codex — percursos equipa/horários e receção (em curso)
+
+Pedido do utilizador para fechar pontos 1/2. Claude mantém reserva de AssignAsync, perfis antigos e vista Dia. Codex assume componentes NOVOS `team/team-agenda-setup` (liga perfil real a AvailabilityEditor e agenda, ativação explícita da agenda do próprio líder) e `agenda/reception-actions` (contacto/chegada), apenas pontos de montagem em team/agenda templates/imports, endpoint limitado POST appointments/{id}/arrival + EmployeeOperation.ReceiveClient, testes próprios. Sem redesenho da agenda, sem alterar o bloco de escolha/troca de perfil do Claude, sem permitir gestão clínica/financeira de colegas a funcionários. Nenhum envio externo ou alteração de dados reais durante testes.
+
+### 2026-10-19 — Codex — correção do modo no arranque local e verificação autenticada
+
+O restart anterior omitiu `Tenancy__Enabled=true` do launchSettings e deixou uma configuração local sobrepor o modo. Health 200 não demonstrava que a sessão usava a organização/gabinete corretos. Corrigido arranque da instância local (PID 2924) com `Tenancy__Enabled=true` e `--Tenancy:Enabled=true`; inicialização/migrações/retenção continuam desligadas. Verificação HTTP autenticada com credenciais já configuradas (sem as mostrar ou alterar): login 204, sessão 200 com clinicName=Gabinete Principal, organização e Leader corretos, agenda 200 com José Tiago Silva Peixoto Active=true. Quatro perfis antigos aparecem Active=false por consultas históricas (10 consultas no intervalo consultado), não funcionários ativos para novas marcações. Leitura da BD confirmou equipa/atribuições: admin líder sem perfil de consulta; Sofia sem atribuição neste gabinete; José com acesso e perfil ativo. Nenhuma associação inferida por nome, permissão atribuída, migração ou alteração de dados efetuada. Não houve alteração visual nesta correção. Verificação de navegador não disponível (nenhum browser conectado); confirmar com o utilizador após reload.
+
+### 2026-10-19 — Claude Code — perfis de agenda órfãos + vista «Dia» da agenda (concluído no código; não commitado)
+
+Pedido do utilizador: profissionais da agenda desalinhados da equipa; vista Dia fraca. Causa nos dados locais (Gabinete Principal): 4 perfis com consultas sem funcionário (José Silva, Tiago Peixoto, Miguel/Pedro «Demo»); José Tiago tem perfil ligado mas vazio; o ecrã Equipa nunca permite escolher um perfil existente (API já aceita `PractitionerId`). Reservo: `TeamAdministrationService.AssignAsync` (troca de perfil só se o atual nunca foi usado) + listagem de perfis do gabinete, `TeamController` (nova rota de leitura), `TeamAgendaReader`/`AgendaResource` (campo `Linked`), `team-api.ts`, `team.*` (bloco de atribuição), `features/agenda/agenda.*`, modelos frontend. Sem migrations, sem alterar dados reais.
+
+**Feito:**
+- **Backend:** `GET /api/team/establishments/{id}/agenda-profiles` (dono na equipa, nº de consultas e futuras). `AssignAsync` troca o perfil só se o atual nunca foi usado (sem consultas, registos clínicos nem horários): apaga a ligação vazia, desativa o perfil vazio e audita `Team.AgendaProfileReplaced`. `AgendaResource.Linked` (Active = aceita marcações; Linked = tem funcionário).
+- **Equipa:** escolha «Perfil de agenda» (manter/criar ou usar perfil antigo sem funcionário), com explicação.
+- **Agenda «Dia»:** cabeçalho com iniciais, nº de consultas, «Sem funcionário associado» (atalho para Equipa) em vez do falso «Inativo»; cartões com borda/tom por estado também na Semana (cancelada riscada); cartão compacto ≤30 min; linha «agora»; horas cheias marcadas; colunas sem marcações tracejadas; estado vazio quando não há profissionais.
+- **Nota técnica:** as utilities Tailwind são `!important` neste projeto; as cores de estado vão em classes no template, não no CSS do componente.
+
+**Verificação:** Application 245/245 (+1 skip, inclui teste novo de troca), Angular 142/142 (inclui testes novos de agenda e equipa e os do Codex), tsc, ESLint, lint:ui sem regressão, E2E isolado 3/3 (`scripts/testes_e2e.py`) com capturas revistas. Coexiste com os componentes novos do Codex (`team-agenda-setup`, `reception-actions`). Dados locais não alterados: a associação Tiago Peixoto → José Tiago faz-se no ecrã Equipa.
+
+### 2026-10-19 — Codex — backend antigo ainda servia a agenda (resolvido no runtime local)
+
+Utilizador continuava a ver Ana/Bernardo após correção. Verificação da porta 7240 identificou PID 24816, `backend/src/GabineteFlow.Api/bin/Debug/net10.0/GabineteFlow.Api.exe`, binários anteriores à correção (02:31). Frontend novo consultava backend antigo. Build isolado validado e arranque de pré-validação na 7242 (health/csrf 200); terminado apenas processo antigo identificado, recompilada API na pasta habitual (0 avisos/erros) e iniciada atualizada na 7240, PID 5660. Pré-validação temporária terminada. Health/csrf novamente 200. Migrações/inicialização e retenção explicitamente desativadas neste arranque (`Setup__InitializeOnStart=false`, `Retention__Enabled=false`), sem alterações de credenciais/dados ou envios. Preservada configuração Development e ligação de entitlements da instalação. Não confundir este arranque com aplicação das migrations pendentes do Claude. Sem browser conectado no computer-use: não confirmada visualmente a sessão autenticada do utilizador; é necessário recarregar o separador para descartar estado antigo. Logs `.local/runtime-team-sync-*`.
+
+### 2026-10-19 — Codex — auditoria de dados fixos e coerência (concluída; dívida visual identificada)
 
 Pedido do utilizador. Reservo apenas: total de créditos desconhecido em Contracts/CommunicationsService (zero → null), defaults de quotas financeiras em SendSafeguards (configuração ausente → zero, testes explícitos), contacto WhatsApp em detalhe de paciente/marcação (sem texto fixo nem indicativo presumido), filtro de equipa em marcação online no modo organização e testes associados. Preservar restante consolidação do Claude. Estados do domínio, etiquetas traduzidas, limites protocolares GSM e defaults técnicos seguros são contratos legítimos; não confundir com dados operacionais inventados. Nenhuma chamada externa, migration ou alteração de dados reais.
+
+**Feito e validado:** correções acima, texto de tenancy da ficha de paciente, limpeza de tokens em team/establishments (159 → 134, baseline apertada), remoção de URL/credenciais predefinidos no gerador e JSON Postman sem regenerar/substituir os pedidos alterados por outro agente. Backend 424/424 (+1 skip opt-in), Angular 132/132, E2E 3/3, build, ESLint e lint:ui aprovados. Relatório `AUDITORIA-COESAO.md`, estado do produto atualizado. Logs `.local/cohesion-*`. Frontend publicado; backend em uso requer recompilar/reiniciar, migrations do Claude não aplicadas por mim. Ficheiros libertados. Não declarar toda a solução sem literais: contratos do domínio permanecem e a dívida visual restante está registada.
 
 ### 2026-10-19 — Claude Code — barreiras de envio + revisão do Codex (concluído no código; envios continuam desligados)
 
@@ -251,7 +303,8 @@ Pedido direto do utilizador: separar o futuro módulo comercial num único `Gabi
 
 Painel Admin `/admin/backups`: hora/fuso, retenção local e remota, teste de restauro automático, chaves públicas age, destinos SFTP (IP/nome, porta, utilizador, pasta), "Fazer backup agora", teste de ligação, confirmação da chave do servidor e histórico. Tabelas `admin.backup_policy`, `admin.backup_destinations`, `admin.backup_runs` (migration Admin `BackupConfiguration`, colunas snake_case porque o agente usa psql). Serviço `BackupAdministrationService` usa AdminDbContext diretamente (não toca em IAdminRepository/InMemoryAdminRepository). Agente `deploy/vps/backup/` (contentor postgres:18 + openssh + age) substitui o cron: só envia cifrado e para destinos com chave do servidor confirmada; gera a própria chave SSH (só a pública vai para a BD). Painel na VPS por túnel: `scripts/Painel-Admin-VPS.ps1`. Validação: Admin 109 + Application 192 + Domain 35 aprovados; `bash deploy/vps/backup/testar.sh` 14/14 (PostgreSQL com as migrations reais, SFTP descartável, decifra com a chave privada e restaura o dump). Instalação numa VPS real e o script do painel contra uma VPS não foram executados.
 
-**Atenção a line endings:** vários `.sh` estão no HEAD com CRLF apesar de `*.sh text eol=lf` (ex.: `deploy/vps/instalar.sh` no commit `c5dcb3a`); um clone em Linux recebe CRLF e o bash falha. Os ficheiros desta entrega foram passados a LF e o Dockerfile do agente remove ``. No próximo commit usar `git add --renormalize .`. Algum editor/agente está a converter ficheiros para CRLF na árvore de trabalho.
+**Atenção a line endings:** vários `.sh` estão no HEAD com CRLF apesar de `*.sh text eol=lf` (ex.: `deploy/vps/instalar.sh` no commit `c5dcb3a`); um clone em Linux recebe CRLF e o bash falha. Os ficheiros desta entrega foram passados a LF e o Dockerfile do agente remove `
+`. No próximo commit usar `git add --renormalize .`. Algum editor/agente está a converter ficheiros para CRLF na árvore de trabalho.
 
 ### 2026-10-18 — Codex — apoio à integração Claude/AGY (lote concluído)
 

@@ -140,6 +140,11 @@ export class ClinicApi {
       },
     );
   }
+  arrival(appointment: Appointment) {
+    return this.http.post<Appointment>(`/api/appointments/${appointment.id}/arrival`, {}, {
+      headers: { 'If-Match': `"${appointment.version}"` },
+    });
+  }
   appointment(id: string) {
     return this.http.get<AppointmentDetails>(`/api/appointments/${id}`, {
       params: { enrichXd: true },

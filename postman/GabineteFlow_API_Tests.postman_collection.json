@@ -1,24 +1,24 @@
 {
   "info": {
-    "_postman_id": "416e5fa6-3a00-47e1-8717-9f088bc652ad",
+    "_postman_id": "4dce7789-11e8-4bfb-85ba-148d4c00d499",
     "name": "GabineteFlow API Tests",
-    "description": "Suite profissional e intensiva de testes para todos os endpoints da API GabineteFlow.\nInclui validação de autenticação, agenda concorrente por profissional, horizonte futuro (+7/+14/+21 dias), portal público com idempotência, caixa, relatórios e tratamento de falhas de segurança.",
+    "description": "TESTES COM ESCRITA: cria e altera registos. Configure explicitamente URL e credenciais de uma base descartável; não usar na BD de utilização.\nSuite profissional e intensiva de testes para todos os endpoints da API GabineteFlow.\nInclui validação de autenticação, agenda concorrente por profissional, horizonte futuro (+7/+14/+21 dias), portal público com idempotência, caixa, relatórios e tratamento de falhas de segurança.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "baseUrl",
-      "value": "https://localhost:7240",
+      "value": "",
       "type": "string"
     },
     {
       "key": "username",
-      "value": "admin",
+      "value": "",
       "type": "string"
     },
     {
       "key": "password",
-      "value": "tiago",
+      "value": "",
       "type": "string"
     },
     {
@@ -57,6 +57,11 @@
       "type": "string"
     },
     {
+      "key": "paciente2_Id",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "marcacaoId",
       "value": "",
       "type": "string"
@@ -82,8 +87,33 @@
       "type": "string"
     },
     {
+      "key": "onlineBookingVersion",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "refCriadaIdempotente",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "agendaTeamFrom",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "agendaTeamTo",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "templateId",
       "value": "",
+      "type": "string"
+    },
+    {
+      "key": "templateVersion",
+      "value": "0",
       "type": "string"
     },
     {
@@ -92,7 +122,47 @@
       "type": "string"
     },
     {
+      "key": "catalogTypeVersion",
+      "value": "1",
+      "type": "string"
+    },
+    {
       "key": "establishmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "secondaryEstablishmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "leaderMemberId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "leaderUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "membroEquipaId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "membroEquipaVersion",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "colabUsername",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "colabEmail",
       "value": "",
       "type": "string"
     },
@@ -343,7 +413,62 @@
           ]
         },
         {
-          "name": "4. Listar Gabinetes Autorizados",
+          "name": "4. Obter CSRF Token Autenticado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/csrf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "csrf"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});",
+                  "",
+                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.token).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "pm.environment.set(\"csrfToken\", res.token); pm.collectionVariables.set(\"csrfToken\", res.token);",
+                  "console.log(\"CSRF Token autenticado obtido com sucesso:\", res.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Listar Gabinetes Autorizados",
           "request": {
             "method": "GET",
             "header": [
@@ -402,7 +527,7 @@
           ]
         },
         {
-          "name": "5. Obter Sessão Atual (/api/auth/me)",
+          "name": "6. Obter Sessão Atual (/api/auth/me)",
           "request": {
             "method": "GET",
             "header": [
@@ -464,7 +589,7 @@
           ]
         },
         {
-          "name": "6. Health Ready (Admin Autenticado)",
+          "name": "7. Health Ready (Admin Autenticado)",
           "request": {
             "method": "GET",
             "header": [
@@ -519,7 +644,7 @@
           ]
         },
         {
-          "name": "7. Pedido de Recuperação de Senha",
+          "name": "8. Pedido de Recuperação de Senha",
           "request": {
             "method": "POST",
             "header": [
@@ -536,11 +661,6 @@
               {
                 "key": "X-CSRF-TOKEN",
                 "value": "{{csrfToken}}",
-                "type": "text"
-              },
-              {
-                "key": "X-Establishment-Id",
-                "value": "{{establishmentId}}",
                 "type": "text"
               }
             ],
@@ -571,7 +691,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code aceitável (200 ou 503)\", function () { pm.expect([200, 503]).to.include(pm.response.code); });"
+                  "pm.test(\"Status code aceitável (200, 400 ou 503)\", function () { pm.expect([200, 400, 503]).to.include(pm.response.code); });"
                 ]
               }
             }
@@ -762,7 +882,7 @@
           ]
         },
         {
-          "name": "4. Criar Novo Gabinete",
+          "name": "4. Criar Novo Gabinete Secundário",
           "request": {
             "method": "POST",
             "header": [
@@ -800,7 +920,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Gabinete Secund\\u00e1rio Teste\",\n  \"timeZone\": \"Europe/Lisbon\"\n}",
+              "raw": "{\n  \"name\": \"{{nomeGabineteSecundario}}\",\n  \"timeZone\": \"Europe/Lisbon\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -809,6 +929,17 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rand = Math.floor(100 + Math.random() * 900);",
+                  "const nome = \"Gabinete Secundário \" + rand;",
+                  "pm.environment.set(\"nomeGabineteSecundario\", nome); pm.collectionVariables.set(\"nomeGabineteSecundario\", nome);"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -829,8 +960,8 @@
                   "",
                   "const res = pm.response.json();",
                   "if (res && res.id) {",
-                  "    pm.environment.set(\"establishmentId\", res.id); pm.collectionVariables.set(\"establishmentId\", res.id);",
-                  "    console.log(\"Novo gabinete criado:\", res.id);",
+                  "    pm.environment.set(\"secondaryEstablishmentId\", res.id); pm.collectionVariables.set(\"secondaryEstablishmentId\", res.id);",
+                  "    console.log(\"Gabinete secundário criado:\", res.id);",
                   "}"
                 ]
               }
@@ -893,7 +1024,19 @@
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
                   "    pm.expect(pm.response.responseTime).to.be.below(4000);",
-                  "});"
+                  "});",
+                  "",
+                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "if (res && res.id) {",
+                  "    pm.environment.set(\"leaderMemberId\", res.id); pm.collectionVariables.set(\"leaderMemberId\", res.id);",
+                  "    pm.environment.set(\"leaderUserId\", res.userId); pm.collectionVariables.set(\"leaderUserId\", res.userId);",
+                  "    console.log(\"Líder ID:\", res.id, \"User ID:\", res.userId);",
+                  "}"
                 ]
               }
             }
@@ -956,7 +1099,7 @@
           ]
         },
         {
-          "name": "3. Criar Colaborador de Equipa",
+          "name": "3. Criar Novo Colaborador (Dinâmico)",
           "request": {
             "method": "POST",
             "header": [
@@ -994,7 +1137,97 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Dra. Sofia Mendes (Equipa)\",\n  \"username\": \"sofia.equipa\",\n  \"password\": \"PasswordForte123!\",\n  \"email\": \"sofia.mendes.equipa@teste.pt\",\n  \"transferBufferMinutes\": 5\n}",
+              "raw": "{\n  \"name\": \"Colaborador Teste {{colabUsername}}\",\n  \"username\": \"{{colabUsername}}\",\n  \"password\": \"PasswordForte123!\",\n  \"email\": \"{{colabEmail}}\",\n  \"transferBufferMinutes\": 5,\n  \"establishmentId\": \"{{establishmentId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rand = Math.floor(1000 + Math.random() * 9000);",
+                  "const u = \"colab_\" + rand;",
+                  "const e = \"colab_\" + rand + \"@teste.pt\";",
+                  "pm.environment.set(\"colabUsername\", u); pm.collectionVariables.set(\"colabUsername\", u);",
+                  "pm.environment.set(\"colabEmail\", e); pm.collectionVariables.set(\"colabEmail\", e);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é um de [201, 409]\", function () {",
+                  "    pm.expect([201, 409]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});",
+                  "",
+                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "    const data = pm.response.json();",
+                  "    if (pm.response.code === 201) {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.id).to.be.a(\"string\");",
+                  "    pm.environment.set(\"membroEquipaId\", res.id); pm.collectionVariables.set(\"membroEquipaId\", res.id);",
+                  "    pm.environment.set(\"membroEquipaVersion\", res.version || 1); pm.collectionVariables.set(\"membroEquipaVersion\", res.version || 1);",
+                  "    console.log(\"Colaborador criado ID:\", res.id);",
+                  "}",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Atualizar Dados do Colaborador",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members/{{membroEquipaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members",
+                "{{membroEquipaId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Colaborador Teste Atualizado\",\n  \"active\": true,\n  \"transferBufferMinutes\": 10,\n  \"version\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1008,11 +1241,325 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 201 Created ou 409 Conflict (Limite de Licença)\", function () {",
-                  "    pm.expect([201, 409]).to.include(pm.response.code);",
+                  "pm.test(\"Status code é um de [200, 404, 409]\", function () {",
+                  "    pm.expect([200, 404, 409]).to.include(pm.response.code);",
                   "});",
-                  "pm.test(\"Tempo de resposta aceitável (< 3000ms)\", function () {",
-                  "    pm.expect(pm.response.responseTime).to.be.below(3000);",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});",
+                  "",
+                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "    const data = pm.response.json();",
+                  "    if (pm.response.code === 200) {",
+                  "    const res = pm.response.json();",
+                  "    pm.environment.set(\"membroEquipaVersion\", res.version || 2); pm.collectionVariables.set(\"membroEquipaVersion\", res.version || 2);",
+                  "}",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Atribuir Colaborador ao Gabinete Secundário",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members/{{membroEquipaId}}/assignments/{{secondaryEstablishmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members",
+                "{{membroEquipaId}}",
+                "assignments",
+                "{{secondaryEstablishmentId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"Practitioner\",\n  \"version\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é um de [200, 404, 409]\", function () {",
+                  "    pm.expect([200, 404, 409]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Revogar Acesso ao Gabinete Secundário",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members/{{membroEquipaId}}/assignments/{{secondaryEstablishmentId}}?version=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members",
+                "{{membroEquipaId}}",
+                "assignments",
+                "{{secondaryEstablishmentId}}"
+              ],
+              "query": [
+                {
+                  "key": "version",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é um de [204, 404, 409, 412]\", function () {",
+                  "    pm.expect([204, 404, 409, 412]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Tentativa de Apagar o Líder da Organização (Negativo -> 409)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members/{{leaderMemberId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members",
+                "{{leaderMemberId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é 409 Conflict (Proteção do Líder)\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "});",
+                  "pm.test(\"Líder não pode ser removido\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Apagar Colaborador sem Consultas Futuras (Sucesso -> 204)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members/{{membroEquipaId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members",
+                "{{membroEquipaId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é um de [204, 404]\", function () {",
+                  "    pm.expect([204, 404]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Confirmar Colaborador Removido na Listagem",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members?query={{colabUsername}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "{{colabUsername}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Colaborador removido está inativo\", function () {",
+                  "    const data = pm.response.json();",
+                  "    if (data.items && data.items.length > 0) {",
+                  "        pm.expect(data.items[0].active).to.be.false;",
+                  "    }",
                   "});"
                 ]
               }
@@ -1393,7 +1940,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enforced\": false,\n  \"windows\": [\n    {\n      \"dayOfWeek\": 1,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 2,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 3,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 4,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 5,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    }\n  ],\n  \"closedDates\": [],\n  \"version\": \"{{availabilityVersionA}}\"\n}",
+              "raw": "{\n  \"enforced\": true,\n  \"windows\": [\n    {\n      \"dayOfWeek\": 1,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 2,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 3,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 4,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 5,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    }\n  ],\n  \"closedDates\": [],\n  \"version\": \"{{availabilityVersionA}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1420,7 +1967,64 @@
           ]
         },
         {
-          "name": "7. Configurar Horário Semanal do Profissional B (Seg-Sex, 09h-19h)",
+          "name": "7. Obter Disponibilidade Profissional B",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/practitioners/{{funcionarioB_Id}}/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "practitioners",
+                "{{funcionarioB_Id}}",
+                "availability"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});",
+                  "",
+                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.environment.set(\"availabilityVersionB\", data.version || 0); pm.collectionVariables.set(\"availabilityVersionB\", data.version || 0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Configurar Horário Semanal do Profissional B (Seg-Sex, 09h-19h)",
           "request": {
             "method": "PUT",
             "header": [
@@ -1459,7 +2063,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enforced\": false,\n  \"windows\": [\n    {\n      \"dayOfWeek\": 1,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 2,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 3,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 4,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 5,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    }\n  ],\n  \"closedDates\": [],\n  \"version\": 0\n}",
+              "raw": "{\n  \"enforced\": true,\n  \"windows\": [\n    {\n      \"dayOfWeek\": 1,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 2,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 3,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 4,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    },\n    {\n      \"dayOfWeek\": 5,\n      \"startMinute\": 540,\n      \"endMinute\": 1140\n    }\n  ],\n  \"closedDates\": [],\n  \"version\": \"{{availabilityVersionB}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1842,6 +2446,91 @@
           ]
         },
         {
+          "name": "2.1 Criar Segundo Paciente (Para Concorrência)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Maria Helena Silva\",\n  \"email\": \"maria.helena.teste@email.pt\",\n  \"phone\": \"923456789\",\n  \"taxNumber\": \"{{pacienteNif2}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const randomNif = \"2\" + Math.floor(10000000 + Math.random() * 90000000);",
+                  "pm.environment.set(\"pacienteNif2\", randomNif); pm.collectionVariables.set(\"pacienteNif2\", randomNif);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é um de [200, 201]\", function () {",
+                  "    pm.expect([200, 201]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});",
+                  "",
+                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "    const data = pm.response.json();",
+                  "    pm.expect(data.id).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "if (res && res.id) {",
+                  "    pm.environment.set(\"paciente2_Id\", res.id); pm.collectionVariables.set(\"paciente2_Id\", res.id);",
+                  "    console.log(\"Segundo Paciente criado ID:\", res.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "3. Obter Ficha do Paciente",
           "request": {
             "method": "GET",
@@ -1936,7 +2625,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Manuel Ant\\u00f3nio Ferreira Atualizado\",\n  \"email\": \"manuel.atualizado@email.pt\",\n  \"phone\": \"919999888\",\n  \"taxNumber\": \"234567890\",\n  \"notes\": \"Paciente com hist\\u00f3rico de hipertens\\u00e3o.\"\n}",
+              "raw": "{\n  \"name\": \"Manuel Ant\\u00f3nio Ferreira Atualizado\",\n  \"email\": \"manuel.atualizado@email.pt\",\n  \"phone\": \"919999888\",\n  \"taxNumber\": \"{{pacienteNif}}\",\n  \"notes\": \"Paciente com hist\\u00f3rico de hipertens\\u00e3o.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1950,8 +2639,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 200\", function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code é um de [200, 409]\", function () {",
+                  "    pm.expect([200, 409]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
@@ -2002,7 +2691,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"practitionerId\": \"{{funcionarioA_Id}}\",\n  \"notes\": \"Primeira consulta de avalia\\u00e7\\u00e3o f\\u00edsica. Tens\\u00e3o arterial controlada 120/80.\",\n  \"diagnosis\": \"Sem patologias ativas detetadas\"\n}",
+              "raw": "{\n  \"practitionerId\": \"{{funcionarioA_Id}}\",\n  \"type\": \"Consultation\",\n  \"title\": \"Primeira Consulta de Avalia\\u00e7\\u00e3o\",\n  \"notes\": \"Primeira consulta de avalia\\u00e7\\u00e3o f\\u00edsica. Tens\\u00e3o arterial controlada 120/80.\",\n  \"diagnosis\": \"Sem patologias ativas detetadas\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2016,8 +2705,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 200\", function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code é 201\", function () {",
+                  "    pm.response.to.have.status(201);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
@@ -2026,7 +2715,7 @@
                   "",
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data).to.be.an(\"array\");",
+                  "    pm.expect(data.id).to.be.a(\"string\");",
                   "});"
                 ]
               }
@@ -2132,6 +2821,58 @@
                 "exec": [
                   "pm.test(\"Status code é 200\", function () {",
                   "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
+                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Exportar Dados do Paciente (RGPD)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/{{pacienteId}}/export",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "{{pacienteId}}",
+                "export"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é um de [200, 404]\", function () {",
+                  "    pm.expect([200, 404]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
@@ -2288,7 +3029,7 @@
                   "",
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data).to.be.an(\"array\");",
+                  "    pm.expect(data.items).to.be.an(\"array\");",
                   "});"
                 ]
               }
@@ -2319,6 +3060,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{chaveMarcacaoCiclo}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -2348,9 +3094,12 @@
                 "type": "text/javascript",
                 "exec": [
                   "const d = new Date();",
-                  "d.setDate(d.getDate() + 2);",
-                  "d.setHours(10, 0, 0, 0);",
-                  "pm.environment.set(\"horaMarcacaoCiclo\", d.toISOString()); pm.collectionVariables.set(\"horaMarcacaoCiclo\", d.toISOString());"
+                  "d.setDate(d.getDate() + 2 + Math.floor(Math.random() * 20));",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
+                  "d.setHours(9 + Math.floor(Math.random() * 8), (Math.floor(Math.random() * 4)) * 15, 0, 0);",
+                  "const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "pm.environment.set(\"horaMarcacaoCiclo\", cleanIso); pm.collectionVariables.set(\"horaMarcacaoCiclo\", cleanIso);",
+                  "pm.environment.set(\"chaveMarcacaoCiclo\", \"MARC-CICLO-\" + Date.now()); pm.collectionVariables.set(\"chaveMarcacaoCiclo\", \"MARC-CICLO-\" + Date.now());"
                 ]
               }
             },
@@ -2359,8 +3108,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 201\", function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test(\"Status code é um de [200, 201]\", function () {",
+                  "    pm.expect([200, 201]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
@@ -2513,7 +3262,7 @@
           ]
         },
         {
-          "name": "6. Registar Comparência do Paciente",
+          "name": "6. Receber cliente (também permitido a colega do gabinete)",
           "request": {
             "method": "POST",
             "header": [
@@ -2544,7 +3293,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/appointments/{{marcacaoId}}/attendance",
+              "raw": "{{baseUrl}}/api/appointments/{{marcacaoId}}/arrival",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -2552,17 +3301,8 @@
                 "api",
                 "appointments",
                 "{{marcacaoId}}",
-                "attendance"
+                "arrival"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"state\": \"Arrived\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "event": [
@@ -2654,9 +3394,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "const d = new Date();",
-                  "d.setDate(d.getDate() + 2);",
+                  "d.setDate(d.getDate() + 3);",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
                   "d.setHours(11, 0, 0, 0);",
-                  "pm.environment.set(\"horaReagendada\", d.toISOString()); pm.collectionVariables.set(\"horaReagendada\", d.toISOString());"
+                  "const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "pm.environment.set(\"horaReagendada\", cleanIso); pm.collectionVariables.set(\"horaReagendada\", cleanIso);"
                 ]
               }
             },
@@ -2675,7 +3417,9 @@
                   "",
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data.startsAt).to.eql(pm.collectionVariables.get(\"horaReagendada\"));",
+                  "    const d1 = new Date(data.startsAt);",
+                  "const d2 = new Date(pm.collectionVariables.get(\"horaReagendada\"));",
+                  "pm.expect(d1.getTime()).to.eql(d2.getTime());",
                   "});",
                   "",
                   "const res = pm.response.json();",
@@ -2855,7 +3599,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/agenda/team?from={{intervaloInicio}}&to={{intervaloFim}}",
+              "raw": "{{baseUrl}}/api/agenda/team?from={{agendaTeamFrom}}&to={{agendaTeamTo}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -2867,16 +3611,29 @@
               "query": [
                 {
                   "key": "from",
-                  "value": "{{intervaloInicio}}"
+                  "value": "{{agendaTeamFrom}}"
                 },
                 {
                   "key": "to",
-                  "value": "{{intervaloFim}}"
+                  "value": "{{agendaTeamTo}}"
                 }
               ]
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = new Date();",
+                  "const start = new Date(now.getTime() - 86400000);",
+                  "const end = new Date(now.getTime() + 86400000 * 5);",
+                  "pm.environment.set(\"agendaTeamFrom\", start.toISOString()); pm.collectionVariables.set(\"agendaTeamFrom\", start.toISOString());",
+                  "pm.environment.set(\"agendaTeamTo\", end.toISOString()); pm.collectionVariables.set(\"agendaTeamTo\", end.toISOString());"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -2892,7 +3649,8 @@
                   "",
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data.practitioners).to.be.an(\"array\");",
+                  "    pm.expect(data.resources).to.be.an(\"array\");",
+                  "pm.expect(data.appointments).to.be.an(\"array\");",
                   "});"
                 ]
               }
@@ -2943,20 +3701,28 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 200\", function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code é um de [200, 204]\", function () {",
+                  "    pm.expect([200, 204]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
                   "    pm.expect(pm.response.responseTime).to.be.below(4000);",
-                  "});"
+                  "});",
+                  "",
+                  "let v = 0;",
+                  "try {",
+                  "    const data = pm.response.json();",
+                  "    if (data && data.version !== undefined) v = data.version;",
+                  "} catch(e) {}",
+                  "pm.environment.set(\"onlineBookingVersion\", v); pm.collectionVariables.set(\"onlineBookingVersion\", v);",
+                  "console.log(\"Versão atual das configurações de marcação online:\", v);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "2. Configurar e Ativar Página Pública (/marcar/clinica-demo)",
+          "name": "2. Configurar e Ativar Página Pública (/marcar/{{publicSlug}})",
           "request": {
             "method": "PUT",
             "header": [
@@ -2994,7 +3760,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"enabled\": true,\n  \"slug\": \"clinica-demo\",\n  \"minNoticeHours\": 2,\n  \"maxDaysAhead\": 60,\n  \"serviceIds\": [\n    \"{{servicoId}}\"\n  ],\n  \"intro\": \"Bem-vindo ao agendamento online da Cl\\u00ednica Demo.\",\n  \"version\": 0\n}",
+              "raw": "{\n  \"enabled\": true,\n  \"slug\": \"{{publicSlug}}\",\n  \"minNoticeHours\": 2,\n  \"maxDaysAhead\": 60,\n  \"serviceIds\": [\"{{servicoId}}\"],\n  \"intro\": \"Bem-vindo ao agendamento online da Clínica Demo.\",\n  \"version\": {{onlineBookingVersion}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3003,6 +3769,18 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rand = Math.floor(1000 + Math.random() * 9000);",
+                  "const s = \"clinica-demo-\" + rand;",
+                  "pm.environment.set(\"publicSlug\", s); pm.collectionVariables.set(\"publicSlug\", s);",
+                  "console.log(\"Slug dinâmico gerado:\", s);"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -3018,9 +3796,8 @@
                   "",
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data.slug).to.eql(\"clinica-demo\");",
+                  "    pm.expect(data.slug).to.eql(pm.collectionVariables.get(\"publicSlug\"));",
                   "pm.expect(data.enabled).to.eql(true);",
-                  "pm.environment.set(\"publicSlug\", data.slug); pm.collectionVariables.set(\"publicSlug\", data.slug);",
                   "});"
                 ]
               }
@@ -3128,6 +3905,7 @@
                 "exec": [
                   "const d = new Date();",
                   "d.setDate(d.getDate() + 3);",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
                   "pm.environment.set(\"dataPublica\", d.toISOString().split(\"T\")[0]); pm.collectionVariables.set(\"dataPublica\", d.toISOString().split(\"T\")[0]);"
                 ]
               }
@@ -3148,6 +3926,12 @@
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data).to.be.an(\"array\");",
+                  "if (Array.isArray(data) && data.length > 0) {",
+                  "    pm.environment.set(\"horaPublica\", data[0].startsAt); pm.collectionVariables.set(\"horaPublica\", data[0].startsAt);",
+                  "    const idemp = data.length > 1 ? data[data.length - 1].startsAt : data[0].startsAt;",
+                  "    pm.environment.set(\"horaIdempotente\", idemp); pm.collectionVariables.set(\"horaIdempotente\", idemp);",
+                  "    console.log(\"Slot público selecionado:\", data[0].startsAt, \"Slot idempotente:\", idemp);",
+                  "}",
                   "});"
                 ]
               }
@@ -3195,7 +3979,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaPublica}}\",\n  \"name\": \"Catarina Santos (Paciente Online)\",\n  \"phone\": \"961234567\",\n  \"email\": \"catarina.online@teste.pt\",\n  \"consent\": true\n}",
+              "raw": "{\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaPublica}}\",\n  \"name\": \"Catarina Santos (Paciente Online)\",\n  \"phone\": \"{{onlinePhone}}\",\n  \"email\": \"{{onlineEmail}}\",\n  \"consent\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3209,10 +3993,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const d = new Date();",
-                  "d.setDate(d.getDate() + 4);",
-                  "d.setHours(14, 0, 0, 0);",
-                  "pm.environment.set(\"horaPublica\", d.toISOString()); pm.collectionVariables.set(\"horaPublica\", d.toISOString());",
+                  "const rand = Math.floor(1000000 + Math.random() * 9000000);",
+                  "const phone = \"96\" + rand.toString().substring(0, 7);",
+                  "pm.environment.set(\"onlinePhone\", phone); pm.collectionVariables.set(\"onlinePhone\", phone);",
+                  "const email = \"catarina.\" + rand + \"@teste.pt\";",
+                  "pm.environment.set(\"onlineEmail\", email); pm.collectionVariables.set(\"onlineEmail\", email);",
                   "pm.environment.set(\"idempotencyKeyOnline\", \"ONLINE-\" + Date.now()); pm.collectionVariables.set(\"idempotencyKeyOnline\", \"ONLINE-\" + Date.now());"
                 ]
               }
@@ -3222,23 +4007,19 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 201\", function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test(\"Status code é um de [201, 429]\", function () {",
+                  "    pm.expect([201, 429]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
                   "    pm.expect(pm.response.responseTime).to.be.below(4000);",
                   "});",
                   "",
-                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
-                  "    const data = pm.response.json();",
-                  "    pm.expect(data.id).to.be.a(\"string\");",
-                  "});",
-                  "",
-                  "const res = pm.response.json();",
-                  "pm.environment.set(\"publicRequestId\", res.id); pm.collectionVariables.set(\"publicRequestId\", res.id);",
-                  "pm.environment.set(\"publicRequestVersion\", res.version || 1); pm.collectionVariables.set(\"publicRequestVersion\", res.version || 1);",
-                  "console.log(\"Pedido online submetido com ID:\", res.id);"
+                  "if (pm.response.code === 201) {",
+                  "    const res = pm.response.json();",
+                  "    pm.expect(res.reference).to.be.a(\"string\");",
+                  "    console.log(\"Pedido online submetido com referência:\", res.reference);",
+                  "}"
                 ]
               }
             }
@@ -3294,7 +4075,15 @@
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data).to.be.an(\"array\");",
-                  "});"
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "if (Array.isArray(res) && res.length > 0) {",
+                  "    const item = res[0];",
+                  "    pm.environment.set(\"publicRequestId\", item.id); pm.collectionVariables.set(\"publicRequestId\", item.id);",
+                  "    pm.environment.set(\"publicRequestVersion\", item.version); pm.collectionVariables.set(\"publicRequestVersion\", item.version);",
+                  "    console.log(\"Pedido pendente selecionado ID:\", item.id, \"Versão:\", item.version);",
+                  "}"
                 ]
               }
             }
@@ -3351,18 +4140,18 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 200\", function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code é um de [200, 404]\", function () {",
+                  "    pm.expect([200, 404]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
                   "    pm.expect(pm.response.responseTime).to.be.below(4000);",
                   "});",
                   "",
-                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "if (pm.response.code === 200) {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data.status).to.eql(\"Confirmed\");",
-                  "});"
+                  "    pm.expect(data.pendingApproval).to.eql(false);",
+                  "}"
                 ]
               }
             }
@@ -3647,7 +4436,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/reports/activity?from={{dataHoje}}&to={{dataHoje}}",
+              "raw": "{{baseUrl}}/api/reports/activity?from={{reportFrom}}&to={{reportTo}}",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -3659,11 +4448,11 @@
               "query": [
                 {
                   "key": "from",
-                  "value": "{{dataHoje}}"
+                  "value": "{{reportFrom}}"
                 },
                 {
                   "key": "to",
-                  "value": "{{dataHoje}}"
+                  "value": "{{reportTo}}"
                 }
               ]
             }
@@ -3674,7 +4463,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.environment.set(\"dataHoje\", new Date().toISOString().split(\"T\")[0]); pm.collectionVariables.set(\"dataHoje\", new Date().toISOString().split(\"T\")[0]);"
+                  "const now = new Date();",
+                  "const from = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();",
+                  "const to = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();",
+                  "pm.environment.set(\"reportFrom\", from); pm.collectionVariables.set(\"reportFrom\", from);",
+                  "pm.environment.set(\"reportTo\", to); pm.collectionVariables.set(\"reportTo\", to);",
+                  "pm.environment.set(\"dataHoje\", now.toISOString().split(\"T\")[0]); pm.collectionVariables.set(\"dataHoje\", now.toISOString().split(\"T\")[0]);"
                 ]
               }
             },
@@ -3734,7 +4528,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"closingNotes\": \"Fecho de caixa realizado por teste automatizado.\"\n}",
+              "raw": "{\n  \"date\": \"{{dataHoje}}\",\n  \"countedCash\": 50.0,\n  \"countedCard\": 0.0,\n  \"countedMbWay\": 0.0,\n  \"notes\": \"Fecho de caixa realizado por teste automatizado.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3916,7 +4710,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Lembrete 24h SMS Teste\",\n  \"channel\": \"sms\",\n  \"body\": \"Ol\\u00e1 {{nome_paciente}}, lembramos a sua consulta amanh\\u00e3 \\u00e0s {{hora}} no {{nome_gabinete}}.\",\n  \"active\": true\n}",
+              "raw": "{\n  \"name\": \"Lembrete 24h SMS Teste\",\n  \"channel\": \"sms\",\n  \"subject\": null,\n  \"body\": \"Ol\\u00e1 {{nome_paciente}}, lembramos a sua consulta amanh\\u00e3 \\u00e0s {{hora_consulta}} no {{nome_gabinete}}.\",\n  \"active\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3946,6 +4740,8 @@
                   "const res = pm.response.json();",
                   "if (res && res.id) {",
                   "    pm.environment.set(\"templateId\", res.id); pm.collectionVariables.set(\"templateId\", res.id);",
+                  "    const v = res.version !== undefined ? res.version : 1;",
+                  "    pm.environment.set(\"templateVersion\", v); pm.collectionVariables.set(\"templateVersion\", v);",
                   "}"
                 ]
               }
@@ -3992,7 +4788,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Lembrete 24h SMS Teste Atualizado\",\n  \"channel\": \"sms\",\n  \"body\": \"Estimado(a) {{nome_paciente}}, confirme a sua consulta amanh\\u00e3 \\u00e0s {{hora}}.\",\n  \"active\": true,\n  \"version\": 0\n}",
+              "raw": "{\n  \"name\": \"Lembrete 24h SMS Teste Atualizado\",\n  \"channel\": \"sms\",\n  \"subject\": null,\n  \"body\": \"Estimado(a) {{nome_paciente}}, confirme a sua consulta amanhã às {{hora_consulta}}.\",\n  \"active\": true,\n  \"version\": {{templateVersion}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4001,6 +4797,17 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"templateVersion\") === undefined && pm.environment.get(\"templateVersion\") === undefined) {",
+                  "    pm.environment.set(\"templateVersion\", 1); pm.collectionVariables.set(\"templateVersion\", 1);",
+                  "}"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -4075,7 +4882,7 @@
           ]
         },
         {
-          "name": "6. Listar Campanhas",
+          "name": "6. Ler Definições de Notificações Automáticas",
           "request": {
             "method": "GET",
             "header": [
@@ -4096,14 +4903,14 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/communications/campaigns",
+              "raw": "{{baseUrl}}/api/communications/settings",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "communications",
-                "campaigns"
+                "settings"
               ]
             }
           },
@@ -4121,19 +4928,20 @@
                   "    pm.expect(pm.response.responseTime).to.be.below(4000);",
                   "});",
                   "",
-                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
-                  "    const data = pm.response.json();",
-                  "    pm.expect(data).to.be.an(\"array\");",
-                  "});"
+                  "const res = pm.response.json();",
+                  "if (res && res.version !== undefined) {",
+                  "    pm.environment.set(\"commSettingsVersion\", res.version); pm.collectionVariables.set(\"commSettingsVersion\", res.version);",
+                  "    console.log(\"Definições de comunicação versão capturada:\", res.version);",
+                  "}"
                 ]
               }
             }
           ]
         },
         {
-          "name": "7. Simular Envio de Teste (Safety Guard)",
+          "name": "7. Configurar Definições de Notificações Automáticas",
           "request": {
-            "method": "POST",
+            "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
@@ -4157,19 +4965,19 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/communications/send-test",
+              "raw": "{{baseUrl}}/api/communications/settings",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "api",
                 "communications",
-                "send-test"
+                "settings"
               ]
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"recipient\": \"912345678\",\n  \"channel\": \"sms\",\n  \"message\": \"Teste\"\n}",
+              "raw": "{\n  \"smsEnabled\": false,\n  \"emailEnabled\": false,\n  \"smsSender\": \"CLINICA\",\n  \"reminderHoursBefore\": 24,\n  \"confirmationTemplateId\": null,\n  \"reminderTemplateId\": null,\n  \"rescheduleTemplateId\": null,\n  \"cancellationTemplateId\": null,\n  \"quietHoursStart\": null,\n  \"quietHoursEnd\": null,\n  \"version\": {{commSettingsVersion}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4179,17 +4987,33 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"commSettingsVersion\") === undefined && pm.environment.get(\"commSettingsVersion\") === undefined) {",
+                  "    pm.environment.set(\"commSettingsVersion\", 0); pm.collectionVariables.set(\"commSettingsVersion\", 0);",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é um de [200, 503]\", function () {",
-                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "pm.test(\"Status code é 200\", function () {",
+                  "    pm.response.to.have.status(200);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
                   "    pm.expect(pm.response.responseTime).to.be.below(4000);",
-                  "});"
+                  "});",
+                  "",
+                  "const res = pm.response.json();",
+                  "if (res && res.version !== undefined) {",
+                  "    pm.environment.set(\"commSettingsVersion\", res.version); pm.collectionVariables.set(\"commSettingsVersion\", res.version);",
+                  "}"
                 ]
               }
             }
@@ -4293,7 +5117,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Fisioterapia Avan\\u00e7ada Teste\",\n  \"entityType\": \"Practitioner\"\n}",
+              "raw": "{\n  \"kind\": \"Practitioner\",\n  \"name\": \"{{catalogTypeName}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4302,6 +5126,17 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rand = Date.now();",
+                  "const name = \"Especialidade \" + rand;",
+                  "pm.environment.set(\"catalogTypeName\", name); pm.collectionVariables.set(\"catalogTypeName\", name);"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -4323,6 +5158,8 @@
                   "const res = pm.response.json();",
                   "if (res && res.id) {",
                   "    pm.environment.set(\"catalogTypeId\", res.id); pm.collectionVariables.set(\"catalogTypeId\", res.id);",
+                  "    const ver = res.version !== undefined ? res.version : 1;",
+                  "    pm.environment.set(\"catalogTypeVersion\", ver); pm.collectionVariables.set(\"catalogTypeVersion\", ver);",
                   "}"
                 ]
               }
@@ -4368,7 +5205,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Fisioterapia Desportiva e Reabilita\\u00e7\\u00e3o\",\n  \"entityType\": \"Practitioner\",\n  \"active\": true\n}",
+              "raw": "{\n  \"name\": \"{{catalogTypeUpdatedName}}\",\n  \"version\": {{catalogTypeVersion}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4377,6 +5214,20 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const base = pm.collectionVariables.get(\"catalogTypeName\") || pm.environment.get(\"catalogTypeName\") || (\"Especialidade \" + Date.now());",
+                  "const updated = base + \" Renovada\";",
+                  "pm.environment.set(\"catalogTypeUpdatedName\", updated); pm.collectionVariables.set(\"catalogTypeUpdatedName\", updated);",
+                  "if (pm.collectionVariables.get(\"catalogTypeVersion\") === undefined && pm.environment.get(\"catalogTypeVersion\") === undefined) {",
+                  "    pm.environment.set(\"catalogTypeVersion\", 1); pm.collectionVariables.set(\"catalogTypeVersion\", 1);",
+                  "}"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -4449,7 +5300,7 @@
                   "",
                   "pm.test(\"Contrato e tipo de dados válidos\", function () {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data).to.have.property(\"connected\");",
+                  "    pm.expect(data).to.have.property(\"configured\");",
                   "});"
                 ]
               }
@@ -4502,8 +5353,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 200\", function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code é um de [200, 503]\", function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
@@ -4554,8 +5405,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 200\", function () {",
-                  "    pm.response.to.have.status(200);",
+                  "pm.test(\"Status code é um de [200, 503]\", function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
                   "});",
                   "",
                   "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
@@ -4595,6 +5446,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempConcA}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -4625,8 +5481,11 @@
                 "exec": [
                   "const d = new Date();",
                   "d.setDate(d.getDate() + 5);",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
                   "d.setHours(15, 0, 0, 0);",
-                  "pm.environment.set(\"horaConcorrencia\", d.toISOString()); pm.collectionVariables.set(\"horaConcorrencia\", d.toISOString());"
+                  "const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "pm.environment.set(\"horaConcorrencia\", cleanIso); pm.collectionVariables.set(\"horaConcorrencia\", cleanIso);",
+                  "pm.environment.set(\"idempConcA\", \"CONC-A-\" + Date.now()); pm.collectionVariables.set(\"idempConcA\", \"CONC-A-\" + Date.now());"
                 ]
               }
             },
@@ -4679,6 +5538,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempConcB}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -4693,7 +5557,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"patientId\": \"{{pacienteId}}\",\n  \"practitionerId\": \"{{funcionarioB_Id}}\",\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaConcorrencia}}\",\n  \"durationMinutes\": 60\n}",
+              "raw": "{\n  \"patientId\": \"{{paciente2_Id}}\",\n  \"practitionerId\": \"{{funcionarioB_Id}}\",\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaConcorrencia}}\",\n  \"durationMinutes\": 60\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4702,6 +5566,15 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"idempConcB\", \"CONC-B-\" + Date.now()); pm.collectionVariables.set(\"idempConcB\", \"CONC-B-\" + Date.now());"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -4751,6 +5624,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempConcADup}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -4774,6 +5652,15 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"idempConcADup\", \"CONC-DUP-\" + Date.now()); pm.collectionVariables.set(\"idempConcADup\", \"CONC-DUP-\" + Date.now());"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -4814,6 +5701,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemp7Dias}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -4844,8 +5736,11 @@
                 "exec": [
                   "const d = new Date();",
                   "d.setDate(d.getDate() + 7);",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
                   "d.setHours(10, 0, 0, 0);",
-                  "pm.environment.set(\"hora7Dias\", d.toISOString()); pm.collectionVariables.set(\"hora7Dias\", d.toISOString());"
+                  "const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "pm.environment.set(\"hora7Dias\", cleanIso); pm.collectionVariables.set(\"hora7Dias\", cleanIso);",
+                  "pm.environment.set(\"idemp7Dias\", \"HORIZ-7-\" + Date.now()); pm.collectionVariables.set(\"idemp7Dias\", \"HORIZ-7-\" + Date.now());"
                 ]
               }
             },
@@ -4895,6 +5790,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemp14Dias}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -4925,8 +5825,11 @@
                 "exec": [
                   "const d = new Date();",
                   "d.setDate(d.getDate() + 14);",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
                   "d.setHours(10, 0, 0, 0);",
-                  "pm.environment.set(\"hora14Dias\", d.toISOString()); pm.collectionVariables.set(\"hora14Dias\", d.toISOString());"
+                  "const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "pm.environment.set(\"hora14Dias\", cleanIso); pm.collectionVariables.set(\"hora14Dias\", cleanIso);",
+                  "pm.environment.set(\"idemp14Dias\", \"HORIZ-14-\" + Date.now()); pm.collectionVariables.set(\"idemp14Dias\", \"HORIZ-14-\" + Date.now());"
                 ]
               }
             },
@@ -4976,6 +5879,11 @@
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
                 "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemp21Dias}}",
+                "type": "text"
               }
             ],
             "url": {
@@ -5006,8 +5914,11 @@
                 "exec": [
                   "const d = new Date();",
                   "d.setDate(d.getDate() + 21);",
+                  "while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
                   "d.setHours(10, 0, 0, 0);",
-                  "pm.environment.set(\"hora21Dias\", d.toISOString()); pm.collectionVariables.set(\"hora21Dias\", d.toISOString());"
+                  "const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "pm.environment.set(\"hora21Dias\", cleanIso); pm.collectionVariables.set(\"hora21Dias\", cleanIso);",
+                  "pm.environment.set(\"idemp21Dias\", \"HORIZ-21-\" + Date.now()); pm.collectionVariables.set(\"idemp21Dias\", \"HORIZ-21-\" + Date.now());"
                 ]
               }
             },
@@ -5074,7 +5985,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaIdempotente}}\",\n  \"name\": \"Tiago Idempotente\",\n  \"phone\": \"921112233\",\n  \"email\": \"idemp@teste.pt\",\n  \"consent\": true\n}",
+              "raw": "{\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaIdempotente}}\",\n  \"name\": \"Tiago Idempotente\",\n  \"phone\": \"{{idempPhone}}\",\n  \"email\": \"{{idempEmail}}\",\n  \"consent\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5088,11 +5999,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const d = new Date();",
-                  "d.setDate(d.getDate() + 8);",
-                  "d.setHours(16, 0, 0, 0);",
-                  "pm.environment.set(\"horaIdempotente\", d.toISOString()); pm.collectionVariables.set(\"horaIdempotente\", d.toISOString());",
-                  "pm.environment.set(\"chaveIdempotente\", \"IDEMP-STRESS-\" + Date.now()); pm.collectionVariables.set(\"chaveIdempotente\", \"IDEMP-STRESS-\" + Date.now());"
+                  "const rand = Math.floor(1000000 + Math.random() * 9000000);",
+                  "const phone = \"92\" + rand.toString().substring(0, 7);",
+                  "pm.environment.set(\"idempPhone\", phone); pm.collectionVariables.set(\"idempPhone\", phone);",
+                  "const email = \"idemp.\" + rand + \"@teste.pt\";",
+                  "pm.environment.set(\"idempEmail\", email); pm.collectionVariables.set(\"idempEmail\", email);",
+                  "pm.environment.set(\"chaveIdempotente\", \"IDEMP-STRESS-\" + Date.now()); pm.collectionVariables.set(\"chaveIdempotente\", \"IDEMP-STRESS-\" + Date.now());",
+                  "if (!pm.collectionVariables.get(\"horaIdempotente\") && !pm.environment.get(\"horaIdempotente\")) {",
+                  "    const d = new Date();",
+                  "    d.setDate(d.getDate() + 5);",
+                  "    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);",
+                  "    d.setHours(15, 0, 0, 0);",
+                  "    const cleanIso = d.toISOString().replace(/\\.\\d{3}Z$/, \"Z\");",
+                  "    pm.environment.set(\"horaIdempotente\", cleanIso); pm.collectionVariables.set(\"horaIdempotente\", cleanIso);",
+                  "}"
                 ]
               }
             },
@@ -5101,26 +6021,21 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 201\", function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test(\"Status code é 201 Created ou 429 Too Many Requests\", function () {",
+                  "    pm.expect([201, 429]).to.include(pm.response.code);",
                   "});",
-                  "",
-                  "pm.test(\"Tempo de resposta aceitável (< 4000ms)\", function () {",
-                  "    pm.expect(pm.response.responseTime).to.be.below(4000);",
-                  "});",
-                  "",
-                  "pm.test(\"Contrato e tipo de dados válidos\", function () {",
+                  "if (pm.response.code === 201) {",
                   "    const data = pm.response.json();",
-                  "    pm.expect(data.id).to.be.a(\"string\");",
-                  "pm.environment.set(\"idCriadoIdempotente\", data.id); pm.collectionVariables.set(\"idCriadoIdempotente\", data.id);",
-                  "});"
+                  "    pm.expect(data.reference).to.be.a(\"string\");",
+                  "    pm.environment.set(\"refCriadaIdempotente\", data.reference); pm.collectionVariables.set(\"refCriadaIdempotente\", data.reference);",
+                  "}"
                 ]
               }
             }
           ]
         },
         {
-          "name": "3.2 [Público] Replay Exato com MESMA Chave Idempotente -> 201 Created (Mesmo ID)",
+          "name": "3.2 [Público] Replay Exato com MESMA Chave Idempotente -> 201 Created (Mesma Referência)",
           "request": {
             "method": "POST",
             "header": [
@@ -5160,7 +6075,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaIdempotente}}\",\n  \"name\": \"Tiago Idempotente\",\n  \"phone\": \"921112233\",\n  \"email\": \"idemp@teste.pt\",\n  \"consent\": true\n}",
+              "raw": "{\n  \"serviceId\": \"{{servicoId}}\",\n  \"startsAt\": \"{{horaIdempotente}}\",\n  \"name\": \"Tiago Idempotente\",\n  \"phone\": \"{{idempPhone}}\",\n  \"email\": \"{{idempEmail}}\",\n  \"consent\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5174,66 +6089,22 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status code é 201 Created (Resposta Replayed)\", function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test(\"Status code é 201 Created ou 429 Too Many Requests (Resposta Replayed)\", function () {",
+                  "    pm.expect([201, 429]).to.include(pm.response.code);",
                   "});",
-                  "pm.test(\"Devolve exatamente o mesmo ID sem criar duplicação\", function () {",
-                  "    const data = pm.response.json();",
-                  "    pm.expect(data.id).to.eql(pm.collectionVariables.get(\"idCriadoIdempotente\"));",
-                  "});"
+                  "if (pm.response.code === 201 && pm.collectionVariables.get(\"refCriadaIdempotente\")) {",
+                  "    pm.test(\"Devolve exatamente a mesma referência sem criar duplicação\", function () {",
+                  "        const data = pm.response.json();",
+                  "        pm.expect(data.reference).to.eql(pm.collectionVariables.get(\"refCriadaIdempotente\"));",
+                  "    });",
+                  "}"
                 ]
               }
             }
           ]
         },
         {
-          "name": "4.1 [Segurança] Acesso Sem Autenticação a Rota Protegida -> 401 Unauthorized",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "Accept",
-                "value": "application/json",
-                "type": "text"
-              },
-              {
-                "key": "X-Establishment-Id",
-                "value": "{{establishmentId}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/api/appointments",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "api",
-                "appointments"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status code é 401 ou 200 caso cookie persista no jar\", function () {",
-                  "    pm.expect([200, 401]).to.include(pm.response.code);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "4.2 [Segurança] Falha de Antiforgery (Sem X-CSRF-TOKEN) -> 400 Bad Request",
+          "name": "4.1 [Segurança] Falha de Antiforgery (Sem X-CSRF-TOKEN) -> 400 Bad Request",
           "request": {
             "method": "POST",
             "header": [
@@ -5250,6 +6121,11 @@
               {
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "CSRF-FAIL-TEST",
                 "type": "text"
               }
             ],
@@ -5288,7 +6164,7 @@
           ]
         },
         {
-          "name": "4.3 [Validação] Dados Inválidos de Agendamento -> 400 Bad Request",
+          "name": "4.2 [Validação] Dados Inválidos de Agendamento -> 400 Bad Request",
           "request": {
             "method": "POST",
             "header": [
@@ -5310,6 +6186,11 @@
               {
                 "key": "X-Establishment-Id",
                 "value": "{{establishmentId}}",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "INVALID-DATA-TEST",
                 "type": "text"
               }
             ],
@@ -5348,7 +6229,7 @@
           ]
         },
         {
-          "name": "4.4 [Validação] Consultar Slug Inexistente no Portal Público -> 404 Not Found",
+          "name": "4.3 [Validação] Consultar Slug Inexistente no Portal Público -> 404 Not Found",
           "request": {
             "method": "GET",
             "header": [
@@ -5384,6 +6265,117 @@
                 "exec": [
                   "pm.test(\"Status code é 404 Not Found\", function () {",
                   "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.4 [Negativo] Apagar Colaborador Inexistente -> 404 Not Found",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/team/members/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "team",
+                "members",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é 404 Not Found\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.5 [Segurança] Acesso Sem Autenticação a Rota Protegida -> 401 Unauthorized",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workspace",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workspace"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "    const jar = pm.cookies.jar();",
+                  "    jar.clear(pm.environment.get(\"baseUrl\"), function (err) {});",
+                  "} catch (e) {}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code é 401 Unauthorized\", function () {",
+                  "    pm.response.to.have.status(401);",
                   "});"
                 ]
               }

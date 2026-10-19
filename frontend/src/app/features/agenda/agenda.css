@@ -1,2 +1,48 @@
 /* Calendar layout is composed with shared UI primitives and token-based Tailwind utilities.
    Dynamic resource columns and time rows are bound in the template. */
+
+/* Status colors are Tailwind classes bound in the template (utilities are !important here).
+   Only what utilities cannot say stays in CSS. */
+.status-card[data-status='Cancelled'] .card-title {
+  text-decoration: line-through;
+}
+
+/* Day view: quarter rows are quiet; full hours get a stronger top line (Tailwind, in the template). */
+.now-line {
+  pointer-events: none;
+  border-top: 2px solid var(--color-danger);
+}
+.now-line::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-danger);
+}
+.resource-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--color-brand-100);
+  color: var(--color-brand-800);
+  font-weight: 600;
+}
+.resource-heading[data-state='unlinked'] .resource-avatar,
+.resource-heading[data-state='inactive'] .resource-avatar {
+  background: var(--color-subtle);
+  color: var(--color-muted);
+}
+/* Columns that take no new bookings are visibly different, not just missing the "+" buttons. */
+.slot-closed {
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 6px,
+    var(--color-subtle) 6px 7px
+  );
+}

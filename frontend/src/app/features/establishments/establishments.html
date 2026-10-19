@@ -1,4 +1,18 @@
 <main class="selection-layout">
+  @if (allSuspended()) {
+  <section aria-labelledby="suspended-heading" class="suspended-section">
+    <span class="eyebrow">GABINETEFLOW</span>
+    <h1 id="suspended-heading">Conta suspensa</h1>
+    <p class="suspended-message">
+      A subscrição da sua organização encontra-se suspensa ou sem acesso ativo neste momento.
+    </p>
+    <div class="contact-box">
+      <p>Para reativar a sua conta ou recuperar o acesso aos seus gabinetes, contacte o suporte através do email:</p>
+      <a [href]="'mailto:' + supportEmail()" class="support-email-link">{{ supportEmail() }}</a>
+    </div>
+    <button type="button" class="secondary" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
+  </section>
+  } @else {
   <section aria-labelledby="selection-heading">
     <span class="eyebrow">GABINETEFLOW</span>
     <h1 id="selection-heading">Escolher gabinete</h1>
@@ -31,4 +45,5 @@
     </ul>
     <button type="button" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
   </section>
+  }
 </main>

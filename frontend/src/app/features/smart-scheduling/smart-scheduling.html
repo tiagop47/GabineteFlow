@@ -1,0 +1,169 @@
+<div class="space-y-6">
+  <header>
+    <h1 class="text-2xl font-semibold">Agenda Inteligente</h1>
+    <p class="text-muted">
+      Preencha vagas de cancelamentos com pacientes da lista de espera. A receção confirma sempre a
+      marcação.
+    </p>
+  </header>
+  @if (error()) { <gf-alert tone="danger">{{ error() }}</gf-alert> } @if (success()) {
+  <gf-alert tone="success">{{ success() }}</gf-alert> } @if (bookedId()) {
+  <a gfButton routerLink="/agenda">Ver agenda</a> }
+  <div class="grid gap-6 lg:grid-cols-2">
+    <section gfCard class="space-y-4 p-4">
+      <h2 class="text-lg font-semibold">Adicionar à lista de espera</h2>
+      <p class="text-sm text-muted">
+        Registe apenas intervalos em que o paciente confirmou estar disponível. Horas no fuso {{
+        session.timeZone() }}.
+      </p>
+      <form class="space-y-3" (ngSubmit)="add()">
+        <label class="block"
+          >Pesquisar paciente<input
+            gfField
+            type="search"
+            (input)="query.next($any($event.target).value)"
+            placeholder="Nome ou telemóvel (mínimo 2 caracteres)"
+        /></label>
+        <label class="block"
+          >Paciente<select gfField aria-label="Paciente" name="patientId" [(ngModel)]="patientId" required>
+            <option value="">Selecione o paciente</option>
+            @for (patient of patients(); track patient.id) {
+            <option [value]="patient.id">{{ patient.name }}</option>
+            }
+          </select></label
+        >
+        <label class="block"
+          >Serviço<select gfField aria-label="Serviço" name="serviceId" [(ngModel)]="serviceId" required>
+            <option value="">Selecione o serviço</option>
+            @for (service of services(); track service.id) {
+            <option [value]="service.id">
+              {{ service.name }} · {{ service.durationMinutes }} min
+            </option>
+            }
+          </select></label
+        >
+        <label class="block"
+          >Profissional preferido<select gfField aria-label="Profissional preferido" name="practitionerId" [(ngModel)]="practitionerId">
+            <option value="">Sem preferência</option>
+            @for (person of practitioners(); track person.id) {
+            <option [value]="person.id">{{ person.name }}</option>
+            }
+          </select></label
+        >
+        <label class="block"
+          >Disponível a partir de<input
+            gfField
+            name="earliest"
+            type="datetime-local"
+            [(ngModel)]="earliest"
+            required
+        /></label>
+        <label class="block"
+          >Disponível até<input
+            gfField
+            name="latest"
+            type="datetime-local"
+            [(ngModel)]="latest"
+            required
+        /></label>
+        <button gfButton variant="primary" type="submit" [disabled]="busy()">
+          Adicionar à lista
+        </button>
+      </form>
+    </section>
+    <section gfCard class="space-y-4 p-4">
+      <h2 class="text-lg font-semibold">Vagas por preencher</h2>
+      <p class="text-sm text-muted">
+        Cancelamentos futuros nos próximos 90 dias. Uma sugestão não reserva o horário. Confirme com
+        o paciente antes de aprovar.
+      </p>
+      <button gfButton [disabled]="busy()" (click)="reload()">Atualizar vagas</button>
+      @for (vacancy of vacancies(); track vacancy.id) {
+      <button
+        gfButton
+        layout="stack"
+        class="w-full"
+        [disabled]="busy()"
+        [attr.aria-pressed]="selectedVacancy()?.id === vacancy.id"
+        (click)="chooseVacancy(vacancy)"
+      >
+        <strong>{{ vacancy.serviceName }} · {{ vacancy.practitionerName }}</strong
+        ><span>{{ label(vacancy.startsAt) }} — {{ label(vacancy.endsAt) }}</span>
+      </button>
+      } @empty {
+      <gf-empty-state
+        title="Sem vagas por preencher"
+        description="As vagas de consultas canceladas aparecem aqui quando ainda estão livres."
+      />
+      } @if (selectedVacancy()) {
+      <h3 class="font-semibold">Pacientes compatíveis · ordem de entrada</h3>
+      @if (loadingSuggestions()) {
+      <p role="status">A procurar sugestões…</p>
+      } @else { @for (suggestion of suggestions(); track suggestion.entryId) {
+      <div class="space-y-2 border-t border-line pt-3">
+        <strong>{{ suggestion.patientName }}</strong>
+        <p>{{ label(suggestion.startsAt) }} — {{ label(suggestion.endsAt) }}</p>
+        <gf-whatsapp-contact [phone]="suggestion.patientPhone" />
+        <button gfButton [disabled]="busy()" (click)="selectedSuggestion.set(suggestion)">
+          Escolher {{ suggestion.patientName }}
+        </button>
+      </div>
+      } @empty {
+      <p>Não há pacientes compatíveis com esta vaga.</p>
+      } } } @if (selectedSuggestion(); as suggestion) {
+      <gf-alert tone="warning"
+        >Confirmou com {{ suggestion.patientName }} a disponibilidade para este horário? Aprovar
+        cria uma consulta.</gf-alert
+      >
+      <div class="flex flex-wrap gap-2">
+        <button gfButton variant="primary" [disabled]="busy()" (click)="approve()">
+          Confirmado com o paciente · criar marcação</button
+        ><button gfButton [disabled]="busy()" (click)="selectedSuggestion.set(null)">Voltar</button>
+      </div>
+      }
+    </section>
+  </div>
+  <section gfCard class="space-y-4 p-4">
+    <h2 class="text-lg font-semibold">Lista e histórico</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-line">
+            <th class="p-2">Paciente / serviço</th>
+            <th class="p-2">Disponibilidade</th>
+            <th class="p-2">Estado</th>
+            <th class="p-2">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (entry of entries(); track entry.id) {
+          <tr class="border-b border-line">
+            <td class="p-2">{{ entry.patientName }}<br />{{ entry.serviceName }}</td>
+            <td class="p-2">{{ label(entry.earliestStart) }} — {{ label(entry.latestEnd) }}</td>
+            <td class="p-2"><gf-badge>{{ state(entry) }}</gf-badge></td>
+            <td class="p-2">
+              @if (entry.status === 'Waiting') {
+              <button gfButton [disabled]="busy()" (click)="cancel(entry)">Retirar da lista</button>
+              }
+            </td>
+          </tr>
+          } @empty {
+          <tr>
+            <td colspan="4" class="p-4 text-muted">
+              Ainda não existem pedidos na lista de espera deste gabinete.
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="flex items-center gap-3">
+      <button gfButton [disabled]="page() <= 1 || busy()" (click)="reload(page() - 1)">
+        Anterior</button
+      ><span>Página {{ page() }} de {{ totalPages() }}</span
+      ><button gfButton [disabled]="page() >= totalPages() || busy()" (click)="reload(page() + 1)">
+        Seguinte
+      </button>
+    </div>
+  </section>
+</div>

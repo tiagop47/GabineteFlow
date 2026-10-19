@@ -20,26 +20,13 @@
         @if (details.contact?.phone; as phone) {
         <div class="phone-actions">
           <a [href]="'tel:' + phone">{{ phone }}</a>
-          <a
-            class="btn-whatsapp"
-            [href]="whatsappUrl(phone, details.appointment)"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Abrir WhatsApp com lembrete rápido"
-          >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
-              <path
-                d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.586 1.774.88 2.791.88 3.181 0 5.767-2.587 5.767-5.766.001-3.182-2.585-5.766-5.767-5.766zm3.377 8.204c-.149.42-1.022.813-1.428.847-.39.034-.87.054-2.736-.714-1.921-.791-3.152-2.748-3.248-2.875-.095-.127-.777-1.034-.777-1.97 0-.936.49-1.393.665-1.583.175-.19.382-.238.51-.238.127 0 .254.002.366.007.118.005.277-.045.433.329.16.386.549 1.336.598 1.433.048.098.081.213.016.34-.065.127-.098.206-.194.318-.095.112-.204.25-.292.336-.098.096-.201.2-.087.395.114.195.508.837 1.09 1.356.751.669 1.385.877 1.581.974.196.098.31.082.425-.05.114-.132.49-.571.62-.767.13-.196.26-.164.437-.098.177.065 1.124.53 1.319.627.195.098.326.147.374.229.048.082.048.473-.101.893z"
-              />
-            </svg>
-            <span>WhatsApp</span>
-          </a>
         </div>
         } @else {
         <span>Telefone não indicado</span>
         } @if (details.contact?.email; as email) {<a class="block" [href]="'mailto:' + email"
           >{{ email }}</a
         >}
+        <gf-whatsapp-contact [phone]="details.contact?.phone" />
       </dd>
     </div>
     <div>

@@ -34,3 +34,42 @@ button {
 button:disabled {
   cursor: wait;
 }
+.suspended-section {
+  text-align: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  padding: 2.5rem 2rem;
+  box-shadow: var(--shadow-card);
+}
+.suspended-section h1 {
+  color: var(--color-danger);
+  margin-top: 0.5rem;
+}
+.suspended-message {
+  font-size: 1.1rem;
+  color: var(--color-ink);
+  margin-bottom: 1.5rem;
+}
+.contact-box {
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: 1.25rem;
+  margin-bottom: 2rem;
+}
+.contact-box p {
+  margin: 0 0 0.5rem;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+.support-email-link {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--color-brand-700);
+  text-decoration: underline;
+  word-break: break-all;
+}
+.support-email-link:hover {
+  opacity: 0.85;
+}

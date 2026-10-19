@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Auth, EstablishmentChoice, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
@@ -16,6 +16,11 @@ export class Establishments {
   protected readonly choices = signal<EstablishmentChoice[]>([]);
   protected readonly busy = signal(true);
   protected readonly error = signal('');
+  protected readonly supportEmail = signal('suporte@gabineteflow.pt');
+  protected readonly allSuspended = computed(() => {
+    const list = this.choices();
+    return list.length > 0 && list.every((item) => item.operational === false);
+  });
 
   constructor() {
     // This page is outside the operational shell: switching destroys the previous views.

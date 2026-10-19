@@ -5,6 +5,8 @@ import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi } from '../../core/team-api';
 import { Team } from './team';
+import { ClinicApi } from '../../core/clinic-api';
+import { provideRouter } from '@angular/router';
 
 describe('Equipa e Gabinetes da organização', () => {
   const mockTeamApi = {
@@ -17,6 +19,8 @@ describe('Equipa e Gabinetes da organização', () => {
     createEstablishment: vi.fn(),
     establishments: vi.fn(),
     updateEstablishment: vi.fn(),
+    delete: vi.fn(),
+    agendaProfiles: vi.fn(),
   };
 
   const mockAuth = {
@@ -39,6 +43,7 @@ describe('Equipa e Gabinetes da organização', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockTeamApi.ensureLeaderMember.mockReturnValue(of({}));
+    mockTeamApi.agendaProfiles.mockReturnValue(of([]));
     mockTeamApi.list.mockReturnValue(
       of({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 }),
     );
@@ -57,6 +62,8 @@ describe('Equipa e Gabinetes da organização', () => {
     TestBed.configureTestingModule({
       imports: [Team],
       providers: [
+        provideRouter([]),
+        { provide: ClinicApi, useValue: { practitioners: () => of([]) } },
         { provide: TeamApi, useValue: mockTeamApi },
         { provide: Auth, useValue: mockAuth },
         { provide: Session, useValue: mockSession },
@@ -76,6 +83,65 @@ describe('Equipa e Gabinetes da organização', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('Gabinete Principal');
     expect(compiled.textContent).toContain('Gabinete em uso');
+  });
+
+  it('distingue conta da equipa de agenda no gabinete selecionado', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const member = {
+      id: 'member', userId: 'staff-user', username: 'sofia', name: 'Sofia',
+      active: true, transferBufferMinutes: 0, version: 1, assignments: [],
+    };
+    const instance = fixture.componentInstance;
+    expect(instance['hasAgenda'](member)).toBe(false);
+    const linked = { ...member, assignments: [{
+      establishmentId: 'est-1', establishmentName: 'Gabinete Principal', role: 'Practitioner',
+      active: true, practitionerId: 'profile', version: 1,
+    }] };
+    expect(instance['hasAgenda'](linked)).toBe(true);
+    expect(instance['hasAgenda']({ ...linked, active: false })).toBe(false);
+    expect(instance['hasAgenda']({ ...linked, assignments: [{ ...linked.assignments[0], establishmentId: 'other' }] })).toBe(false);
+    instance['select'](member);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('ainda não tem agenda no gabinete em uso');
+  });
+
+  it('oferece perfis antigos sem funcionário e entrega o escolhido com as suas consultas', async () => {
+    const member = {
+      id: 'member', userId: 'staff-user', username: 'jose', name: 'José Tiago',
+      active: true, transferBufferMinutes: 0, version: 1,
+      assignments: [{ establishmentId: 'est-1', establishmentName: 'Gabinete Principal',
+        role: 'Practitioner', active: true, practitionerId: 'empty', version: 3 }],
+    };
+    mockTeamApi.agendaProfiles.mockReturnValue(of([
+      { id: 'empty', name: 'José Tiago', active: true, staffMemberId: 'member', staffMemberName: 'José Tiago', appointments: 0, upcomingAppointments: 0 },
+      { id: 'old', name: 'Tiago Peixoto', active: true, staffMemberId: null, staffMemberName: null, appointments: 21, upcomingAppointments: 2 },
+      { id: 'owned', name: 'Sofia', active: true, staffMemberId: 'sofia', staffMemberName: 'Sofia', appointments: 4, upcomingAppointments: 0 },
+      { id: 'off', name: 'Desativado', active: false, staffMemberId: null, staffMemberName: null, appointments: 1, upcomingAppointments: 0 },
+    ]));
+    mockTeamApi.assign.mockReturnValue(of(member));
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](member);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(mockTeamApi.agendaProfiles).toHaveBeenCalledWith('est-1');
+    const options = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('select[formControlName=practitionerId] option'),
+      (o) => o.textContent!.trim(),
+    );
+    expect(options).toEqual([
+      'Manter José Tiago — sem consultas',
+      'Usar perfil antigo: Tiago Peixoto — 21 consultas, 2 futuras',
+    ]);
+    instance['assignmentForm'].controls.practitionerId.setValue('old');
+    await instance['assign']();
+    expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', 'Practitioner', 'old');
+    expect(instance['notice']()).toContain('Perfil de agenda associado');
+    expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
   });
 
   it('permite criar um novo gabinete para a organização', async () => {
@@ -210,5 +276,56 @@ describe('Equipa e Gabinetes da organização', () => {
       active: true,
     });
     expect(instance['establishments']()[0].active).toBe(true);
+  });
+
+  it('permite remover um funcionário da organização com confirmação', async () => {
+    const employee = {
+      id: 'emp-1',
+      userId: 'usr-employee',
+      name: 'Dra. Sofia Mendes',
+      username: 'sofia.mendes',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    };
+    mockTeamApi.delete.mockReturnValue(of(undefined));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('Remover colaborador da organização');
+
+    await instance['delete'](employee);
+    expect(mockTeamApi.delete).toHaveBeenCalledWith('emp-1');
+    expect(instance['selected']()).toBeNull();
+    expect(instance['notice']()).toContain('removido com sucesso');
+  });
+
+  it('não apresenta botão de remoção para a conta do líder da organização', async () => {
+    const leader = {
+      id: 'lead-1',
+      userId: 'usr-1',
+      name: 'Líder Geral',
+      username: 'admin',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    };
+
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](leader);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).not.toContain('Remover colaborador da organização');
   });
 });

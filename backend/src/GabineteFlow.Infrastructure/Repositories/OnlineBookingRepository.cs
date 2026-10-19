@@ -4,11 +4,12 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBookingRepository
+public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfiguration? configuration = null) : IOnlineBookingRepository
 {
     public async Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct) =>
         await (
@@ -85,7 +86,8 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         CancellationToken ct
     ) =>
         await (
-            from practitioner in db.Practitioners.AsNoTracking()
+            from practitioner in (configuration?.GetValue<bool>("Tenancy:Enabled") == true
+                ? TeamPractitioners.Active(db, clinic) : db.Practitioners).AsNoTracking()
             where
                 practitioner.ClinicId == clinic
                 && practitioner.Active

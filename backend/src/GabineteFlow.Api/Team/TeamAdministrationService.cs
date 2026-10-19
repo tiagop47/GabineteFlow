@@ -48,6 +48,16 @@ public sealed record TeamAssignmentView(
     int Version
 );
 
+public sealed record AgendaProfileView(
+    Guid Id,
+    string Name,
+    bool Active,
+    Guid? StaffMemberId,
+    string? StaffMemberName,
+    int Appointments,
+    int UpcomingAppointments
+);
+
 public sealed record TeamMemberView(
     Guid Id,
     string UserId,
@@ -277,7 +287,8 @@ public sealed class TeamAdministrationService(
         string? query,
         int page,
         int pageSize,
-        CancellationToken ct
+        CancellationToken ct,
+        bool? active = null
     )
     {
         if (query?.Length > 100 || page is < 1 or > 10000 || pageSize is < 1 or > 100)
@@ -287,7 +298,11 @@ public sealed class TeamAdministrationService(
         var term = query?.Trim() ?? "";
         var filtered = db
             .StaffMembers.AsNoTracking()
-            .Where(x => x.OrganizationId == org && (term == "" || EF.Functions.ILike(x.Name, $"%{term}%")));
+            .Where(x =>
+                x.OrganizationId == org
+                && (active == null || x.Active == active.Value)
+                && (term == "" || EF.Functions.ILike(x.Name, $"%{term}%"))
+            );
         var count = await filtered.CountAsync(ct);
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(count / (double)pageSize)));
         var rows = await filtered
@@ -707,13 +722,17 @@ public sealed class TeamAdministrationService(
 
         if (role == EstablishmentRole.Practitioner || request.PractitionerId.HasValue)
         {
-            var practitioner = request.PractitionerId.HasValue
+            var prior = await db.PractitionerStaffLinks.SingleOrDefaultAsync(
+                x => x.ClinicId == establishmentId && x.OrganizationId == member.OrganizationId
+                    && x.StaffMemberId == id, ct);
+            var profileId = request.PractitionerId ?? prior?.PractitionerId;
+            var practitioner = profileId.HasValue
                 ? await db.Practitioners.SingleOrDefaultAsync(
-                    x => x.ClinicId == establishmentId && x.Id == request.PractitionerId && x.Active,
+                    x => x.ClinicId == establishmentId && x.Id == profileId && x.Active,
                     ct
                 ) ?? throw new NotFoundException()
                 : new Practitioner(establishmentId, member.Name);
-            if (!request.PractitionerId.HasValue)
+            if (!profileId.HasValue)
                 db.Practitioners.Add(practitioner);
             await AvailabilityRepository.LockAsync(db, establishmentId, practitioner.Id, ct);
             var old = await db.PractitionerStaffLinks.SingleOrDefaultAsync(
@@ -722,22 +741,30 @@ public sealed class TeamAdministrationService(
             );
             if (old is not null && old.StaffMemberId != member.Id)
                 throw new ConflictException("O profissional já está associado a outro colaborador.");
-            var prior = await db.PractitionerStaffLinks.SingleOrDefaultAsync(
-                x =>
-                    x.ClinicId == establishmentId
-                    && x.OrganizationId == member.OrganizationId
-                    && x.StaffMemberId == id,
-                ct
-            );
             if (prior is not null && prior.PractitionerId != practitioner.Id)
-                throw new ConflictException(
-                    "O colaborador já tem um profissional neste gabinete. Use esse profissional."
-                );
+            {
+                // Swapping the agenda profile is allowed only while the current one was never used: no
+                // appointment, clinical record or schedule refers to it, so the link carries no history.
+                if (await ProfileUsedAsync(establishmentId, prior.PractitionerId, ct))
+                    throw new ConflictException(
+                        "O colaborador já tem um perfil de agenda com histórico neste gabinete. Use esse perfil."
+                    );
+                // Links are protected from deletion in SaveChanges (traceability); this one has nothing to trace.
+                await db.PractitionerStaffLinks
+                    .Where(x => x.ClinicId == establishmentId && x.PractitionerId == prior.PractitionerId)
+                    .ExecuteDeleteAsync(ct);
+                (await db.Practitioners.SingleAsync(
+                    x => x.ClinicId == establishmentId && x.Id == prior.PractitionerId, ct)).Deactivate();
+                Audit("Team.AgendaProfileReplaced", prior.PractitionerId);
+                prior = null;
+            }
             await StaffConcurrency.LockAsync(db, member.OrganizationId, id, ct);
             if (old is null)
                 db.PractitionerStaffLinks.Add(
                     new(establishmentId, practitioner.Id, member.OrganizationId, id)
                 );
+            if (practitioner.Name != member.Name)
+                practitioner.Update(member.Name, practitioner.TypeId);
             var future = await db
                 .Appointments.Where(x =>
                     x.ClinicId == establishmentId
@@ -804,6 +831,117 @@ public sealed class TeamAdministrationService(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var admin = await AdminAsync(ct);
+        await LockOrganizationAsync(admin, ct);
+        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        var member =
+            await db.StaffMembers.SingleOrDefaultAsync(
+                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                ct
+            ) ?? throw new NotFoundException();
+
+        if (
+            member.UserId == Tenant.UserId
+            || await admin.OrganizationLeaders.AnyAsync(
+                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                ct
+            )
+        )
+            throw new ConflictException("Não é possível remover o líder da organização.");
+
+        var hasFutureBookings = await db.Appointments.AnyAsync(
+            x =>
+                x.StaffOrganizationId == Tenant.OrganizationId
+                && x.StaffMemberId == id
+                && x.EndsAt > clock.GetUtcNow()
+                && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed),
+            ct
+        );
+        if (hasFutureBookings)
+            throw new ConflictException(
+                "Existem consultas futuras deste colaborador. Cancele ou transfira as marcações antes de remover o funcionário."
+            );
+
+        member.Change(member.Name, false, member.TransferBufferMinutes);
+
+        var accesses = await admin
+            .EstablishmentAccesses.Where(x =>
+                x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active
+            )
+            .ToListAsync(ct);
+        foreach (var access in accesses)
+        {
+            access.Revoke();
+            Audit("Team.AssignmentRevoked", access.Id);
+        }
+        await admin.SaveChangesAsync(ct);
+
+        var linkedIds = await db
+            .PractitionerStaffLinks.Where(x =>
+                x.OrganizationId == Tenant.OrganizationId && x.StaffMemberId == id
+            )
+            .Select(x => x.PractitionerId)
+            .ToListAsync(ct);
+        var practitioners = await db
+            .Practitioners.Where(x => linkedIds.Contains(x.Id))
+            .ToListAsync(ct);
+        foreach (var practitioner in practitioners)
+        {
+            practitioner.Deactivate();
+        }
+
+        var user = await users.FindByIdAsync(member.UserId);
+        if (user is not null)
+        {
+            await users.SetLockoutEnabledAsync(user, true);
+            await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+            await users.UpdateSecurityStampAsync(user);
+        }
+
+        Audit("Team.MemberDeleted", id);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>Agenda profiles of one workspace with their owner in the team and how much history they hold,
+    /// so the leader can give an old profile (with its appointments) to the right person.</summary>
+    public async Task<IReadOnlyList<AgendaProfileView>> ListAgendaProfilesAsync(Guid establishmentId, CancellationToken ct)
+    {
+        var organization = Tenant.OrganizationId;
+        if (!await db.ClinicOrganizations.AnyAsync(x => x.ClinicId == establishmentId && x.OrganizationId == organization, ct))
+            throw new NotFoundException();
+        var now = clock.GetUtcNow();
+        return await db.Practitioners.AsNoTracking()
+            .Where(p => p.ClinicId == establishmentId)
+            .Select(p => new
+            {
+                p.Id,
+                p.Name,
+                p.Active,
+                Owner = db.PractitionerStaffLinks
+                    .Where(l => l.ClinicId == establishmentId && l.PractitionerId == p.Id)
+                    .Join(db.StaffMembers, l => new { l.OrganizationId, Id = l.StaffMemberId },
+                        s => new { s.OrganizationId, s.Id }, (l, s) => new { s.Id, s.Name })
+                    .FirstOrDefault(),
+                Appointments = db.Appointments.Count(a => a.ClinicId == establishmentId && a.PractitionerId == p.Id),
+                Upcoming = db.Appointments.Count(a => a.ClinicId == establishmentId && a.PractitionerId == p.Id
+                    && a.StartsAt >= now
+                    && (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed)),
+            })
+            .OrderBy(x => x.Owner != null).ThenBy(x => x.Name).ThenBy(x => x.Id)
+            .Select(x => new AgendaProfileView(x.Id, x.Name, x.Active,
+                x.Owner == null ? null : x.Owner.Id, x.Owner == null ? null : x.Owner.Name, x.Appointments, x.Upcoming))
+            .ToListAsync(ct);
+    }
+
+    private async Task<bool> ProfileUsedAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>
+        await db.Appointments.AnyAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct)
+        || await db.ClinicalRecords.AnyAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct)
+        || await db.PractitionerAvailability.AnyAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct);
 
     private void Audit(string action, Guid id) =>
         db.AuditEntries.Add(new(Tenant.EstablishmentId, Tenant.UserId, action, id, clock.GetUtcNow()));

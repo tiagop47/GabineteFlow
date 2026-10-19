@@ -63,6 +63,8 @@ export interface Practitioner {
   id: string;
   name: string;
   active: boolean;
+  /** Agenda board only: false when no team member owns this profile (old profile with appointments). */
+  linked?: boolean;
 }
 export type Status = 'Scheduled' | 'Confirmed' | 'Completed' | 'Cancelled' | 'NoShow';
 export const STATUS_LABELS: Record<Status, string> = {

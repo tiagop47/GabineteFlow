@@ -1,3 +1,4 @@
+import { whatsappContactUrl } from '../../core/contact-links';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -86,16 +87,7 @@ export class PatientDetail {
   protected readonly typeLabels = CLINICAL_RECORD_TYPE_LABELS;
   protected readonly bookingTime = `${addDays(today(this.session.timeZone()), 1)}T09:00`;
 
-  protected whatsappUrl(phone?: string | null, name?: string | null): string {
-    if (!phone) return '';
-    let clean = phone.replace(/\D/g, '');
-    if (!clean) return '';
-    if (clean.length === 9) clean = '351' + clean;
-    else if (clean.startsWith('00351')) clean = clean.substring(2);
-    const firstName = name ? name.split(' ')[0] : 'Estimado(a) paciente';
-    const text = `Olá ${firstName}, entramos em contacto a partir do gabinete. Em que podemos ajudar?`;
-    return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
-  }
+  protected readonly whatsappUrl = whatsappContactUrl;
 
   protected readonly canManageClinical = computed(() => {
     const roles = this.session.user()?.roles ?? [];
