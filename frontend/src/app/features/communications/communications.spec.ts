@@ -5,30 +5,73 @@ import { Session } from '../../core/auth';
 import { Communications, MessageTemplate } from './communications';
 
 const template: MessageTemplate = {
-  id: 't1', name: 'Lembrete', channel: 'sms', subject: null, active: true, version: 2, updatedAt: '2026-10-18T10:00:00Z',
+  id: 't1',
+  name: 'Lembrete',
+  channel: 'sms',
+  subject: null,
+  active: true,
+  version: 2,
+  updatedAt: '2026-10-18T10:00:00Z',
   body: 'Olá {{nome_paciente}}, consulta de {{servico}} às {{hora_consulta}}.',
 };
 
 function setup(admin = true) {
   TestBed.configureTestingModule({
     imports: [Communications],
-    providers: [provideHttpClient(), provideHttpClientTesting(),
-      { provide: Session, useValue: { hasModule: () => true, isAdmin: () => admin } }],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: Session, useValue: { hasModule: () => true, isAdmin: () => admin } },
+    ],
   });
   const fixture = TestBed.createComponent(Communications);
   fixture.detectChanges();
   return { fixture, http: TestBed.inject(HttpTestingController) };
 }
 
-async function load(http: HttpTestingController, templates: MessageTemplate[], nomePaciente: string | null) {
+const settings = {
+  saved: false,
+  smsEnabled: false,
+  emailEnabled: false,
+  smsSender: null,
+  confirmationTemplateId: null,
+  reminderTemplateId: null,
+  reminderHoursBefore: 24,
+  rescheduleTemplateId: null,
+  cancellationTemplateId: null,
+  quietHoursStart: null,
+  quietHoursEnd: null,
+  version: 0,
+};
+
+async function load(
+  http: HttpTestingController,
+  templates: MessageTemplate[],
+  nomePaciente: string | null,
+) {
   http.expectOne('/api/communications/summary').flush({
-    clinicName: 'Sede Lisboa', totalPatients: 0, patientsWithPhone: 0, patientsWithEmail: 0, confirmedAppointments: 0,
-    attendanceRate: null, sendingEnabled: false, smsSentMonth: 0, emailsSentMonth: 0,
-    previewContext: { nomePaciente, emailPaciente: null, telefonePaciente: null, servico: null, profissional: null, nomeGabinete: 'Sede Lisboa' },
+    clinicName: 'Sede Lisboa',
+    totalPatients: 0,
+    patientsWithPhone: 0,
+    patientsWithEmail: 0,
+    confirmedAppointments: 0,
+    attendanceRate: null,
+    sendingEnabled: false,
+    smsSentMonth: 0,
+    emailsSentMonth: 0,
+    previewContext: {
+      nomePaciente,
+      emailPaciente: null,
+      telefonePaciente: null,
+      servico: null,
+      profissional: null,
+      nomeGabinete: 'Sede Lisboa',
+    },
   });
   http.expectOne('/api/communications/templates').flush(templates);
   http.expectOne('/api/communications/logs').flush([]);
   http.expectOne('/api/communications/campaigns').flush([]);
+  http.expectOne('/api/communications/settings').flush(settings);
   await new Promise((resolve) => setTimeout(resolve));
 }
 
@@ -40,9 +83,21 @@ describe('Comunicações: só dados da base de dados', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain('Ainda não há modelos');
     expect(page.textContent).toContain('desligado');
-    for (const tab of ['Modelos de mensagem', 'Lembretes de faltas', 'Campanhas', 'Histórico de envios'])
+    for (const tab of [
+      'Modelos de mensagem',
+      'Envios automáticos',
+      'Campanhas',
+      'Histórico de envios',
+    ])
       expect(page.textContent).toContain(tab);
-    for (const invented of ['maria.silva', 'gf.link', 'Amanhã', '09:41', 'Templates', 'Anti-No-Show'])
+    for (const invented of [
+      'maria.silva',
+      'gf.link',
+      'Amanhã',
+      '09:41',
+      'Templates',
+      'Anti-No-Show',
+    ])
       expect(page.textContent).not.toContain(invented);
   });
 
@@ -78,5 +133,42 @@ describe('Comunicações: só dados da base de dados', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).not.toContain('Guardar modelo');
     expect(page.textContent).not.toContain('Novo modelo');
+  });
+
+  it('as definições de envio automático vão para a API com a versão carregada e sem campos vazios', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], null);
+    const component = fixture.componentInstance;
+    component['settingsForm'].patchValue({
+      smsEnabled: true,
+      smsSender: 'ClinicaSol',
+      reminderTemplateId: 't1',
+      reminderHoursBefore: 12,
+    });
+    expect(component['eventTemplates']().map((t: MessageTemplate) => t.id)).toEqual(['t1']);
+    const saving = component['saveSettings']();
+    const request = http.expectOne('/api/communications/settings');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toMatchObject({
+      smsEnabled: true,
+      smsSender: 'ClinicaSol',
+      reminderTemplateId: 't1',
+      confirmationTemplateId: null,
+      quietHoursStart: null,
+      reminderHoursBefore: 12,
+      version: 0,
+    });
+    request.flush({
+      ...settings,
+      saved: true,
+      smsEnabled: true,
+      smsSender: 'ClinicaSol',
+      reminderTemplateId: 't1',
+      reminderHoursBefore: 12,
+      version: 2,
+    });
+    await saving;
+    expect(component['settings']()?.version).toBe(2);
+    http.verify();
   });
 });

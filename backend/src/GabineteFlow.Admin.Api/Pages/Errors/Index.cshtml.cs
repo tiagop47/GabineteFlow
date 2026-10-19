@@ -33,7 +33,13 @@ public sealed class IndexModel(IPlatformErrorService errorService) : PageModel
     {
         CurrentPage = Math.Max(1, PageNumber);
         Summary = await errorService.GetSummaryAsync(ct);
-        var (items, total) = await errorService.GetErrorsPagedAsync(OnlyUnresolved, Search, CurrentPage, PageSize, ct);
+        var (items, total) = await errorService.GetErrorsPagedAsync(
+            OnlyUnresolved,
+            Search,
+            CurrentPage,
+            PageSize,
+            ct
+        );
         Errors = items;
         TotalCount = total;
 
@@ -47,27 +53,55 @@ public sealed class IndexModel(IPlatformErrorService errorService) : PageModel
     {
         await errorService.MarkResolvedAsync(id, Actor, notes, ct);
         TempData["Success"] = "Erro marcado como resolvido com sucesso.";
-        return RedirectToPage(new { OnlyUnresolved, Search, PageNumber });
+        return RedirectToPage(
+            new
+            {
+                OnlyUnresolved,
+                Search,
+                PageNumber,
+            }
+        );
     }
 
     public async Task<IActionResult> OnPostReopenAsync(Guid id, CancellationToken ct)
     {
         await errorService.ReopenAsync(id, ct);
         TempData["Success"] = "Erro reaberto para acompanhamento.";
-        return RedirectToPage(new { OnlyUnresolved, Search, PageNumber });
+        return RedirectToPage(
+            new
+            {
+                OnlyUnresolved,
+                Search,
+                PageNumber,
+            }
+        );
     }
 
     public async Task<IActionResult> OnPostResolveAllAsync(CancellationToken ct)
     {
         var count = await errorService.MarkAllResolvedAsync(Actor, ct);
         TempData["Success"] = $"{count} erro(s) pendente(s) marcado(s) como resolvido(s).";
-        return RedirectToPage(new { OnlyUnresolved, Search, PageNumber });
+        return RedirectToPage(
+            new
+            {
+                OnlyUnresolved,
+                Search,
+                PageNumber,
+            }
+        );
     }
 
     public async Task<IActionResult> OnPostClearResolvedAsync(CancellationToken ct)
     {
         var count = await errorService.ClearResolvedAsync(ct);
         TempData["Success"] = $"{count} erro(s) resolvido(s) eliminado(s) com sucesso.";
-        return RedirectToPage(new { OnlyUnresolved, Search, PageNumber });
+        return RedirectToPage(
+            new
+            {
+                OnlyUnresolved,
+                Search,
+                PageNumber,
+            }
+        );
     }
 }

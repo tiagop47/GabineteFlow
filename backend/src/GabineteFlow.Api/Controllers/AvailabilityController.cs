@@ -10,8 +10,10 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/practitioners/{practitionerId:guid}/availability")]
 [Authorize(Policy = "Clinic")]
-public sealed class AvailabilityController(IAvailabilityApplicationService availability, ClinicContext context)
-    : ControllerBase
+public sealed class AvailabilityController(
+    IAvailabilityApplicationService availability,
+    ClinicContext context
+) : ControllerBase
 {
     [HttpGet]
     [Authorize(Roles = "Admin,Practitioner")]

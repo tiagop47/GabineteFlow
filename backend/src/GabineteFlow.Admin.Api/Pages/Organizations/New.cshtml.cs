@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using GabineteFlow.Admin.Core.Dtos;
-using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -68,7 +68,8 @@ public sealed class NewModel(AdminApplicationService applicationService) : PageM
                 );
             }
 
-            TempData["Success"] = $"Organização '{org.LegalName}' criada com sucesso. O líder gere os gabinetes na aplicação.";
+            TempData["Success"] =
+                $"Organização '{org.LegalName}' criada com sucesso. O líder gere os gabinetes na aplicação.";
             return Redirect("/admin/organizations");
         }
         catch (Exception ex)

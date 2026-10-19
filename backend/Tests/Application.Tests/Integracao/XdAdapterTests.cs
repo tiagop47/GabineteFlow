@@ -14,7 +14,9 @@ public sealed class XdAdapterTests
         Assert.False(adapter.Capabilities.CustomerRead);
         Assert.False(adapter.Capabilities.Documents);
         await Assert.ThrowsAsync<XdNotConfiguredException>(() => adapter.GetCustomerAsync(1, default));
-        await Assert.ThrowsAsync<XdNotConfiguredException>(() => adapter.GetDailyTotalsAsync(new(2026, 10, 17), default));
+        await Assert.ThrowsAsync<XdNotConfiguredException>(() =>
+            adapter.GetDailyTotalsAsync(new(2026, 10, 17), default)
+        );
     }
 
     [Fact]
@@ -32,10 +34,14 @@ public sealed class XdAdapterTests
             NullLogger<XdReadAdapter>.Instance
         );
         await Assert.ThrowsAsync<XdUnavailableException>(() => adapter.GetCustomerAsync(1, default));
-        await Assert.ThrowsAsync<XdUnavailableException>(() => adapter.GetDailyTotalsAsync(new(2026, 10, 17), default));
+        await Assert.ThrowsAsync<XdUnavailableException>(() =>
+            adapter.GetDailyTotalsAsync(new(2026, 10, 17), default)
+        );
         Assert.False(adapter.Capabilities.CustomerWrite);
         await Assert.ThrowsAsync<XdUnavailableException>(() => adapter.GetEmployeesAsync(default));
-        await Assert.ThrowsAsync<XdUnavailableException>(() => adapter.GetDailyTotalsByEmployeeAsync(new(2026, 10, 17), default));
+        await Assert.ThrowsAsync<XdUnavailableException>(() =>
+            adapter.GetDailyTotalsByEmployeeAsync(new(2026, 10, 17), default)
+        );
     }
 
     [Fact]
@@ -43,7 +49,9 @@ public sealed class XdAdapterTests
     {
         var adapter = new XdReadAdapter(Options.Create(new XdOptions()), NullLogger<XdReadAdapter>.Instance);
         await Assert.ThrowsAsync<XdNotConfiguredException>(() => adapter.GetEmployeesAsync(default));
-        await Assert.ThrowsAsync<XdNotConfiguredException>(() => adapter.GetDailyTotalsByEmployeeAsync(new(2026, 10, 17), default));
+        await Assert.ThrowsAsync<XdNotConfiguredException>(() =>
+            adapter.GetDailyTotalsByEmployeeAsync(new(2026, 10, 17), default)
+        );
     }
 
     [Fact]
@@ -58,14 +66,17 @@ public sealed class XdAdapterTests
             Password = "xd",
         };
         var adapter = new XdReadAdapter(Options.Create(options), NullLogger<XdReadAdapter>.Instance);
-        
+
         try
         {
             var employees = await adapter.GetEmployeesAsync(default);
             Assert.NotEmpty(employees);
             Assert.Contains(employees, e => !string.IsNullOrWhiteSpace(e.Name));
 
-            var totals = await adapter.GetDailyTotalsByEmployeeAsync(DateOnly.FromDateTime(DateTime.Today), default);
+            var totals = await adapter.GetDailyTotalsByEmployeeAsync(
+                DateOnly.FromDateTime(DateTime.Today),
+                default
+            );
             Assert.NotNull(totals);
         }
         catch (XdUnavailableException)

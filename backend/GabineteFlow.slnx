@@ -8,6 +8,7 @@
         <Project Path="src/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
         <Project Path="src/GabineteFlow.Api/GabineteFlow.Api.csproj" />
         <Project Path="src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
+        <Project Path="src/GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
     </Folder>
     <Folder Name="/Tests/">
         <Project Path="Tests/Domain.Tests/Domain.Tests.csproj" />

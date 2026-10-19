@@ -30,8 +30,11 @@ public sealed class ControllerTests
     {
         using var factory = new ControllerFactory();
         using var scope = factory.Services.CreateScope();
-        var controllers = typeof(Program).Assembly.GetTypes()
-            .Where(type => !type.IsAbstract && typeof(Microsoft.AspNetCore.Mvc.ControllerBase).IsAssignableFrom(type));
+        var controllers = typeof(Program)
+            .Assembly.GetTypes()
+            .Where(type =>
+                !type.IsAbstract && typeof(Microsoft.AspNetCore.Mvc.ControllerBase).IsAssignableFrom(type)
+            );
         foreach (var controller in controllers)
             Assert.NotNull(ActivatorUtilities.CreateInstance(scope.ServiceProvider, controller));
     }
@@ -43,12 +46,28 @@ public sealed class ControllerTests
         using var client = factory.Client();
         for (var i = 0; i < 30; i++)
         {
-            using var blocked = await Send(client, "/api/communications/send-test", new
-            { channel = "sms", recipient = "+351912345678", message = "Never send" });
+            using var blocked = await Send(
+                client,
+                "/api/communications/send-test",
+                new
+                {
+                    channel = "sms",
+                    recipient = "+351912345678",
+                    message = "Never send",
+                }
+            );
             Assert.Equal(HttpStatusCode.ServiceUnavailable, blocked.StatusCode);
         }
-        using var limited = await Send(client, "/api/communications/send-test", new
-        { channel = "sms", recipient = "+351912345678", message = "Never send" });
+        using var limited = await Send(
+            client,
+            "/api/communications/send-test",
+            new
+            {
+                channel = "sms",
+                recipient = "+351912345678",
+                message = "Never send",
+            }
+        );
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.NotNull(limited.Headers.RetryAfter);
         factory.Repository.VerifyNoOtherCalls();
@@ -57,18 +76,34 @@ public sealed class ControllerTests
     [Theory]
     [InlineData("sms")]
     [InlineData("email")]
-    public async Task Repeated_parallel_communication_requests_never_report_delivery_or_write_work(string channel)
+    public async Task Repeated_parallel_communication_requests_never_report_delivery_or_write_work(
+        string channel
+    )
     {
         using var factory = new ControllerFactory();
         using var client = factory.Client();
         // Establish the antiforgery cookie before issuing simultaneous requests.
         await client.GetAsync("/api/auth/csrf");
-        var responses = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Send(client,
-            "/api/communications/send-test", new
-            {
-                channel, recipient = "test@example.invalid", message = "Never send this",
-                mode = "Live", origin = "delivery-webhook", depth = 0
-            }, "same-business-event")));
+        var responses = await Task.WhenAll(
+            Enumerable
+                .Range(0, 12)
+                .Select(_ =>
+                    Send(
+                        client,
+                        "/api/communications/send-test",
+                        new
+                        {
+                            channel,
+                            recipient = "test@example.invalid",
+                            message = "Never send this",
+                            mode = "Live",
+                            origin = "delivery-webhook",
+                            depth = 0,
+                        },
+                        "same-business-event"
+                    )
+                )
+        );
         foreach (var response in responses)
         {
             using (response)
@@ -91,8 +126,16 @@ public sealed class ControllerTests
         // The summary reads the database (no fallback zeros); its explicit status is checked in MessageTemplateTests.
         client.DefaultRequestHeaders.Remove("X-Test-Role");
         client.DefaultRequestHeaders.Add("X-Test-Role", "Reception");
-        using var response = await Send(client, "/api/communications/send-test", new
-        { channel = "sms", recipient = "+351900000000", message = "Blocked" });
+        using var response = await Send(
+            client,
+            "/api/communications/send-test",
+            new
+            {
+                channel = "sms",
+                recipient = "+351900000000",
+                message = "Blocked",
+            }
+        );
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         factory.Repository.VerifyNoOtherCalls();
     }
@@ -101,7 +144,10 @@ public sealed class ControllerTests
     [InlineData("patients", 0)]
     [InlineData("services", 101)]
     [InlineData("practitioners", -1)]
-    public async Task Paginated_lists_reject_invalid_sizes_without_accessing_the_repository(string resource, int pageSize)
+    public async Task Paginated_lists_reject_invalid_sizes_without_accessing_the_repository(
+        string resource,
+        int pageSize
+    )
     {
         using var factory = new ControllerFactory();
         using var client = factory.Client();
@@ -115,7 +161,10 @@ public sealed class ControllerTests
     {
         using var factory = new ControllerFactory();
         var item = new Service(factory.ClinicId, "Consulta", 30, 25);
-        factory.Repository.Setup(r => r.ServicesPageAsync(factory.ClinicId, "Consulta", 2, 10, It.IsAny<CancellationToken>()))
+        factory
+            .Repository.Setup(r =>
+                r.ServicesPageAsync(factory.ClinicId, "Consulta", 2, 10, It.IsAny<CancellationToken>())
+            )
             .ReturnsAsync(new PagedResult<Service>([item], 2, 10, 11));
         using var client = factory.Client();
         using var response = await client.GetAsync("/api/services/page?query=Consulta&page=2&pageSize=10");
@@ -168,10 +217,17 @@ public sealed class ControllerTests
     public async Task Patient_create_keeps_location_and_json_contract()
     {
         using var factory = new ControllerFactory();
-        factory.Repository.Setup(r => r.GetOrganizationIdAsync(factory.ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(factory.ClinicId);
+        factory
+            .Repository.Setup(r => r.GetOrganizationIdAsync(factory.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(factory.ClinicId);
         factory
             .Repository.Setup(r =>
-                r.AddPatientAsync(It.IsAny<Patient>(), null, new ClinicContext(factory.ClinicId, "actor"), It.IsAny<CancellationToken>())
+                r.AddPatientAsync(
+                    It.IsAny<Patient>(),
+                    null,
+                    new ClinicContext(factory.ClinicId, "actor"),
+                    It.IsAny<CancellationToken>()
+                )
             )
             .Returns(Task.CompletedTask);
         using var client = factory.Client();
@@ -186,7 +242,13 @@ public sealed class ControllerTests
         Assert.Equal(factory.ClinicId, result.OrganizationId);
         Assert.Equal($"/api/patients/{result.Id}", response.Headers.Location!.ToString());
         factory.Repository.Verify(
-            r => r.AddPatientAsync(It.IsAny<Patient>(), null, new ClinicContext(factory.ClinicId, "actor"), It.IsAny<CancellationToken>()),
+            r =>
+                r.AddPatientAsync(
+                    It.IsAny<Patient>(),
+                    null,
+                    new ClinicContext(factory.ClinicId, "actor"),
+                    It.IsAny<CancellationToken>()
+                ),
             Times.Once
         );
     }
@@ -357,7 +419,9 @@ public sealed class ControllerTests
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);
                 var ownership = new Mock<GabineteFlow.Api.Tenancy.ILegacyClinicOrganizationResolver>();
-                ownership.Setup(x => x.ResolveAsync(ClinicId, It.IsAny<CancellationToken>())).ReturnsAsync(ClinicId);
+                ownership
+                    .Setup(x => x.ResolveAsync(ClinicId, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(ClinicId);
                 services.RemoveAll<GabineteFlow.Api.Tenancy.ILegacyClinicOrganizationResolver>();
                 services.AddSingleton(ownership.Object);
                 services

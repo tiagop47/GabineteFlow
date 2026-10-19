@@ -6,7 +6,8 @@ public sealed class ClinicalRecord : ClinicEntity
 {
     private ClinicalRecord() { }
 
-    private ClinicalRecord(Guid clinicId) : base(clinicId) { }
+    private ClinicalRecord(Guid clinicId)
+        : base(clinicId) { }
 
     public Guid PatientId { get; private set; }
     public Guid? AppointmentId { get; private set; }
@@ -64,7 +65,7 @@ public sealed class ClinicalRecord : ClinicEntity
             IsConfidential = isConfidential,
             RecordedAt = recordedAt.ToUniversalTime(),
             CreatedAt = createdAt.ToUniversalTime(),
-            CreatedBy = cleanUser
+            CreatedBy = cleanUser,
         };
     }
 

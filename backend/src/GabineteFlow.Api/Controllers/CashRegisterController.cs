@@ -9,7 +9,8 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/cash-register")]
 [Authorize(Policy = "Clinic")]
-public sealed class CashRegisterController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+public sealed class CashRegisterController(IClinicApplicationService service, ClinicContext context)
+    : ControllerBase
 {
     [HttpPost("movements")]
     public async Task<IActionResult> AddMovement([FromBody] CreateCashMovement request, CancellationToken ct)

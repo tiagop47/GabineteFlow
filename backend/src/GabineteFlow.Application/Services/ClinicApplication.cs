@@ -151,7 +151,8 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         var clinic = new Clinic(context.ClinicId, request.Name, request.TimeZone);
-        if (request.TicketWidthMm is int width) clinic.UpdateTicketWidth(width);
+        if (request.TicketWidthMm is int width)
+            clinic.UpdateTicketWidth(width);
         return store.UpdateWorkspaceAsync(
             context,
             request with
@@ -204,14 +205,10 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var customer = await VerifiedCustomer(customerId, ct);
         var patient = await NewPatient(
             context.ClinicId,
-            new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber), ct
-        );
-        await store.AddPatientAsync(
-            patient,
-            Reference(context.ClinicId, patient.Id, customer),
-            context,
+            new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber),
             ct
         );
+        await store.AddPatientAsync(patient, Reference(context.ClinicId, patient.Id, customer), context, ct);
         return patient.ToDto();
     }
 
@@ -268,7 +265,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
 
         var unlinked = allXd.Where(c => !linkedIds.Contains(c.Id)).ToList();
         var now = clock.GetUtcNow();
-        var toAdd = BuildPatientReferencesFromXd(context.ClinicId, await store.GetOrganizationIdAsync(context.ClinicId, ct), unlinked, existingKeys, now);
+        var toAdd = BuildPatientReferencesFromXd(
+            context.ClinicId,
+            await store.GetOrganizationIdAsync(context.ClinicId, ct),
+            unlinked,
+            existingKeys,
+            now
+        );
 
         await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
         return new XdSyncResult(toAdd.Count, linkedIds.Count, allXd.Count);
@@ -292,7 +295,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
             ).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var now = clock.GetUtcNow();
-            var toAdd = BuildPatientReferencesFromXd(clinic, await store.GetOrganizationIdAsync(clinic, ct), unlinked, existingKeys, now);
+            var toAdd = BuildPatientReferencesFromXd(
+                clinic,
+                await store.GetOrganizationIdAsync(clinic, ct),
+                unlinked,
+                existingKeys,
+                now
+            );
 
             await store.AddPatientsBatchAsync(toAdd, "xd-live-search", ct);
         }
@@ -388,7 +397,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         return request.ToEntity(await store.GetOrganizationIdAsync(clinic, ct), clock.GetUtcNow());
     }
 
-    public Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(Guid clinic, Guid patient, int page, int pageSize, CancellationToken ct)
+    public Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
+        Guid clinic,
+        Guid patient,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    )
     {
         PageQuery(null, page, pageSize);
         return store.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
@@ -469,7 +484,8 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
                 }
         }
 
-        var patient = await store.GetPatientAsync(clinic, appointment.PatientId, ct) ?? throw new NotFoundException();
+        var patient =
+            await store.GetPatientAsync(clinic, appointment.PatientId, ct) ?? throw new NotFoundException();
         var payment = await store.GetAppointmentPaymentAsync(clinic, id, ct);
         return new(appointment, info, new(patient.Phone, patient.Email), payment);
     }

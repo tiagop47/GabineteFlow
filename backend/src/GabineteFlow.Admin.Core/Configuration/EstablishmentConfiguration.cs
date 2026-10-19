@@ -13,7 +13,8 @@ public sealed class EstablishmentConfiguration : IEntityTypeConfiguration<Establ
         builder.Property(x => x.Name).HasMaxLength(100).IsRequired();
         builder.Property(x => x.TimeZone).HasMaxLength(80).IsRequired();
         builder.HasIndex(x => x.OrganizationId);
-        builder.HasOne<Organization>()
+        builder
+            .HasOne<Organization>()
             .WithMany()
             .HasForeignKey(x => x.OrganizationId)
             .OnDelete(DeleteBehavior.Restrict);

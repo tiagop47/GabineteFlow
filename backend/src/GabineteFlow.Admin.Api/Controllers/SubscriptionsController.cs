@@ -33,7 +33,12 @@ public sealed class SubscriptionsController(AdminApplicationService adminService
         CancellationToken ct
     )
     {
-        await adminService.ReactivateSubscriptionAsync(CurrentActorId, organizationId, request?.NewPeriodEnd, ct);
+        await adminService.ReactivateSubscriptionAsync(
+            CurrentActorId,
+            organizationId,
+            request?.NewPeriodEnd,
+            ct
+        );
         var updated = await adminService.GetSubscriptionAsync(organizationId, ct);
         return Ok(updated);
     }

@@ -44,7 +44,9 @@ export class Shell implements OnInit {
   protected readonly establishments = signal<EstablishmentChoice[]>([]);
   /** Mobile/tablet drawer (<1024px); on desktop the sidebar is always visible and this has no effect. */
   protected readonly navOpen = signal(false);
-  protected readonly activeEstablishmentSlots = computed(() => [{ id: this.session.user()?.clinicId ?? 'default' }]);
+  protected readonly activeEstablishmentSlots = computed(() => [
+    { id: this.session.user()?.clinicId ?? 'default' },
+  ]);
   private readonly navigation = viewChild<ElementRef<HTMLElement>>('navigation');
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
 

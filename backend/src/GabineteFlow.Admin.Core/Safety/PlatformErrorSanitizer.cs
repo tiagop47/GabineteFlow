@@ -69,7 +69,10 @@ public static partial class PlatformErrorSanitizer
     [GeneratedRegex(@"(?i)\b(Password|Pwd)\s*=\s*[^;]+", RegexOptions.Compiled)]
     private static partial Regex ConnectionStringPasswordRegex();
 
-    [GeneratedRegex(@"(?i)\b(api[-_]?key|client[-_]?secret|secret|password|pwd|auth[-_]?token)(\s*[:=]\s*)['""]?([^\s;""',&]+)['""]?", RegexOptions.Compiled)]
+    [GeneratedRegex(
+        @"(?i)\b(api[-_]?key|client[-_]?secret|secret|password|pwd|auth[-_]?token)(\s*[:=]\s*)['""]?([^\s;""',&]+)['""]?",
+        RegexOptions.Compiled
+    )]
     private static partial Regex KeyValueSecretRegex();
 
     [GeneratedRegex(@"Bearer\s+[A-Za-z0-9\-_\.~+/=]+", RegexOptions.Compiled)]
@@ -78,10 +81,16 @@ public static partial class PlatformErrorSanitizer
     [GeneratedRegex(@"Basic\s+[A-Za-z0-9+/=]+", RegexOptions.Compiled)]
     private static partial Regex BasicAuthRegex();
 
-    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b", RegexOptions.Compiled)]
+    [GeneratedRegex(
+        @"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b",
+        RegexOptions.Compiled
+    )]
     private static partial Regex RawJwtRegex();
 
-    [GeneratedRegex(@"(?i)""(password|senha|secret|token|apiKey|api_key|accessToken|refreshToken|card_number|cvv|nif)""\s*:\s*""[^""]*""", RegexOptions.Compiled)]
+    [GeneratedRegex(
+        @"(?i)""(password|senha|secret|token|apiKey|api_key|accessToken|refreshToken|card_number|cvv|nif)""\s*:\s*""[^""]*""",
+        RegexOptions.Compiled
+    )]
     private static partial Regex JsonSensitiveFieldRegex();
 
     [GeneratedRegex(@"(?i)Key\s*\((nif|contribuinte)\)=\(([^)]+)\)", RegexOptions.Compiled)]
@@ -99,6 +108,9 @@ public static partial class PlatformErrorSanitizer
     [GeneratedRegex(@"\b(?:\d{4}[ -]?){3}\d{4}\b", RegexOptions.Compiled)]
     private static partial Regex CreditCardRegex();
 
-    [GeneratedRegex(@"(?i)(?<=[?&](?:token|secret|password|pwd|apikey|api_key|key|auth|code|sig|signature|nif|access_token|refresh_token|cvv|card_number|query|q|search|name|email|phone|telefone|taxnumber)=)[^&\s]+", RegexOptions.Compiled)]
+    [GeneratedRegex(
+        @"(?i)(?<=[?&](?:token|secret|password|pwd|apikey|api_key|key|auth|code|sig|signature|nif|access_token|refresh_token|cvv|card_number|query|q|search|name|email|phone|telefone|taxnumber)=)[^&\s]+",
+        RegexOptions.Compiled
+    )]
     private static partial Regex QueryParamSecretRegex();
 }

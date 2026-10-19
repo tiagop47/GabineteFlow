@@ -7,8 +7,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure;
 
-public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, TenantDataScope? tenantScope = null)
-    : IdentityDbContext<AppUser>(options)
+public sealed class ApplicationDbContext(
+    DbContextOptions<ApplicationDbContext> options,
+    TenantDataScope? tenantScope = null
+) : IdentityDbContext<AppUser>(options)
 {
     public const string TenantFilter = "Tenant";
 
@@ -36,25 +38,40 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
     public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
+    public DbSet<GabineteFlow.Communications.CommunicationSettings> CommunicationSettings =>
+        Set<GabineteFlow.Communications.CommunicationSettings>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
 
-    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken ct = default)
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken ct = default
+    )
     {
         ProtectHistory();
-        var dependents = ChangeTracker.Entries<ClinicEntity>().Where(e => e.State == EntityState.Added
-            && e.Metadata.FindProperty("OrganizationId") is not null).ToArray();
+        var dependents = ChangeTracker
+            .Entries<ClinicEntity>()
+            .Where(e => e.State == EntityState.Added && e.Metadata.FindProperty("OrganizationId") is not null)
+            .ToArray();
         foreach (var entry in dependents)
         {
             var clinic = entry.Entity.ClinicId;
-            var organization = ClinicOrganizations.Local.FirstOrDefault(x => x.ClinicId == clinic)?.OrganizationId
-                ?? await ClinicOrganizations.Where(x => x.ClinicId == clinic).Select(x => (Guid?)x.OrganizationId).SingleOrDefaultAsync(ct)
-                ?? throw new GabineteFlow.Domain.Exceptions.DomainException("O gabinete não tem organização operacional definida.");
+            var organization =
+                ClinicOrganizations.Local.FirstOrDefault(x => x.ClinicId == clinic)?.OrganizationId
+                ?? await ClinicOrganizations
+                    .Where(x => x.ClinicId == clinic)
+                    .Select(x => (Guid?)x.OrganizationId)
+                    .SingleOrDefaultAsync(ct)
+                ?? throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "O gabinete não tem organização operacional definida."
+                );
             var property = entry.Property<Guid>("OrganizationId");
             if (property.CurrentValue != Guid.Empty && property.CurrentValue != organization)
-                throw new GabineteFlow.Domain.Exceptions.DomainException("O paciente e o gabinete não pertencem à mesma organização.");
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "O paciente e o gabinete não pertencem à mesma organização."
+                );
             property.CurrentValue = organization;
         }
         return await base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
@@ -71,10 +88,24 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.Entity is AuditEntry && entry.State is EntityState.Modified or EntityState.Deleted)
-                throw new GabineteFlow.Domain.Exceptions.DomainException("A auditoria é imutável: não pode ser alterada nem eliminada.");
-            if (entry.State == EntityState.Deleted && entry.Entity is ClinicEntity or Clinic or Patient or StaffMember
-                or ClinicOrganization or PractitionerStaffLink or AppUser or GabineteFlow.Scheduling.Availability.PractitionerAvailability)
-                throw new GabineteFlow.Domain.Exceptions.DomainException("A eliminação física de registos não é permitida. Desative ou arquive para conservar a rastreabilidade.");
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "A auditoria é imutável: não pode ser alterada nem eliminada."
+                );
+            if (
+                entry.State == EntityState.Deleted
+                && entry.Entity
+                    is ClinicEntity
+                        or Clinic
+                        or Patient
+                        or StaffMember
+                        or ClinicOrganization
+                        or PractitionerStaffLink
+                        or AppUser
+                        or GabineteFlow.Scheduling.Availability.PractitionerAvailability
+            )
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "A eliminação física de registos não é permitida. Desative ou arquive para conservar a rastreabilidade."
+                );
         }
     }
 
@@ -107,6 +138,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new OutboxMessageConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
         model.ApplyConfiguration(new MessageTemplateConfiguration());
+        model.ApplyConfiguration(new CommunicationSettingsConfiguration());
 
         ApplyTenantFilters(model);
     }
@@ -115,10 +147,18 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     // The same scope is enforced by PostgreSQL row-level security (migration TenantRowLevelSecurity).
     private void ApplyTenantFilters(ModelBuilder model)
     {
-        model.Entity<ClinicOrganization>().HasQueryFilter(TenantFilter,
-            x => TenantOrganizationId == null || x.OrganizationId == TenantOrganizationId);
-        model.Entity<Clinic>().HasQueryFilter(TenantFilter,
-            x => TenantOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == x.Id));
+        model
+            .Entity<ClinicOrganization>()
+            .HasQueryFilter(
+                TenantFilter,
+                x => TenantOrganizationId == null || x.OrganizationId == TenantOrganizationId
+            );
+        model
+            .Entity<Clinic>()
+            .HasQueryFilter(
+                TenantFilter,
+                x => TenantOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == x.Id)
+            );
 
         OrganizationOwned<Patient>(model);
         OrganizationOwned<StaffMember>(model);
@@ -136,15 +176,30 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         ClinicOwned<IdempotencyRecord>(model);
         ClinicOwned<OnlineBookingSettings>(model);
         ClinicOwned<MessageTemplate>(model);
+        ClinicOwned<GabineteFlow.Communications.CommunicationSettings>(model);
         ClinicOwned<GabineteFlow.Scheduling.Availability.PractitionerAvailability>(model);
     }
 
-    private void OrganizationOwned<T>(ModelBuilder model) where T : class =>
-        model.Entity<T>().HasQueryFilter(TenantFilter,
-            x => TenantOrganizationId == null || EF.Property<Guid>(x, "OrganizationId") == TenantOrganizationId);
+    private void OrganizationOwned<T>(ModelBuilder model)
+        where T : class =>
+        model
+            .Entity<T>()
+            .HasQueryFilter(
+                TenantFilter,
+                x =>
+                    TenantOrganizationId == null
+                    || EF.Property<Guid>(x, "OrganizationId") == TenantOrganizationId
+            );
 
     // ClinicOrganizations is itself filtered, so this only matches clinics of the current organization.
-    private void ClinicOwned<T>(ModelBuilder model) where T : class =>
-        model.Entity<T>().HasQueryFilter(TenantFilter,
-            x => TenantOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == EF.Property<Guid>(x, "ClinicId")));
+    private void ClinicOwned<T>(ModelBuilder model)
+        where T : class =>
+        model
+            .Entity<T>()
+            .HasQueryFilter(
+                TenantFilter,
+                x =>
+                    TenantOrganizationId == null
+                    || ClinicOrganizations.Any(o => o.ClinicId == EF.Property<Guid>(x, "ClinicId"))
+            );
 }

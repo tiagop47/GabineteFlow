@@ -17,7 +17,8 @@ namespace GabineteFlow.Admin.Core.Migrations
                 table: "establishment_accesses",
                 type: "integer",
                 nullable: false,
-                defaultValue: 1);
+                defaultValue: 1
+            );
 
             migrationBuilder.CreateTable(
                 name: "organization_leaders",
@@ -25,9 +26,13 @@ namespace GabineteFlow.Admin.Core.Migrations
                 columns: table => new
                 {
                     OrganizationId = table.Column<Guid>(type: "uuid", nullable: false),
-                    UserId = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                    UserId = table.Column<string>(
+                        type: "character varying(100)",
+                        maxLength: 100,
+                        nullable: false
+                    ),
                     Active = table.Column<bool>(type: "boolean", nullable: false),
-                    Version = table.Column<int>(type: "integer", nullable: false)
+                    Version = table.Column<int>(type: "integer", nullable: false),
                 },
                 constraints: table =>
                 {
@@ -38,27 +43,25 @@ namespace GabineteFlow.Admin.Core.Migrations
                         principalSchema: "admin",
                         principalTable: "organizations",
                         principalColumn: "Id",
-                        onDelete: ReferentialAction.Restrict);
-                });
+                        onDelete: ReferentialAction.Restrict
+                    );
+                }
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_organization_leaders_UserId_Active",
                 schema: "admin",
                 table: "organization_leaders",
-                columns: new[] { "UserId", "Active" });
+                columns: new[] { "UserId", "Active" }
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "organization_leaders",
-                schema: "admin");
+            migrationBuilder.DropTable(name: "organization_leaders", schema: "admin");
 
-            migrationBuilder.DropColumn(
-                name: "Version",
-                schema: "admin",
-                table: "establishment_accesses");
+            migrationBuilder.DropColumn(name: "Version", schema: "admin", table: "establishment_accesses");
         }
     }
 }

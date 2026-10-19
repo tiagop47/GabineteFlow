@@ -35,11 +35,16 @@ public sealed class TenantDataScope(IHttpContextAccessor http)
 
     /// <summary>Restricts work without an HTTP tenant (future workers) to one organization.</summary>
     public IDisposable BeginOrganization(Guid organizationId) =>
-        Push(organizationId == Guid.Empty ? throw new ArgumentException("Organização inválida.", nameof(organizationId)) : organizationId);
+        Push(
+            organizationId == Guid.Empty
+                ? throw new ArgumentException("Organização inválida.", nameof(organizationId))
+                : organizationId
+        );
 
     private Override Push(Guid? organizationId) => current = new(this, current, organizationId);
 
-    private sealed class Override(TenantDataScope owner, Override? previous, Guid? organizationId) : IDisposable
+    private sealed class Override(TenantDataScope owner, Override? previous, Guid? organizationId)
+        : IDisposable
     {
         public Guid? OrganizationId { get; } = organizationId;
 

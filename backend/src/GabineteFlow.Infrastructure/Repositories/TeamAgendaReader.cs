@@ -20,7 +20,9 @@ public sealed class TeamAgendaReader(ApplicationDbContext db) : ITeamAgendaReade
         var items = await (
             from appointment in db.Appointments.AsNoTracking()
             where
-                appointment.ClinicId == clinic && appointment.StartsAt < to && appointment.EndsAt > rangeStart
+                appointment.ClinicId == clinic
+                && appointment.StartsAt < to
+                && appointment.EndsAt > rangeStart
                 && appointment.StartsAt > rangeStart.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
             join patient in db.Patients.AsNoTracking()
                 on new { appointment.OrganizationId, Id = appointment.PatientId } equals new

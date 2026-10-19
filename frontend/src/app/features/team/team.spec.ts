@@ -39,10 +39,20 @@ describe('Equipa e Gabinetes da organização', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockTeamApi.ensureLeaderMember.mockReturnValue(of({}));
-    mockTeamApi.list.mockReturnValue(of({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 }));
-    mockTeamApi.establishments.mockReturnValue(of([
-      { id: 'est-1', organizationId: 'org-1', name: 'Gabinete Principal', timeZone: 'Europe/Lisbon', active: true },
-    ]));
+    mockTeamApi.list.mockReturnValue(
+      of({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 }),
+    );
+    mockTeamApi.establishments.mockReturnValue(
+      of([
+        {
+          id: 'est-1',
+          organizationId: 'org-1',
+          name: 'Gabinete Principal',
+          timeZone: 'Europe/Lisbon',
+          active: true,
+        },
+      ]),
+    );
 
     TestBed.configureTestingModule({
       imports: [Team],
@@ -79,12 +89,36 @@ describe('Equipa e Gabinetes da organização', () => {
         createdAt: new Date().toISOString(),
       }),
     );
-    mockTeamApi.establishments.mockReturnValueOnce(of([
-      { id: 'est-1', organizationId: 'org-1', name: 'Gabinete Principal', timeZone: 'Europe/Lisbon', active: true },
-    ])).mockReturnValueOnce(of([
-      { id: 'est-1', organizationId: 'org-1', name: 'Gabinete Principal', timeZone: 'Europe/Lisbon', active: true },
-      { id: 'est-2', organizationId: 'org-1', name: 'Gabinete Porto', timeZone: 'Europe/Lisbon', active: true },
-    ]));
+    mockTeamApi.establishments
+      .mockReturnValueOnce(
+        of([
+          {
+            id: 'est-1',
+            organizationId: 'org-1',
+            name: 'Gabinete Principal',
+            timeZone: 'Europe/Lisbon',
+            active: true,
+          },
+        ]),
+      )
+      .mockReturnValueOnce(
+        of([
+          {
+            id: 'est-1',
+            organizationId: 'org-1',
+            name: 'Gabinete Principal',
+            timeZone: 'Europe/Lisbon',
+            active: true,
+          },
+          {
+            id: 'est-2',
+            organizationId: 'org-1',
+            name: 'Gabinete Porto',
+            timeZone: 'Europe/Lisbon',
+            active: true,
+          },
+        ]),
+      );
 
     const fixture = TestBed.createComponent(Team);
     fixture.detectChanges();
@@ -119,30 +153,62 @@ describe('Equipa e Gabinetes da organização', () => {
   });
 
   it('cria conta com palavra-passe e gabinete inicial no mesmo pedido', async () => {
-    const member = { id: 'member', name: 'Ana', username: 'ana', active: true, transferBufferMinutes: 0, version: 1, assignments: [] };
+    const member = {
+      id: 'member',
+      name: 'Ana',
+      username: 'ana',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    };
     mockTeamApi.create.mockReturnValue(of(member));
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
-    instance['createForm'].patchValue({ name: 'Ana', username: 'ana', password: 'InitialPassword123!' });
+    instance['createForm'].patchValue({
+      name: 'Ana',
+      username: 'ana',
+      password: 'InitialPassword123!',
+    });
     await instance['create']();
-    expect(mockTeamApi.create).toHaveBeenCalledWith({ name: 'Ana', username: 'ana', email: '', password: 'InitialPassword123!', establishmentId: 'est-1', transferBufferMinutes: 0 });
+    expect(mockTeamApi.create).toHaveBeenCalledWith({
+      name: 'Ana',
+      username: 'ana',
+      email: '',
+      password: 'InitialPassword123!',
+      establishmentId: 'est-1',
+      transferBufferMinutes: 0,
+    });
     expect(instance['createForm'].controls.password.value).toBe('');
     expect(mockTeamApi.assign).not.toHaveBeenCalled();
   });
 
   it('mostra gabinete suspenso e permite reativação', async () => {
-    const suspended = { id: 'est-2', organizationId: 'org-1', name: 'Gabinete Porto', timeZone: 'Europe/Lisbon', active: false, createdAt: '' };
+    const suspended = {
+      id: 'est-2',
+      organizationId: 'org-1',
+      name: 'Gabinete Porto',
+      timeZone: 'Europe/Lisbon',
+      active: false,
+      createdAt: '',
+    };
     mockTeamApi.establishments.mockReturnValue(of([suspended]));
     mockTeamApi.updateEstablishment.mockReturnValue(of({ ...suspended, active: true }));
     const fixture = TestBed.createComponent(Team);
-    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Suspenso');
     const instance = fixture.componentInstance;
     instance['editEstablishment'](suspended);
     instance['establishmentEditForm'].controls.active.setValue(true);
     await instance['saveEstablishment']();
-    expect(mockTeamApi.updateEstablishment).toHaveBeenCalledWith(suspended, { name: suspended.name, timeZone: suspended.timeZone, active: true });
+    expect(mockTeamApi.updateEstablishment).toHaveBeenCalledWith(suspended, {
+      name: suspended.name,
+      timeZone: suspended.timeZone,
+      active: true,
+    });
     expect(instance['establishments']()[0].active).toBe(true);
   });
 });

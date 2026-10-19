@@ -117,6 +117,10 @@ public sealed class PostgresFixture : IAsyncLifetime
         await using var scope = Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         await db.Database.MigrateAsync();
+        // Same database layout as a real deployment: the admin schema (wallet, reservations) exists too.
+        await using (var adminDb = new GabineteFlow.Admin.Core.Persistence.AdminDbContext(
+            new DbContextOptionsBuilder<GabineteFlow.Admin.Core.Persistence.AdminDbContext>().UseNpgsql(Connection).Options))
+            await adminDb.Database.MigrateAsync();
         var settings = new ConfigurationBuilder()
             .AddInMemoryCollection(
                 new Dictionary<string, string?>

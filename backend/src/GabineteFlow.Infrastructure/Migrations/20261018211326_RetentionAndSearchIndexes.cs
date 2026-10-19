@@ -11,7 +11,8 @@ namespace GabineteFlow.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AlterDatabase()
+            migrationBuilder
+                .AlterDatabase()
                 .Annotation("Npgsql:PostgresExtension:btree_gist", ",,")
                 .Annotation("Npgsql:PostgresExtension:pg_trgm", ",,")
                 .OldAnnotation("Npgsql:PostgresExtension:btree_gist", ",,");
@@ -21,86 +22,73 @@ namespace GabineteFlow.Infrastructure.Migrations
                 table: "IdempotencyRecords",
                 type: "timestamp with time zone",
                 nullable: false,
-                defaultValueSql: "now()");
+                defaultValueSql: "now()"
+            );
 
-            migrationBuilder.CreateIndex(
-                name: "IX_Patients_Name_trgm",
-                table: "Patients",
-                column: "Name")
+            migrationBuilder
+                .CreateIndex(name: "IX_Patients_Name_trgm", table: "Patients", column: "Name")
                 .Annotation("Npgsql:IndexMethod", "gin")
                 .Annotation("Npgsql:IndexOperators", new[] { "gin_trgm_ops" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Patients_OrganizationId_CreatedAt",
                 table: "Patients",
-                columns: new[] { "OrganizationId", "CreatedAt" });
+                columns: new[] { "OrganizationId", "CreatedAt" }
+            );
 
-            migrationBuilder.CreateIndex(
-                name: "IX_Patients_Phone_trgm",
-                table: "Patients",
-                column: "Phone")
+            migrationBuilder
+                .CreateIndex(name: "IX_Patients_Phone_trgm", table: "Patients", column: "Phone")
                 .Annotation("Npgsql:IndexMethod", "gin")
                 .Annotation("Npgsql:IndexOperators", new[] { "gin_trgm_ops" });
 
-            migrationBuilder.CreateIndex(
-                name: "IX_Patients_TaxNumber_trgm",
-                table: "Patients",
-                column: "TaxNumber")
+            migrationBuilder
+                .CreateIndex(name: "IX_Patients_TaxNumber_trgm", table: "Patients", column: "TaxNumber")
                 .Annotation("Npgsql:IndexMethod", "gin")
                 .Annotation("Npgsql:IndexOperators", new[] { "gin_trgm_ops" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_outbox_messages_CreatedAt",
                 table: "outbox_messages",
-                column: "CreatedAt");
+                column: "CreatedAt"
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_IdempotencyRecords_CreatedAt",
                 table: "IdempotencyRecords",
-                column: "CreatedAt");
+                column: "CreatedAt"
+            );
 
             migrationBuilder.CreateIndex(
                 name: "IX_Appointments_OrganizationId_StartsAt",
                 table: "Appointments",
-                columns: new[] { "OrganizationId", "StartsAt" });
+                columns: new[] { "OrganizationId", "StartsAt" }
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropIndex(
-                name: "IX_Patients_Name_trgm",
-                table: "Patients");
+            migrationBuilder.DropIndex(name: "IX_Patients_Name_trgm", table: "Patients");
 
-            migrationBuilder.DropIndex(
-                name: "IX_Patients_OrganizationId_CreatedAt",
-                table: "Patients");
+            migrationBuilder.DropIndex(name: "IX_Patients_OrganizationId_CreatedAt", table: "Patients");
 
-            migrationBuilder.DropIndex(
-                name: "IX_Patients_Phone_trgm",
-                table: "Patients");
+            migrationBuilder.DropIndex(name: "IX_Patients_Phone_trgm", table: "Patients");
 
-            migrationBuilder.DropIndex(
-                name: "IX_Patients_TaxNumber_trgm",
-                table: "Patients");
+            migrationBuilder.DropIndex(name: "IX_Patients_TaxNumber_trgm", table: "Patients");
 
-            migrationBuilder.DropIndex(
-                name: "IX_outbox_messages_CreatedAt",
-                table: "outbox_messages");
+            migrationBuilder.DropIndex(name: "IX_outbox_messages_CreatedAt", table: "outbox_messages");
 
-            migrationBuilder.DropIndex(
-                name: "IX_IdempotencyRecords_CreatedAt",
-                table: "IdempotencyRecords");
+            migrationBuilder.DropIndex(name: "IX_IdempotencyRecords_CreatedAt", table: "IdempotencyRecords");
 
             migrationBuilder.DropIndex(
                 name: "IX_Appointments_OrganizationId_StartsAt",
-                table: "Appointments");
+                table: "Appointments"
+            );
 
-            migrationBuilder.DropColumn(
-                name: "CreatedAt",
-                table: "IdempotencyRecords");
+            migrationBuilder.DropColumn(name: "CreatedAt", table: "IdempotencyRecords");
 
-            migrationBuilder.AlterDatabase()
+            migrationBuilder
+                .AlterDatabase()
                 .Annotation("Npgsql:PostgresExtension:btree_gist", ",,")
                 .OldAnnotation("Npgsql:PostgresExtension:btree_gist", ",,")
                 .OldAnnotation("Npgsql:PostgresExtension:pg_trgm", ",,");

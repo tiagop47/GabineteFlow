@@ -15,10 +15,6 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
         builder.Property(x => x.Amount).HasPrecision(8, 2);
         builder.Property(x => x.Description).HasMaxLength(250);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
-        builder.HasIndex(x => new
-        {
-            x.ClinicId,
-            x.CreatedAt
-        });
+        builder.HasIndex(x => new { x.ClinicId, x.CreatedAt });
     }
 }

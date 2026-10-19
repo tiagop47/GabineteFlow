@@ -6,13 +6,7 @@ public sealed class Establishment
 {
     private Establishment() { }
 
-    public Establishment(
-        Guid id,
-        Guid organizationId,
-        string name,
-        string timeZone,
-        DateTimeOffset now
-    )
+    public Establishment(Guid id, Guid organizationId, string name, string timeZone, DateTimeOffset now)
     {
         Id = CommercialRules.Identifier(id, "Estabelecimento");
         OrganizationId = CommercialRules.Identifier(organizationId, "Organização");

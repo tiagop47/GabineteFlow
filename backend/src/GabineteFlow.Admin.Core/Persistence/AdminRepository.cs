@@ -8,11 +8,18 @@ namespace GabineteFlow.Admin.Core.Persistence;
 
 public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 {
-    public async Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct) =>
-        await (from leader in db.OrganizationLeaders.AsNoTracking()
-               join establishment in db.Establishments on leader.OrganizationId equals establishment.OrganizationId
-               where leader.UserId == userId && leader.Active && establishment.Active
-               select establishment).ToListAsync(ct);
+    public async Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(
+        string userId,
+        CancellationToken ct
+    ) =>
+        await (
+            from leader in db.OrganizationLeaders.AsNoTracking()
+            join establishment in db.Establishments
+                on leader.OrganizationId equals establishment.OrganizationId
+            where leader.UserId == userId && leader.Active && establishment.Active
+            select establishment
+        ).ToListAsync(ct);
+
     // Organizations
     public async Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
     {
@@ -76,7 +83,8 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     public async Task AddEstablishmentAsync(Establishment est, CancellationToken ct)
     {
         await using var ownTransaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         db.Establishments.Add(est);
 
         // Synchronize operational Clinic table atomically
@@ -87,15 +95,26 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         }
 
         await db.SaveChangesAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
             INSERT INTO "ClinicOrganizations" ("ClinicId", "OrganizationId") VALUES ({est.Id}, {est.OrganizationId})
             ON CONFLICT ("ClinicId") DO NOTHING
-            """, ct);
-        var owner = await db.Database.SqlQuery<Guid>($"""
-            SELECT "OrganizationId" AS "Value" FROM "ClinicOrganizations" WHERE "ClinicId" = {est.Id}
-            """).SingleAsync(ct);
-        if (owner != est.OrganizationId) throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException("O gabinete já pertence a outra organização operacional.");
-        if (ownTransaction is not null) await ownTransaction.CommitAsync(ct);
+            """,
+            ct
+        );
+        var owner = await db
+            .Database.SqlQuery<Guid>(
+                $"""
+                SELECT "OrganizationId" AS "Value" FROM "ClinicOrganizations" WHERE "ClinicId" = {est.Id}
+                """
+            )
+            .SingleAsync(ct);
+        if (owner != est.OrganizationId)
+            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
+                "O gabinete já pertence a outra organização operacional."
+            );
+        if (ownTransaction is not null)
+            await ownTransaction.CommitAsync(ct);
     }
 
     public async Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct)
@@ -389,12 +408,17 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         });
     }
 
-    public async Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(CancellationToken ct)
+    public async Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(
+        CancellationToken ct
+    )
     {
-        await using var cmd = await CommandAsync("""
+        await using var cmd = await CommandAsync(
+            """
             SELECT COALESCE(pg_database_size(current_database()), 0)::bigint,
                    (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database());
-            """, ct);
+            """,
+            ct
+        );
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
         return (reader.GetInt64(0), reader.GetInt32(1));
@@ -402,7 +426,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
     // The clinic tables live in the same database as the admin schema. Errors are not swallowed:
     // a broken query must show as an error, never as a quiet series of zeros.
-    public async Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(Guid? organizationId, int days, CancellationToken ct)
+    public async Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(
+        Guid? organizationId,
+        int days,
+        CancellationToken ct
+    )
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var first = today.AddDays(1 - days);
@@ -433,20 +461,35 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             """;
         var points = new List<DailyMetricPointView>(days);
         await using var command = await CommandAsync(sql, ct);
-        Add(command, "org", organizationId is { } id && id != Guid.Empty ? id : null, NpgsqlTypes.NpgsqlDbType.Uuid);
+        Add(
+            command,
+            "org",
+            organizationId is { } id && id != Guid.Empty ? id : null,
+            NpgsqlTypes.NpgsqlDbType.Uuid
+        );
         Add(command, "since", since, NpgsqlTypes.NpgsqlDbType.TimestampTz);
         Add(command, "until", until, NpgsqlTypes.NpgsqlDbType.TimestampTz);
         Add(command, "first", first, NpgsqlTypes.NpgsqlDbType.Date);
         Add(command, "days", days, NpgsqlTypes.NpgsqlDbType.Integer);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
-            points.Add(new(
-                DateOnly.FromDateTime(reader.GetDateTime(0)),
-                reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5)));
+            points.Add(
+                new(
+                    DateOnly.FromDateTime(reader.GetDateTime(0)),
+                    reader.GetInt32(1),
+                    reader.GetInt32(2),
+                    reader.GetInt32(3),
+                    reader.GetInt32(4),
+                    reader.GetInt32(5)
+                )
+            );
         return points;
     }
 
-    public async Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(DateTimeOffset now, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(
+        DateTimeOffset now,
+        CancellationToken ct
+    )
     {
         var utc = now.ToUniversalTime();
         var month = new DateTimeOffset(utc.Year, utc.Month, 1, 0, 0, 0, TimeSpan.Zero);
@@ -456,7 +499,7 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             messages AS (SELECT "OrganizationId" AS o,
                                 count(*) FILTER (WHERE "Channel" = 'sms')::int AS sms,
                                 count(*) FILTER (WHERE "Channel" = 'email')::int AS email
-                         FROM outbox_messages WHERE "Status" = 2 AND "DeliveredAt" >= @month GROUP BY 1),
+                         FROM outbox_messages WHERE "Status" IN (2, 4) AND COALESCE("AcceptedAt", "DeliveredAt") >= @month GROUP BY 1),
             audits AS (SELECT c."OrganizationId" AS o,
                               count(DISTINCT (a."At" AT TIME ZONE 'UTC')::date)::int AS days,
                               count(*) FILTER (WHERE a."At" >= @week)::int AS week,
@@ -478,8 +521,13 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             result[reader.GetGuid(0)] = new(
-                reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4), reader.GetInt32(5),
-                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6));
+                reader.GetInt32(1),
+                reader.GetInt32(2),
+                reader.GetInt32(3),
+                reader.GetInt32(4),
+                reader.GetInt32(5),
+                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6)
+            );
         return result;
     }
 
@@ -494,7 +542,10 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         return command;
     }
 
-    private static void Add(System.Data.Common.DbCommand command, string name, object? value, NpgsqlTypes.NpgsqlDbType type) =>
-        command.Parameters.Add(new Npgsql.NpgsqlParameter(name, type) { Value = value ?? DBNull.Value });
+    private static void Add(
+        System.Data.Common.DbCommand command,
+        string name,
+        object? value,
+        NpgsqlTypes.NpgsqlDbType type
+    ) => command.Parameters.Add(new Npgsql.NpgsqlParameter(name, type) { Value = value ?? DBNull.Value });
 }
-

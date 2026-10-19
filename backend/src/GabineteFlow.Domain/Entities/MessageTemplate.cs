@@ -10,7 +10,14 @@ public sealed class MessageTemplate : ClinicEntity
 
     private MessageTemplate() { }
 
-    public MessageTemplate(Guid clinicId, string name, string channel, string? subject, string body, DateTimeOffset now)
+    public MessageTemplate(
+        Guid clinicId,
+        string name,
+        string channel,
+        string? subject,
+        string body,
+        DateTimeOffset now
+    )
         : base(clinicId)
     {
         Change(name, channel, subject, body, now);

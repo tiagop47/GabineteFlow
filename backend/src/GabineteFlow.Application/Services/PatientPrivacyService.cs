@@ -8,48 +8,95 @@ namespace GabineteFlow.Application.Services;
 /// <summary>Clinical-data access with an audit trail, and the patient's GDPR rights: access/portability
 /// (export) and erasure (anonymization). Clinical and financial records are kept on erasure because the law
 /// requires their retention (GDPR art. 17(3)(b)); they stop being linked to an identifiable person.</summary>
-public sealed class PatientPrivacyService(IClinicApplicationService clinic, IPatientPrivacyRepository store, TimeProvider clock,
-    AgendaAccessContext access)
+public sealed class PatientPrivacyService(
+    IClinicApplicationService clinic,
+    IPatientPrivacyRepository store,
+    TimeProvider clock,
+    AgendaAccessContext access
+)
 {
     public const string AnonymizedName = "Paciente anonimizado";
 
+    public async Task<PatientCommunicationPreferences> GetCommunicationPreferencesAsync(ClinicContext context, Guid patientId, CancellationToken ct)
+    {
+        var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
+        return await store.GetCommunicationPreferencesAsync(patient.OrganizationId, patientId, ct);
+    }
+
+    public async Task<PatientCommunicationPreferences> UpdateCommunicationPreferencesAsync(ClinicContext context, Guid patientId, UpdatePatientCommunicationPreferences request, CancellationToken ct)
+    {
+        var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
+        return await store.UpdateCommunicationPreferencesAsync(context, patient.OrganizationId, patientId, request, ct);
+    }
+
     /// <summary>Admins see every record. A practitioner (scope set by EmployeeAccessFilter) sees only patients with
     /// a non-cancelled appointment of theirs, other practitioners' confidential records excluded.</summary>
-    public async Task<IReadOnlyList<ClinicalRecordView>> ClinicalTimelineAsync(ClinicContext context, Guid patientId, bool admin, CancellationToken ct)
+    public async Task<IReadOnlyList<ClinicalRecordView>> ClinicalTimelineAsync(
+        ClinicContext context,
+        Guid patientId,
+        bool admin,
+        CancellationToken ct
+    )
     {
         var own = await OwnPractitionerAsync(context, patientId, admin, ct);
         var records = await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct);
         await store.AuditAsync(context, "ClinicalRecord.Viewed", patientId, ct);
-        return own is null ? records : records.Where(r => !r.IsConfidential || r.PractitionerId == own).ToList();
+        return own is null
+            ? records
+            : records.Where(r => !r.IsConfidential || r.PractitionerId == own).ToList();
     }
 
-    public async Task<ClinicalRecordView> AddClinicalRecordAsync(ClinicContext context, Guid patientId, CreateClinicalRecord request, bool admin, CancellationToken ct)
+    public async Task<ClinicalRecordView> AddClinicalRecordAsync(
+        ClinicContext context,
+        Guid patientId,
+        CreateClinicalRecord request,
+        bool admin,
+        CancellationToken ct
+    )
     {
         var own = await OwnPractitionerAsync(context, patientId, admin, ct);
-        if (own is not null && request.PractitionerId != own) throw new UnauthorizedAccessException();
+        if (own is not null && request.PractitionerId != own)
+            throw new UnauthorizedAccessException();
         return await clinic.AddClinicalRecordAsync(context, patientId, request, ct);
     }
 
-    public async Task<ClinicalRecordView> UpdateClinicalRecordAsync(ClinicContext context, Guid patientId, Guid recordId, UpdateClinicalRecord request,
-        bool admin, CancellationToken ct)
+    public async Task<ClinicalRecordView> UpdateClinicalRecordAsync(
+        ClinicContext context,
+        Guid patientId,
+        Guid recordId,
+        UpdateClinicalRecord request,
+        bool admin,
+        CancellationToken ct
+    )
     {
         var own = await OwnPractitionerAsync(context, patientId, admin, ct);
         if (own is not null)
         {
-            var existing = (await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct)).SingleOrDefault(r => r.Id == recordId)
-                ?? throw new NotFoundException();
-            if (existing.PractitionerId != own) throw new UnauthorizedAccessException();
+            var existing =
+                (await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct)).SingleOrDefault(r =>
+                    r.Id == recordId
+                ) ?? throw new NotFoundException();
+            if (existing.PractitionerId != own)
+                throw new UnauthorizedAccessException();
         }
         return await clinic.UpdateClinicalRecordAsync(context, patientId, recordId, request, ct);
     }
 
     /// <summary>null = unrestricted (Admin). Non-admins without a practitioner scope (mixed roles) are refused;
     /// a patient the practitioner does not treat is forbidden (403), as every other employee-denied route.</summary>
-    private async Task<Guid?> OwnPractitionerAsync(ClinicContext context, Guid patientId, bool admin, CancellationToken ct)
+    private async Task<Guid?> OwnPractitionerAsync(
+        ClinicContext context,
+        Guid patientId,
+        bool admin,
+        CancellationToken ct
+    )
     {
-        if (admin) return null;
-        if (!access.OwnAgendaOnly || access.PractitionerId is not { } practitioner) throw new UnauthorizedAccessException();
-        if (!await store.PractitionerTreatsPatientAsync(context.ClinicId, practitioner, patientId, ct)) throw new UnauthorizedAccessException();
+        if (admin)
+            return null;
+        if (!access.OwnAgendaOnly || access.PractitionerId is not { } practitioner)
+            throw new UnauthorizedAccessException();
+        if (!await store.PractitionerTreatsPatientAsync(context.ClinicId, practitioner, patientId, ct))
+            throw new UnauthorizedAccessException();
         return practitioner;
     }
 
@@ -59,23 +106,49 @@ public sealed class PatientPrivacyService(IClinicApplicationService clinic, IPat
         var appointments = new List<PatientAppointmentHistoryItem>();
         for (var page = 1; ; page++)
         {
-            var result = await clinic.PatientAppointmentHistoryAsync(context.ClinicId, patientId, page, 100, ct);
+            var result = await clinic.PatientAppointmentHistoryAsync(
+                context.ClinicId,
+                patientId,
+                page,
+                100,
+                ct
+            );
             appointments.AddRange(result.Items);
-            if (result.Items.Count == 0 || appointments.Count >= result.TotalCount) break;
+            if (result.Items.Count == 0 || appointments.Count >= result.TotalCount)
+                break;
         }
         var records = await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct);
         await store.AuditAsync(context, "Patient.Exported", patientId, ct);
-        return new(clock.GetUtcNow(), patient, appointments, records);
+        var preferences = await store.GetCommunicationPreferencesAsync(patient.OrganizationId, patientId, ct);
+        return new(clock.GetUtcNow(), patient, appointments, records, preferences);
     }
 
-    public async Task AnonymizeAsync(ClinicContext context, Guid patientId, AnonymizePatient request, CancellationToken ct)
+    public async Task AnonymizeAsync(
+        ClinicContext context,
+        Guid patientId,
+        AnonymizePatient request,
+        CancellationToken ct
+    )
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
-        if (patient.Name == AnonymizedName && patient.Email is null && patient.Phone is null && patient.TaxNumber is null)
+        if (
+            patient.Name == AnonymizedName
+            && patient.Email is null
+            && patient.Phone is null
+            && patient.TaxNumber is null
+        )
             return;
-        if (!string.Equals(request.ConfirmName?.Trim(), patient.Name, StringComparison.CurrentCultureIgnoreCase))
+        if (
+            !string.Equals(
+                request.ConfirmName?.Trim(),
+                patient.Name,
+                StringComparison.CurrentCultureIgnoreCase
+            )
+        )
             throw new DomainException("Escreva o nome do paciente para confirmar a anonimização.");
-        if (await store.HasUpcomingAppointmentsAsync(patient.OrganizationId, patientId, clock.GetUtcNow(), ct))
+        if (
+            await store.HasUpcomingAppointmentsAsync(patient.OrganizationId, patientId, clock.GetUtcNow(), ct)
+        )
             throw new ConflictException("O paciente tem consultas futuras. Cancele-as antes de anonimizar.");
         await store.AnonymizeAsync(context, patient.OrganizationId, patientId, request.Version, ct);
     }

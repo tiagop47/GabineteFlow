@@ -14,10 +14,15 @@
     <ul>
       @for (choice of choices(); track choice.id) {
       <li>
-        <button type="button" (click)="select(choice.id)" [disabled]="busy() || choice.operational === false">
+        <button
+          type="button"
+          (click)="select(choice.id)"
+          [disabled]="busy() || choice.operational === false"
+        >
           <strong>{{ choice.name }}</strong>
           <span>{{ choice.organizationName }}</span>
-          @if (choice.operational === false) { <small>A subscrição da empresa não permite acesso neste momento.</small> }
+          @if (choice.operational === false) {
+          <small>A subscrição da empresa não permite acesso neste momento.</small> }
         </button>
       </li>
       } @empty { @if (!busy() && !error()) {

@@ -1,6 +1,6 @@
+using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
-using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Tests.Fakes;
 using GabineteFlow.Application.Dtos;
 using Moq;
@@ -27,9 +27,30 @@ public sealed class TenantEntitlementServiceTests
 
         var org = new Organization(Guid.NewGuid(), "Clinica Central Lda", "Central", "PT123456789", _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Lisboa", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
-        var modCore = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, _now);
-        var access = new EstablishmentAccess(Guid.NewGuid(), org.Id, est.Id, "user-dr-silva", EstablishmentRole.Practitioner, _now);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
+        var modCore = new SubscriptionModule(
+            Guid.NewGuid(),
+            sub.Id,
+            "Core",
+            ModuleScope.Organization,
+            null,
+            _now
+        );
+        var access = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est.Id,
+            "user-dr-silva",
+            EstablishmentRole.Practitioner,
+            _now
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
@@ -54,20 +75,37 @@ public sealed class TenantEntitlementServiceTests
     [InlineData("cancelled", "SubscriptionCancelled")]
     [InlineData("future", "SubscriptionNotStarted")]
     [InlineData("missing", "SubscriptionMissing")]
-    public async Task Restriction_reports_actual_subscription_reason_without_suspending_workspace(string scenario, string reason)
+    public async Task Restriction_reports_actual_subscription_reason_without_suspending_workspace(
+        string scenario,
+        string reason
+    )
     {
         var repo = new InMemoryAdminRepository();
         var org = new Organization(Guid.NewGuid(), "Company", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Workspace", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active,
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
             scenario == "future" ? _now.AddDays(1) : _now.AddDays(-30),
-            scenario == "expired" ? _now.AddDays(-10) : _now.AddDays(30));
-        if (scenario == "suspended") sub.Suspend("Administrative suspension", _now);
-        if (scenario == "cancelled") sub.Cancel(_now);
-        repo.Organizations.Add(org); repo.Establishments.Add(est);
-        repo.EstablishmentAccesses.Add(new(Guid.NewGuid(), org.Id, est.Id, "user", EstablishmentRole.Admin, _now));
-        if (scenario != "missing") repo.Subscriptions.Add(sub);
-        var result = await new TenantEntitlementService(repo, _clock).ResolveContextAsync("user", est.Id, default);
+            scenario == "expired" ? _now.AddDays(-10) : _now.AddDays(30)
+        );
+        if (scenario == "suspended")
+            sub.Suspend("Administrative suspension", _now);
+        if (scenario == "cancelled")
+            sub.Cancel(_now);
+        repo.Organizations.Add(org);
+        repo.Establishments.Add(est);
+        repo.EstablishmentAccesses.Add(
+            new(Guid.NewGuid(), org.Id, est.Id, "user", EstablishmentRole.Admin, _now)
+        );
+        if (scenario != "missing")
+            repo.Subscriptions.Add(sub);
+        var result = await new TenantEntitlementService(repo, _clock).ResolveContextAsync(
+            "user",
+            est.Id,
+            default
+        );
         Assert.Equal(TenantResolutionStatus.SubscriptionRestricted, result.Status);
         Assert.Equal(reason, result.Reason);
         Assert.True(est.Active);
@@ -82,10 +120,31 @@ public sealed class TenantEntitlementServiceTests
         var org = new Organization(Guid.NewGuid(), "Clinica Central Lda", null, null, _now);
         var est1 = new Establishment(Guid.NewGuid(), org.Id, "Sede Lisboa", "Europe/Lisbon", _now);
         var est2 = new Establishment(Guid.NewGuid(), org.Id, "Filial Porto", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
 
-        var access1 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est1.Id, "user-multiest", EstablishmentRole.Admin, _now);
-        var access2 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est2.Id, "user-multiest", EstablishmentRole.Admin, _now);
+        var access1 = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est1.Id,
+            "user-multiest",
+            EstablishmentRole.Admin,
+            _now
+        );
+        var access2 = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est2.Id,
+            "user-multiest",
+            EstablishmentRole.Admin,
+            _now
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.AddRange([est1, est2]);
@@ -107,13 +166,34 @@ public sealed class TenantEntitlementServiceTests
         // Org A
         var orgA = new Organization(Guid.NewGuid(), "Org A Lda", null, null, _now);
         var estA = new Establishment(Guid.NewGuid(), orgA.Id, "Est A", "Europe/Lisbon", _now);
-        var subA = new Subscription(Guid.NewGuid(), orgA.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
-        var accessA = new EstablishmentAccess(Guid.NewGuid(), orgA.Id, estA.Id, "user-org-a", EstablishmentRole.Admin, _now);
+        var subA = new Subscription(
+            Guid.NewGuid(),
+            orgA.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
+        var accessA = new EstablishmentAccess(
+            Guid.NewGuid(),
+            orgA.Id,
+            estA.Id,
+            "user-org-a",
+            EstablishmentRole.Admin,
+            _now
+        );
 
         // Org B
         var orgB = new Organization(Guid.NewGuid(), "Org B Lda", null, null, _now);
         var estB = new Establishment(Guid.NewGuid(), orgB.Id, "Est B", "Europe/Lisbon", _now);
-        var subB = new Subscription(Guid.NewGuid(), orgB.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
+        var subB = new Subscription(
+            Guid.NewGuid(),
+            orgB.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
 
         repo.Organizations.AddRange([orgA, orgB]);
         repo.Establishments.AddRange([estA, estB]);
@@ -135,9 +215,23 @@ public sealed class TenantEntitlementServiceTests
 
         var org = new Organization(Guid.NewGuid(), "Clinica Central Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Lisboa", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
         sub.Suspend("Suspensão comercial", _now);
-        var access = new EstablishmentAccess(Guid.NewGuid(), org.Id, est.Id, "user-silva", EstablishmentRole.Reception, _now);
+        var access = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est.Id,
+            "user-silva",
+            EstablishmentRole.Reception,
+            _now
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
@@ -161,15 +255,50 @@ public sealed class TenantEntitlementServiceTests
         var org = new Organization(Guid.NewGuid(), "Clinica Norte Lda", null, null, _now);
         var est1 = new Establishment(Guid.NewGuid(), org.Id, "Clinica Porto", "Europe/Lisbon", _now);
         var est2 = new Establishment(Guid.NewGuid(), org.Id, "Clinica Braga", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
 
         // Core is global to organization
-        var modCore = new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, _now);
+        var modCore = new SubscriptionModule(
+            Guid.NewGuid(),
+            sub.Id,
+            "Core",
+            ModuleScope.Organization,
+            null,
+            _now
+        );
         // Communications belongs to the company and applies to every internal workspace.
-        var modComm = new SubscriptionModule(Guid.NewGuid(), sub.Id, moduleCode, ModuleScope.Organization, null, _now);
+        var modComm = new SubscriptionModule(
+            Guid.NewGuid(),
+            sub.Id,
+            moduleCode,
+            ModuleScope.Organization,
+            null,
+            _now
+        );
 
-        var access1 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est1.Id, "user-porto", EstablishmentRole.Admin, _now);
-        var access2 = new EstablishmentAccess(Guid.NewGuid(), org.Id, est2.Id, "user-braga", EstablishmentRole.Admin, _now);
+        var access1 = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est1.Id,
+            "user-porto",
+            EstablishmentRole.Admin,
+            _now
+        );
+        var access2 = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est2.Id,
+            "user-braga",
+            EstablishmentRole.Admin,
+            _now
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.AddRange([est1, est2]);
@@ -188,7 +317,13 @@ public sealed class TenantEntitlementServiceTests
         Assert.Contains("Core", resBraga.Context!.ActiveModules);
         Assert.Contains(moduleCode, resBraga.Context!.ActiveModules);
 
-        await new AdminApplicationService(repo, _clock).RevokeModuleAsync("operator", org.Id, moduleCode, null, default);
+        await new AdminApplicationService(repo, _clock).RevokeModuleAsync(
+            "operator",
+            org.Id,
+            moduleCode,
+            null,
+            default
+        );
         foreach (var (user, workspace) in new[] { ("user-porto", est1.Id), ("user-braga", est2.Id) })
         {
             var revoked = await service.ResolveContextAsync(user, workspace, default);
@@ -208,8 +343,22 @@ public sealed class TenantEntitlementServiceTests
         var org = new Organization(Guid.NewGuid(), "Clinica Suspensa Lda", null, null, _now);
         org.Suspend(); // Org status becomes Suspended
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
-        var access = new EstablishmentAccess(Guid.NewGuid(), org.Id, est.Id, "user-test", EstablishmentRole.Admin, _now);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
+        var access = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est.Id,
+            "user-test",
+            EstablishmentRole.Admin,
+            _now
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
@@ -231,8 +380,22 @@ public sealed class TenantEntitlementServiceTests
         var org = new Organization(Guid.NewGuid(), "Clinica Ativa Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Filial Encerrada", "Europe/Lisbon", _now);
         est.Deactivate(); // Inactive establishment
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
-        var access = new EstablishmentAccess(Guid.NewGuid(), org.Id, est.Id, "user-test", EstablishmentRole.Admin, _now);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
+        var access = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est.Id,
+            "user-test",
+            EstablishmentRole.Admin,
+            _now
+        );
 
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
@@ -253,8 +416,22 @@ public sealed class TenantEntitlementServiceTests
 
         var org = new Organization(Guid.NewGuid(), "Clinica Ativa Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede", "Europe/Lisbon", _now);
-        var sub = new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, _now.AddDays(-10), _now.AddDays(20), 5);
-        var access = new EstablishmentAccess(Guid.NewGuid(), org.Id, est.Id, "user-demitido", EstablishmentRole.Reception, _now);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-10),
+            _now.AddDays(20),
+            5
+        );
+        var access = new EstablishmentAccess(
+            Guid.NewGuid(),
+            org.Id,
+            est.Id,
+            "user-demitido",
+            EstablishmentRole.Reception,
+            _now
+        );
         access.Revoke(); // Revoked access
 
         repo.Organizations.Add(org);

@@ -14,12 +14,18 @@ public sealed class TestPostgresConfigurationTests
     [Fact]
     public void Local_password_is_escaped_and_only_the_local_maintenance_database_is_selected()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "gabineteflow-config-test-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "gabineteflow-config-test-" + Guid.NewGuid().ToString("N")
+        );
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, ".env");
         try
         {
-            File.WriteAllText(path, "ConnectionStrings__Admin=must-not-be-used\nPOSTGRES_PASSWORD='A;b\" c=d'\n");
+            File.WriteAllText(
+                path,
+                "ConnectionStrings__Admin=must-not-be-used\nPOSTGRES_PASSWORD='A;b\" c=d'\n"
+            );
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.Resolve(null, directory));
             Assert.Equal("A;b\" c=d", connection.Password);
             Assert.Equal("127.0.0.1", connection.Host);

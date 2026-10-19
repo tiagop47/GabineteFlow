@@ -18,7 +18,8 @@ public static class CommercialRules
     public static string? Optional(string? value, int max, string field)
     {
         var text = value?.Trim();
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
         if (text.Length > max)
             throw new AdminDomainException($"{field}: máximo de {max} caracteres.");
         return text;

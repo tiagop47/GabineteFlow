@@ -23,6 +23,72 @@ namespace GabineteFlow.Admin.Core.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Credits.SmsLedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<int>("Amount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("BalanceAfter")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId", "Kind")
+                        .IsUnique()
+                        .HasFilter("\"MessageId\" IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "At");
+
+                    b.ToTable("sms_ledger", "admin", t =>
+                        {
+                            t.HasCheckConstraint("sms_ledger_amount", "\"Amount\" <> 0 OR \"Kind\" = 'Settle'");
+                        });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Credits.SmsWallet", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Balance")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OrganizationId");
+
+                    b.ToTable("sms_wallets", "admin");
+                });
+
             modelBuilder.Entity("GabineteFlow.Admin.Core.Persistence.OperationalClinic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -780,6 +846,24 @@ namespace GabineteFlow.Admin.Core.Migrations
                         {
                             t.HasCheckConstraint("module_organization_scope", "NOT \"Active\" OR (\"Scope\" = 'Organization' AND \"EstablishmentId\" IS NULL)");
                         });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Credits.SmsLedgerEntry", b =>
+                {
+                    b.HasOne("GabineteFlow.Admin.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Admin.Core.Credits.SmsWallet", b =>
+                {
+                    b.HasOne("GabineteFlow.Admin.Domain.Entities.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GabineteFlow.Admin.Core.Safety.CommunicationReservation", b =>

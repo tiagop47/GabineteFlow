@@ -59,7 +59,10 @@ public sealed class EstablishmentIntegration
     public EstablishmentIntegration(Guid establishmentId, Guid integrationConnectionId)
     {
         EstablishmentId = CommercialRules.Identifier(establishmentId, "Estabelecimento");
-        IntegrationConnectionId = CommercialRules.Identifier(integrationConnectionId, "Ligação de integração");
+        IntegrationConnectionId = CommercialRules.Identifier(
+            integrationConnectionId,
+            "Ligação de integração"
+        );
     }
 
     public Guid EstablishmentId { get; private set; }

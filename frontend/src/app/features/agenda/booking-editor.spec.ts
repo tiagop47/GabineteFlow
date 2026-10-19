@@ -48,8 +48,15 @@ describe('Criar paciente durante uma marcação', () => {
       imports: [BookingEditor],
       providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
     });
-    TestBed.inject(Session).user.set({ id: 'leader', name: 'Leader', roles: ['Admin'], clinicId: 'clinic', clinicName: 'Gabinete', timeZone: 'Europe/Lisbon',
-      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage'] });
+    TestBed.inject(Session).user.set({
+      id: 'leader',
+      name: 'Leader',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage'],
+    });
   });
 
   afterEach(() => {
@@ -158,17 +165,65 @@ describe('Criar paciente durante uma marcação', () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  it('permite ao funcionário marcar na própria agenda com pesquisa limitada de pacientes', async () => {
-    TestBed.inject(Session).user.set({ id: 'employee', name: 'Employee', roles: ['Practitioner'], clinicId: 'clinic', clinicName: 'Gabinete', timeZone: 'Europe/Lisbon',
-      practitionerId: 'practitioner', capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'] });
+  it('permite ao funcionário marcar na própria agenda com pesquisa limitada de pacientes e criar nova ficha', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Employee',
+      roles: ['Practitioner'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      practitionerId: 'practitioner',
+      capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
+    });
     mount(patient);
-    expect(fixture.nativeElement.querySelector('.patient-create')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.patient-create')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('a[href="/configuracao"]')).toBeNull();
     await vi.waitFor(() => expect(api.bookingPatients).toHaveBeenCalled());
     expect(api.patients).not.toHaveBeenCalled();
     fillBooking();
     click('Guardar marcação');
-    expect(api.book.mock.calls[0][0]).toMatchObject({ practitionerId: 'practitioner', patientId: patient.id });
+    expect(api.book.mock.calls[0][0]).toMatchObject({
+      practitionerId: 'practitioner',
+      patientId: patient.id,
+    });
+  });
+
+  it('permite ao funcionário criar um novo paciente diretamente na marcação', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Employee',
+      roles: ['Practitioner'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      practitionerId: 'practitioner',
+      capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
+    });
+    mount();
+    click('Novo paciente');
+    fill('name', 'Novo Paciente Criado Pelo Funcionario');
+    fill('phone', '912345678');
+    click('Criar paciente');
+    expect(api.createPatient).toHaveBeenCalledWith({
+      name: 'Novo Paciente Criado Pelo Funcionario',
+      email: null,
+      phone: '912345678',
+      taxNumber: null,
+    });
+    created.next({
+      id: 'emp-patient',
+      name: 'Novo Paciente Criado Pelo Funcionario',
+      email: null,
+      phone: '912345678',
+      taxNumber: null,
+      active: true,
+    });
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.selected-patient').textContent).toContain(
+      'Novo Paciente Criado Pelo Funcionario',
+    );
   });
 
   it('mantém a ficha aberta se a criação falhar, sem criar uma marcação', async () => {

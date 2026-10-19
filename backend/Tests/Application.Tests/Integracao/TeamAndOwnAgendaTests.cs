@@ -471,13 +471,20 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             version: 1
         );
         Assert.Equal(HttpStatusCode.NotFound, forbiddenMove.StatusCode);
-        using var forbiddenPatient = await Send(
+        using var allowedPatient = await Send(
             employee,
             HttpMethod.Post,
             "/api/patients",
-            new { name = "Forbidden" }
+            new { name = "Employee Created Patient" }
         );
-        Assert.Equal(HttpStatusCode.Forbidden, forbiddenPatient.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, allowedPatient.StatusCode);
+        using var forbiddenPatientUpdate = await Send(
+            employee,
+            HttpMethod.Put,
+            $"/api/patients/{Guid.NewGuid()}",
+            new { name = "Forbidden Update", email = (string?)null, phone = (string?)null, taxNumber = (string?)null }
+        );
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenPatientUpdate.StatusCode);
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(2, await db.Appointments.CountAsync(x => x.ClinicId == world.Clinic));

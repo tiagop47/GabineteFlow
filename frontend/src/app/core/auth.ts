@@ -31,7 +31,11 @@ function storedDefaultEstablishment(): string | null {
 function needsSelection(error: unknown): boolean {
   return (
     error instanceof HttpErrorResponse &&
-    ['EstablishmentSelectionRequired', 'EstablishmentAccessDenied', 'SubscriptionRestricted'].includes(error.error?.code)
+    [
+      'EstablishmentSelectionRequired',
+      'EstablishmentAccessDenied',
+      'SubscriptionRestricted',
+    ].includes(error.error?.code)
   );
 }
 export interface EstablishmentChoice {
@@ -77,19 +81,39 @@ export class Session {
     if (!user) return false;
     if (user.capabilities !== undefined) return user.capabilities.includes(capability);
     // Compatibility for legacy sessions only; an explicit server list always wins.
-    if (user.roles.includes('Admin')) return [
-      'Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Finance.Read',
-      'Availability.Manage', 'Clinical.Manage', 'Slots.Search', 'Communications.Manage',
-    ].includes(capability);
-    return user.roles.includes('Reception') && [
-      'Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Finance.Read', 'Slots.Search',
-    ].includes(capability);
+    if (user.roles.includes('Admin'))
+      return [
+        'Agenda.ReadTeam',
+        'Appointments.Manage',
+        'Patients.Manage',
+        'Finance.Read',
+        'Availability.Manage',
+        'Clinical.Manage',
+        'Slots.Search',
+        'Communications.Manage',
+      ].includes(capability);
+    return (
+      user.roles.includes('Reception') &&
+      [
+        'Agenda.ReadTeam',
+        'Appointments.Manage',
+        'Patients.Manage',
+        'Finance.Read',
+        'Slots.Search',
+      ].includes(capability)
+    );
   }
   readonly ownAgendaOnly = computed(() => !this.can('Agenda.ReadTeam'));
-  readonly canReadAgenda = computed(() => this.can('Agenda.ReadTeam') || this.can('Agenda.ReadOwn') || !!this.user()?.staffProfileRequired);
-  readonly canManageTeam = computed(() =>
-    this.user()?.organizationRole === 'Leader' &&
-    (this.user()?.capabilities?.includes('Team.Manage') ?? false),
+  readonly canReadAgenda = computed(
+    () =>
+      this.can('Agenda.ReadTeam') ||
+      this.can('Agenda.ReadOwn') ||
+      !!this.user()?.staffProfileRequired,
+  );
+  readonly canManageTeam = computed(
+    () =>
+      this.user()?.organizationRole === 'Leader' &&
+      (this.user()?.capabilities?.includes('Team.Manage') ?? false),
   );
   readonly timeZone = computed(() => this.user()?.timeZone ?? 'Europe/Lisbon');
   readonly activeModules = computed<string[]>(
@@ -128,7 +152,7 @@ export class Auth {
     } catch (error) {
       if (needsSelection(error)) {
         try {
-          const items = (await this.establishments()).filter(item => item.operational !== false);
+          const items = (await this.establishments()).filter((item) => item.operational !== false);
           if (items.length > 0) {
             const defId = this.session.defaultEstablishmentId();
             const target = items.find((i) => i.id === defId) ?? items[0];
@@ -169,9 +193,9 @@ export class Auth {
     } catch (error) {
       if (!needsSelection(error)) throw error;
       try {
-        const items = (await this.establishments()).filter(item => item.operational !== false);
+        const items = (await this.establishments()).filter((item) => item.operational !== false);
         if (items.length > 0) {
-          const target = (def && items.some((i) => i.id === def)) ? def : items[0].id;
+          const target = def && items.some((i) => i.id === def) ? def : items[0].id;
           await this.selectEstablishment(target);
           this.session.setDefaultEstablishment(target);
           return;
@@ -206,7 +230,10 @@ export class Auth {
       this.session.selectionRequired.set(false);
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 401) this.clearContext();
-      else { this.session.user.set(previousUser); this.session.selectEstablishment(previousUser ? previousId : null); }
+      else {
+        this.session.user.set(previousUser);
+        this.session.selectEstablishment(previousUser ? previousId : null);
+      }
       throw error;
     }
   }
@@ -291,7 +318,10 @@ export const administrator: CanActivateFn = () =>
   inject(Session).isAdmin() || inject(Router).createUrlTree(['/meu-gabinete']);
 export const teamManager: CanActivateFn = () =>
   inject(Session).canManageTeam() || inject(Router).createUrlTree(['/meu-gabinete']);
-export const permitted = (...capabilities: string[]): CanActivateFn => () =>
-  capabilities.some(capability => inject(Session).can(capability)) || inject(Router).createUrlTree(['/meu-gabinete']);
+export const permitted =
+  (...capabilities: string[]): CanActivateFn =>
+  () =>
+    capabilities.some((capability) => inject(Session).can(capability)) ||
+    inject(Router).createUrlTree(['/meu-gabinete']);
 export const agendaReader: CanActivateFn = () =>
   inject(Session).canReadAgenda() || inject(Router).createUrlTree(['/meu-gabinete']);

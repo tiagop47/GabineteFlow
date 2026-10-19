@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <ItemGroup>
+        <ProjectReference Include="../GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
         <ProjectReference Include="../GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
     </ItemGroup>

@@ -202,10 +202,23 @@ describe('Segurança HTTP', () => {
   it('preserva o gabinete anterior quando a troca é recusada pela subscrição', async () => {
     const auth = TestBed.inject(Auth);
     const session = TestBed.inject(Session);
-    const user = { id: 'u', name: 'Ana', roles: ['Admin'], clinicId: 'active', clinicName: 'Ativo', timeZone: 'Europe/Lisbon' };
-    session.user.set(user); session.selectEstablishment('active');
+    const user = {
+      id: 'u',
+      name: 'Ana',
+      roles: ['Admin'],
+      clinicId: 'active',
+      clinicName: 'Ativo',
+      timeZone: 'Europe/Lisbon',
+    };
+    session.user.set(user);
+    session.selectEstablishment('active');
     const pending = auth.selectEstablishment('expired').catch(() => undefined);
-    requests.expectOne('/api/auth/me').flush({ code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' }, { status: 403, statusText: 'Forbidden' });
+    requests
+      .expectOne('/api/auth/me')
+      .flush(
+        { code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' },
+        { status: 403, statusText: 'Forbidden' },
+      );
     await pending;
     expect(session.user()).toBe(user);
     expect(session.establishmentId()).toBe('active');
@@ -215,12 +228,25 @@ describe('Segurança HTTP', () => {
     const session = TestBed.inject(Session);
     session.setDefaultEstablishment('expired');
     const pending = auth.restore();
-    requests.expectOne('/api/auth/me').flush({ code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' }, { status: 403, statusText: 'Forbidden' });
+    requests
+      .expectOne('/api/auth/me')
+      .flush(
+        { code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' },
+        { status: 403, statusText: 'Forbidden' },
+      );
     const directory = await vi.waitFor(() => requests.expectOne('/api/auth/establishments'));
-    directory.flush([{ id: 'active', organizationId: 'org', organizationName: 'Empresa', name: 'Ativo' }]);
+    directory.flush([
+      { id: 'active', organizationId: 'org', organizationName: 'Empresa', name: 'Ativo' },
+    ]);
     const selection = await vi.waitFor(() => requests.expectOne('/api/auth/me'));
     expect(selection.request.headers.get('X-Establishment-Id')).toBe('active');
-    selection.flush({ id: 'u', roles: ['Admin'], clinicId: 'active', clinicName: 'Ativo', timeZone: 'Europe/Lisbon' });
+    selection.flush({
+      id: 'u',
+      roles: ['Admin'],
+      clinicId: 'active',
+      clinicName: 'Ativo',
+      timeZone: 'Europe/Lisbon',
+    });
     expect(await pending).toBe(true);
     expect(session.defaultEstablishmentId()).toBe('active');
     expect(session.user()?.clinicId).toBe('active');

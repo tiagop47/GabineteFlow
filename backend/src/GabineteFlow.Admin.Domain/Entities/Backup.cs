@@ -38,10 +38,22 @@ public sealed partial class BackupPolicy
     public int Version { get; private set; } = 1;
 
     public IReadOnlyList<string> Recipients =>
-        EncryptionRecipients.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        EncryptionRecipients.Split(
+            '\n',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+        );
 
-    public void Update(bool enabled, TimeOnly dailyAt, string timeZone, int localRetentionDays, int remoteRetentionDays,
-        int restoreTestIntervalDays, string? recipients, string actor, DateTimeOffset now)
+    public void Update(
+        bool enabled,
+        TimeOnly dailyAt,
+        string timeZone,
+        int localRetentionDays,
+        int remoteRetentionDays,
+        int restoreTestIntervalDays,
+        string? recipients,
+        string actor,
+        DateTimeOffset now
+    )
     {
         if (localRetentionDays is < 1 or > 365)
             throw new AdminDomainException("Retenção local: indique entre 1 e 365 dias.");
@@ -49,13 +61,17 @@ public sealed partial class BackupPolicy
             throw new AdminDomainException("Retenção remota: indique entre 1 e 3650 dias.");
         if (restoreTestIntervalDays is < 0 or > 90)
             throw new AdminDomainException("Teste de restauro: indique entre 0 (desligado) e 90 dias.");
-        var keys = (recipients ?? "").Split(['\n', '\r', ',', ' '], StringSplitOptions.RemoveEmptyEntries)
-            .Distinct(StringComparer.Ordinal).ToArray();
+        var keys = (recipients ?? "")
+            .Split(['\n', '\r', ',', ' '], StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         if (keys.Length > 10)
             throw new AdminDomainException("Chaves de cifra: máximo de 10.");
         foreach (var key in keys)
             if (!AgeRecipient().IsMatch(key))
-                throw new AdminDomainException("Chave de cifra inválida: use a chave pública age (age1…), nunca a privada (AGE-SECRET-KEY…).");
+                throw new AdminDomainException(
+                    "Chave de cifra inválida: use a chave pública age (age1…), nunca a privada (AGE-SECRET-KEY…)."
+                );
         Enabled = enabled;
         DailyAt = new TimeOnly(dailyAt.Hour, dailyAt.Minute);
         TimeZone = CommercialRules.TimeZone(timeZone);
@@ -78,8 +94,16 @@ public sealed partial class BackupDestination
 {
     private BackupDestination() { }
 
-    public BackupDestination(Guid id, string name, string host, int port, string username, string remoteDirectory,
-        string? hostKey, DateTimeOffset now)
+    public BackupDestination(
+        Guid id,
+        string name,
+        string host,
+        int port,
+        string username,
+        string remoteDirectory,
+        string? hostKey,
+        DateTimeOffset now
+    )
     {
         Id = CommercialRules.Identifier(id, "Destino de backup");
         CreatedAt = now.ToUniversalTime();
@@ -109,17 +133,28 @@ public sealed partial class BackupDestination
     public DateTimeOffset CreatedAt { get; private set; }
     public int Version { get; private set; } = 1;
 
-    public void Change(string name, string host, int port, string username, string remoteDirectory, string? hostKey)
+    public void Change(
+        string name,
+        string host,
+        int port,
+        string username,
+        string remoteDirectory,
+        string? hostKey
+    )
     {
         var validHost = ValidHost(host);
         if (port is < 1 or > 65535)
             throw new AdminDomainException("Porta: indique entre 1 e 65535.");
         var user = username?.Trim() ?? "";
         if (!User().IsMatch(user))
-            throw new AdminDomainException("Utilizador SSH inválido: letras minúsculas, números, '.', '_' ou '-', até 32 caracteres.");
+            throw new AdminDomainException(
+                "Utilizador SSH inválido: letras minúsculas, números, '.', '_' ou '-', até 32 caracteres."
+            );
         var directory = remoteDirectory?.Trim() ?? "";
         if (!Directory().IsMatch(directory) || directory.Split('/').Contains(".."))
-            throw new AdminDomainException("Pasta remota inválida: caminho absoluto (ex.: /backups/gabineteflow) só com letras, números, '.', '_', '-' e '/'.");
+            throw new AdminDomainException(
+                "Pasta remota inválida: caminho absoluto (ex.: /backups/gabineteflow) só com letras, números, '.', '_', '-' e '/'."
+            );
         var key = NormalizeHostKey(hostKey);
         if (Host != validHost || Port != port)
             ObservedHostKey = null;
@@ -134,13 +169,18 @@ public sealed partial class BackupDestination
 
     public void TrustObservedHostKey()
     {
-        HostKey = ObservedHostKey ?? throw new AdminDomainException("Ainda não há chave observada: execute primeiro um teste de ligação.");
+        HostKey =
+            ObservedHostKey
+            ?? throw new AdminDomainException(
+                "Ainda não há chave observada: execute primeiro um teste de ligação."
+            );
         Version++;
     }
 
     public void RequestTest(DateTimeOffset now)
     {
-        if (!Active) throw new AdminDomainException("O destino está desativado.");
+        if (!Active)
+            throw new AdminDomainException("O destino está desativado.");
         TestRequestedAt = now.ToUniversalTime();
     }
 
@@ -160,7 +200,8 @@ public sealed partial class BackupDestination
     public static string? Fingerprint(string? key)
     {
         var data = key?.Split(' ') is [_, var encoded, ..] ? encoded : null;
-        if (data is null) return null;
+        if (data is null)
+            return null;
         try
         {
             var hash = System.Security.Cryptography.SHA256.HashData(Convert.FromBase64String(data));
@@ -174,12 +215,18 @@ public sealed partial class BackupDestination
 
     public static string? NormalizeHostKey(string? value)
     {
-        var parts = (value ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0) return null;
+        var parts = (value ?? "").Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+        );
+        if (parts.Length == 0)
+            return null;
         // Accept a full known_hosts / ssh-keyscan line ("host type key") or "type key [comment]".
         var start = Array.FindIndex(parts, p => KeyType().IsMatch(p));
         if (start < 0 || start + 1 >= parts.Length || !KeyData().IsMatch(parts[start + 1]))
-            throw new AdminDomainException("Chave do servidor inválida: cole a linha de ssh-keyscan ou o conteúdo de ssh_host_ed25519_key.pub.");
+            throw new AdminDomainException(
+                "Chave do servidor inválida: cole a linha de ssh-keyscan ou o conteúdo de ssh_host_ed25519_key.pub."
+            );
         return parts[start] + " " + parts[start + 1];
     }
 
@@ -190,10 +237,14 @@ public sealed partial class BackupDestination
             return address.ToString();
         if (value.Length <= 253 && HostName().IsMatch(value))
             return value;
-        throw new AdminDomainException("Servidor inválido: indique um IP (IPv4/IPv6) ou nome DNS, sem utilizador, porta ou protocolo.");
+        throw new AdminDomainException(
+            "Servidor inválido: indique um IP (IPv4/IPv6) ou nome DNS, sem utilizador, porta ou protocolo."
+        );
     }
 
-    [GeneratedRegex("^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")]
+    [GeneratedRegex(
+        "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+    )]
     private static partial Regex HostName();
 
     [GeneratedRegex("^[a-z_][a-z0-9_.-]{0,31}$")]
@@ -224,14 +275,15 @@ public sealed class BackupRun
 {
     private BackupRun() { }
 
-    public static BackupRun Request(string actor, DateTimeOffset now) => new()
-    {
-        Id = Guid.NewGuid(),
-        Trigger = "Manual",
-        RequestedBy = CommercialRules.Text(actor, 256, "Operador"),
-        RequestedAt = now.ToUniversalTime(),
-        Status = BackupRunStatus.Requested,
-    };
+    public static BackupRun Request(string actor, DateTimeOffset now) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            Trigger = "Manual",
+            RequestedBy = CommercialRules.Text(actor, 256, "Operador"),
+            RequestedAt = now.ToUniversalTime(),
+            Status = BackupRunStatus.Requested,
+        };
 
     public Guid Id { get; private set; }
     public string Trigger { get; private set; } = "Manual";

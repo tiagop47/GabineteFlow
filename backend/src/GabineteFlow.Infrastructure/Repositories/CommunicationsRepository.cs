@@ -10,8 +10,8 @@ public sealed class CommunicationsRepository(ApplicationDbContext db) : ICommuni
 {
     public async Task<Guid> GetOrganizationIdAsync(Guid clinicId, CancellationToken ct)
     {
-        return await db.ClinicOrganizations
-            .Where(c => c.ClinicId == clinicId)
+        return await db
+            .ClinicOrganizations.Where(c => c.ClinicId == clinicId)
             .Select(c => c.OrganizationId)
             .FirstOrDefaultAsync(ct);
     }
@@ -26,39 +26,47 @@ public sealed class CommunicationsRepository(ApplicationDbContext db) : ICommuni
         var patientsWithPhone = await patients.CountAsync(p => p.Phone != null && p.Phone != "", ct);
         var patientsWithEmail = await patients.CountAsync(p => p.Email != null && p.Email != "", ct);
 
-        var byStatus = await db.Appointments
-            .Where(a => a.OrganizationId == orgId)
+        var byStatus = await db
+            .Appointments.Where(a => a.OrganizationId == orgId)
             .GroupBy(a => a.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Status, x => x.Count, ct);
         int Count(AppointmentStatus status) => byStatus.GetValueOrDefault(status);
         var completed = Count(AppointmentStatus.Completed);
         var noShow = Count(AppointmentStatus.NoShow);
-        decimal? attendanceRate = completed + noShow > 0
-            ? Math.Round((decimal)completed / (completed + noShow) * 100, 1)
-            : null;
+        decimal? attendanceRate =
+            completed + noShow > 0 ? Math.Round((decimal)completed / (completed + noShow) * 100, 1) : null;
 
         var clinicName = await db.Clinics.Where(c => c.Id == clinicId).Select(c => c.Name).SingleAsync(ct);
         var samplePatient = await patients
             .Where(p => p.Phone != null && p.Phone != "")
             .OrderBy(p => p.Name)
-            .Select(p => new { p.Name, p.Email, p.Phone })
+            .Select(p => new
+            {
+                p.Name,
+                p.Email,
+                p.Phone,
+            })
             .FirstOrDefaultAsync(ct);
-        var sampleService = await db.Services
-            .Where(s => s.ClinicId == clinicId)
+        var sampleService = await db
+            .Services.Where(s => s.ClinicId == clinicId)
             .OrderBy(s => s.Name)
             .Select(s => s.Name)
             .FirstOrDefaultAsync(ct);
-        var samplePractitioner = await db.Practitioners
-            .Where(p => p.ClinicId == clinicId)
+        var samplePractitioner = await db
+            .Practitioners.Where(p => p.ClinicId == clinicId)
             .OrderBy(p => p.Name)
             .Select(p => p.Name)
             .FirstOrDefaultAsync(ct);
 
         var now = DateTimeOffset.UtcNow;
         var startOfMonth = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        // Sent = accepted by the provider; a delivery report may later confirm it as delivered.
         var delivered = db.OutboxMessages.Where(m =>
-            m.OrganizationId == orgId && m.Status == OutboxMessageStatus.Delivered && m.DeliveredAt >= startOfMonth);
+            m.OrganizationId == orgId
+            && (m.Status == OutboxMessageStatus.Accepted || m.Status == OutboxMessageStatus.Delivered)
+            && (m.AcceptedAt ?? m.DeliveredAt) >= startOfMonth
+        );
         var smsSentMonth = await delivered.CountAsync(m => m.Channel == "sms", ct);
         var emailsSentMonth = await delivered.CountAsync(m => m.Channel == "email", ct);
 
@@ -97,8 +105,8 @@ public sealed class CommunicationsRepository(ApplicationDbContext db) : ICommuni
     public async Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct)
     {
         var orgId = await GetOrganizationIdAsync(clinicId, ct);
-        return await db.OutboxMessages
-            .Where(m => m.OrganizationId == orgId)
+        return await db
+            .OutboxMessages.Where(m => m.OrganizationId == orgId)
             .OrderByDescending(m => m.CreatedAt)
             .Take(50)
             .Select(m => new CommunicationLogDto(
@@ -113,8 +121,10 @@ public sealed class CommunicationsRepository(ApplicationDbContext db) : ICommuni
             .ToListAsync(ct);
     }
 
-    public Task<IReadOnlyList<CommunicationCampaignDto>> GetCampaignsAsync(Guid clinicId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<CommunicationCampaignDto>>([]);
+    public Task<IReadOnlyList<CommunicationCampaignDto>> GetCampaignsAsync(
+        Guid clinicId,
+        CancellationToken ct
+    ) => Task.FromResult<IReadOnlyList<CommunicationCampaignDto>>([]);
 
     public async Task<OutboxMessageDto> EnqueueAsync(
         Guid clinicId,
@@ -129,7 +139,8 @@ public sealed class CommunicationsRepository(ApplicationDbContext db) : ICommuni
         CancellationToken ct
     )
     {
-        if (!CommunicationDeliveryPolicy.SendingEnabled) throw new CommunicationDeliveryDisabledException();
+        if (!CommunicationDeliveryPolicy.SendingEnabled)
+            throw new CommunicationDeliveryDisabledException();
         var message = OutboxMessage.Create(
             clinicId,
             organizationId,

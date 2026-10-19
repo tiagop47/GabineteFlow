@@ -13,8 +13,17 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/online-booking")]
 [RequireModule(OnlineBookingModule.Code)]
-public sealed class OnlineBookingController(OnlineBookingService booking, ClinicContext context) : ControllerBase
+public sealed class OnlineBookingController(OnlineBookingService booking, ClinicContext context)
+    : ControllerBase
 {
+    [HttpGet("readiness")]
+    [Authorize(Policy = "Admin")]
+    public async Task<IActionResult> Readiness(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetReadinessAsync(context.ClinicId, ct));
+    }
+
     [HttpGet("settings")]
     [Authorize(Policy = "Admin")]
     public async Task<IActionResult> Settings(CancellationToken ct) =>
@@ -22,8 +31,10 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
 
     [HttpPut("settings")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Save([FromBody] SaveOnlineBookingSettings request, CancellationToken ct) =>
-        Ok(await booking.SaveSettingsAsync(context, request, ct));
+    public async Task<IActionResult> Save(
+        [FromBody] SaveOnlineBookingSettings request,
+        CancellationToken ct
+    ) => Ok(await booking.SaveSettingsAsync(context, request, ct));
 
     [HttpGet("requests")]
     [Authorize(Policy = "Clinic")]

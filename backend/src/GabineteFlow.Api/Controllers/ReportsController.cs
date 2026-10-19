@@ -11,7 +11,8 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/reports")]
 [Authorize(Policy = "Clinic")]
 [RequireModule("Reports")]
-public sealed class ReportsController(IClinicApplicationService service, ClinicContext context) : ControllerBase
+public sealed class ReportsController(IClinicApplicationService service, ClinicContext context)
+    : ControllerBase
 {
     [HttpGet("activity")]
     public async Task<IActionResult> GetActivity(

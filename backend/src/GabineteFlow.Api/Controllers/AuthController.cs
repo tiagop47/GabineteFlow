@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -5,14 +6,12 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using System.Security.Claims;
 
 namespace GabineteFlow.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthenticationService service, ClinicContext context)
-    : ControllerBase
+public sealed class AuthController(IAuthenticationService service, ClinicContext context) : ControllerBase
 {
     [HttpGet("csrf")]
     [AllowAnonymous]
@@ -25,9 +24,7 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
     [EnableRateLimiting("login")]
     [EmployeeAccess(EmployeeOperation.Session)]
     public async Task<IActionResult> Login(LoginRequest request) =>
-        await service.LoginAsync(context.ClinicId, request)
-            ? NoContent()
-            : Unauthorized();
+        await service.LoginAsync(context.ClinicId, request) ? NoContent() : Unauthorized();
 
     [HttpPost("logout")]
     [Authorize]
@@ -48,7 +45,10 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
     [GabineteFlow.Api.Tenancy.RequireLegacyTenantScope]
     [Authorize]
     [EmployeeAccess(EmployeeOperation.Session)]
-    public async Task<IActionResult> Establishments([FromServices] IConfiguration configuration, CancellationToken ct)
+    public async Task<IActionResult> Establishments(
+        [FromServices] IConfiguration configuration,
+        CancellationToken ct
+    )
     {
         if (!configuration.GetValue<bool>("Tenancy:Enabled"))
         {
@@ -57,17 +57,32 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
             if (!(await authorization.AuthorizeAsync(User, HttpContext, "Clinic")).Succeeded)
                 return Forbid();
             var session = await service.GetSessionAsync(context, ct);
-            return Ok(new[] { new TenantEstablishmentView(session.ClinicId, Guid.Empty, session.ClinicName, session.ClinicName) });
+            return Ok(
+                new[]
+                {
+                    new TenantEstablishmentView(
+                        session.ClinicId,
+                        Guid.Empty,
+                        session.ClinicName,
+                        session.ClinicName
+                    ),
+                }
+            );
         }
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (string.IsNullOrWhiteSpace(userId)) return Forbid();
+        if (string.IsNullOrWhiteSpace(userId))
+            return Forbid();
         var directory = HttpContext.RequestServices.GetService<ITenantEstablishmentDirectory>();
-        if (directory is null) return StatusCode(503);
+        if (directory is null)
+            return StatusCode(503);
         try
         {
             return Ok(await directory.ListAsync(userId, ct));
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception)
         {
             return Problem(statusCode: 503, title: "Não foi possível consultar os estabelecimentos.");

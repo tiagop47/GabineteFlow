@@ -13,7 +13,8 @@ public sealed class SubscriptionConfiguration : IEntityTypeConfiguration<Subscri
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.SuspensionReason).HasMaxLength(250);
         builder.HasIndex(x => x.OrganizationId).IsUnique();
-        builder.HasOne<Organization>()
+        builder
+            .HasOne<Organization>()
             .WithMany()
             .HasForeignKey(x => x.OrganizationId)
             .OnDelete(DeleteBehavior.Restrict);

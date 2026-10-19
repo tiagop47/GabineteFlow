@@ -14,6 +14,10 @@ O resumo acompanha o percurso. A vaga só fica ocupada depois de o pedido ser ac
 
 ## Contrato e limites
 
+`GET /api/online-booking/readiness` é autenticado, só Admin e licenciado, com `Cache-Control: no-store`. Lista profissionais aptos e profissionais ativos indisponíveis para publicação, apenas do gabinete autorizado. Um profissional apto está ativo, não está associado a colaborador inativo e tem disponibilidade semanal explicitamente ativada com intervalos. Ausências e ocupação são verificadas na pesquisa, não são uma garantia de vagas no diagnóstico.
+
+O ecrã de configuração permite editar os horários de cada funcionário diretamente, reutilizando o editor de Horários. Ao guardar, o diagnóstico atualiza-se. Ativar a página sem pelo menos um profissional apto é recusado na API (400) e na interface. Páginas antigas já ativas cuja equipa deixou de estar disponível mostram indisponibilidade temporária, sem apresentar uma pesquisa de dias que não pode devolver resultados. Não se publicam automaticamente horários de 24 horas nem intervalos inventados. As marcações manuais em horas extra continuam permitidas pelas regras existentes.
+
 Mantidos os endpoints públicos existentes (`GET /api/public/booking/{slug}`, `GET .../slots`, `POST .../requests`) e respetivos DTOs. Não são publicados preços, contactos de pacientes ou notas internas. Não existem chamadas novas a fornecedores.
 
 «Procurar disponibilidade nos próximos 7 dias» é uma ação explícita: consulta sequencialmente até sete dias depois do dia selecionado, respeita o limite configurado, termina na primeira vaga ou erro e nunca se repete automaticamente. Se não houver vagas, avança até ao último dia efetivamente consultado e permite nova ação. Um erro de API é apresentado como erro, não como ausência de vagas. A página não consulta disponibilidade antes de escolher o serviço.

@@ -1,10 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  effect,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -13,15 +7,20 @@ import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
-import {
-  ActivityReport,
-  BlindCashCloseResult,
-} from '../../core/models';
+import { ActivityReport, BlindCashCloseResult } from '../../core/models';
 import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-reports',
-  imports: [CommonModule, ReactiveFormsModule, DatePipe, DecimalPipe, Icon, ThermalTicket, PageHeader],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    DatePipe,
+    DecimalPipe,
+    Icon,
+    ThermalTicket,
+    PageHeader,
+  ],
   templateUrl: './reports.html',
   styleUrls: ['./reports.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -57,7 +56,11 @@ export class Reports {
   constructor() {
     effect(() => {
       // Auto-load activity when switching to activity tab if empty
-      if (this.session.hasModule('Reports') && this.activeTab() === 'activity' && !this.activity()) {
+      if (
+        this.session.hasModule('Reports') &&
+        this.activeTab() === 'activity' &&
+        !this.activity()
+      ) {
         void this.loadActivity();
       }
     });

@@ -1,3 +1,5 @@
+> **Substituído (2026-10-19) por [COMUNICACOES.md](COMUNICACOES.md).** Esta proposta partia de um cliente REST da uSendit e de um projeto `Communications.Billing` próprio. A API real (especificação v2.3.2 e WSDL) é SOAP/HTTPS POST, não tem subutilizadores nem transferências de créditos, e a carteira ficou em `admin.sms_wallets`/`admin.sms_ledger` dentro do módulo `GabineteFlow.Communications`. Mantido apenas como histórico.
+
 # Especificação de Arquitetura: Módulo Dedicado de Telecomunicações & Carteira de SMS
 
 > **Status:** Aprovado para Implementação  

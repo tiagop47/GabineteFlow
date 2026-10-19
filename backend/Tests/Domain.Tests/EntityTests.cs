@@ -249,21 +249,60 @@ public sealed class EntityTests
         var practitionerId = Guid.NewGuid();
 
         // Empty title
-        Assert.Throws<DomainException>(() => ClinicalRecord.Create(
-            clinic, patientId, practitionerId, "Dra. Maria", ClinicalRecordType.Consultation,
-            "", "Notas válidas", null, null, false, Now, Now, "user"
-        ));
+        Assert.Throws<DomainException>(() =>
+            ClinicalRecord.Create(
+                clinic,
+                patientId,
+                practitionerId,
+                "Dra. Maria",
+                ClinicalRecordType.Consultation,
+                "",
+                "Notas válidas",
+                null,
+                null,
+                false,
+                Now,
+                Now,
+                "user"
+            )
+        );
 
         // Empty notes
-        Assert.Throws<DomainException>(() => ClinicalRecord.Create(
-            clinic, patientId, practitionerId, "Dra. Maria", ClinicalRecordType.Consultation,
-            "Título", "   ", null, null, false, Now, Now, "user"
-        ));
+        Assert.Throws<DomainException>(() =>
+            ClinicalRecord.Create(
+                clinic,
+                patientId,
+                practitionerId,
+                "Dra. Maria",
+                ClinicalRecordType.Consultation,
+                "Título",
+                "   ",
+                null,
+                null,
+                false,
+                Now,
+                Now,
+                "user"
+            )
+        );
 
         // Empty patient
-        Assert.Throws<DomainException>(() => ClinicalRecord.Create(
-            clinic, Guid.Empty, practitionerId, "Dra. Maria", ClinicalRecordType.Consultation,
-            "Título", "Notas", null, null, false, Now, Now, "user"
-        ));
+        Assert.Throws<DomainException>(() =>
+            ClinicalRecord.Create(
+                clinic,
+                Guid.Empty,
+                practitionerId,
+                "Dra. Maria",
+                ClinicalRecordType.Consultation,
+                "Título",
+                "Notas",
+                null,
+                null,
+                false,
+                Now,
+                Now,
+                "user"
+            )
+        );
     }
 }

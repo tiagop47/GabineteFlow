@@ -13,8 +13,17 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
     {
         var staff = await Login();
         var name = "Lembrete " + Guid.NewGuid().ToString("N")[..8];
-        using var created = await Send(staff, HttpMethod.Post, "/api/communications/templates",
-            new SaveMessageTemplate(name, "sms", "ignorado em sms", "Olá {{nome_paciente}}, consulta {{data_consulta}}."));
+        using var created = await Send(
+            staff,
+            HttpMethod.Post,
+            "/api/communications/templates",
+            new SaveMessageTemplate(
+                name,
+                "sms",
+                "ignorado em sms",
+                "Olá {{nome_paciente}}, consulta {{data_consulta}}."
+            )
+        );
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var template = (await created.Content.ReadFromJsonAsync<MessageTemplateView>())!;
         Assert.Null(template.Subject);
@@ -22,20 +31,39 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         var listed = await staff.GetFromJsonAsync<MessageTemplateView[]>("/api/communications/templates");
         Assert.Contains(listed!, x => x.Id == template.Id && x.Body == template.Body);
 
-        using var updated = await Send(staff, HttpMethod.Put, $"/api/communications/templates/{template.Id}",
-            new SaveMessageTemplate(name, "email", "Consulta", "Texto novo", Active: false, Version: template.Version));
+        using var updated = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/communications/templates/{template.Id}",
+            new SaveMessageTemplate(
+                name,
+                "email",
+                "Consulta",
+                "Texto novo",
+                Active: false,
+                Version: template.Version
+            )
+        );
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var saved = (await updated.Content.ReadFromJsonAsync<MessageTemplateView>())!;
         Assert.Equal(("email", "Consulta", false), (saved.Channel, saved.Subject, saved.Active));
         Assert.True(saved.Version > template.Version);
 
         // The page that loaded the old version cannot overwrite the newer one.
-        using var stale = await Send(staff, HttpMethod.Put, $"/api/communications/templates/{template.Id}",
-            new SaveMessageTemplate(name, "sms", null, "Antigo", Version: template.Version));
+        using var stale = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/communications/templates/{template.Id}",
+            new SaveMessageTemplate(name, "sms", null, "Antigo", Version: template.Version)
+        );
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
 
-        using var invalid = await Send(staff, HttpMethod.Post, "/api/communications/templates",
-            new SaveMessageTemplate(name, "whatsapp", null, "x"));
+        using var invalid = await Send(
+            staff,
+            HttpMethod.Post,
+            "/api/communications/templates",
+            new SaveMessageTemplate(name, "whatsapp", null, "x")
+        );
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
@@ -48,7 +76,16 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         Assert.Equal("Disabled", summary.GetProperty("mode").GetString());
         Assert.Equal(JsonValueKind.Null, summary.GetProperty("smsCreditsAvailable").ValueKind);
         var preview = summary.GetProperty("previewContext");
-        foreach (var invented in new[] { "Nome do Paciente", "paciente@exemplo.pt", "912 345 678", "Consulta Geral", "Profissional Clínico" })
+        foreach (
+            var invented in new[]
+            {
+                "Nome do Paciente",
+                "paciente@exemplo.pt",
+                "912 345 678",
+                "Consulta Geral",
+                "Profissional Clínico",
+            }
+        )
             Assert.DoesNotContain(invented, preview.GetRawText());
         Assert.False(string.IsNullOrWhiteSpace(preview.GetProperty("nomeGabinete").GetString()));
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync("/api/communications/logs")).StatusCode);
@@ -57,15 +94,28 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
     private async Task<HttpClient> Login()
     {
         var staff = fixture.Client();
-        using var login = await Send(staff, HttpMethod.Post, "/api/auth/login", new { username = "admin", password = fixture.Password });
+        using var login = await Send(
+            staff,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username = "admin", password = fixture.Password }
+        );
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         return staff;
     }
 
-    private static async Task<HttpResponseMessage> Send(HttpClient client, HttpMethod method, string url, object? body)
+    private static async Task<HttpResponseMessage> Send(
+        HttpClient client,
+        HttpMethod method,
+        string url,
+        object? body
+    )
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
-        var request = new HttpRequestMessage(method, url) { Content = body is null ? null : JsonContent.Create(body) };
+        var request = new HttpRequestMessage(method, url)
+        {
+            Content = body is null ? null : JsonContent.Create(body),
+        };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         return await client.SendAsync(request);
     }

@@ -51,4 +51,3 @@ public sealed record CashReconciliationReport(
     IReadOnlyList<string> Discrepancies,
     IReadOnlyList<XdEmployeeDailyTotal>? XdTotalsByEmployee = null
 );
-

@@ -10,16 +10,25 @@ public sealed class UnavailableTenantXdService : IXdIntegrationService
     public Guid ConnectionId => Guid.Empty;
     public XdCapabilities Capabilities => new(false, false);
 
-    public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(string query, int afterId, CancellationToken ct) =>
-        throw new XdNotConfiguredException();
+    public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
+        string query,
+        int afterId,
+        CancellationToken ct
+    ) => throw new XdNotConfiguredException();
 
     public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
         throw new XdNotConfiguredException();
 
-    public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) => throw new XdNotConfiguredException();
+    public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
+        throw new XdNotConfiguredException();
 
-    public Task<XdCustomer> CreateCustomerAsync(string name, string? email, string? phone, string? taxNumber,
-        CancellationToken ct) => throw new XdNotConfiguredException();
+    public Task<XdCustomer> CreateCustomerAsync(
+        string name,
+        string? email,
+        string? phone,
+        string? taxNumber,
+        CancellationToken ct
+    ) => throw new XdNotConfiguredException();
 
     public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
         throw new XdNotConfiguredException();
@@ -27,6 +36,8 @@ public sealed class UnavailableTenantXdService : IXdIntegrationService
     public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
         throw new XdNotConfiguredException();
 
-    public Task<IReadOnlyList<XdEmployeeDailyTotal>>
-        GetDailyTotalsByEmployeeAsync(DateOnly date, CancellationToken ct) => throw new XdNotConfiguredException();
+    public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
+        DateOnly date,
+        CancellationToken ct
+    ) => throw new XdNotConfiguredException();
 }

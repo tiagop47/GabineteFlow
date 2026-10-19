@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, input, OnInit, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { timeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -16,7 +24,10 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
   template: `
     @if (requests().length > 0 || error()) {
       <section gfCard class="mb-6 p-4 md:p-6" aria-labelledby="online-requests-title">
-        <h2 id="online-requests-title" class="m-0 mb-3 flex items-center gap-2 text-lg font-semibold">
+        <h2
+          id="online-requests-title"
+          class="m-0 mb-3 flex items-center gap-2 text-lg font-semibold"
+        >
           Pedidos de marcação online <gf-badge tone="info">{{ requests().length }}</gf-badge>
         </h2>
         @if (error()) {
@@ -26,11 +37,17 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
           @for (r of requests(); track r.id) {
             <li class="flex flex-col gap-3 py-3 md:flex-row md:items-center md:justify-between">
               <div class="min-w-0">
-                <p class="m-0 font-medium">{{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} · {{ r.patientName }}</p>
+                <p class="m-0 font-medium">
+                  {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
+                  {{ r.patientName }}
+                </p>
                 <p class="m-0 text-sm text-muted">
                   {{ r.serviceName }} com {{ r.practitionerName }}
                   @if (r.patientPhone) {
-                    · <a class="font-medium text-brand-700" [href]="'tel:' + r.patientPhone">{{ r.patientPhone }}</a>
+                    ·
+                    <a class="font-medium text-brand-700" [href]="'tel:' + r.patientPhone">{{
+                      r.patientPhone
+                    }}</a>
                   }
                   @if (r.patientEmail) {
                     · {{ r.patientEmail }}
@@ -38,8 +55,22 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                 </p>
               </div>
               <div class="flex gap-2">
-                <button gfButton variant="secondary" [disabled]="busy() === r.id" (click)="decline(r)">Recusar</button>
-                <button gfButton variant="primary" [disabled]="busy() === r.id" (click)="approve(r)">Aceitar</button>
+                <button
+                  gfButton
+                  variant="secondary"
+                  [disabled]="busy() === r.id"
+                  (click)="decline(r)"
+                >
+                  Recusar
+                </button>
+                <button
+                  gfButton
+                  variant="primary"
+                  [disabled]="busy() === r.id"
+                  (click)="approve(r)"
+                >
+                  Aceitar
+                </button>
               </div>
             </li>
           }
@@ -65,8 +96,12 @@ export class OnlineRequests implements OnInit {
     return timeLabel(instant, this.timeZone());
   }
   protected day(instant: string): string {
-    return new Intl.DateTimeFormat('pt-PT', { timeZone: this.timeZone(), weekday: 'short', day: 'numeric', month: 'short' })
-      .format(new Date(instant));
+    return new Intl.DateTimeFormat('pt-PT', {
+      timeZone: this.timeZone(),
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(new Date(instant));
   }
 
   protected approve(request: PendingOnlineRequest): Promise<void> {
@@ -76,7 +111,10 @@ export class OnlineRequests implements OnInit {
     return this.act(request, () => this.api.decline(request));
   }
 
-  private async act(request: PendingOnlineRequest, call: () => ReturnType<OnlineBookingApi['approve']>): Promise<void> {
+  private async act(
+    request: PendingOnlineRequest,
+    call: () => ReturnType<OnlineBookingApi['approve']>,
+  ): Promise<void> {
     this.busy.set(request.id);
     this.error.set(null);
     try {

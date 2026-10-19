@@ -316,10 +316,10 @@ label {
   font-size: 12px;
   font-weight: 600;
 }
-label:has(> input[type="checkbox"]),
-label:has(> input[type="radio"]),
-label:has(> div > input[type="checkbox"]),
-label:has(> div > input[type="radio"]),
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']),
+label:has(> div > input[type='checkbox']),
+label:has(> div > input[type='radio']),
 label.inline,
 label.inline-label,
 label.checkbox-label {
@@ -328,7 +328,7 @@ label.checkbox-label {
   font-weight: 500;
   cursor: pointer;
 }
-input:not([type="checkbox"]):not([type="radio"]),
+input:not([type='checkbox']):not([type='radio']),
 select,
 textarea {
   width: 100%;
@@ -340,15 +340,15 @@ textarea {
   padding: 11px 12px;
   font-size: 13px;
 }
-input[type="checkbox"],
-input[type="radio"] {
+input[type='checkbox'],
+input[type='radio'] {
   width: 16px;
   height: 16px;
   min-height: 16px;
   accent-color: #18181b;
   cursor: pointer;
 }
-input:not([type="checkbox"]):not([type="radio"])::placeholder,
+input:not([type='checkbox']):not([type='radio'])::placeholder,
 textarea::placeholder {
   color: #92998e;
 }

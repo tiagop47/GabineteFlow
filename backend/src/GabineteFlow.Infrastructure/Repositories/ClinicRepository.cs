@@ -3,53 +3,78 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using Microsoft.AspNetCore.Http;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock,
+public sealed class ClinicRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
     GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null,
     Microsoft.AspNetCore.Http.IHttpContextAccessor? http = null,
     ITenantEstablishmentDirectory? directory = null,
-    ITenantEntitlementService? entitlements = null) : IClinicRepository
+    ITenantEntitlementService? entitlements = null
+) : IClinicRepository
 {
     public async Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
         await OrganizationScope(clinic).Select(x => (Guid?)x).SingleOrDefaultAsync(ct)
         ?? throw new DomainException("O gabinete não tem organização operacional definida.");
 
-    private Guid? SessionOrganization => http?.HttpContext?.Features.Get<TenantExecutionContext>()?.OrganizationId;
+    private Guid? SessionOrganization =>
+        http?.HttpContext?.Features.Get<TenantExecutionContext>()?.OrganizationId;
 
     private IQueryable<Guid> OrganizationScope(Guid clinic)
     {
         var authorizedOrganization = SessionOrganization;
-        return db.ClinicOrganizations.Where(c => c.ClinicId == clinic
-            && (authorizedOrganization == null || c.OrganizationId == authorizedOrganization)).Select(c => c.OrganizationId);
+        return db
+            .ClinicOrganizations.Where(c =>
+                c.ClinicId == clinic
+                && (authorizedOrganization == null || c.OrganizationId == authorizedOrganization)
+            )
+            .Select(c => c.OrganizationId);
     }
 
-    private IQueryable<Patient> OrganizationPatients(Guid clinic) => db.Patients.Where(p => OrganizationScope(clinic).Contains(p.OrganizationId));
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) =>
+        db.Patients.Where(p => OrganizationScope(clinic).Contains(p.OrganizationId));
 
-    private static string TaxSearch(string query) => query.Length <= 30 ? Patient.NormalizeTaxNumber(query) ?? query : query;
+    private static string TaxSearch(string query) =>
+        query.Length <= 30 ? Patient.NormalizeTaxNumber(query) ?? query : query;
 
-    private async Task<Guid[]> AuthorizedHistoryClinics(Guid clinic, CancellationToken ct, bool clinical = false)
+    private async Task<Guid[]> AuthorizedHistoryClinics(
+        Guid clinic,
+        CancellationToken ct,
+        bool clinical = false
+    )
     {
         var tenant = http?.HttpContext?.Features.Get<TenantExecutionContext>();
-        if (tenant is null) return [clinic];
+        if (tenant is null)
+            return [clinic];
         // A practitioner's clinical access (already limited to own patients by PatientPrivacyService) covers this clinic only.
-        if (clinical && access?.OwnAgendaOnly == true) return [clinic];
-        if (directory is null || entitlements is null) throw new UnauthorizedAccessException("Diretório de acessos indisponível.");
+        if (clinical && access?.OwnAgendaOnly == true)
+            return [clinic];
+        if (directory is null || entitlements is null)
+            throw new UnauthorizedAccessException("Diretório de acessos indisponível.");
         var result = new List<Guid>();
-        foreach (var item in (await directory.ListAsync(tenant.UserId, ct)).Where(x => x.OrganizationId == tenant.OrganizationId))
+        foreach (
+            var item in (await directory.ListAsync(tenant.UserId, ct)).Where(x =>
+                x.OrganizationId == tenant.OrganizationId
+            )
+        )
         {
             var permission = await entitlements.ResolveContextAsync(tenant.UserId, item.Id, ct);
-            if (permission.Status == TenantResolutionStatus.Authorized
-                && permission.Context is { UserRole: "Admin" or "Reception" } allowed && allowed.OrganizationId == tenant.OrganizationId
-                && (!clinical || allowed.UserRole == "Admin"))
+            if (
+                permission.Status == TenantResolutionStatus.Authorized
+                && permission.Context is { UserRole: "Admin" or "Reception" } allowed
+                && allowed.OrganizationId == tenant.OrganizationId
+                && (!clinical || allowed.UserRole == "Admin")
+            )
                 result.Add(item.Id);
         }
         return result.ToArray();
     }
+
     public Task<PagedResult<Patient>> PatientsPageAsync(
         Guid clinic,
         string query,
@@ -58,7 +83,8 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         CancellationToken ct
     ) =>
         PageAsync(
-            OrganizationPatients(clinic).AsNoTracking()
+            OrganizationPatients(clinic)
+                .AsNoTracking()
                 .Where(x =>
                     (
                         query == ""
@@ -145,11 +171,15 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
                 c.Id == context.ClinicId
                 && c.Name == request.OriginalName
                 && c.TimeZone == request.OriginalTimeZone
-                && (!request.OriginalTicketWidthMm.HasValue || c.TicketWidthMm == request.OriginalTicketWidthMm.Value)
+                && (
+                    !request.OriginalTicketWidthMm.HasValue
+                    || c.TicketWidthMm == request.OriginalTicketWidthMm.Value
+                )
             )
             .ExecuteUpdateAsync(
                 set =>
-                    set.SetProperty(c => c.Name, request.Name).SetProperty(c => c.TimeZone, request.TimeZone)
+                    set.SetProperty(c => c.Name, request.Name)
+                        .SetProperty(c => c.TimeZone, request.TimeZone)
                         .SetProperty(c => c.TicketWidthMm, c => request.TicketWidthMm ?? c.TicketWidthMm),
                 ct
             );
@@ -170,7 +200,8 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         int page,
         CancellationToken ct
     ) =>
-        await OrganizationPatients(clinic).AsNoTracking()
+        await OrganizationPatients(clinic)
+            .AsNoTracking()
             .Where(x =>
                 (
                     query == ""
@@ -192,8 +223,13 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
     ) =>
         db
             .CustomerReferences.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PatientId == patient
-                && OrganizationScope(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")), ct);
+            .SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.PatientId == patient
+                    && OrganizationScope(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
+                ct
+            );
 
     public async Task AddPatientAsync(
         Patient patient,
@@ -202,7 +238,8 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         CancellationToken ct
     )
     {
-        if (patient.OrganizationId != await GetOrganizationIdAsync(context.ClinicId, ct)) throw new NotFoundException();
+        if (patient.OrganizationId != await GetOrganizationIdAsync(context.ClinicId, ct))
+            throw new NotFoundException();
         db.Patients.Add(patient);
         if (reference is not null)
             db.CustomerReferences.Add(reference);
@@ -259,7 +296,8 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
                 clinicOrgs[reference.ClinicId] = orgId;
             }
 
-            if (patient.OrganizationId != orgId) throw new NotFoundException();
+            if (patient.OrganizationId != orgId)
+                throw new NotFoundException();
 
             db.Patients.Add(patient);
             db.CustomerReferences.Add(reference);
@@ -310,7 +348,10 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
     ) =>
         await db
             .Practitioners.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && (access == null || !access.OwnAgendaOnly || x.Id == access.PractitionerId))
+            .Where(x =>
+                x.ClinicId == clinic
+                && (access == null || !access.OwnAgendaOnly || x.Id == access.PractitionerId)
+            )
             .OrderBy(x => x.Name)
             .ToListAsync(ct);
 
@@ -379,15 +420,18 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         await AvailabilityRepository.LockAsync(db, context.ClinicId, appointment.PractitionerId, ct);
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, appointment.PatientId, ct);
-        if (staff is not null) await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
-        if (!await AvailabilityRepository.IsWithinUsualHoursAsync(
-            db,
-            context.ClinicId,
-            appointment.PractitionerId,
-            appointment.StartsAt,
-            appointment.EndsAt,
-            ct
-        ))
+        if (staff is not null)
+            await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+        if (
+            !await AvailabilityRepository.IsWithinUsualHoursAsync(
+                db,
+                context.ClinicId,
+                appointment.PractitionerId,
+                appointment.StartsAt,
+                appointment.EndsAt,
+                ct
+            )
+        )
             Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
         // One transaction for appointment, request identity and audit. Constraints arbitrate concurrent requests.
         db.Appointments.Add(appointment);
@@ -418,17 +462,29 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         from appointment in appointments.AsNoTracking()
         where SessionOrganization == null || appointment.OrganizationId == SessionOrganization
         join patient in db.Patients.AsNoTracking()
-            on new { appointment.OrganizationId, Id = appointment.PatientId }
-            equals new { patient.OrganizationId, patient.Id }
+            on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
+            {
+                patient.OrganizationId,
+                patient.Id,
+            }
         join practitioner in db.Practitioners.AsNoTracking()
-            on new { appointment.ClinicId, Id = appointment.PractitionerId }
-            equals new { practitioner.ClinicId, practitioner.Id }
+            on new { appointment.ClinicId, Id = appointment.PractitionerId } equals new
+            {
+                practitioner.ClinicId,
+                practitioner.Id,
+            }
         orderby appointment.StartsAt, appointment.Id
         select appointment.ToDto(patient.Name, practitioner.Name);
 
     public Task<AppointmentView?> GetAppointmentAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        Views(db.Appointments.Where(x => x.ClinicId == clinic && x.Id == id
-            && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId))).SingleOrDefaultAsync(ct);
+        Views(
+                db.Appointments.Where(x =>
+                    x.ClinicId == clinic
+                    && x.Id == id
+                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
+                )
+            )
+            .SingleOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(
         Guid clinic,
@@ -440,7 +496,11 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         await Views(
                 db.Appointments.Where(x =>
                         x.ClinicId == clinic
-                        && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
+                        && (
+                            access == null
+                            || !access.OwnAgendaOnly
+                            || x.PractitionerId == access.PractitionerId
+                        )
                         && x.StartsAt < to
                         && x.StartsAt > from.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
                         && x.EndsAt > from
@@ -465,16 +525,23 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         var resources =
             await db
                 .Appointments.AsNoTracking()
-                .Where(x => x.ClinicId == context.ClinicId && x.Id == id
-                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId))
+                .Where(x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
+                )
                 .Select(x => new { x.PractitionerId, x.PatientId })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         await AvailabilityRepository.LockAsync(db, context.ClinicId, resources.PractitionerId, ct);
         var appointment =
-            await db.Appointments.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id
-                && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId), ct)
-            ?? throw new NotFoundException();
+            await db.Appointments.SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
+                ct
+            ) ?? throw new NotFoundException();
         if (appointment.Version != version)
             throw new StaleVersionException();
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
@@ -487,15 +554,19 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
                     or GabineteFlow.Domain.Enums.AppointmentStatus.Confirmed
         )
         {
-            if (staff is not null) await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
-            if (action == "Appointment.Rescheduled" && !await AvailabilityRepository.IsWithinUsualHoursAsync(
-                db,
-                context.ClinicId,
-                appointment.PractitionerId,
-                appointment.StartsAt,
-                appointment.EndsAt,
-                ct
-            ))
+            if (staff is not null)
+                await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+            if (
+                action == "Appointment.Rescheduled"
+                && !await AvailabilityRepository.IsWithinUsualHoursAsync(
+                    db,
+                    context.ClinicId,
+                    appointment.PractitionerId,
+                    appointment.StartsAt,
+                    appointment.EndsAt,
+                    ct
+                )
+            )
                 Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
         }
         Audit(context.ClinicId, context.ActorId, action, appointment.Id);
@@ -514,8 +585,10 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (movement.AppointmentId is Guid appointmentId)
         {
-            var appointment = await db.Appointments.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == appointmentId, ct)
+            var appointment =
+                await db
+                    .Appointments.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == appointmentId, ct)
                 ?? throw new NotFoundException();
             if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
                 throw new DomainException("O paciente do movimento não corresponde à consulta.");
@@ -523,12 +596,22 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
             {
                 // Atomic compare-and-set on the appointment PK: competing API instances cannot both claim it.
                 // The marker, movement and audit commit together, including when the client closes the receipt.
-                var claimed = await db.Appointments
-                    .Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId && !x.PaymentRecorded
-                        && !db.CashMovements.Any(m => m.ClinicId == context.ClinicId && m.AppointmentId == appointmentId
-                            && m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income))
+                var claimed = await db
+                    .Appointments.Where(x =>
+                        x.ClinicId == context.ClinicId
+                        && x.Id == appointmentId
+                        && !x.PaymentRecorded
+                        && !db.CashMovements.Any(m =>
+                            m.ClinicId == context.ClinicId
+                            && m.AppointmentId == appointmentId
+                            && m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
+                        )
+                    )
                     .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true), ct);
-                if (claimed != 1) throw new ConflictException("Esta consulta já tem um pagamento registado. Atualize para consultar ou reimprimir o talão.");
+                if (claimed != 1)
+                    throw new ConflictException(
+                        "Esta consulta já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
+                    );
             }
         }
         db.CashMovements.Add(movement);
@@ -540,7 +623,8 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         string? patientName = null;
         if (movement.PatientId.HasValue)
         {
-            patientName = await OrganizationPatients(context.ClinicId).AsNoTracking()
+            patientName = await OrganizationPatients(context.ClinicId)
+                .AsNoTracking()
                 .Where(x => x.Id == movement.PatientId.Value)
                 .Select(x => x.Name)
                 .SingleOrDefaultAsync(ct);
@@ -560,20 +644,47 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         );
     }
 
-    public async Task<CashMovementView?> GetAppointmentPaymentAsync(Guid clinic, Guid appointment, CancellationToken ct)
+    public async Task<CashMovementView?> GetAppointmentPaymentAsync(
+        Guid clinic,
+        Guid appointment,
+        CancellationToken ct
+    )
     {
-        var movement = await db.CashMovements.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.AppointmentId == appointment
-                && x.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
-            .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).FirstOrDefaultAsync(ct);
-        if (movement is null) return null;
-        var patientName = await (from booking in db.Appointments.AsNoTracking()
+        var movement = await db
+            .CashMovements.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.AppointmentId == appointment
+                && x.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
+            )
+            .OrderBy(x => x.CreatedAt)
+            .ThenBy(x => x.Id)
+            .FirstOrDefaultAsync(ct);
+        if (movement is null)
+            return null;
+        var patientName = await (
+            from booking in db.Appointments.AsNoTracking()
             where booking.ClinicId == clinic && booking.Id == appointment
             join patient in db.Patients.AsNoTracking()
-                on new { booking.OrganizationId, Id = booking.PatientId } equals new { patient.OrganizationId, patient.Id }
-            select patient.Name).SingleAsync(ct);
-        return new(movement.Id, movement.AppointmentId, movement.PatientId, patientName,
-            movement.Type, movement.Method, movement.Amount, movement.Description, movement.CreatedAt, movement.CreatedBy);
+                on new { booking.OrganizationId, Id = booking.PatientId } equals new
+                {
+                    patient.OrganizationId,
+                    patient.Id,
+                }
+            select patient.Name
+        ).SingleAsync(ct);
+        return new(
+            movement.Id,
+            movement.AppointmentId,
+            movement.PatientId,
+            patientName,
+            movement.Type,
+            movement.Method,
+            movement.Amount,
+            movement.Description,
+            movement.CreatedAt,
+            movement.CreatedBy
+        );
     }
 
     public async Task<IReadOnlyList<CashMovementView>> ListCashMovementsAsync(
@@ -584,12 +695,22 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
     ) =>
         await (
             from m in db.CashMovements.AsNoTracking()
-            where m.ClinicId == clinic && m.CreatedAt >= @from && m.CreatedAt <= to
-                && (SessionOrganization == null || EF.Property<Guid>(m, "OrganizationId") == SessionOrganization)
+            where
+                m.ClinicId == clinic
+                && m.CreatedAt >= @from
+                && m.CreatedAt <= to
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(m, "OrganizationId") == SessionOrganization
+                )
             orderby m.CreatedAt descending, m.Id descending
             join p in db.Patients.AsNoTracking()
-                on new { OrganizationId = EF.Property<Guid>(m, "OrganizationId"), Id = m.PatientId }
-                equals new { p.OrganizationId, Id = (Guid?)p.Id } into pGroup
+                on new
+                {
+                    OrganizationId = EF.Property<Guid>(m, "OrganizationId"),
+                    Id = m.PatientId,
+                } equals new { p.OrganizationId, Id = (Guid?)p.Id }
+                into pGroup
             from patient in pGroup.DefaultIfEmpty()
             select new CashMovementView(
                 m.Id,
@@ -606,8 +727,15 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         ).ToListAsync(ct);
 
     public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        db.ClinicalRecords.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id
-            && OrganizationScope(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")), ct);
+        db
+            .ClinicalRecords.AsNoTracking()
+            .SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.Id == id
+                    && OrganizationScope(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
+                ct
+            );
 
     public async Task<IReadOnlyList<ClinicalRecord>> ListClinicalRecordsByPatientAsync(
         Guid clinic,
@@ -616,7 +744,8 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         CancellationToken ct
     )
     {
-        if (await GetPatientAsync(clinic, patientId, ct) is null) throw new NotFoundException();
+        if (await GetPatientAsync(clinic, patientId, ct) is null)
+            throw new NotFoundException();
         var allowed = await AuthorizedHistoryClinics(clinic, ct, clinical: true);
         var query = db
             .ClinicalRecords.AsNoTracking()
@@ -755,13 +884,19 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         CancellationToken ct
     )
     {
-        if (access?.OwnAgendaOnly == true) throw new UnauthorizedAccessException();
-        if (await GetPatientAsync(clinic, patient, ct) is null) throw new NotFoundException();
+        if (access?.OwnAgendaOnly == true)
+            throw new UnauthorizedAccessException();
+        if (await GetPatientAsync(clinic, patient, ct) is null)
+            throw new NotFoundException();
         var allowed = await AuthorizedHistoryClinics(clinic, ct);
 
-        var baseQuery = db.Appointments.AsNoTracking()
-            .Where(x => x.PatientId == patient && allowed.Contains(x.ClinicId)
-                && (SessionOrganization == null || x.OrganizationId == SessionOrganization));
+        var baseQuery = db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.PatientId == patient
+                && allowed.Contains(x.ClinicId)
+                && (SessionOrganization == null || x.OrganizationId == SessionOrganization)
+            );
 
         var count = await baseQuery.CountAsync(ct);
         if (count == 0)
@@ -771,19 +906,17 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
         page = Math.Clamp(page, 1, lastPage);
 
         var pagedAppointments = await (
-            from a in baseQuery.OrderByDescending(x => x.StartsAt).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize)
+            from a in baseQuery
+                .OrderByDescending(x => x.StartsAt)
+                .ThenBy(x => x.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
             join c in db.Clinics.AsNoTracking() on a.ClinicId equals c.Id
             join p in db.Patients.AsNoTracking()
-                on new { a.OrganizationId, Id = a.PatientId }
-                equals new { p.OrganizationId, p.Id }
+                on new { a.OrganizationId, Id = a.PatientId } equals new { p.OrganizationId, p.Id }
             join pr in db.Practitioners.AsNoTracking()
-                on new { a.ClinicId, Id = a.PractitionerId }
-                equals new { pr.ClinicId, pr.Id }
-            select new PatientAppointmentHistoryItem(
-                a.ClinicId,
-                c.Name,
-                a.ToDto(p.Name, pr.Name)
-            )
+                on new { a.ClinicId, Id = a.PractitionerId } equals new { pr.ClinicId, pr.Id }
+            select new PatientAppointmentHistoryItem(a.ClinicId, c.Name, a.ToDto(p.Name, pr.Name))
         ).ToListAsync(ct);
 
         return new(pagedAppointments, page, pageSize, count);
@@ -815,8 +948,11 @@ public sealed class ClinicRepository(ApplicationDbContext db, TimeProvider clock
     private static string AppointmentConflictMessage(DbUpdateException exception) =>
         (exception.InnerException as PostgresException)?.ConstraintName switch
         {
-            "appointment_patient_overlap" => "Este cliente já tem outra marcação neste horário na organização.",
-            "appointment_practitioner_overlap" or "appointment_staff_overlap" => "Este funcionário já tem outra marcação neste horário.",
-            _ => "Não foi possível guardar a marcação devido a um conflito. Atualize a agenda antes de tentar novamente."
+            "appointment_patient_overlap" =>
+                "Este cliente já tem outra marcação neste horário na organização.",
+            "appointment_practitioner_overlap" or "appointment_staff_overlap" =>
+                "Este funcionário já tem outra marcação neste horário.",
+            _ =>
+                "Não foi possível guardar a marcação devido a um conflito. Atualize a agenda antes de tentar novamente.",
         };
 }

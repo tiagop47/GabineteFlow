@@ -9,8 +9,11 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace GabineteFlow.Api.Team;
 
 // Default deny for employees. New controllers do not become employee-visible automatically.
-public sealed class EmployeeAccessFilter(ActiveStaffProfileResolver profiles, ClinicContext context, AgendaAccessContext scope)
-    : IAsyncActionFilter
+public sealed class EmployeeAccessFilter(
+    ActiveStaffProfileResolver profiles,
+    ClinicContext context,
+    AgendaAccessContext scope
+) : IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext action, ActionExecutionDelegate next)
     {
@@ -23,11 +26,12 @@ public sealed class EmployeeAccessFilter(ActiveStaffProfileResolver profiles, Cl
 
         scope.OwnAgendaOnly = true;
         var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        var organizationId = action.HttpContext.Features.Get<TenantExecutionContext>()
-            ?.OrganizationId;
+        var organizationId = action.HttpContext.Features.Get<TenantExecutionContext>()?.OrganizationId;
         var descriptor = (ControllerActionDescriptor)action.ActionDescriptor;
-        var permission = descriptor.MethodInfo.GetCustomAttributes(typeof(EmployeeAccessAttribute), false)
-            .Cast<EmployeeAccessAttribute>().SingleOrDefault();
+        var permission = descriptor
+            .MethodInfo.GetCustomAttributes(typeof(EmployeeAccessAttribute), false)
+            .Cast<EmployeeAccessAttribute>()
+            .SingleOrDefault();
         if (permission?.Operation == EmployeeOperation.Session)
         {
             await next();
@@ -38,16 +42,27 @@ public sealed class EmployeeAccessFilter(ActiveStaffProfileResolver profiles, Cl
             action.Result = new ForbidResult();
             return;
         }
-        var profile = await profiles.ResolveAsync(userId ?? "", context.ClinicId, organizationId, action.HttpContext.RequestAborted);
+        var profile = await profiles.ResolveAsync(
+            userId ?? "",
+            context.ClinicId,
+            organizationId,
+            action.HttpContext.RequestAborted
+        );
         scope.PractitionerId = profile?.PractitionerId;
         scope.StaffMemberId = profile?.StaffMemberId;
         if (profile is null)
         {
-            action.Result = new ObjectResult(new ProblemDetails
+            action.Result = new ObjectResult(
+                new ProblemDetails
+                {
+                    Status = 403,
+                    Title = "A conta não está associada a um profissional ativo neste gabinete.",
+                    Extensions = { ["code"] = "StaffProfileRequired" },
+                }
+            )
             {
-                Status = 403, Title = "A conta não está associada a um profissional ativo neste gabinete.",
-                Extensions = { ["code"] = "StaffProfileRequired" }
-            }) { StatusCode = 403 };
+                StatusCode = 403,
+            };
             return;
         }
 
@@ -55,26 +70,40 @@ public sealed class EmployeeAccessFilter(ActiveStaffProfileResolver profiles, Cl
         var allowed = permission.Operation switch
         {
             EmployeeOperation.Read or EmployeeOperation.ReadOwnAvailability => read,
-            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn => HttpMethods.IsPost(action.HttpContext.Request.Method),
-            EmployeeOperation.OwnPatientsClinical => read || HttpMethods.IsPost(action.HttpContext.Request.Method)
+            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn => HttpMethods.IsPost(
+                action.HttpContext.Request.Method
+            ),
+            EmployeeOperation.OwnPatientsClinical => read
+                || HttpMethods.IsPost(action.HttpContext.Request.Method)
                 || HttpMethods.IsPut(action.HttpContext.Request.Method),
-            _ => false
+            EmployeeOperation.CreatePatient => HttpMethods.IsPost(action.HttpContext.Request.Method),
+            _ => false,
         };
         if (!allowed)
         {
             action.Result = new ForbidResult();
             return;
         }
-        if (permission.Operation == EmployeeOperation.ScheduleOwn
-            && (!action.ActionArguments.TryGetValue("request", out var value)
-                || value is not ScheduleAppointment booking || booking.PractitionerId != scope.PractitionerId))
+        if (
+            permission.Operation == EmployeeOperation.ScheduleOwn
+            && (
+                !action.ActionArguments.TryGetValue("request", out var value)
+                || value is not ScheduleAppointment booking
+                || booking.PractitionerId != scope.PractitionerId
+            )
+        )
         {
             action.Result = new ForbidResult();
             return;
         }
-        if (permission.Operation == EmployeeOperation.ReadOwnAvailability
-            && (!action.ActionArguments.TryGetValue("practitionerId", out var id)
-                || id is not Guid requested || requested != scope.PractitionerId))
+        if (
+            permission.Operation == EmployeeOperation.ReadOwnAvailability
+            && (
+                !action.ActionArguments.TryGetValue("practitionerId", out var id)
+                || id is not Guid requested
+                || requested != scope.PractitionerId
+            )
+        )
         {
             action.Result = new NotFoundResult();
             return;

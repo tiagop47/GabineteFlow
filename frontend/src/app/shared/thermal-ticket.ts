@@ -150,7 +150,7 @@ import { Icon } from './icon';
                     <span>{{ rec.difference | number: '1.2-2' }} €</span>
                   </div>
                   @if (rec.difference === 0 && rec.xdConnected) {
-                    <div class="receipt-notes text-center bold">[ CAIXA E XD RECONCILIADOS ]</div>
+                    <div class="receipt-notes bold text-center">[ CAIXA E XD RECONCILIADOS ]</div>
                   }
                 } @else {
                   <div class="receipt-notes">Faturação XD indisponível para conferência.</div>

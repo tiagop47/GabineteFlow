@@ -15,7 +15,10 @@ public sealed class AccountRecoveryService(
     Tenancy.TenantDataScope tenantScope
 ) : IAccountRecoveryService
 {
-    public async Task<AccountResetResult> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct)
+    public async Task<AccountResetResult> ResetPasswordAsync(
+        ResetPasswordRequest request,
+        CancellationToken ct
+    )
     {
         string token;
         try
@@ -30,9 +33,11 @@ public sealed class AccountRecoveryService(
         // Anonymous request: no tenant is resolved, but the audit belongs to the user's own clinic.
         using var system = tenantScope.BeginSystem();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var user = await db.Users.FromSqlInterpolated(
-            $"SELECT * FROM \"AspNetUsers\" WHERE \"Id\" = {request.UserId} FOR UPDATE"
-        ).SingleOrDefaultAsync(ct);
+        var user = await db
+            .Users.FromSqlInterpolated(
+                $"SELECT * FROM \"AspNetUsers\" WHERE \"Id\" = {request.UserId} FOR UPDATE"
+            )
+            .SingleOrDefaultAsync(ct);
 
         if (user is null || !user.EmailConfirmed || string.IsNullOrWhiteSpace(user.Email))
             return AccountResetResult.Invalid("Utilizador não encontrado ou sem email confirmado.");
@@ -44,15 +49,19 @@ public sealed class AccountRecoveryService(
 
         var result = await users.ResetPasswordAsync(user, token, request.NewPassword);
         if (!result.Succeeded)
-            return AccountResetResult.Invalid("A palavra-passe não cumpre os requisitos de segurança ou o token é inválido.");
+            return AccountResetResult.Invalid(
+                "A palavra-passe não cumpre os requisitos de segurança ou o token é inválido."
+            );
 
-        db.AuditEntries.Add(new(
-            user.ClinicId,
-            user.Id,
-            "Account.PasswordReset",
-            Guid.TryParse(user.Id, out var id) ? id : user.ClinicId,
-            clock.GetUtcNow()
-        ));
+        db.AuditEntries.Add(
+            new(
+                user.ClinicId,
+                user.Id,
+                "Account.PasswordReset",
+                Guid.TryParse(user.Id, out var id) ? id : user.ClinicId,
+                clock.GetUtcNow()
+            )
+        );
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

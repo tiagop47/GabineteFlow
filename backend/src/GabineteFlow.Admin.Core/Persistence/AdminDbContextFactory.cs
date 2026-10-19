@@ -9,7 +9,10 @@ public sealed class AdminDbContextFactory : IDesignTimeDbContextFactory<AdminDbC
     public AdminDbContext CreateDbContext(string[] args) =>
         new(
             new DbContextOptionsBuilder<AdminDbContext>()
-            .UseNpgsql(Environment.GetEnvironmentVariable("ConnectionStrings__Admin") ?? "Host=localhost;Database=gabineteflow_design;Username=unused")
+                .UseNpgsql(
+                    Environment.GetEnvironmentVariable("ConnectionStrings__Admin")
+                        ?? "Host=localhost;Database=gabineteflow_design;Username=unused"
+                )
                 .Options
         );
 }

@@ -14,19 +14,18 @@ public sealed class RequireModuleAttribute(string module) : Attribute, IAsyncAct
         var tenant = context.HttpContext.Features.Get<TenantExecutionContext>();
         if (tenant is not null && !tenant.ActiveModules.Contains(module))
         {
-            context.Result = new ObjectResult(new ProblemDetails
-            {
-                Status = StatusCodes.Status403Forbidden,
-                Title = $"Módulo '{module}' não subscrito.",
-                Detail = $"O módulo '{module}' não se encontra ativo na subscrição deste estabelecimento.",
-                Extensions =
+            context.Result = new ObjectResult(
+                new ProblemDetails
                 {
-                    ["code"] = "ModuleNotLicensed",
-                    ["module"] = module
+                    Status = StatusCodes.Status403Forbidden,
+                    Title = $"Módulo '{module}' não subscrito.",
+                    Detail =
+                        $"O módulo '{module}' não se encontra ativo na subscrição deste estabelecimento.",
+                    Extensions = { ["code"] = "ModuleNotLicensed", ["module"] = module },
                 }
-            })
+            )
             {
-                StatusCode = StatusCodes.Status403Forbidden
+                StatusCode = StatusCodes.Status403Forbidden,
             };
             return;
         }

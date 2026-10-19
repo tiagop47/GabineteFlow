@@ -21,7 +21,10 @@ public static class AdminDependencyInjection
 {
     public static WebApplicationBuilder AddAdminDependencies(this WebApplicationBuilder builder)
     {
-        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(builder.Services, builder.Configuration);
+        GabineteFlow.Admin.Core.Safety.ExternalCommunicationSafety.AddExternalCommunicationSafety(
+            builder.Services,
+            builder.Configuration
+        );
         builder.AddAdminDatabase();
         builder.AddDomainAndApplicationServices();
         builder.AddAdminSecurity();
@@ -88,6 +91,7 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<IntegrationAdminService>();
         builder.Services.AddScoped<AdminApplicationService>();
         builder.Services.AddScoped<BackupAdministrationService>();
+        builder.Services.AddScoped<GabineteFlow.Admin.Core.Credits.SmsCreditService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
         builder.Services.AddScoped<GabineteFlow.Admin.Core.Safety.CommunicationRecipientGuard>();
@@ -247,10 +251,18 @@ public static class AdminDependencyInjection
         {
             await using var scope = app.Services.CreateAsyncScope();
             var credentials = scope.ServiceProvider.GetRequiredService<PlatformOwnerCredentials>();
-            var username = app.Configuration["PlatformOwner:Username"] ?? throw new InvalidOperationException("Configure PlatformOwner:Username.");
-            var hash = app.Configuration["PlatformOwner:PasswordHash"] ?? throw new InvalidOperationException("Configure PlatformOwner:PasswordHash for explicit provisioning.");
+            var username =
+                app.Configuration["PlatformOwner:Username"]
+                ?? throw new InvalidOperationException("Configure PlatformOwner:Username.");
+            var hash =
+                app.Configuration["PlatformOwner:PasswordHash"]
+                ?? throw new InvalidOperationException(
+                    "Configure PlatformOwner:PasswordHash for explicit provisioning."
+                );
             var created = await credentials.ProvisionAsync(username, hash);
-            Console.WriteLine(created ? "Administrator created." : "Administrator already exists; credentials unchanged.");
+            Console.WriteLine(
+                created ? "Administrator created." : "Administrator already exists; credentials unchanged."
+            );
             return true;
         }
         var initialize = app.Configuration.GetValue<bool?>("Setup:InitializeOnStart") != false;
@@ -286,7 +298,8 @@ public static class AdminDependencyInjection
                     + "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
                 headers.XFrameOptions = "DENY";
                 headers["Referrer-Policy"] = "no-referrer";
-                headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+                headers["Permissions-Policy"] =
+                    "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
                 await next();
             }
         );

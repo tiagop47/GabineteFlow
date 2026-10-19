@@ -75,12 +75,20 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
   await page.getByRole('link', { name: 'Configuração', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
   await page.evaluate(async () => {
-    await Promise.all(document.getAnimations()
-      .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
-      .map(animation => animation.finished.catch(() => undefined)));
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    );
   });
   const accessibility = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(accessibility.violations.map(v => ({ id: v.id, nodes: v.nodes.map(node => ({ target: node.target, reason: node.failureSummary })) }))).toEqual([]);
+  expect(
+    accessibility.violations.map((v) => ({
+      id: v.id,
+      nodes: v.nodes.map((node) => ({ target: node.target, reason: node.failureSummary })),
+    })),
+  ).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,

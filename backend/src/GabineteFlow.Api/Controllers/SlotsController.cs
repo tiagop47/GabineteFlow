@@ -13,6 +13,12 @@ public sealed class SlotsController(ISlotApplicationService slots, ClinicContext
 {
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.ReadOwnAvailability)]
-    public async Task<IActionResult> Search(Guid practitionerId, Guid serviceId, string from, string to, CancellationToken ct, int stepMinutes = 15) =>
-        Ok(await slots.SearchAsync(context.ClinicId, practitionerId, serviceId, from, to, stepMinutes, ct));
+    public async Task<IActionResult> Search(
+        Guid practitionerId,
+        Guid serviceId,
+        string from,
+        string to,
+        CancellationToken ct,
+        int stepMinutes = 15
+    ) => Ok(await slots.SearchAsync(context.ClinicId, practitionerId, serviceId, from, to, stepMinutes, ct));
 }

@@ -37,25 +37,47 @@ export class TeamApi {
     return this.http.post<TeamMember>('/api/team/members/self', {});
   }
   list(query: string, page: number) {
-    return this.http.get<PagedResult<TeamMember>>('/api/team/members', { params: { query, page, pageSize: 20 } });
+    return this.http.get<PagedResult<TeamMember>>('/api/team/members', {
+      params: { query, page, pageSize: 20 },
+    });
   }
-  create(value: { name: string; username: string; password: string; transferBufferMinutes: number; establishmentId?: string; email?: string | null }) {
+  create(value: {
+    name: string;
+    username: string;
+    password: string;
+    transferBufferMinutes: number;
+    establishmentId?: string;
+    email?: string | null;
+  }) {
     return this.http.post<TeamMember>('/api/team/members', value);
   }
-  update(member: TeamMember, value: { name: string; active: boolean; transferBufferMinutes: number }) {
-    return this.http.put<TeamMember>(`/api/team/members/${member.id}`, { ...value, version: member.version });
+  update(
+    member: TeamMember,
+    value: { name: string; active: boolean; transferBufferMinutes: number },
+  ) {
+    return this.http.put<TeamMember>(`/api/team/members/${member.id}`, {
+      ...value,
+      version: member.version,
+    });
   }
   assign(member: TeamMember, establishmentId: string, role: string) {
     const existing = member.assignments.find((a) => a.establishmentId === establishmentId);
-    return this.http.put<TeamMember>(`/api/team/members/${member.id}/assignments/${establishmentId}`, {
-      role, version: existing?.version ?? 0,
-      practitionerId: role === 'Practitioner' ? existing?.practitionerId ?? null : null,
-    });
+    return this.http.put<TeamMember>(
+      `/api/team/members/${member.id}/assignments/${establishmentId}`,
+      {
+        role,
+        version: existing?.version ?? 0,
+        practitionerId: role === 'Practitioner' ? (existing?.practitionerId ?? null) : null,
+      },
+    );
   }
   revoke(member: TeamMember, assignment: TeamAssignment) {
-    return this.http.delete<void>(`/api/team/members/${member.id}/assignments/${assignment.establishmentId}`, {
-      params: { version: assignment.version },
-    });
+    return this.http.delete<void>(
+      `/api/team/members/${member.id}/assignments/${assignment.establishmentId}`,
+      {
+        params: { version: assignment.version },
+      },
+    );
   }
   createEstablishment(value: { name: string; timeZone?: string }) {
     return this.http.post<CreatedEstablishment>('/api/organization/establishments', value);
@@ -63,9 +85,18 @@ export class TeamApi {
   establishments() {
     return this.http.get<CreatedEstablishment[]>('/api/organization/establishments');
   }
-  updateEstablishment(establishment: CreatedEstablishment, value: { name: string; timeZone: string; active: boolean }) {
-    return this.http.put<CreatedEstablishment>(`/api/organization/establishments/${establishment.id}`, {
-      ...value, previousName: establishment.name, previousTimeZone: establishment.timeZone, previousActive: establishment.active,
-    });
+  updateEstablishment(
+    establishment: CreatedEstablishment,
+    value: { name: string; timeZone: string; active: boolean },
+  ) {
+    return this.http.put<CreatedEstablishment>(
+      `/api/organization/establishments/${establishment.id}`,
+      {
+        ...value,
+        previousName: establishment.name,
+        previousTimeZone: establishment.timeZone,
+        previousActive: establishment.active,
+      },
+    );
   }
 }

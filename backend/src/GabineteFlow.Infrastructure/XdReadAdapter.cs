@@ -84,25 +84,27 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
         CancellationToken ct
     ) =>
         QueryReadOnlyAsync(
-            $"SELECT {CustomerColumns} FROM entities WHERE EntityType = @type AND Id > @after AND Inactive = 0 AND (LOCATE(@query, Name) > 0 OR LOCATE(@query, Vat) > 0) ORDER BY Id LIMIT 30",
-            cmd =>
-            {
-                cmd.Parameters.AddWithValue("@query", query);
-                cmd.Parameters.AddWithValue("@after", afterId);
-            },
-            MapCustomer,
-            "SearchCustomers",
-            ct
-        ).ContinueWith(t => (IReadOnlyList<XdCustomer>)t.Result, ct);
+                $"SELECT {CustomerColumns} FROM entities WHERE EntityType = @type AND Id > @after AND Inactive = 0 AND (LOCATE(@query, Name) > 0 OR LOCATE(@query, Vat) > 0) ORDER BY Id LIMIT 30",
+                cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@query", query);
+                    cmd.Parameters.AddWithValue("@after", afterId);
+                },
+                MapCustomer,
+                "SearchCustomers",
+                ct
+            )
+            .ContinueWith(t => (IReadOnlyList<XdCustomer>)t.Result, ct);
 
     public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
         QueryReadOnlyAsync(
-            $"SELECT {CustomerColumns} FROM entities WHERE EntityType = @type AND Inactive = 0 ORDER BY Id",
-            null,
-            MapCustomer,
-            "GetAllCustomers",
-            ct
-        ).ContinueWith(t => (IReadOnlyList<XdCustomer>)t.Result, ct);
+                $"SELECT {CustomerColumns} FROM entities WHERE EntityType = @type AND Inactive = 0 ORDER BY Id",
+                null,
+                MapCustomer,
+                "GetAllCustomers",
+                ct
+            )
+            .ContinueWith(t => (IReadOnlyList<XdCustomer>)t.Result, ct);
 
     public async Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct)
     {
@@ -151,7 +153,8 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
             var entityGuid = Guid.NewGuid().ToString();
             var syncGuid = Guid.NewGuid().ToString();
 
-            const string insertSql = @"
+            const string insertSql =
+                @"
                 INSERT INTO entities (
                     KeyId, EntityType, Name, Vat, Email1, ContactEmail, Phone1, MobilePhone1,
                     Country, IdentificationIssuerCountry, EntityGuid, SyncGuid, Inactive
@@ -165,9 +168,18 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
             insertCmd.Parameters.AddWithValue("@keyId", nextKey);
             insertCmd.Parameters.AddWithValue("@type", EffectiveCustomerEntityType);
             insertCmd.Parameters.AddWithValue("@name", name.Trim());
-            insertCmd.Parameters.AddWithValue("@vat", string.IsNullOrWhiteSpace(taxNumber) ? null : taxNumber.Trim());
-            insertCmd.Parameters.AddWithValue("@email", string.IsNullOrWhiteSpace(email) ? null : email.Trim());
-            insertCmd.Parameters.AddWithValue("@phone", string.IsNullOrWhiteSpace(phone) ? null : phone.Trim());
+            insertCmd.Parameters.AddWithValue(
+                "@vat",
+                string.IsNullOrWhiteSpace(taxNumber) ? null : taxNumber.Trim()
+            );
+            insertCmd.Parameters.AddWithValue(
+                "@email",
+                string.IsNullOrWhiteSpace(email) ? null : email.Trim()
+            );
+            insertCmd.Parameters.AddWithValue(
+                "@phone",
+                string.IsNullOrWhiteSpace(phone) ? null : phone.Trim()
+            );
             insertCmd.Parameters.AddWithValue("@entityGuid", entityGuid);
             insertCmd.Parameters.AddWithValue("@syncGuid", syncGuid);
 
@@ -183,7 +195,15 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
                 timer.ElapsedMilliseconds
             );
 
-            return new XdCustomer(id, nextKey, name.Trim(), taxNumber?.Trim(), email?.Trim(), phone?.Trim(), false);
+            return new XdCustomer(
+                id,
+                nextKey,
+                name.Trim(),
+                taxNumber?.Trim(),
+                email?.Trim(),
+                phone?.Trim(),
+                false
+            );
         }
         catch (Exception ex)
         {
@@ -199,7 +219,8 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
 
     public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
     {
-        const string sql = @"
+        const string sql =
+            @"
             SELECT
                 COALESCE(p.Description, 'Outro') AS MethodName,
                 COALESCE(SUM(d.Total), 0) AS Total
@@ -224,7 +245,8 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
 
     public async Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct)
     {
-        const string sql = @"
+        const string sql =
+            @"
             SELECT
                 Id,
                 COALESCE(NULLIF(SalesKeyId, ''), CAST(Id AS CHAR)) AS SalesKeyId,
@@ -243,7 +265,8 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
         CancellationToken ct
     )
     {
-        const string sql = @"
+        const string sql =
+            @"
             SELECT
                 COALESCE(d.CreationUserId, 0) AS EmployeeId,
                 COALESCE(u.Name, 'Sem Colaborador') AS EmployeeName,
@@ -262,12 +285,13 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
                 cmd.Parameters.AddWithValue("@date", date.ToDateTime(TimeOnly.MinValue));
                 cmd.Parameters.AddWithValue("@until", date.AddDays(1).ToDateTime(TimeOnly.MinValue));
             },
-            reader => (
-                EmployeeId: reader.GetInt32(reader.GetOrdinal("EmployeeId")),
-                EmployeeName: reader.GetString(reader.GetOrdinal("EmployeeName")),
-                MethodName: reader.GetString(reader.GetOrdinal("MethodName")),
-                Total: reader.GetDecimal(reader.GetOrdinal("Total"))
-            ),
+            reader =>
+                (
+                    EmployeeId: reader.GetInt32(reader.GetOrdinal("EmployeeId")),
+                    EmployeeName: reader.GetString(reader.GetOrdinal("EmployeeName")),
+                    MethodName: reader.GetString(reader.GetOrdinal("MethodName")),
+                    Total: reader.GetDecimal(reader.GetOrdinal("Total"))
+                ),
             "DailyTotalsByEmployee",
             ct
         );
@@ -284,11 +308,12 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
         }
 
         return map.Select(kv => new XdEmployeeDailyTotal(
-            kv.Key,
-            kv.Value.Name,
-            kv.Value.Methods.Sum(m => m.Total),
-            kv.Value.Methods
-        )).ToList();
+                kv.Key,
+                kv.Value.Name,
+                kv.Value.Methods.Sum(m => m.Total),
+                kv.Value.Methods
+            ))
+            .ToList();
     }
 
     private async Task<List<T>> QueryReadOnlyAsync<T>(

@@ -2,9 +2,7 @@ namespace GabineteFlow.Domain.Entities;
 
 public sealed class AuditEntry : ClinicEntity
 {
-    private AuditEntry()
-    {
-    }
+    private AuditEntry() { }
 
     public AuditEntry(Guid clinicId, string actorId, string action, Guid resourceId, DateTimeOffset at)
         : base(clinicId)

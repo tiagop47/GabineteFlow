@@ -8,18 +8,16 @@ import { Personal } from './personal';
 describe('O meu gabinete', () => {
   const get = vi.fn();
   beforeEach(() => {
-    get
-      .mockReset()
-      .mockReturnValue(
-        of({
-          practitionerId: 'ana',
-          timeZone: 'Europe/Lisbon',
-          enforced: true,
-          windows: [{ dayOfWeek: 1, startMinute: 480, endMinute: 780 }],
-          closedDates: [],
-          version: 1,
-        }),
-      );
+    get.mockReset().mockReturnValue(
+      of({
+        practitionerId: 'ana',
+        timeZone: 'Europe/Lisbon',
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 480, endMinute: 780 }],
+        closedDates: [],
+        version: 1,
+      }),
+    );
     TestBed.configureTestingModule({
       imports: [Personal],
       providers: [provideRouter([]), { provide: AvailabilityApi, useValue: { get } }],

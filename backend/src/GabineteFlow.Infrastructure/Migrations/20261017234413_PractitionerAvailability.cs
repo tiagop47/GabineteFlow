@@ -17,29 +17,37 @@ namespace GabineteFlow.Infrastructure.Migrations
                 {
                     ClinicId = table.Column<Guid>(type: "uuid", nullable: false),
                     PractitionerId = table.Column<Guid>(type: "uuid", nullable: false),
-                    TimeZone = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: false),
+                    TimeZone = table.Column<string>(
+                        type: "character varying(80)",
+                        maxLength: 80,
+                        nullable: false
+                    ),
                     Enforced = table.Column<bool>(type: "boolean", nullable: false),
                     Version = table.Column<int>(type: "integer", nullable: false),
                     WindowsJson = table.Column<string>(type: "jsonb", nullable: false),
-                    ClosedDatesJson = table.Column<string>(type: "jsonb", nullable: false)
+                    ClosedDatesJson = table.Column<string>(type: "jsonb", nullable: false),
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_PractitionerAvailability", x => new { x.ClinicId, x.PractitionerId });
+                    table.PrimaryKey(
+                        "PK_PractitionerAvailability",
+                        x => new { x.ClinicId, x.PractitionerId }
+                    );
                     table.ForeignKey(
                         name: "FK_PractitionerAvailability_Practitioners_ClinicId_Practitione~",
                         columns: x => new { x.ClinicId, x.PractitionerId },
                         principalTable: "Practitioners",
                         principalColumns: new[] { "ClinicId", "Id" },
-                        onDelete: ReferentialAction.Restrict);
-                });
+                        onDelete: ReferentialAction.Restrict
+                    );
+                }
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "PractitionerAvailability");
+            migrationBuilder.DropTable(name: "PractitionerAvailability");
         }
     }
 }

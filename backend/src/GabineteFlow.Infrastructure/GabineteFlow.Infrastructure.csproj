@@ -2,6 +2,7 @@
     <ItemGroup>
         <ProjectReference Include="../GabineteFlow.Application/GabineteFlow.Application.csproj" />
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
+        <ProjectReference Include="../GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
         <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.9" />

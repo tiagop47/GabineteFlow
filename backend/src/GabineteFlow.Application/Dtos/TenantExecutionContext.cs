@@ -6,7 +6,8 @@ public sealed record TenantExecutionContext(
     string UserId,
     string UserRole,
     IReadOnlySet<string> ActiveModules,
-    string OrganizationRole = "Member");
+    string OrganizationRole = "Member"
+);
 
 public enum TenantResolutionStatus
 {
@@ -16,4 +17,8 @@ public enum TenantResolutionStatus
     SubscriptionRestricted,
 }
 
-public sealed record TenantResolution(TenantResolutionStatus Status, TenantExecutionContext? Context = null, string? Reason = null);
+public sealed record TenantResolution(
+    TenantResolutionStatus Status,
+    TenantExecutionContext? Context = null,
+    string? Reason = null
+);

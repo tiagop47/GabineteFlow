@@ -14,9 +14,22 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
     [Fact]
     public async Task Metrics_and_infrastructure_show_real_figures_only()
     {
-        var org = new Organization(Guid.NewGuid(), "Clínica Métricas Lda", "Métricas", null, DateTimeOffset.UtcNow);
+        var org = new Organization(
+            Guid.NewGuid(),
+            "Clínica Métricas Lda",
+            "Métricas",
+            null,
+            DateTimeOffset.UtcNow
+        );
         factory.Repository.Organizations.Add(org);
-        factory.Repository.Activity[org.Id] = new OrganizationActivityView(37, 4, 6, 12, 81, DateTimeOffset.UtcNow);
+        factory.Repository.Activity[org.Id] = new OrganizationActivityView(
+            37,
+            4,
+            6,
+            12,
+            81,
+            DateTimeOffset.UtcNow
+        );
         using var client = await LoginAsync();
 
         var global = await Html(client, "/admin/metrics");
@@ -41,7 +54,10 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
     {
         using var response = await client.GetAsync(url);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{url}: {(int)response.StatusCode} {body[..Math.Min(body.Length, 2000)]}");
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"{url}: {(int)response.StatusCode} {body[..Math.Min(body.Length, 2000)]}"
+        );
         return WebUtility.HtmlDecode(body);
     }
 
@@ -51,7 +67,9 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         var csrf = await client.GetFromJsonAsync<JsonElement>("/admin/api/auth/csrf");
         var login = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
         {
-            Content = JsonContent.Create(new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)),
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)
+            ),
         };
         login.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         using var response = await client.SendAsync(login);

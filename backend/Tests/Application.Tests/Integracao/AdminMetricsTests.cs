@@ -16,19 +16,34 @@ public sealed class AdminMetricsTests(PostgresFixture fixture) : IClassFixture<P
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            organization = await db.ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId).Select(x => x.OrganizationId).SingleAsync();
+            organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
         }
-        await using var admin = new AdminDbContext(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+        await using var admin = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
         var repository = new AdminRepository(admin);
         var now = DateTimeOffset.UtcNow;
         var before = await repository.GetRealDailyTelemetryPointsAsync(organization, 30, default);
-        var activityBefore = (await repository.GetOrganizationActivityAsync(now, default)).GetValueOrDefault(organization);
+        var activityBefore = (await repository.GetOrganizationActivityAsync(now, default)).GetValueOrDefault(
+            organization
+        );
 
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             foreach (var daysAgo in new[] { 0, 0, 0, 10, 10, 40 })
-                db.AuditEntries.Add(new AuditEntry(fixture.ClinicId, "metrics-test", "Metrics.Probe", Guid.NewGuid(), now.AddDays(-daysAgo)));
+                db.AuditEntries.Add(
+                    new AuditEntry(
+                        fixture.ClinicId,
+                        "metrics-test",
+                        "Metrics.Probe",
+                        Guid.NewGuid(),
+                        now.AddDays(-daysAgo)
+                    )
+                );
             await db.SaveChangesAsync();
         }
 
@@ -39,7 +54,12 @@ public sealed class AdminMetricsTests(PostgresFixture fixture) : IClassFixture<P
         Assert.Equal(2, after[^11].AuditActionsCount - before[^11].AuditActionsCount);
         // The entry 40 days ago is outside the window.
         Assert.Equal(5, after.Sum(p => p.AuditActionsCount) - before.Sum(p => p.AuditActionsCount));
-        Assert.Equal(after.Select(p => p.AuditActionsCount), (await repository.GetRealDailyTelemetryPointsAsync(null, 30, default)).Select(p => p.AuditActionsCount));
+        Assert.Equal(
+            after.Select(p => p.AuditActionsCount),
+            (await repository.GetRealDailyTelemetryPointsAsync(null, 30, default)).Select(p =>
+                p.AuditActionsCount
+            )
+        );
 
         var activity = (await repository.GetOrganizationActivityAsync(now, default))[organization];
         Assert.Equal(3, activity.ActionsLast7Days - (activityBefore?.ActionsLast7Days ?? 0));
