@@ -15,7 +15,7 @@ internal interface ISmsGateway
     Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct);
 
     /// <summary>Asks the provider whether a message with an unknown outcome was queued. Accepted when found,
-    /// Rejected when the provider has no record of it, Unknown when it still cannot tell.</summary>
+    /// Rejected only when the provider states it was not scheduled, Unknown otherwise (including no record yet).</summary>
     Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct);
 }
 

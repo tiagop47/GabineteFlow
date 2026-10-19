@@ -329,6 +329,65 @@ namespace GabineteFlow.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GabineteFlow.Communications.ProviderHealth", b =>
+                {
+                    b.Property<string>("Channel")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<int>("ConsecutiveFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("OpenUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Channel");
+
+                    b.ToTable("provider_health", "communications");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Communications.SendQuota", b =>
+                {
+                    b.Property<Guid>("Scope")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Channel")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Used")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Scope", "Channel", "Day");
+
+                    b.ToTable("send_quotas", "communications", t =>
+                        {
+                            t.HasCheckConstraint("send_quota_used", "\"Used\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Communications.SendQuotaUsage", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.HasKey("MessageId");
+
+                    b.HasIndex("Day");
+
+                    b.ToTable("send_quota_usage", "communications");
+                });
+
             modelBuilder.Entity("GabineteFlow.Communications.SmsLedgerEntry", b =>
                 {
                     b.Property<Guid>("Id")

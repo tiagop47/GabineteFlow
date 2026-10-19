@@ -38,7 +38,7 @@ Não há Hangfire nem event bus: a outbox em PostgreSQL já dá fila persistente
 4. Resultado:
    - `Accepted`: aceite pelo fornecedor (não é entrega confirmada); créditos acertados com o que a uSendit diz ter cobrado (`CreditsSpent`).
    - `Failed`: recusado ou não enviado; créditos devolvidos.
-   - `Unknown`: timeout ou resposta ambígua; **nunca reenviado automaticamente** (especificação uSendit, secção 7). A cada 5 minutos, `GetPartnerEvents` com o nosso id: encontrado → `Accepted`; sem registo → `Failed` e créditos devolvidos.
+   - `Unknown`: timeout, ligação interrompida ou resposta ambígua; **nunca reenviado automaticamente** (especificação uSendit, secção 7). Só conta como "nada saiu" (`NotAttempted`) uma ligação que nunca chegou a existir: DNS, recusada, rede/anfitrião inalcançável ou falha de TLS. A cada 5 minutos, `GetPartnerEvents` com o nosso id: encontrado → `Accepted`. **Sem registo continua `Unknown`, com os créditos reservados**: a especificação não garante que a pesquisa seja imediata, por isso a ausência não prova que não saiu. Fica para revisão manual se nunca aparecer.
    - `Delivered` fica reservado para relatórios de entrega (DR Forwarder, ainda não integrado).
 
 ## uSendit (especificação v2.3.2 + WSDL `http://api.usendit.pt/v2/`)
@@ -47,7 +47,7 @@ Não há Hangfire nem event bus: a outbox em PostgreSQL já dá fila persistente
 - `SendMessage` e `GetPartnerEvents` por HTTPS POST (binding `HttpPost` do WSDL). `partnerEventId` = `partnerMsgId` = id da mensagem na outbox, para reconciliar.
 - MSISDN com indicativo, sem `+`/`00`; guardamos E.164 e nunca adivinhamos o país (um número sem `+351` não recebe SMS).
 - Remetente: até 11 letras/números ou 16 dígitos e **tem de estar autorizado na conta** (senão `SENDER_NOT_ALLOWED`).
-- Preço: 1 crédito por segmento em Portugal, 4 no estrangeiro (`USendit__CreditsPerSegmentPortugal`, `USendit__CreditsPerSegmentInternational`). Acentos como «á», «ã», «ç» passam o SMS a UCS-2: 70 caracteres por SMS (67 por parte).
+- Preço: a especificação dá 1 crédito por segmento em Portugal e 4 no estrangeiro **como exemplo**, não como preço garantido da conta. Por isso `USendit__CreditsPerSegmentPortugal` e `USendit__CreditsPerSegmentInternational` são **obrigatórios**: sem os dois, nenhum SMS sai (`Failed`, sem reservar créditos). Confirma-os com a Sendit para a tua conta. A carteira interna não está sincronizada com o saldo real da uSendit. Acentos como «á», «ã», «ç» passam o SMS a UCS-2: 70 caracteres por SMS (67 por parte).
 - Não documentado na API pública e por isso **não usado**: subutilizadores e transferências de créditos. A carteira por organização é interna; o saldo real da conta tem de cobrir a soma atribuída.
 
 ## Carteira de créditos
@@ -62,12 +62,18 @@ Em `communications.recipient_preferences`, por organização e paciente (já nã
 
 Feito: reserva por destinatário no percurso real, uma tentativa por mensagem, desconhecido sem reenvio e com reconciliação (SMS), carteira por organização com reserva antes da chamada, desligar por gabinete (canais nas definições), sandbox por omissão, logs sem contactos nem segredos, testes de concorrência, reinício (mensagens interrompidas passam a `Unknown`) e indisponibilidade com fornecedores simulados.
 
+Barreiras antes da chamada ao fornecedor (`Delivery/SendSafeguards`, contadores em PostgreSQL, atómicos entre instâncias), pela ordem do processador: regras → destinatário permitido → fornecedor não bloqueado → limites diários → créditos → intervalo por destinatário → envio.
+
+| Barreira | Configuração (omissão) | Quando atua |
+|---|---|---|
+| Destinatários permitidos | `Communications:RestrictRecipients` (`true`), `Communications:AllowedRecipients:0..n` (números com indicativo ou emails) | Restrito por omissão: sem lista, ninguém recebe. Fora da lista → `Failed` sem reservar créditos. Para abrir a todos: `RestrictRecipients=false`, numa decisão explícita. |
+| Limites diários (dia UTC) | `Communications:Limits:SmsCreditsPerOrganizationPerDay`, `EmailsPerOrganizationPerDay`, `SmsCreditsPlatformPerDay`, `EmailsPlatformPerDay` (todos `0` se ausentes ou inválidos; configurar explicitamente) | SMS conta créditos, email conta mensagens; organização e plataforma em conjunto (tudo ou nada). Atingido → adiada para o dia seguinte, sem contar tentativa. Uma nova tentativa da mesma mensagem não conta duas vezes. `0` fecha o canal. Tabelas `send_quotas`, `send_quota_usage`. |
+| Circuit breaker | `Communications:Limits:ProviderFailuresBeforeBlocking` (5), `ProviderBlockMinutes` (15) | Respostas `Unknown`/`NotAttempted` seguidas bloqueiam o canal; mensagens adiadas até ao fim do bloqueio. Uma resposta (aceite ou recusada) desbloqueia. Depois do bloqueio, uma nova falha volta a bloquear logo. Tabela `provider_health`. |
+
 Em falta (bloqueia a ativação):
 
-- limites por período (ex.: SMS/dia por organização) e teto global da plataforma, também para email;
-- lista de destinatários permitidos no sandbox/primeiro arranque;
-- bloqueio temporário após falhas sucessivas do fornecedor (circuit breaker);
+- credenciais de sandbox uSendit e remetente autorizado na conta;
 - `Unknown` de email fica para análise manual (o Mailgun não tem consulta equivalente a `GetPartnerEvents` neste adaptador);
 - relatórios de entrega (DR Forwarder) para passar de `Accepted` a `Delivered`.
 
-Ligar exige: credenciais de sandbox, os pontos acima, mudar `CommunicationDeliveryPolicy.SendingEnabled` numa alteração revista e aplicar as migrations `CommunicationsModule` e `CommunicationsSchema` (clínica) e `SmsCreditWallet` e `CommunicationsLeaveAdmin` (admin), seguidas de `permissoes-runtime.sh` (permissões no esquema `communications`). `CommunicationsSchema` move as tabelas com as linhas (preferências copiadas do paciente, carteira e reservas do esquema admin); `CommunicationsLeaveAdmin` só apaga as cópias admin depois de existirem as do módulo, por isso a ordem das duas APIs não importa (`CommunicationsSchemaMigrationTests`).
+Ligar exige: credenciais de sandbox, a lista de destinatários permitidos com os teus contactos de teste, os pontos acima, mudar `CommunicationDeliveryPolicy.SendingEnabled` numa alteração revista e aplicar as migrations `CommunicationsModule` e `CommunicationsSchema` (clínica) e `SmsCreditWallet` e `CommunicationsLeaveAdmin` (admin) e `CommunicationsSafeguards` (clínica), seguidas de `permissoes-runtime.sh` (permissões no esquema `communications`). `CommunicationsSchema` move as tabelas com as linhas (preferências copiadas do paciente, carteira e reservas do esquema admin); `CommunicationsLeaveAdmin` só apaga as cópias admin depois de existirem as do módulo, por isso a ordem das duas APIs não importa (`CommunicationsSchemaMigrationTests`).

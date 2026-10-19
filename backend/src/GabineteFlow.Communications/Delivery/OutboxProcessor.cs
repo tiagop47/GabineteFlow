@@ -9,7 +9,8 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Communications;
 
 /// <summary>Sends due outbox messages, one attempt each:
-/// rules re-checked at send time → SMS credits reserved → persistent recipient cooldown → one provider call.
+/// rules re-checked at send time → allowed recipient → provider not blocked → daily limits → SMS credits reserved
+/// → persistent recipient cooldown → one provider call.
 /// Accepted keeps the credits; rejected or not attempted returns them; unknown keeps them until the provider is
 /// asked (GetPartnerEvents) — never resent automatically (uSendit API spec, section 7).
 /// Does nothing while <see cref="IDeliveryGate.SendingEnabled"/> is false and is only hosted when it is true.</summary>
@@ -153,12 +154,40 @@ internal sealed class OutboxProcessor(
                 return;
             }
 
+            var safeguards = services.GetRequiredService<ISendSafeguards>();
+            if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
+            {
+                // Sandbox / first launch: only listed recipients receive anything. Nothing was reserved yet.
+                message.MarkRejected("Não enviado: destinatário fora da lista de destinatários permitidos.");
+                return;
+            }
+            if (await safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
+            {
+                // The provider failed repeatedly: wait without counting an attempt.
+                message.Postpone(blockedUntil);
+                return;
+            }
+
             var sms = message.Channel == "sms";
-            var reserved = 0;
+            if (sms && ConfirmedPricing is null)
+            {
+                // The credits per segment in the spec are examples; without the account's confirmed price the
+                // budget cannot be checked, so nothing leaves.
+                message.MarkRejected("Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).");
+                return;
+            }
+            var reserved = sms
+                ? ConfirmedPricing!.Credits(message.Recipient.TrimStart('+'), SmsSegmentEstimator.Estimate(message.Content).Segments)
+                : 0;
+            if (!await safeguards.TryConsumeQuotaAsync(message.OrganizationId, message.Id, message.Channel, sms ? reserved : 1, ct))
+            {
+                // Daily limit of the organization or of the platform reached: next UTC day, no attempt counted.
+                message.Postpone(new DateTimeOffset(clock.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero));
+                message.Note("Limite diário de envios atingido; adiada para amanhã.");
+                return;
+            }
             if (sms)
             {
-                var segments = SmsSegmentEstimator.Estimate(message.Content).Segments;
-                reserved = Pricing.Credits(message.Recipient.TrimStart('+'), segments);
                 if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
                 {
                     // Nothing left: waits for credits, with backoff, until MaxAttempts.
@@ -168,7 +197,8 @@ internal sealed class OutboxProcessor(
             }
 
             if (!await services.GetRequiredService<IRecipientCooldown>()
-                    .TryReserveAsync(message.OrganizationId, message.Channel, message.Recipient, message.EventKey, null, ct))
+                    .TryReserveAsync(message.OrganizationId, message.Channel, message.Recipient, message.EventKey,
+                        context.PatientId?.ToString("N"), ct))
             {
                 // Nothing left. Either the minimum interval since this recipient's last message has not passed
                 // (a later attempt succeeds) or this event was already reserved (every attempt fails until
@@ -186,6 +216,7 @@ internal sealed class OutboxProcessor(
                 : await services.GetRequiredService<IEmailGateway>()
                     .SendAsync(new EmailSubmission(message.Id, message.Recipient, message.RecipientName,
                         message.Subject ?? context.ClinicName, message.Content, context.ClinicName), ct);
+            await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, ct);
 
             switch (result.Outcome)
             {
@@ -211,11 +242,15 @@ internal sealed class OutboxProcessor(
         }
     }
 
-    private SmsPricing Pricing => new(
-        int.TryParse(configuration["USendit:CreditsPerSegmentPortugal"], out var pt) && pt > 0 ? pt : 1,
-        int.TryParse(configuration["USendit:CreditsPerSegmentInternational"], out var intl) && intl > 0 ? intl : 4);
+    /// <summary>The account's price, confirmed in configuration; null when either value is missing.</summary>
+    private SmsPricing? ConfirmedPricing =>
+        int.TryParse(configuration["USendit:CreditsPerSegmentPortugal"], out var pt) && pt > 0
+        && int.TryParse(configuration["USendit:CreditsPerSegmentInternational"], out var intl) && intl > 0
+            ? new(pt, intl)
+            : null;
 
-    private sealed record DispatchContext(string? Denied, string ClinicName, string? SmsSender);
+    /// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.</summary>
+    private sealed record DispatchContext(string? Denied, string ClinicName, string? SmsSender, Guid? PatientId = null);
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
     /// preferences, licence and appointment state.</summary>
@@ -236,6 +271,7 @@ internal sealed class OutboxProcessor(
             && await licensing.IsLicensedAsync(message.OrganizationId, ct);
         // Without a known recipient record nothing is authorized.
         var preferences = new RecipientPreferences(false, new(false, false), new(false, false));
+        Guid? patientId = null;
         if (message.AppointmentId is { } appointmentId)
         {
             var appointment = await db.Set<Appointment>().AsNoTracking().Where(x => x.Id == appointmentId)
@@ -250,6 +286,7 @@ internal sealed class OutboxProcessor(
                 .SingleOrDefaultAsync(ct);
             if (active is null)
                 return Deny("paciente inexistente");
+            patientId = appointment.PatientId;
             var granted = await db.Set<CommunicationPreferences>().AsNoTracking()
                 .SingleOrDefaultAsync(x => x.OrganizationId == message.OrganizationId && x.PatientId == appointment.PatientId, ct);
             preferences = new RecipientPreferences(!active.Value,
@@ -269,6 +306,6 @@ internal sealed class OutboxProcessor(
             preferences,
             TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone)).DateTime),
             message.Purpose == "promotional" ? settings.QuietHours : null));
-        return decision.Allowed ? new(null, clinic.Name, settings.SmsSender) : Deny(decision.Code);
+        return decision.Allowed ? new(null, clinic.Name, settings.SmsSender, patientId) : Deny(decision.Code);
     }
 }

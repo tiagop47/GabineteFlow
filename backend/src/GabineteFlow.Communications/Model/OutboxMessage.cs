@@ -163,6 +163,9 @@ internal sealed class OutboxMessage : ClinicEntity
         NextAttemptAt = until;
     }
 
+    /// <summary>Why a message is still waiting, without counting an attempt.</summary>
+    public void Note(string reason) => LastError = Error(reason);
+
     /// <summary>Spaces out reconciliation queries of a message whose outcome is still unknown.</summary>
     public void AwaitReconciliation(DateTimeOffset next)
     {

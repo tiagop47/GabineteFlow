@@ -47,6 +47,8 @@ public static class CommunicationsModule
         services.AddScoped<IRecipientPreferencesService, PreferencesService>();
         services.AddSingleton<IRecipientCooldown>(sp => new RecipientGuard(
             sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), configuration));
+        services.AddSingleton<ISendSafeguards>(sp => new SendSafeguards(
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), configuration, sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISmsGateway, UsenditSmsGateway>();
         services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
         services.AddScoped<AppointmentNotificationInterceptor>();
@@ -74,6 +76,9 @@ public static class CommunicationsModule
         model.ApplyConfiguration(new SmsWalletConfiguration());
         model.ApplyConfiguration(new SmsLedgerEntryConfiguration());
         model.ApplyConfiguration(new CommunicationReservationConfiguration());
+        model.ApplyConfiguration(new SendQuotaConfiguration());
+        model.ApplyConfiguration(new SendQuotaUsageConfiguration());
+        model.ApplyConfiguration(new ProviderHealthConfiguration());
         organizationOwned(typeof(OutboxMessage));
         organizationOwned(typeof(CommunicationPreferences));
         clinicOwned(typeof(MessageTemplate));

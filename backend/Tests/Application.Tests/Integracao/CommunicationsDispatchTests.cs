@@ -90,6 +90,13 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         await using var open = fixture.Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Communications:RecipientHashKey", "test-only-stable-hmac-key-at-least-32-characters");
+            // Restricted to listed recipients by default; this scenario's patient is the listed one.
+            builder.UseSetting("Communications:AllowedRecipients:0", "00351 912 000 333");
+            // SMS only leaves with the account's price confirmed.
+            builder.UseSetting("USendit:CreditsPerSegmentPortugal", "1");
+            builder.UseSetting("USendit:CreditsPerSegmentInternational", "4");
+            builder.UseSetting("Communications:Limits:SmsCreditsPerOrganizationPerDay", "100");
+            builder.UseSetting("Communications:Limits:SmsCreditsPlatformPerDay", "100");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IDeliveryGate>();
@@ -165,7 +172,8 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         Assert.Equal(2, sms.Sent.Count);
         var beforeReconciliation = await credits.BalanceAsync(organization, default);
 
-        // Unknown is never resent; the provider says it never scheduled it, so the credits come back.
+        // Unknown is never resent; only a provider answer that it was not scheduled returns the credits
+        // (an empty search stays unknown, see the gateway tests).
         await worker.ProcessBatchAsync(default);
         Assert.Equal(2, sms.Sent.Count);
         await SqlAsync($"UPDATE communications.outbox_messages SET \"NextAttemptAt\" = now() - interval '10 minutes' WHERE \"AppointmentId\" = '{appointment}' AND \"Status\" = 5");
