@@ -319,6 +319,25 @@ export class Team {
   protected toggleShowInactive(): void {
     this.showInactive.update((v) => !v);
   }
+  /** Temporary password of the last reset, shown once in a dialog and dropped when it closes. */
+  protected readonly reset = signal<{ name: string; password: string } | null>(null);
+  protected readonly resetting = signal<TeamMember | null>(null);
+  protected async confirmReset(): Promise<void> {
+    const member = this.resetting();
+    if (!member || this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const { temporaryPassword } = await firstValueFrom(this.api.resetPassword(member.id));
+      this.resetting.set(null);
+      this.reset.set({ name: member.name, password: temporaryPassword });
+    } catch (e) {
+      this.resetting.set(null);
+      this.error.set(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
   /** Member waiting for confirmation in the app's own dialog (no blocking browser confirm). */
   protected readonly removing = signal<TeamMember | null>(null);
   protected delete(member: TeamMember): void {

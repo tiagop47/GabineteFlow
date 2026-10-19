@@ -307,6 +307,22 @@
     O perfil de Funcionário dá acesso apenas à própria agenda e aos dados permitidos do gabinete.
     Outros papéis devem ser atribuídos explicitamente.
   </p>
+  @if (member.userId !== session.user()?.id && member.active) {
+  <div class="danger-zone">
+    <div>
+      <strong>Repor palavra-passe</strong>
+      <p class="subtle">Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao entrar e as sessões abertas terminam. Não se aplica a líderes.</p>
+    </div>
+    <button
+      type="button"
+      class="secondary"
+      [disabled]="busy()"
+      (click)="resetting.set(member)"
+    >
+      Repor palavra-passe
+    </button>
+  </div>
+  }
   @if (member.userId !== session.user()?.id) {
   <div class="danger-zone">
     <div>
@@ -324,7 +340,29 @@
   </div>
   }
 </section>
-} } @if (removing(); as member) {
+} } @if (resetting(); as member) {
+<gf-dialog title="Repor palavra-passe" [busy]="busy()" (closed)="resetting.set(null)">
+  <p>
+    Repor a palavra-passe de <strong>{{ member.name }}</strong>? A atual deixa de funcionar e as sessões
+    abertas terminam.
+  </p>
+  <div class="actions">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="resetting.set(null)">Cancelar</button>
+    <button type="button" [disabled]="busy()" (click)="confirmReset()">Repor palavra-passe</button>
+  </div>
+</gf-dialog>
+} @if (reset(); as done) {
+<gf-dialog title="Palavra-passe temporária" (closed)="reset.set(null)">
+  <p>
+    Entregue a <strong>{{ done.name }}</strong> esta palavra-passe por um canal privado. Não volta a ser mostrada e
+    terá de ser substituída no primeiro acesso.
+  </p>
+  <p class="temporary-password" role="status">{{ done.password }}</p>
+  <div class="actions">
+    <button type="button" (click)="reset.set(null)">Já anotei</button>
+  </div>
+</gf-dialog>
+} @if (removing(); as member) {
 <gf-dialog title="Remover funcionário" [busy]="busy()" (closed)="removing.set(null)">
   <p>
     Remover <strong>{{ member.name }}</strong> da organização? Todos os acessos aos gabinetes são revogados e a

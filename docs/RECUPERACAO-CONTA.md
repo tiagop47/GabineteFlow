@@ -1,11 +1,17 @@
 # Recuperação de conta
 
-Estado: reposição e ecrãs preparados; entrega de email indisponível, mantendo o bloqueio global de custos. Não constitui recuperação por email operacional até existir entrega e confirmação de endereço verificadas.
+Estado: a reposição faz-se sempre por uma pessoa responsável, sem email. Há três caminhos.
 
-- Contas novas podem receber `email?` no pedido de criação de funcionário. Endereço validado, guardado na identidade e inicialmente não confirmado; não inferir email a partir do nome de acesso nem marcá-lo como confirmado por intervenção do líder.
-- `POST /api/auth/forgot-password` recebe `{email}` e devolve sempre 503 `password_recovery_unavailable`, independentemente da existência da conta. Nenhuma consulta de contas, token, fila ou email é produzida neste modo.
-- `POST /api/auth/reset-password` recebe `{userId,token,newPassword}`. Token Identity protegido, associado à conta/security stamp e propósito PasswordReset, validade de 30 minutos. O token de transporte usa base64url. Conta precisa de email confirmado. A transação bloqueia a conta até ao commit: duas utilizações concorrentes têm um só vencedor. Password inválida não consome a ligação. Reposição bem-sucedida altera security stamp, invalida ligações anteriores e sessões antigas no pedido seguinte; não inicia sessão automaticamente nem desbloqueia contas por força bruta. Auditoria sem token/password.
-- Ambos os POST são anónimos, independentes de gabinete, exigem CSRF e têm rate limit de 5 pedidos por IP por 15 minutos com Retry-After. Não repetir escritas automaticamente.
-- Interface pública `/recuperar-acesso` e `/repor-palavra-passe`. Futura ligação de email: `/repor-palavra-passe#userId=...&token=...` (fragmento, não query), removido do endereço após leitura. Referrer-Policy=no-referrer e cache no-store. Nenhum token devolvido pela API pública, guardado em storage ou escrito em logs.
+## Caminhos de reposição sem email
 
-Antes de ativar entrega: confirmação de email e atualização segura do endereço, unicidade/ambiguidade de emails existentes, origem HTTPS fixa confiável (nunca Host recebido), remetente transacional da plataforma independente de módulos comerciais e de integrações de cada empresa, reserva persistente/cooldown/deduplicação/quotas, transporte autorizado e testes de falha. O fornecedor não está ligado nesta entrega. Email opcional conserva compatibilidade com contas antigas; ausência ou falta de confirmação impede reposição por email.
+1. **A própria pessoa conhece a password:** `/conta` (ícone de cadeado junto a «Terminar sessão»). `POST /api/auth/change-password {currentPassword,newPassword}`; a atual errada conta para o bloqueio da conta; sucesso roda o security stamp (termina as outras sessões, mantém a corrente) e remove a obrigação de mudança.
+2. **O líder repõe a de um colega:** Equipa → colaborador → **Repor palavra-passe** (`POST /api/team/members/{id}/reset-password`, só líder). Devolve uma password temporária **uma só vez** (`Cache-Control: no-store`), termina as sessões da pessoa, levanta o bloqueio por tentativas e marca a conta com a claim `must_change_password`. Enquanto a marca existir, a API só responde a `/api/auth/me|csrf|logout|change-password|establishments` e devolve 403 `password_change_required` ao resto; o frontend leva a `/conta`. Não se aplica ao próprio líder nem a outros líderes (409), nem a colaboradores inativos. Auditoria `Team.PasswordReset`.
+3. **A plataforma repõe a de um cliente (incluindo o líder):** painel Admin → Empresas → **Contas** → **Repor password**. Mesmo mecanismo (temporária, uma só vez, mudança obrigatória, sessões terminadas). Só atinge contas ativas da organização escolhida e preserva desativações do líder (bloqueio longo). Auditoria `Organization.AccountPasswordReset`. Quem pede deve ser identificado antes. Ver AUTENTICACAO-ADMIN.md para o proprietário da plataforma.
+
+A password temporária é gerada no servidor (`PasswordPolicy.GenerateTemporary`, 80 bits de aleatoriedade); quem repõe nunca escolhe nem vê a definitiva.
+
+## Sem recuperação por email
+
+Decisão do produto: não há «Esqueci-me da palavra-passe» por email. Foram retirados os endpoints anónimos `forgot-password` e `reset-password`, as páginas `/recuperar-acesso` e `/repor-palavra-passe` e o serviço de tokens: menos superfície pública, sem dependência de entrega de email nem de endereços confirmados. O campo `email` dos colaboradores continua a existir apenas como contacto.
+
+Quem perde a password pede ao líder do gabinete; o líder pede à plataforma. A própria pessoa só a muda se souber a atual.

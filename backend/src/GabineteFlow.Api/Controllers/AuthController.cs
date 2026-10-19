@@ -35,6 +35,18 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
         return NoContent();
     }
 
+    [HttpPost("change-password")]
+    [Authorize]
+    [EnableRateLimiting("login")]
+    [EmployeeAccess(EmployeeOperation.Session)]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request) =>
+        await service.ChangePasswordAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "", request)
+            ? NoContent()
+            : Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "A palavra-passe atual está errada ou a nova não cumpre os requisitos (mínimo 12 caracteres, maiúscula, minúscula, número e símbolo)."
+            );
+
     [HttpGet("me")]
     [Authorize(Policy = "Clinic")]
     [EmployeeAccess(EmployeeOperation.Session)]

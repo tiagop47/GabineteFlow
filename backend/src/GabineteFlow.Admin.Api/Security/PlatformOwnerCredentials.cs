@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Application.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -90,6 +91,97 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
             && principal!.FindFirstValue("owner_stamp") == Stamp(account);
     }
 
+    public static ClaimsPrincipal Principal(PlatformAdministrator account) =>
+        new(
+            new ClaimsIdentity(
+                [
+                    new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
+                    new Claim(ClaimTypes.Name, account.Username),
+                    new Claim(ClaimTypes.Role, Scheme),
+                    new Claim("owner_stamp", Stamp(account)),
+                ],
+                Scheme
+            )
+        );
+
+    /// <summary>
+    /// The administrator replaces their own password after confirming the current one. A wrong current password
+    /// counts towards the same lockout as a failed login; success rotates the stamp, ending every other session.
+    /// </summary>
+    public async Task<PlatformAdministrator?> ChangePasswordAsync(
+        Guid accountId,
+        string? current,
+        string? next,
+        CancellationToken ct = default
+    )
+    {
+        if (
+            string.IsNullOrEmpty(current)
+            || current.Length > PasswordPolicy.MaximumLength
+            || !PasswordPolicy.IsStrong(next)
+            || next == current
+        )
+            return null;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var account = await db
+            .PlatformAdministrators.FromSqlInterpolated(
+                $"SELECT * FROM admin.platform_administrators WHERE \"Id\" = {accountId} FOR UPDATE"
+            )
+            .SingleOrDefaultAsync(ct);
+        var now = clock.GetUtcNow();
+        if (account is null || !account.Active || account.LockoutEnd > now)
+            return null;
+        if (hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, current) == PasswordVerificationResult.Failed)
+        {
+            if (++account.AccessFailedCount >= 5)
+            {
+                account.LockoutEnd = now.AddMinutes(15);
+                account.AccessFailedCount = 0;
+            }
+            Audit(account, "PlatformAdmin.PasswordChangeFailed", now);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return null;
+        }
+        account.PasswordHash = hasher.HashPassword(account.Id.ToString(), next!);
+        account.SecurityStamp = Guid.NewGuid().ToString("N");
+        account.AccessFailedCount = 0;
+        Audit(account, "PlatformAdmin.PasswordChanged", now);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return account;
+    }
+
+    /// <summary>
+    /// Operator recovery with shell access to the server (<c>--reset-admin-password</c>): installs a new hash for an
+    /// existing administrator, clears the lockout and ends every session. Never reachable over HTTP.
+    /// </summary>
+    public async Task<bool> ResetFromServerAsync(string username, string hash, CancellationToken ct = default)
+    {
+        if (hash.Length is < 20 or > 1024)
+            throw new InvalidOperationException("Invalid administrator provisioning configuration.");
+        _ = hasher.VerifyHashedPassword(OwnerId, hash, Guid.NewGuid().ToString());
+        var normalized = username.Trim().ToUpperInvariant();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var account = await db
+            .PlatformAdministrators.FromSqlInterpolated(
+                $"SELECT * FROM admin.platform_administrators WHERE \"NormalizedUsername\" = {normalized} FOR UPDATE"
+            )
+            .SingleOrDefaultAsync(ct);
+        if (account is null)
+            return false;
+        var now = clock.GetUtcNow();
+        account.PasswordHash = hash;
+        account.SecurityStamp = Guid.NewGuid().ToString("N");
+        account.Active = true;
+        account.AccessFailedCount = 0;
+        account.LockoutEnd = null;
+        Audit(account, "PlatformAdmin.PasswordResetFromServer", now);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
     // Explicit, one-time provisioning. Never called during ordinary startup or login.
     public async Task<bool> ProvisionAsync(string username, string hash, CancellationToken ct = default)
     {
@@ -150,9 +242,9 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
             Console.Error.WriteLine();
             password = value.ToString();
         }
-        if (password.Length is < 12 or > 512)
+        if (!PasswordPolicy.IsStrong(password))
         {
-            Console.Error.WriteLine("Use uma password com 12 a 512 caracteres.");
+            Console.Error.WriteLine("Use uma password com 12 a 512 caracteres, maiúscula, minúscula, número e símbolo.");
             return 1;
         }
         Console.WriteLine(new PasswordHasher<string>().HashPassword(OwnerId, password));

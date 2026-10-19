@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Security;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -34,6 +35,36 @@ public sealed class AuthenticationService(
     }
 
     public Task LogoutAsync() => signIn.SignOutAsync();
+
+    public async Task<bool> ChangePasswordAsync(string userId, ChangePasswordRequest request)
+    {
+        if (
+            string.IsNullOrEmpty(request.CurrentPassword)
+            || string.IsNullOrEmpty(request.NewPassword)
+            || request.CurrentPassword.Length > 512
+            || request.NewPassword.Length > 512
+            || request.NewPassword == request.CurrentPassword
+        )
+            return false;
+        var user = await users.FindByIdAsync(userId);
+        if (user is null)
+            return false;
+        // A wrong current password counts towards the lockout like a failed login.
+        if (!await users.CheckPasswordAsync(user, request.CurrentPassword))
+        {
+            await users.AccessFailedAsync(user);
+            return false;
+        }
+        if (!(await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)).Succeeded)
+            return false;
+        var claims = await users.GetClaimsAsync(user);
+        foreach (var claim in claims.Where(x => x.Type == PasswordPolicy.MustChangeClaim))
+            await users.RemoveClaimAsync(user, claim);
+        await users.ResetAccessFailedCountAsync(user);
+        // ChangePasswordAsync rotated the security stamp: keep this session, drop the others.
+        await signIn.RefreshSignInAsync(user);
+        return true;
+    }
 
     public async Task<SessionView> GetSessionAsync(ClinicContext context, CancellationToken ct)
     {
@@ -93,7 +124,8 @@ public sealed class AuthenticationService(
             profile?.StaffMemberId,
             profile?.PractitionerId,
             capabilities,
-            profileRequired
+            profileRequired,
+            (await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim)
         );
     }
 }

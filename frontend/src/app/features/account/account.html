@@ -1,0 +1,63 @@
+<main class="login-layout">
+  <section class="intro">
+    <a class="login-brand" href="/">+ gabinete<span>flow</span></a>
+    <div>
+      <span class="eyebrow">A SUA CONTA</span>
+      <h1>A sua palavra-passe,<br /><em>só sua.</em></h1>
+      <p>Escolha uma palavra-passe que só você conhece. Ao guardar, as outras sessões terminam.</p>
+    </div>
+    <span class="intro-footer">PENSADO PARA QUEM CUIDA DE PESSOAS.</span>
+  </section>
+  <section class="login-side">
+    <form [formGroup]="form" (ngSubmit)="submit()">
+      <span class="eyebrow">{{ forced() ? 'ANTES DE CONTINUAR' : 'ALTERAR PALAVRA-PASSE' }}</span>
+      <h2>{{ forced() ? 'Escolha a sua palavra-passe' : 'Alterar palavra-passe' }}</h2>
+      @if (forced()) {
+      <p class="subtle">
+        A sua palavra-passe foi reposta por outra pessoa. Introduza a temporária que recebeu e
+        escolha a sua.
+      </p>
+      }
+      <label
+        >{{ forced() ? 'Palavra-passe temporária' : 'Palavra-passe atual' }}<input
+          type="password"
+          formControlName="currentPassword"
+          autocomplete="current-password"
+          required
+          maxlength="512"
+      /></label>
+      <label
+        >Nova palavra-passe<input
+          type="password"
+          formControlName="newPassword"
+          autocomplete="new-password"
+          required
+          minlength="12"
+          maxlength="512"
+      /></label>
+      <label
+        >Confirmar nova palavra-passe<input
+          type="password"
+          formControlName="confirmation"
+          autocomplete="new-password"
+          required
+          maxlength="512"
+      /></label>
+      <p class="subtle">Mínimo 12 caracteres, com maiúscula, minúscula, número e símbolo.</p>
+      @if (error()) {
+      <p class="alert" role="alert">{{ error() }}</p>
+      } @if (form.touched && form.invalid) {
+      <p class="field-error" role="alert">
+        {{ form.hasError('mismatch') ? 'A confirmação não coincide.' : 'Preencha os campos e cumpra
+        os requisitos da nova palavra-passe.' }}
+      </p>
+      }
+      <button class="primary" type="submit" [disabled]="busy()">
+        {{ busy() ? 'A guardar…' : 'Guardar palavra-passe' }} <span aria-hidden="true">↗</span>
+      </button>
+      @if (!forced()) {
+      <p class="login-help"><a routerLink="/agenda">Voltar ao gabinete</a></p>
+      }
+    </form>
+  </section>
+</main>

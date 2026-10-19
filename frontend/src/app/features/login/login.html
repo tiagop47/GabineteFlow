@@ -34,8 +34,9 @@
       }<button class="primary" type="submit" [disabled]="busy()">
         {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">↗</span>
       </button>
-      <p class="login-help"><a routerLink="/recuperar-acesso">Esqueci-me da palavra-passe</a></p>
-      <p class="login-help">Precisa de acesso? Contacte o administrador do gabinete.</p>
+      <p class="login-help">
+        Perdeu a palavra-passe ou precisa de acesso? Peça ao líder do gabinete que a reponha.
+      </p>
     </form>
   </section>
 </main>

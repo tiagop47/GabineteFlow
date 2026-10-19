@@ -237,6 +237,15 @@ export class Auth {
       throw error;
     }
   }
+  /** Replaces the user's own password; the server keeps this session and ends the others. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await firstValueFrom(
+      this.http.post('/api/auth/change-password', { currentPassword, newPassword }),
+    );
+    // The restriction is lifted server-side; reload the session so guards and menus see it.
+    this.session.user.set(null);
+    await this.restore();
+  }
   async logout(): Promise<void> {
     await firstValueFrom(this.http.post('/api/auth/logout', null));
     this.clearContext();
@@ -254,8 +263,6 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
     '/api/auth/logout',
     '/api/auth/csrf',
     '/api/auth/establishments',
-    '/api/auth/forgot-password',
-    '/api/auth/reset-password',
   ].includes(request.url);
   const secured = request.clone({
     withCredentials: true,
@@ -307,12 +314,14 @@ export const authenticated: CanActivateFn = async (_route, state) => {
   const auth = inject(Auth);
   const router = inject(Router);
   const session = inject(Session);
-  return (
-    (await auth.restore()) ||
-    router.createUrlTree([session.selectionRequired() ? '/estabelecimentos' : '/entrar'], {
+  if (!(await auth.restore()))
+    return router.createUrlTree([session.selectionRequired() ? '/estabelecimentos' : '/entrar'], {
       queryParams: { returnUrl: state.url },
-    })
-  );
+    });
+  // A password set by someone else must be replaced before anything else is reachable.
+  return session.user()?.mustChangePassword && !state.url.startsWith('/conta')
+    ? router.createUrlTree(['/conta'])
+    : true;
 };
 export const administrator: CanActivateFn = () =>
   inject(Session).isAdmin() || inject(Router).createUrlTree(['/meu-gabinete']);

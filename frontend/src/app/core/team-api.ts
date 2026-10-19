@@ -70,6 +70,13 @@ export class TeamApi {
       version: member.version,
     });
   }
+  /** The temporary password comes back once; the colleague must replace it at the next sign-in. */
+  resetPassword(id: string) {
+    return this.http.post<{ temporaryPassword: string }>(
+      `/api/team/members/${id}/reset-password`,
+      {},
+    );
+  }
   delete(id: string) {
     return this.http.delete<void>(`/api/team/members/${id}`);
   }

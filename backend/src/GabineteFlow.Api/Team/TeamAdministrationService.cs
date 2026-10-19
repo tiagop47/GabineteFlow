@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Security;
 using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
@@ -905,6 +906,47 @@ public sealed class TeamAdministrationService(
         Audit("Team.MemberDeleted", id);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// The leader gives a colleague a new temporary password (shown once). The colleague must replace it at the next
+    /// sign-in. Leaders, including the caller, are excluded: their access is restored by the platform administrator.
+    /// </summary>
+    public async Task<string> ResetPasswordAsync(Guid id, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var admin = await AdminAsync(ct);
+        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        var member =
+            await db.StaffMembers.SingleOrDefaultAsync(
+                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                ct
+            ) ?? throw new NotFoundException();
+        if (
+            member.UserId == Tenant.UserId
+            || await admin.OrganizationLeaders.AnyAsync(
+                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                ct
+            )
+        )
+            throw new ConflictException(
+                "A password do líder não se repõe aqui. Altere a sua em «A minha conta» ou contacte o suporte da plataforma."
+            );
+        if (!member.Active)
+            throw new ConflictException("O colaborador está inativo.");
+        var user = await users.FindByIdAsync(member.UserId) ?? throw new NotFoundException();
+        var password = PasswordPolicy.GenerateTemporary();
+        var reset = await users.ResetPasswordAsync(user, await users.GeneratePasswordResetTokenAsync(user), password);
+        if (!reset.Succeeded)
+            throw new DomainException("Não foi possível repor a password.");
+        if (!(await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim))
+            await users.AddClaimAsync(user, new(PasswordPolicy.MustChangeClaim, "1"));
+        await users.SetLockoutEndDateAsync(user, null);
+        await users.ResetAccessFailedCountAsync(user);
+        Audit("Team.PasswordReset", id);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return password;
     }
 
     /// <summary>Agenda profiles of one workspace with their owner in the team and how much history they hold,

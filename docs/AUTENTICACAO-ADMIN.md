@@ -17,4 +17,10 @@ O provisionamento é explícito, transacional e serializado. Se já existir qual
 
 Na migração local foi preservada a credencial administrativa que já funcionava, convertendo-a uma única vez em hash. Não existe palavra-passe universal ou alternativa fixa no código de autenticação. Não confundir essa importação com a palavra-passe da conta operacional admin, que permanece independente.
 
-MFA, recuperação e gestão de outras contas administrativas não fazem parte desta alteração.
+## Alterar e repor a password do proprietário
+
+- **Alterar (conhece a atual):** `/admin/account` (ícone da conta no fundo do menu). Pede a atual, valida a nova (12 a 512 caracteres, maiúscula, minúscula, número e símbolo, diferente da atual), roda o security stamp e termina todas as outras sessões; a sessão corrente continua. Uma password atual errada conta para o mesmo bloqueio do login (5 falhas, 15 minutos). Auditoria: `PlatformAdmin.PasswordChanged` / `PasswordChangeFailed`.
+- **Perdeu-a (acesso ao servidor):** gerar o hash com `--hash-admin-password`, disponibilizar `PlatformOwner__Username` e `PlatformOwner__PasswordHash` e executar `--reset-admin-password`. Instala o hash, reativa a conta, limpa o bloqueio, roda o stamp (termina todas as sessões) e audita `PlatformAdmin.PasswordResetFromServer`. Só existe como comando local; não há reposição por HTTP. Retirar o hash da configuração a seguir.
+- **Contas de clientes:** em `/admin/organizations` o atalho **CONTAS** abre as contas ativas da empresa; **Repor password** dá uma password temporária, mostrada uma só vez, que a conta tem de substituir ao entrar (ver RECUPERACAO-CONTA.md). Auditoria `Organization.AccountPasswordReset`. Contas desativadas pelo líder continuam bloqueadas.
+
+MFA e gestão de outras contas administrativas não fazem parte desta alteração.

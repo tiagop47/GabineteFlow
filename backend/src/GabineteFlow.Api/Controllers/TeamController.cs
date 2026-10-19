@@ -36,6 +36,15 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
         return NoContent();
     }
 
+    // The temporary password is returned once, never cached.
+    [HttpPost("{id:guid}/reset-password")]
+    public async Task<IActionResult> ResetPassword(Guid id, CancellationToken ct)
+    {
+        var password = await team.ResetPasswordAsync(id, ct);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { temporaryPassword = password });
+    }
+
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, UpdateTeamMember request, CancellationToken ct) =>
         Ok(await team.UpdateAsync(id, request, ct));
