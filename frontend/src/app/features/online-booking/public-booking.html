@@ -163,7 +163,7 @@
         class="grid grid-cols-2 gap-2 sm:grid-cols-4"
         aria-label="Dias disponíveis para pesquisa"
       >
-        @for (day of days(); track day) {
+        @for (day of days(); track $index) {
         <button
           gfButton
           [variant]="day === date() ? 'primary' : 'secondary'"
