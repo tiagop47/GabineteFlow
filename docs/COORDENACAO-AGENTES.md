@@ -1,9 +1,11 @@
 # Coordenação — Codex e Antigravity (AGY)
 
-### 2026-10-19 — Codex — catálogo comercial e Agenda Inteligente (em curso)
+### 2026-10-19 — Codex — catálogo comercial e Agenda Inteligente (concluído; fechado pelo Claude Code)
 
 Pedido explícito do utilizador após revisão comercial. Reservo catálogo de módulos em Domain, validação no SubscriptionAdminService, licenciamento por canal nas portas/interceptor/dispatcher de Communications, fallback/guards frontend; SmartScheduling: entidade persistente de lista de espera, configuração/migration com isolamento, serviço/controller limitados a gestores/receção, UI própria sem redesenhar a Agenda e testes. Reutilizar WaitlistMatcher e criação transacional de consultas existente; aprovação humana obrigatória, sem envios automáticos. Não alterar dados operacionais nem aplicar migrations à BD em uso sem processo de atualização controlado. Preservar perfis/vista Dia do Claude.
 
+
+**Fecho pelo Claude Code (sessão do Codex terminou por limite de uso):** o código do Codex já está em `main` (commit `88d9aa4`, incluindo a verificação de licença no `SmartSchedulingService`, a mensagem do `RequireModuleAttribute` e `docs/MODULOS-COMERCIAIS.md`). Verificado em modo de leitura na instalação local: migration `20261019125917_SmartSchedulingWaitlist` aplicada após backup `before-smart-scheduling-20261019-131456.dump`; `WaitlistEntries` com RLS forçada e 1 política; organização com SmartScheduling ativo; API PID 13160 responde 200 em health e 401 sem sessão em `/api/modules` e `/api/smart-scheduling/waitlist`. Confirmação autenticada não repetida (sem credenciais válidas).
 ### 2026-10-19 — Claude Code — coleção Postman de stress (concluído; não commitado)
 
 Pedido do utilizador: carregar mais dados e testar tudo sob carga. O gerador principal `scripts/generate_postman_collection.py` foi alterado às 13:42 por outro agente sem reserva: **não lhe toco**. Crio ficheiros novos: `scripts/generate_postman_stress.py` → `postman/GabineteFlow_Stress.postman_collection.json`, e o executor `scripts/stress_postman.py` (newman em paralelo, resumo p50/p95, modo descartável com BD própria como `testes_e2e.py`). Sem alterações ao backend nem a dados reais na validação.

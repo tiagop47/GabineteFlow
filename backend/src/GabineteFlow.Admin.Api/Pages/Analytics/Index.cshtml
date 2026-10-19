@@ -1,0 +1,592 @@
+@page "/admin/analytics"
+@model GabineteFlow.Admin.Api.Pages.Analytics.IndexModel
+@using GabineteFlow.Admin.Core.Dtos
+@{
+    ViewData["Title"] = "Análise de Desempenho";
+    string Name(OrganizationUsageMetricsView o) => string.IsNullOrWhiteSpace(o.TradeName) ? o.LegalName : o.TradeName;
+
+    var trendArrow = Model.Summary.TrendDirection switch
+    {
+        "Up" => ("↑", "text-green-600", "bg-green-50 border-green-200"),
+        "Down" => ("↓", "text-red-600", "bg-red-50 border-red-200"),
+        _ => ("→", "text-zinc-500", "bg-zinc-50 border-zinc-200"),
+    };
+
+    var effColor = Model.Summary.EfficiencyScore >= 80 ? "text-green-600"
+                 : Model.Summary.EfficiencyScore >= 50 ? "text-yellow-600"
+                 : "text-red-600";
+
+    var effTrack = Model.Summary.EfficiencyScore >= 80 ? "stroke-green-500"
+                 : Model.Summary.EfficiencyScore >= 50 ? "stroke-yellow-500"
+                 : "stroke-red-500";
+
+    var wowColor = Model.Summary.WeekOverWeekChange >= 0 ? "text-green-600" : "text-red-600";
+    var wowArrow = Model.Summary.WeekOverWeekChange >= 0 ? "↑" : "↓";
+}
+
+<div class="space-y-6">
+    <!-- ═══════════════════════════ Header ═══════════════════════════ -->
+    <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Análise de Desempenho</h1>
+            <p class="text-sm text-zinc-500">Métricas de eficiência do VPS, regressão linear e projeção de carga a 7 dias.</p>
+        </div>
+        <form method="get" class="flex flex-wrap items-end gap-2">
+            <label class="text-sm text-zinc-700">
+                <span class="block font-medium mb-1">Período</span>
+                <select name="periodDays" class="px-3 py-2 border border-zinc-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-black">
+                    <option value="7" selected="@(Model.PeriodDays == 7)">Últimos 7 dias (1 semana)</option>
+                    <option value="14" selected="@(Model.PeriodDays == 14)">Últimos 14 dias (2 semanas)</option>
+                    <option value="30" selected="@(Model.PeriodDays == 30)">Últimos 30 dias (1 mês)</option>
+                    <option value="60" selected="@(Model.PeriodDays == 60)">Últimos 60 dias (2 meses)</option>
+                </select>
+            </label>
+            <label class="text-sm text-zinc-700">
+                <span class="block font-medium mb-1">Âmbito</span>
+                <select name="org" class="px-3 py-2 border border-zinc-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-1 focus:ring-black">
+                    <option value="">Toda a plataforma</option>
+                    @foreach (var o in Model.Metrics.OrganizationsUsage.OrderBy(Name))
+                    {
+                        <option value="@o.OrganizationId" selected="@(o.OrganizationId == Model.Org)">@Name(o)</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="px-4 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm">Filtrar</button>
+        </form>
+    </div>
+
+    <!-- ═══════════════════════════ KPI Summary Cards ═══════════════════════════ -->
+    <dl class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <!-- Total Pedidos -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Total Pedidos (@Model.PeriodDays d)</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@Model.Summary.TotalRequests.ToString("N0")</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">ações registadas</p>
+        </div>
+
+        <!-- Média Diária -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Média Diária</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@Model.Summary.AvgDailyRequests.ToString("N1")</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">pedidos / dia</p>
+        </div>
+
+        <!-- Pico de Carga -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Pico de Carga</dt>
+            <dd class="mt-1 text-2xl font-bold text-zinc-900">@Model.Summary.PeakValue.ToString("N0")</dd>
+            <p class="text-xs text-zinc-400 mt-0.5">@Model.Summary.PeakDate.ToString("dd/MM/yyyy")</p>
+        </div>
+
+        <!-- Tendência -->
+        <div class="bg-white rounded-xl border border-zinc-300 @trendArrow.Item3 p-4">
+            <dt class="text-xs text-zinc-500">Tendência</dt>
+            <dd class="mt-1 text-2xl font-bold @trendArrow.Item2">
+                <span>@trendArrow.Item1</span>
+                <span class="text-base ml-1">@Model.Summary.TrendDirection</span>
+            </dd>
+            <p class="text-xs text-zinc-400 mt-0.5">direção geral</p>
+        </div>
+
+        <!-- Eficiência VPS -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Eficiência VPS</dt>
+            <dd class="mt-1 flex items-center gap-3">
+                <!-- Circular progress indicator -->
+                <svg class="w-12 h-12 -rotate-90" viewBox="0 0 36 36">
+                    <circle cx="18" cy="18" r="15.9155" fill="none" stroke-width="3" class="stroke-zinc-200" />
+                    <circle cx="18" cy="18" r="15.9155" fill="none" stroke-width="3"
+                            class="@effTrack"
+                            stroke-dasharray="@((Model.Summary.EfficiencyScore).ToString(System.Globalization.CultureInfo.InvariantCulture)), 100"
+                            stroke-linecap="round" />
+                </svg>
+                <span class="text-2xl font-bold @effColor">@Model.Summary.EfficiencyScore<span class="text-sm font-normal">%</span></span>
+            </dd>
+        </div>
+
+        <!-- Variação Semanal -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-4">
+            <dt class="text-xs text-zinc-500">Variação Semanal</dt>
+            <dd class="mt-1 text-2xl font-bold @wowColor">
+                @wowArrow @Math.Abs(Model.Summary.WeekOverWeekChange).ToString("N1")%
+            </dd>
+            <p class="text-xs text-zinc-400 mt-0.5">semana vs. semana anterior</p>
+        </div>
+    </dl>
+
+    <!-- ═══════════════════════════ Main Charts ═══════════════════════════ -->
+    <section class="grid gap-6 md:grid-cols-2">
+        <!-- Ações Auditadas — Carga do Servidor -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-6">
+            <div class="flex justify-between items-baseline mb-4">
+                <h2 class="text-lg font-semibold text-zinc-900">Ações Auditadas — Carga do Servidor</h2>
+                <span id="r2-audit" class="text-xs text-zinc-400 font-mono"></span>
+            </div>
+            <div class="relative h-64">
+                <canvas id="chartAudit"></canvas>
+            </div>
+        </div>
+
+        <!-- Consultas por Dia -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-6">
+            <div class="flex justify-between items-baseline mb-4">
+                <h2 class="text-lg font-semibold text-zinc-900">Consultas por Dia</h2>
+                <span id="r2-appointments" class="text-xs text-zinc-400 font-mono"></span>
+            </div>
+            <div class="relative h-64">
+                <canvas id="chartAppointments"></canvas>
+            </div>
+        </div>
+
+        <!-- Mensagens em Fila (SMS/Email) -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-6">
+            <div class="flex justify-between items-baseline mb-4">
+                <h2 class="text-lg font-semibold text-zinc-900">Mensagens em Fila (SMS/Email)</h2>
+                <span id="r2-outbox" class="text-xs text-zinc-400 font-mono"></span>
+            </div>
+            <div class="relative h-64">
+                <canvas id="chartOutbox"></canvas>
+            </div>
+        </div>
+
+        <!-- Pacientes Criados -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-6">
+            <div class="flex justify-between items-baseline mb-4">
+                <h2 class="text-lg font-semibold text-zinc-900">Pacientes Criados</h2>
+                <span id="r2-patients" class="text-xs text-zinc-400 font-mono"></span>
+            </div>
+            <div class="relative h-64">
+                <canvas id="chartPatients"></canvas>
+            </div>
+        </div>
+
+        <!-- Movimentos de Caixa -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-6">
+            <div class="flex justify-between items-baseline mb-4">
+                <h2 class="text-lg font-semibold text-zinc-900">Movimentos de Caixa</h2>
+                <span id="r2-cash" class="text-xs text-zinc-400 font-mono"></span>
+            </div>
+            <div class="relative h-64">
+                <canvas id="chartCash"></canvas>
+            </div>
+        </div>
+
+        <!-- Carga Total Agregada -->
+        <div class="bg-white rounded-xl border border-zinc-300 p-6">
+            <div class="flex justify-between items-baseline mb-4">
+                <h2 class="text-lg font-semibold text-zinc-900">Carga Total Agregada</h2>
+            </div>
+            <div class="relative h-64">
+                <canvas id="chartAggregate"></canvas>
+            </div>
+        </div>
+    </section>
+
+    <!-- ═══════════════════════════ Trend Analysis ═══════════════════════════ -->
+    <section class="bg-white rounded-xl border border-zinc-300 p-6">
+        <h2 class="text-lg font-semibold text-zinc-900 mb-4">Análise de Tendências</h2>
+        <p class="text-sm text-zinc-500 mb-4">Regressão linear calculada sobre os últimos 30 dias de dados. R² mede a qualidade do ajuste (1.0 = perfeito).</p>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm border-collapse">
+                <thead>
+                    <tr class="border-b border-zinc-300 bg-zinc-50 text-zinc-600">
+                        <th class="py-2 px-3">Métrica</th>
+                        <th class="py-2 px-3">Equação</th>
+                        <th class="py-2 px-3">R²</th>
+                        <th class="py-2 px-3">Tendência</th>
+                    </tr>
+                </thead>
+                <tbody id="trendTable"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ═══════════════════════════ Previsão (Forecast) ═══════════════════════════ -->
+    <section class="bg-white rounded-xl border border-zinc-300 p-6">
+        <h2 class="text-lg font-semibold text-zinc-900 mb-1">Projeção a 7 dias</h2>
+        <p class="text-sm text-zinc-500 mb-4">Extensão da regressão linear para os próximos 7 dias. Área tracejada = projeção estimada.</p>
+        <div class="relative h-72">
+            <canvas id="chartForecast"></canvas>
+        </div>
+    </section>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3"></script>
+    <script>
+        // ──────────────────────────────────────────────────────────────────
+        // Data from server
+        // ──────────────────────────────────────────────────────────────────
+        const chartsData = @Html.Raw(Model.ChartsJson);
+        const labelsData = @Html.Raw(Model.LabelsJson);
+        const summaryData = @Html.Raw(Model.SummaryJson);
+
+        // ──────────────────────────────────────────────────────────────────
+        // Linear regression helper: returns { slope, intercept, r2, values }
+        // ──────────────────────────────────────────────────────────────────
+        function linearRegression(data) {
+            const n = data.length;
+            if (n === 0) return { slope: 0, intercept: 0, r2: 0, values: [] };
+            let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+            for (let i = 0; i < n; i++) {
+                sumX += i;
+                sumY += data[i];
+                sumXY += i * data[i];
+                sumX2 += i * i;
+                sumY2 += data[i] * data[i];
+            }
+            const denom = n * sumX2 - sumX * sumX;
+            const slope = denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
+            const intercept = (sumY - slope * sumX) / n;
+
+            // R²
+            const meanY = sumY / n;
+            let ssTot = 0, ssRes = 0;
+            const values = [];
+            for (let i = 0; i < n; i++) {
+                const predicted = slope * i + intercept;
+                values.push(Math.max(0, predicted));
+                ssTot += (data[i] - meanY) ** 2;
+                ssRes += (data[i] - predicted) ** 2;
+            }
+            const r2 = ssTot === 0 ? 1 : 1 - ssRes / ssTot;
+            return { slope, intercept, r2: Math.max(0, r2), values };
+        }
+
+        // ──────────────────────────────────────────────────────────────────
+        // Forecast: extend regression 7 days forward
+        // ──────────────────────────────────────────────────────────────────
+        function forecast(reg, dataLen, days) {
+            const pts = [];
+            for (let i = 0; i < days; i++) {
+                pts.push(Math.max(0, reg.slope * (dataLen + i) + reg.intercept));
+            }
+            return pts;
+        }
+
+        // ──────────────────────────────────────────────────────────────────
+        // Colour palette
+        // ──────────────────────────────────────────────────────────────────
+        const COLORS = {
+            primary:     'rgba(24, 24, 27, 1)',      // zinc-950
+            primaryFill: 'rgba(24, 24, 27, 0.08)',
+            regression:  'rgba(24, 24, 27, 0.50)',
+            forecast:    'rgba(24, 24, 27, 0.25)',
+            forecastFill:'rgba(24, 24, 27, 0.04)',
+            green:       'rgba(34, 197, 94, 1)',
+            greenFill:   'rgba(34, 197, 94, 0.08)',
+            red:         'rgba(239, 68, 68, 1)',
+            redFill:     'rgba(239, 68, 68, 0.08)',
+            blue:        'rgba(59, 130, 246, 1)',
+            blueFill:    'rgba(59, 130, 246, 0.08)',
+            amber:       'rgba(245, 158, 11, 1)',
+            amberFill:   'rgba(245, 158, 11, 0.08)',
+            violet:      'rgba(139, 92, 246, 1)',
+            violetFill:  'rgba(139, 92, 246, 0.08)',
+        };
+
+        // ──────────────────────────────────────────────────────────────────
+        // Shared Chart.js defaults
+        // ──────────────────────────────────────────────────────────────────
+        Chart.defaults.font.family = 'system-ui, -apple-system, sans-serif';
+        Chart.defaults.font.size = 12;
+        Chart.defaults.color = '#71717a'; // zinc-500
+
+        const gridOpts = {
+            color: 'rgba(228, 228, 231, 0.5)', // zinc-200 transparent
+        };
+        const baseScales = {
+            x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 } },
+            y: { grid: gridOpts, beginAtZero: true, ticks: { precision: 0 } },
+        };
+
+        // ──────────────────────────────────────────────────────────────────
+        // createTrendChart: creates a line chart with regression overlay
+        // ──────────────────────────────────────────────────────────────────
+        function createTrendChart(canvasId, label, data, labels, color, colorFill, r2ElementId) {
+            const reg = linearRegression(data);
+
+            // Display R² value
+            if (r2ElementId) {
+                const el = document.getElementById(r2ElementId);
+                if (el) el.textContent = 'R² = ' + reg.r2.toFixed(4);
+            }
+
+            const ctx = document.getElementById(canvasId);
+            return new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: label,
+                            data: data,
+                            borderColor: color,
+                            backgroundColor: colorFill,
+                            fill: true,
+                            tension: 0.4,
+                            borderWidth: 2,
+                            pointRadius: 2,
+                            pointHoverRadius: 5,
+                            pointBackgroundColor: color,
+                        },
+                        {
+                            label: 'Regressão linear',
+                            data: reg.values,
+                            borderColor: COLORS.regression,
+                            backgroundColor: 'transparent',
+                            borderDash: [8, 4],
+                            borderWidth: 1.5,
+                            fill: false,
+                            tension: 0,
+                            pointRadius: 0,
+                            pointHoverRadius: 0,
+                        },
+                    ],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#18181b',
+                            titleFont: { weight: '600' },
+                            bodyFont: { size: 11 },
+                            padding: 10,
+                            cornerRadius: 8,
+                            displayColors: false,
+                        },
+                    },
+                    scales: baseScales,
+                },
+            });
+        }
+
+        // ──────────────────────────────────────────────────────────────────
+        // Metric keys mapping to chartsData fields
+        // ──────────────────────────────────────────────────────────────────
+        const metricConfigs = [
+            { key: 'audit',        canvas: 'chartAudit',        r2: 'r2-audit',        label: 'Ações Auditadas',       color: COLORS.primary, fill: COLORS.primaryFill },
+            { key: 'appointments', canvas: 'chartAppointments', r2: 'r2-appointments', label: 'Consultas',             color: COLORS.blue,    fill: COLORS.blueFill },
+            { key: 'outbox',       canvas: 'chartOutbox',       r2: 'r2-outbox',       label: 'Mensagens em Fila',     color: COLORS.amber,   fill: COLORS.amberFill },
+            { key: 'patients',     canvas: 'chartPatients',     r2: 'r2-patients',     label: 'Pacientes Criados',     color: COLORS.green,   fill: COLORS.greenFill },
+            { key: 'cash',         canvas: 'chartCash',         r2: 'r2-cash',         label: 'Movimentos de Caixa',   color: COLORS.violet,  fill: COLORS.violetFill },
+        ];
+
+        // ──────────────────────────────────────────────────────────────────
+        // Create individual trend charts
+        // ──────────────────────────────────────────────────────────────────
+        const regressions = {};
+        metricConfigs.forEach(cfg => {
+            const data = chartsData[cfg.key] || [];
+            regressions[cfg.key] = linearRegression(data);
+            createTrendChart(cfg.canvas, cfg.label, data, labelsData, cfg.color, cfg.fill, cfg.r2);
+        });
+
+        // ──────────────────────────────────────────────────────────────────
+        // Aggregate stacked area chart
+        // ──────────────────────────────────────────────────────────────────
+        (function () {
+            const ctx = document.getElementById('chartAggregate');
+            const datasets = metricConfigs.map(cfg => ({
+                label: cfg.label,
+                data: chartsData[cfg.key] || [],
+                borderColor: cfg.color,
+                backgroundColor: cfg.fill,
+                fill: true,
+                tension: 0.4,
+                borderWidth: 1.5,
+                pointRadius: 0,
+            }));
+
+            new Chart(ctx, {
+                type: 'line',
+                data: { labels: labelsData, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { boxWidth: 10, padding: 16, font: { size: 11 } },
+                        },
+                        tooltip: {
+                            backgroundColor: '#18181b',
+                            titleFont: { weight: '600' },
+                            bodyFont: { size: 11 },
+                            padding: 10,
+                            cornerRadius: 8,
+                        },
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 12 }, stacked: true },
+                        y: { grid: gridOpts, beginAtZero: true, stacked: true, ticks: { precision: 0 } },
+                    },
+                },
+            });
+        })();
+
+        // ──────────────────────────────────────────────────────────────────
+        // Trend analysis table
+        // ──────────────────────────────────────────────────────────────────
+        (function () {
+            const tbody = document.getElementById('trendTable');
+            metricConfigs.forEach(cfg => {
+                const reg = regressions[cfg.key];
+                const direction = reg.slope > 0.1 ? 'Crescente' : reg.slope < -0.1 ? 'Decrescente' : 'Estável';
+                const dirColor = reg.slope > 0.1 ? 'text-green-600' : reg.slope < -0.1 ? 'text-red-600' : 'text-zinc-500';
+                const dirIcon = reg.slope > 0.1 ? '↑' : reg.slope < -0.1 ? '↓' : '→';
+                const slopeStr = reg.slope >= 0 ? '+' + reg.slope.toFixed(2) : reg.slope.toFixed(2);
+                const equation = `y = ${slopeStr}x + ${reg.intercept.toFixed(2)}`;
+
+                const tr = document.createElement('tr');
+                tr.className = 'border-b border-zinc-200';
+                tr.innerHTML = `
+                    <td class="py-2 px-3 font-medium text-zinc-900">${cfg.label}</td>
+                    <td class="py-2 px-3 font-mono text-xs text-zinc-600">${equation} <span class="text-zinc-400">(R² = ${reg.r2.toFixed(4)})</span></td>
+                    <td class="py-2 px-3 font-mono text-sm">${reg.r2.toFixed(4)}</td>
+                    <td class="py-2 px-3 font-semibold ${dirColor}"><span class="mr-1">${dirIcon}</span>${direction}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        })();
+
+        // ──────────────────────────────────────────────────────────────────
+        // Forecast chart — 7-day projection
+        // ──────────────────────────────────────────────────────────────────
+        (function () {
+            const ctx = document.getElementById('chartForecast');
+            const forecastDays = 7;
+
+            // Build extended labels (existing + 7 forecast days)
+            const allLabels = [...labelsData];
+            if (labelsData.length > 0) {
+                // Generate forecast date labels
+                const lastLabel = labelsData[labelsData.length - 1];
+                const parts = lastLabel.split('/');
+                // Assume dd/MM format
+                const baseDate = parts.length >= 2
+                    ? new Date(new Date().getFullYear(), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10))
+                    : new Date();
+                for (let i = 1; i <= forecastDays; i++) {
+                    const d = new Date(baseDate);
+                    d.setDate(d.getDate() + i);
+                    allLabels.push(
+                        String(d.getDate()).padStart(2, '0') + '/' +
+                        String(d.getMonth() + 1).padStart(2, '0')
+                    );
+                }
+            }
+
+            // Build datasets per metric: actual data + regression + forecast
+            const datasets = [];
+            metricConfigs.forEach(cfg => {
+                const data = chartsData[cfg.key] || [];
+                const reg = regressions[cfg.key];
+                const forecastPts = forecast(reg, data.length, forecastDays);
+
+                // Actual data (padded with nulls for forecast zone)
+                const actualPadded = [...data, ...Array(forecastDays).fill(null)];
+
+                // Full regression line (actual period only, padded with nulls for forecast)
+                const regPadded = [...reg.values, ...Array(forecastDays).fill(null)];
+
+                // Forecast line (nulls for actual period, then forecast values)
+                // Connect from last regression point to forecast
+                const forecastPadded = Array(data.length - 1).fill(null);
+                forecastPadded.push(reg.values[reg.values.length - 1]); // bridge point
+                forecastPadded.push(...forecastPts);
+
+                // Actual line
+                datasets.push({
+                    label: cfg.label,
+                    data: actualPadded,
+                    borderColor: cfg.color,
+                    backgroundColor: 'transparent',
+                    fill: false,
+                    tension: 0.4,
+                    borderWidth: 2,
+                    pointRadius: 1,
+                    pointHoverRadius: 4,
+                });
+
+                // Forecast line (dashed, lighter)
+                datasets.push({
+                    label: cfg.label + ' (projeção)',
+                    data: forecastPadded,
+                    borderColor: cfg.color,
+                    backgroundColor: cfg.fill,
+                    fill: true,
+                    tension: 0.3,
+                    borderWidth: 1.5,
+                    borderDash: [3, 3],
+                    pointRadius: 0,
+                    pointHoverRadius: 3,
+                });
+            });
+
+            new Chart(ctx, {
+                type: 'line',
+                data: { labels: allLabels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                boxWidth: 10,
+                                padding: 14,
+                                font: { size: 11 },
+                                filter: item => !item.text.includes('projeção'),
+                            },
+                        },
+                        tooltip: {
+                            backgroundColor: '#18181b',
+                            titleFont: { weight: '600' },
+                            bodyFont: { size: 11 },
+                            padding: 10,
+                            cornerRadius: 8,
+                            filter: item => item.raw !== null,
+                        },
+                        annotation: {
+                            annotations: {
+                                forecastZone: {
+                                    type: 'box',
+                                    xMin: labelsData.length - 0.5,
+                                    backgroundColor: 'rgba(24, 24, 27, 0.03)',
+                                    borderColor: 'rgba(24, 24, 27, 0.1)',
+                                    borderDash: [4, 4],
+                                    borderWidth: 1,
+                                    label: {
+                                        display: true,
+                                        content: 'Projeção',
+                                        position: 'start',
+                                        font: { size: 10, weight: '500' },
+                                        color: '#a1a1aa',
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { maxRotation: 0, autoSkipPadding: 12 },
+                        },
+                        y: {
+                            grid: gridOpts,
+                            beginAtZero: true,
+                            ticks: { precision: 0 },
+                        },
+                    },
+                },
+            });
+        })();
+    </script>
+}
