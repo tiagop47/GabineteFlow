@@ -137,7 +137,11 @@ export class Agenda {
     const instant = new Date(this.now()).toISOString();
     if (this.date() !== today(this.session.timeZone())) return null;
     const minute = this.localMinute(instant);
-    return { row: Math.floor(minute / 15) + 2, offset: ((minute % 15) / 15) * 100, label: this.minuteLabel(minute) };
+    return {
+      row: Math.floor(minute / 15) + 2,
+      offset: ((minute % 15) / 15) * 100,
+      label: this.minuteLabel(minute),
+    };
   });
   protected readonly isLeader = computed(() => this.session.user()?.organizationRole === 'Leader');
   protected readonly resourceGrid = computed(() => {
@@ -319,7 +323,9 @@ export class Agenda {
       .replace(/\(.*?\)/g, '')
       .split(/\s+/)
       .filter((w) => /^\p{L}/u.test(w) && !/^(dr|dra|de|da|do|dos|das|e)\.?$/i.test(w));
-    return ((words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+    return (
+      (words[0]?.[0] ?? '?') + (words.length > 1 ? words[words.length - 1][0] : '')
+    ).toUpperCase();
   }
   protected canManageResource(id: string): boolean {
     return (

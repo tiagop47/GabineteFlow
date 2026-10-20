@@ -76,10 +76,15 @@
 >
   <div actions class="cash-actions">
     @if (activeTab() === 'cash-close') {
-    <button type="button" class="secondary" (click)="openThermalClose()">
+    <button
+      type="button"
+      class="secondary"
+      [disabled]="!blindResult() || busy()"
+      (click)="openThermalClose()"
+    >
       <gf-icon name="printer" /> Talão térmico (80 mm)
     </button>
-    <button type="button" class="primary" (click)="printA4()">
+    <button type="button" class="primary" [disabled]="!blindResult() || busy()" (click)="printA4()">
       <gf-icon name="printer" /> Imprimir relatório de fecho (A4)
     </button>
     } @else {
@@ -112,22 +117,17 @@
 
 <!-- Printable Official Header for A4 Export -->
 <div class="print-only mb-8">
-  <div class="flex justify-between items-start border-b-2 border-ink pb-4"
-  >
+  <div class="flex items-start justify-between border-b-2 border-ink pb-4">
     <div>
-      <h1 class="m-0 text-2xl text-ink">
-        {{ session.user()?.clinicName || 'GabineteFlow' }}
-      </h1>
-      <p class="m-0 mt-1 text-muted text-sm">
+      <h1 class="m-0 text-2xl text-ink">{{ session.user()?.clinicName || 'GabineteFlow' }}</h1>
+      <p class="m-0 mt-1 text-sm text-muted">
         {{ activeTab() === 'cash-close' ? 'Relatório Oficial de Fecho de Caixa & Reconciliação
         Fiscal' : 'Relatório de Atividade & Produção Clínica' }}
       </p>
     </div>
     <div class="text-right text-sm">
       <p class="m-0"><strong>Emitido a:</strong> {{ nowFormatted() }}</p>
-      <p class="m-0 mt-1">
-        <strong>Operador:</strong> {{ session.user()?.name || 'Operador' }}
-      </p>
+      <p class="m-0 mt-1"><strong>Operador:</strong> {{ session.user()?.name || 'Operador' }}</p>
       @if (activeTab() === 'cash-close') {
       <p class="m-0 mt-1"><strong>Data do Fecho:</strong> {{ cashDate() }}</p>
       } @else {
@@ -142,8 +142,7 @@
 <section class="panel">
   <!-- Formulário de Contagem Cega (Visível apenas em ecrã) -->
   <div class="blind-box no-print">
-    <div class="flex justify-between items-center flex-wrap gap-4"
-    >
+    <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h3 class="m-0 mb-1">Conferência de Fim de Dia (Contagem Cega)</h3>
         <p class="subtle m-0">
@@ -152,14 +151,13 @@
         </p>
       </div>
       <div class="flex items-center gap-2">
-        <label for="cash-date-input" class="font-medium text-sm"
-          >Data do Caixa:</label
-        >
+        <label for="cash-date-input" class="text-sm font-medium">Data do Caixa:</label>
         <input
           id="cash-date-input"
           type="date"
           [value]="cashDate()"
-          (change)="onCashDateChange($event)" class="px-2 py-1.5"
+          (change)="onCashDateChange($event)"
+          class="px-2 py-1.5"
         />
       </div>
     </div>
@@ -216,16 +214,21 @@
     class="diff-banner"
     [ngClass]="{
         'exact': res.status === 'Exato',
-        'shortage': res.status === 'Quebra',
+        'shortage': res.status === 'Quebra' || res.status === 'Divergente',
         'overage': res.status === 'Sobra'
       }"
   >
     <div>
       <h2 class="diff-title">
-        @if (res.status === 'Exato') { ✓ Caixa Conferido: Contagem 100% Certa } @else if (res.status
-        === 'Quebra') { ⚠ Quebra de Caixa: Faltam {{ (res.cashDifference * -1) | number: '1.2-2' }}
-        € em numerário } @else { ℹ Sobra de Caixa: Sobram {{ res.cashDifference | number: '1.2-2' }}
-        € em numerário }
+        @if (res.status === 'Exato') {
+        <span>✓ Contagens conferidas em todos os meios de pagamento</span>
+        } @if (res.status === 'Divergente') {
+        <span>⚠ Existem quebras e sobras em meios de pagamento diferentes</span>
+        } @if (res.status === 'Quebra') {
+        <span>⚠ Quebra de caixa: faltam {{ (res.totalDifference * -1) | number: '1.2-2' }} €</span>
+        } @if (res.status === 'Sobra') {
+        <span>ℹ Sobra de caixa: sobram {{ res.totalDifference | number: '1.2-2' }} €</span>
+        }
       </h2>
       <p class="m-0 mt-1 text-sm">
         Diferença Total Global (Dinheiro + TPA + MBWay):
@@ -237,9 +240,7 @@
         <strong>{{ res.closedAt | date: 'dd/MM/yyyy HH:mm' }}</strong>
       </p>
       @if (res.notes) {
-      <p class="m-0 mt-1 italic text-sm">
-        Observações: "{{ res.notes }}"
-      </p>
+      <p class="m-0 mt-1 text-sm italic">Observações: "{{ res.notes }}"</p>
       }
     </div>
   </div>
@@ -301,8 +302,7 @@
   </table>
 
   <!-- Auditoria com Faturação XD -->
-  <div class="mt-6 p-4 bg-subtle border border-line rounded-md"
-  >
+  <div class="mt-6 rounded-md border border-line bg-subtle p-4">
     <h4 class="m-0 mb-2 text-ink">Auditoria de Faturação com o XD Software</h4>
     @if (res.reconciliation.xdConnected) {
     <p class="m-0 text-sm text-ink">
@@ -310,11 +310,9 @@
       <strong>{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</strong>.
     </p>
     @for (disc of res.reconciliation.discrepancies; track disc) {
-    <p class="m-0 mt-1 text-sm text-ink font-semibold">
-      ⚠ {{ disc }}
-    </p>
+    <p class="m-0 mt-1 text-sm font-semibold text-ink">⚠ {{ disc }}</p>
     } } @else {
-    <p class="m-0 text-sm text-ink font-semibold">
+    <p class="m-0 text-sm font-semibold text-ink">
       ⚠ Não foi possível obter totais do XD para este dia.
     </p>
     }
@@ -340,22 +338,21 @@
 <section class="panel">
   <!-- Filtros de Período -->
   <div class="blind-box no-print">
-    <div class="flex justify-between items-center flex-wrap gap-4"
-    >
+    <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h3 class="m-0 mb-1">Filtrar Período de Atividade</h3>
         <p class="subtle m-0">
           Consulte o volume de consultas e faturação por profissional e especialidade.
         </p>
       </div>
-      <div class="flex gap-2 flex-wrap">
+      <div class="flex flex-wrap gap-2">
         <button type="button" class="secondary" (click)="setRangeToday()">Hoje</button>
         <button type="button" class="secondary" (click)="setRangeThisWeek()">Esta Semana</button>
         <button type="button" class="secondary" (click)="setRangeThisMonth()">Este Mês</button>
       </div>
     </div>
 
-    <div class="flex gap-4 items-end mt-4 flex-wrap">
+    <div class="mt-4 flex flex-wrap items-end gap-4">
       <label>
         <span class="text-sm font-medium">De:</span>
         <input type="date" [value]="actFrom()" (change)="onActFromChange($event)" />
@@ -433,7 +430,7 @@
       </tr>
       } @empty {
       <tr>
-        <td colspan="7" class="text-center text-muted p-8">
+        <td colspan="7" class="p-8 text-center text-muted">
           Nenhuma marcação encontrada no período selecionado.
         </td>
       </tr>
@@ -467,7 +464,7 @@
       </tr>
       } @empty {
       <tr>
-        <td colspan="5" class="text-center text-muted p-8">
+        <td colspan="5" class="p-8 text-center text-muted">
           Nenhum serviço registado no período selecionado.
         </td>
       </tr>

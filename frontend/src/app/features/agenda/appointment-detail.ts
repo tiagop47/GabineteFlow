@@ -80,7 +80,6 @@ export class AppointmentDetail {
     'no-show': 'Registar falta',
   };
 
-
   protected readonly form = inject(FormBuilder).nonNullable.group({
     startsAt: ['', Validators.required],
     durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],
@@ -195,13 +194,53 @@ export class AppointmentDetail {
   startPayment(): void {
     if (!this.session.can('Finance.Read')) return;
     const appt = this.data()?.appointment;
-    if (!appt || this.data()?.payment || this.busy()) return;
+    if (!appt || this.data()?.payment || appt.paymentRecorded || this.busy()) return;
+    if (appt.expectedPrice === 0) {
+      void this.settleFree();
+      return;
+    }
     this.paymentForm.patchValue({
       amount: appt.expectedPrice ?? 0,
       method: 'Cash',
       notes: `Consulta: ${appt.serviceName}`,
     });
     this.paying.set(true);
+  }
+
+  async settleFree(): Promise<void> {
+    if (!this.session.can('Finance.Read') || this.busy() || !this.data()) return;
+    const appt = this.data()?.appointment;
+    if (!appt || this.data()?.payment || appt.paymentRecorded) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const appointment = await firstValueFrom(
+        this.api.settleFreeAppointment(appt),
+      );
+      this.data.update((data) => (data ? { ...data, appointment } : data));
+      this.changed.emit();
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async authorizeClinicalAccess(): Promise<void> {
+    if (this.session.ownAgendaOnly() || this.busy() || !this.data()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const appointment = await firstValueFrom(
+        this.api.authorizeClinicalAccess(this.data()!.appointment),
+      );
+      this.data.update((data) => (data ? { ...data, appointment } : data));
+      this.changed.emit();
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   cancelPayment(): void {

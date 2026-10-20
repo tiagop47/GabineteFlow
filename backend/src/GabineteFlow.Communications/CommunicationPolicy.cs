@@ -36,9 +36,8 @@ internal sealed record QuietHours
     public TimeOnly Start { get; }
     public TimeOnly End { get; }
 
-    public bool Contains(TimeOnly localTime) => Start < End
-        ? localTime >= Start && localTime < End
-        : localTime >= Start || localTime < End;
+    public bool Contains(TimeOnly localTime) =>
+        Start < End ? localTime >= Start && localTime < End : localTime >= Start || localTime < End;
 }
 
 /// <summary>All facts must be resolved by trusted server state, never client-supplied permission flags.</summary>
@@ -74,7 +73,10 @@ internal static class CommunicationPolicy
             return Deny("not_authorized");
         if (!Enum.IsDefined(context.Channel) || !Enum.IsDefined(context.Purpose))
             return Deny("invalid_channel_or_purpose");
-        if (!context.CommunicationsLicensed || !(context.Channel == CommunicationChannel.Sms ? context.SmsLicensed : context.EmailLicensed))
+        if (
+            !context.CommunicationsLicensed
+            || !(context.Channel == CommunicationChannel.Sms ? context.SmsLicensed : context.EmailLicensed)
+        )
             return Deny("module_not_licensed");
         if (!context.ChannelEnabled)
             return Deny("channel_disabled");
@@ -83,7 +85,8 @@ internal static class CommunicationPolicy
         if (context.Preferences.BlockedAll)
             return Deny("recipient_opted_out");
 
-        var preferences = context.Channel == CommunicationChannel.Sms ? context.Preferences.Sms : context.Preferences.Email;
+        var preferences =
+            context.Channel == CommunicationChannel.Sms ? context.Preferences.Sms : context.Preferences.Email;
         if (context.Purpose == CommunicationPurpose.Promotional && !preferences.PromotionalConsent)
             return Deny("promotional_consent_required");
         if (context.Purpose == CommunicationPurpose.Transactional && !preferences.TransactionalAllowed)

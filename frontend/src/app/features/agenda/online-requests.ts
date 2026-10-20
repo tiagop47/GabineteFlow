@@ -14,8 +14,8 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
 
 /**
- * Reception queue of online booking requests (module OnlineBooking). Each request already holds its slot;
- * the reception calls the patient, then accepts it or declines it (declining cancels and frees the slot).
+ * Reception queue of online booking requests (module OnlineBooking). Unverified requests reserve no slot;
+ * the reception verifies the contact and approves it only if the slot remains available.
  */
 @Component({
   selector: 'gf-online-requests',
@@ -33,6 +33,10 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
         @if (error()) {
           <gf-alert tone="danger" class="mb-3">{{ error() }}</gf-alert>
         }
+        <p class="text-sm text-muted">
+          Confirme o contacto antes de aceitar. O horário só fica reservado após aprovação; pedidos
+          por aceitar expiram em 24 horas.
+        </p>
         <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
           @for (r of requests(); track r.id) {
             <li class="flex flex-col gap-3 py-3 md:flex-row md:items-center md:justify-between">

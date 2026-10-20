@@ -5,6 +5,7 @@
 **/dist
 **/wwwroot
 **/.local
+**/.releases
 **/keys
 **/.vs
 **/.git

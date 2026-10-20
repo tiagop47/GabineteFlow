@@ -25,7 +25,7 @@ import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
     <div class="mx-auto max-w-6xl space-y-6">
       <gf-page-header
         title="Marcação online"
-        description="Página pública onde os pacientes pedem marcação. Cada pedido reserva o horário até a receção o aceitar."
+        description="Página pública onde os pacientes pedem marcação. Os pedidos expiram em 24 horas e só reservam horário após aprovação da receção."
       />
       @if (loading()) {
         <p class="text-sm text-muted" role="status">A carregar…</p>

@@ -25,8 +25,10 @@ public sealed class CommunicationsController(
     [HttpPut("settings")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> SaveSettings([FromBody] SaveCommunicationSettings request, CancellationToken ct) =>
-        Ok(await settings.SaveAsync(context.ClinicId, context.ActorId, request, ct));
+    public async Task<IActionResult> SaveSettings(
+        [FromBody] SaveCommunicationSettings request,
+        CancellationToken ct
+    ) => Ok(await settings.SaveAsync(context.ClinicId, context.ActorId, request, ct));
 
     // Message templates live in the database; the page only edits them.
     [HttpGet("templates")]

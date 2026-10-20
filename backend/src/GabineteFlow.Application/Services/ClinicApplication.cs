@@ -490,6 +490,13 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         return new(appointment, info, new(patient.Phone, patient.Email), payment);
     }
 
+    public Task<AppointmentView> SettleFreeAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        CancellationToken ct
+    ) => appointments.SettleFreeAsync(context, id, version, ct);
+
     public Task<AppointmentView> TransitionAsync(
         ClinicContext context,
         Guid id,
@@ -711,6 +718,16 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
+        if (
+            request.CountedCash < 0
+            || request.CountedCard < 0
+            || request.CountedMbWay < 0
+            || request.CountedCash > 999999999.99m
+            || request.CountedCard > 999999999.99m
+            || request.CountedMbWay > 999999999.99m
+            || request.Notes?.Length > 1000
+        )
+            throw new DomainException("Indique contagens não negativas e observações até 1000 caracteres.");
         var recon = await GetCashReconciliationAsync(context.ClinicId, request.Date, ct);
         var sum = recon.GabineteSummary;
 
@@ -728,9 +745,12 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var totalDiff = totalCounted - expectedTotal;
 
         string status;
-        if (Math.Abs(cashDiff) < 0.01m)
+        var differences = new[] { cashDiff, countedCard - expectedCard, countedMbWay - expectedMbWay };
+        if (differences.All(d => d == 0))
             status = "Exato";
-        else if (cashDiff < 0)
+        else if (differences.Any(d => d < 0) && differences.Any(d => d > 0))
+            status = "Divergente";
+        else if (differences.Any(d => d < 0))
             status = "Quebra";
         else
             status = "Sobra";
@@ -765,63 +785,12 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
-        var appointments = await ListAppointmentsAsync(clinic, from, to, null, ct);
-
-        var total = appointments.Count;
-        var completed = appointments.Count(a => a.Status == AppointmentStatus.Completed);
-        var cancelled = appointments.Count(a => a.Status == AppointmentStatus.Cancelled);
-        var noShow = appointments.Count(a => a.Status == AppointmentStatus.NoShow);
-
-        var expectedRev = appointments
-            .Where(a => a.Status != AppointmentStatus.Cancelled)
-            .Sum(a => a.ExpectedPrice);
-        var completedRev = appointments
-            .Where(a => a.Status == AppointmentStatus.Completed)
-            .Sum(a => a.ExpectedPrice);
-
-        var rate = total > 0 ? (double)completed / total * 100.0 : 0.0;
-
-        var byPractitioner = appointments
-            .GroupBy(a => (a.PractitionerId, a.PractitionerName))
-            .Select(g => new PractitionerActivity(
-                g.Key.PractitionerId,
-                g.Key.PractitionerName,
-                g.Count(),
-                g.Count(a => a.Status == AppointmentStatus.Completed),
-                g.Count(a => a.Status == AppointmentStatus.Cancelled),
-                g.Count(a => a.Status == AppointmentStatus.NoShow),
-                g.Where(a => a.Status == AppointmentStatus.Completed).Sum(a => a.ExpectedPrice),
-                g.Where(a => a.Status != AppointmentStatus.Cancelled).Sum(a => a.ExpectedPrice)
-            ))
-            .OrderByDescending(p => p.CompletedRevenue)
-            .ToList();
-
-        var byService = appointments
-            .GroupBy(a => (a.ServiceId, a.ServiceName))
-            .Select(g => new ServiceActivity(
-                g.Key.ServiceId,
-                g.Key.ServiceName,
-                g.Count(),
-                g.Count(a => a.Status == AppointmentStatus.Completed),
-                g.Where(a => a.Status == AppointmentStatus.Completed).Sum(a => a.ExpectedPrice),
-                g.Where(a => a.Status != AppointmentStatus.Cancelled).Sum(a => a.ExpectedPrice)
-            ))
-            .OrderByDescending(s => s.CompletedRevenue)
-            .ToList();
-
-        return new ActivityReport(
-            from,
-            to,
-            total,
-            completed,
-            cancelled,
-            noShow,
-            expectedRev,
-            completedRev,
-            Math.Round(rate, 1),
-            byPractitioner,
-            byService
-        );
+        var start = ParseInstant(from);
+        var end = ParseInstant(to);
+        if (end <= start || end - start > TimeSpan.FromDays(32))
+            throw new DomainException("Indique um intervalo positivo até 32 dias.");
+        var result = await store.GetActivityReportAsync(clinic, start, end, ct);
+        return result with { From = from, To = to };
     }
 
     public async Task<ClinicalRecordView> AddClinicalRecordAsync(
@@ -893,6 +862,8 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         if (record.PatientId != patientId)
             throw new DomainException("A nota clínica não pertence ao paciente indicado.");
 
+        if (request.Version < 1 || record.Version != request.Version)
+            throw new StaleVersionException();
         var now = clock.GetUtcNow();
         record.Update(
             request.Type,

@@ -250,6 +250,16 @@ public interface IClinicApplicationService
     /// <param name="target">Novo estado pretendido.</param>
     /// <param name="ct">Token de cancelamento da operação.</param>
     /// <returns>Consulta atualizada com a nova versão incrementada.</returns>
+    /// <summary>
+    /// Liquida diretamente uma consulta gratuita (preço previsto de 0,00 €) sem gerar movimento financeiro na folha de caixa.
+    /// </summary>
+    Task<AppointmentView> SettleFreeAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        CancellationToken ct
+    );
+
     Task<AppointmentView> TransitionAsync(
         ClinicContext context,
         Guid id,

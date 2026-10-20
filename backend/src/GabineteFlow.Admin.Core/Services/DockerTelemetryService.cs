@@ -47,9 +47,7 @@ public sealed class DockerTelemetryService(
         }
     }
 
-    private async Task<VpsHostResourceMetricView> FetchVpsHostAndDockerMetricsAsync(
-        CancellationToken ct
-    )
+    private async Task<VpsHostResourceMetricView> FetchVpsHostAndDockerMetricsAsync(CancellationToken ct)
     {
         // 1. Obter recursos de Host e PostgreSQL
         var hostName = Environment.MachineName;

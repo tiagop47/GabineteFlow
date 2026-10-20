@@ -43,6 +43,7 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
     [
         "OnlineBookingSettings",
         "WaitlistEntries",
+        "PublicBookingSubmissions",
         "MessageTemplates",
         "CommunicationSettings",
         "recipient_preferences",
@@ -336,7 +337,9 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
                     .OrganizationTables.Concat(TenantRowLevelSecurity.ClinicTables)
                     .Append("Clinics")
                     .Concat(["recipient_preferences", "MessageTemplates", "CommunicationSettings"])
-                    .Select(table => CommunicationsTables.Contains(table) ? $"communications.\"{table}\"" : $"\"{table}\"")
+                    .Select(table =>
+                        CommunicationsTables.Contains(table) ? $"communications.\"{table}\"" : $"\"{table}\""
+                    )
                     .ToArray();
                 foreach (var table in tables)
                     Assert.Equal(0L, await Scalar(connection, $"SELECT count(*) FROM {table}"));

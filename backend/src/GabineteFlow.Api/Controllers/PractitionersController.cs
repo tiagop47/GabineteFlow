@@ -38,7 +38,8 @@ public sealed class PractitionersController(IClinicApplicationService service, C
     {
         if (HttpContext.Features.Get<TenantExecutionContext>() is not null)
             throw new GabineteFlow.Domain.Exceptions.DomainException(
-                "Crie a conta em Funcionários e atribua o gabinete para criar a agenda dessa pessoa.");
+                "Crie a conta em Funcionários e atribua o gabinete para criar a agenda dessa pessoa."
+            );
         var result = await service.CreatePractitionerAsync(context, request, ct);
         return Created("/api/practitioners", result);
     }

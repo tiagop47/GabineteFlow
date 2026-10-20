@@ -22,7 +22,7 @@ public sealed record BlindCashCloseResult(
     decimal ExpectedTotal,
     decimal CashDifference,
     decimal TotalDifference,
-    string Status, // "Exato", "Quebra", "Sobra"
+    string Status, // "Exato", "Quebra", "Sobra", "Divergente"
     string? Notes,
     CashReconciliationReport Reconciliation
 );

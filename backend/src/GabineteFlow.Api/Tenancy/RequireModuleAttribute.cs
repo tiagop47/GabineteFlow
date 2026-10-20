@@ -12,15 +12,17 @@ public sealed class RequireModuleAttribute(string module) : Attribute, IAsyncAct
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var tenant = context.HttpContext.Features.Get<TenantExecutionContext>();
-        if (tenant is not null && !GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, module))
+        if (
+            tenant is not null
+            && !GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, module)
+        )
         {
             context.Result = new ObjectResult(
                 new ProblemDetails
                 {
                     Status = StatusCodes.Status403Forbidden,
                     Title = $"Módulo '{module}' não subscrito.",
-                    Detail =
-                        $"O módulo '{module}' não se encontra ativo na subscrição desta organização.",
+                    Detail = $"O módulo '{module}' não se encontra ativo na subscrição desta organização.",
                     Extensions = { ["code"] = "ModuleNotLicensed", ["module"] = module },
                 }
             )

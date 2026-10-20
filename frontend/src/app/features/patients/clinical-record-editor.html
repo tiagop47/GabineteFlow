@@ -35,7 +35,7 @@
         <input
           formControlName="title"
           placeholder="Ex.: Consulta de rotina, Avaliação postural, Sessão #3"
-          maxlength="200"
+          maxlength="150"
           required
         />
       </label>
@@ -44,6 +44,7 @@
         Notas Clínicas / Evolução
         <textarea
           formControlName="notes"
+          maxlength="4000"
           rows="5"
           placeholder="Descreva a evolução do paciente, queixas, testes realizados, intervenção efetuada..."
           required
@@ -55,7 +56,7 @@
         <input
           formControlName="diagnosis"
           placeholder="Ex.: Tendinite da coifa dos rotadores (CID/código ou texto livre)"
-          maxlength="500"
+          maxlength="250"
         />
       </label>
 
@@ -83,7 +84,10 @@
     </fieldset>
 
     @if (form.invalid && form.touched) {
-    <p class="field-error" role="alert">Preencha o título e as notas clínicas obrigatórias.</p>
+    <p class="field-error" role="alert">
+      Preencha os campos obrigatórios: título até 150 caracteres, notas até 4000 e diagnóstico até
+      250.
+    </p>
     } @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
     }

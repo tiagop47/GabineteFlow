@@ -19,7 +19,13 @@ internal interface ISendSafeguards
 
     /// <summary>Counts the message in today's limits of its organization and of the platform, all or nothing.
     /// True also when this message was already counted (a retry).</summary>
-    Task<bool> TryConsumeQuotaAsync(Guid organizationId, Guid messageId, string channel, int units, CancellationToken ct);
+    Task<bool> TryConsumeQuotaAsync(
+        Guid organizationId,
+        Guid messageId,
+        string channel,
+        int units,
+        CancellationToken ct
+    );
 
     Task RecordOutcomeAsync(string channel, DeliveryOutcome outcome, CancellationToken ct);
 }
@@ -36,7 +42,9 @@ internal sealed record SendLimits(
     public static SendLimits From(IConfiguration configuration)
     {
         int Value(string key, int fallback) =>
-            int.TryParse(configuration[$"Communications:Limits:{key}"], out var value) && value >= 0 ? value : fallback;
+            int.TryParse(configuration[$"Communications:Limits:{key}"], out var value) && value >= 0
+                ? value
+                : fallback;
         return new(
             // A missing/invalid budget must never authorize spending by a guessed default.
             Value("SmsCreditsPerOrganizationPerDay", 0),
@@ -44,7 +52,8 @@ internal sealed record SendLimits(
             Value("SmsCreditsPlatformPerDay", 0),
             Value("EmailsPlatformPerDay", 0),
             Math.Max(1, Value("ProviderFailuresBeforeBlocking", 5)),
-            TimeSpan.FromMinutes(Math.Max(1, Value("ProviderBlockMinutes", 15))));
+            TimeSpan.FromMinutes(Math.Max(1, Value("ProviderBlockMinutes", 15)))
+        );
     }
 
     public (int Organization, int Platform) For(string channel) =>
@@ -53,8 +62,11 @@ internal sealed record SendLimits(
             : (EmailsPerOrganizationPerDay, EmailsPlatformPerDay);
 }
 
-internal sealed class SendSafeguards(NpgsqlDataSource dataSource, IConfiguration configuration, TimeProvider clock)
-    : ISendSafeguards
+internal sealed class SendSafeguards(
+    NpgsqlDataSource dataSource,
+    IConfiguration configuration,
+    TimeProvider clock
+) : ISendSafeguards
 {
     private const string Quotas = "communications.send_quotas";
     private const string Usage = "communications.send_quota_usage";
@@ -64,7 +76,10 @@ internal sealed class SendSafeguards(NpgsqlDataSource dataSource, IConfiguration
 
     // Restricted unless explicitly opened: a first launch or the sandbox only reaches listed recipients.
     private readonly bool restricted = !string.Equals(
-        configuration["Communications:RestrictRecipients"], "false", StringComparison.OrdinalIgnoreCase);
+        configuration["Communications:RestrictRecipients"],
+        "false",
+        StringComparison.OrdinalIgnoreCase
+    );
 
     private readonly HashSet<string> allowed = configuration
         .GetSection("Communications:AllowedRecipients")
@@ -79,22 +94,36 @@ internal sealed class SendSafeguards(NpgsqlDataSource dataSource, IConfiguration
 
     public async Task<DateTimeOffset?> BlockedUntilAsync(string channel, CancellationToken ct)
     {
-        await using var command = dataSource.CreateCommand($"""SELECT "OpenUntil" FROM {Health} WHERE "Channel" = $1""");
+        await using var command = dataSource.CreateCommand(
+            $"""SELECT "OpenUntil" FROM {Health} WHERE "Channel" = $1"""
+        );
         command.Parameters.Add(new() { Value = channel });
-        var until = await command.ExecuteScalarAsync(ct) is DateTime value ? new DateTimeOffset(value, TimeSpan.Zero) : (DateTimeOffset?)null;
+        var until = await command.ExecuteScalarAsync(ct) is DateTime value
+            ? new DateTimeOffset(value, TimeSpan.Zero)
+            : (DateTimeOffset?)null;
         return until > clock.GetUtcNow() ? until : null;
     }
 
-    public async Task<bool> TryConsumeQuotaAsync(Guid organizationId, Guid messageId, string channel, int units,
-        CancellationToken ct)
+    public async Task<bool> TryConsumeQuotaAsync(
+        Guid organizationId,
+        Guid messageId,
+        string channel,
+        int units,
+        CancellationToken ct
+    )
     {
         var (organizationLimit, platformLimit) = limits.For(channel);
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        await using (var counted = new NpgsqlCommand(
-            $"""INSERT INTO {Usage} ("MessageId", "Day") VALUES ($1, $2) ON CONFLICT DO NOTHING""", connection, transaction))
+        await using (
+            var counted = new NpgsqlCommand(
+                $"""INSERT INTO {Usage} ("MessageId", "Day") VALUES ($1, $2) ON CONFLICT DO NOTHING""",
+                connection,
+                transaction
+            )
+        )
         {
             counted.Parameters.Add(new() { Value = messageId });
             counted.Parameters.Add(new() { Value = day });
@@ -102,8 +131,18 @@ internal sealed class SendSafeguards(NpgsqlDataSource dataSource, IConfiguration
                 return true; // already counted by an earlier attempt of this message
         }
 
-        if (!await AddAsync(connection, transaction, organizationId, channel, day, units, organizationLimit, ct)
-            || !await AddAsync(connection, transaction, Guid.Empty, channel, day, units, platformLimit, ct))
+        if (
+            !await AddAsync(
+                connection,
+                transaction,
+                organizationId,
+                channel,
+                day,
+                units,
+                organizationLimit,
+                ct
+            ) || !await AddAsync(connection, transaction, Guid.Empty, channel, day, units, platformLimit, ct)
+        )
         {
             await transaction.RollbackAsync(ct);
             return false;
@@ -117,19 +156,21 @@ internal sealed class SendSafeguards(NpgsqlDataSource dataSource, IConfiguration
         // An answer (accepted or refused) shows the provider works; silence or ambiguity counts against it.
         var failed = outcome is DeliveryOutcome.Unknown or DeliveryOutcome.NotAttempted;
         var now = clock.GetUtcNow();
-        await using var command = dataSource.CreateCommand(failed
-            ? $"""
-              INSERT INTO {Health} ("Channel", "ConsecutiveFailures", "OpenUntil", "UpdatedAt")
-              VALUES ($1, 1, CASE WHEN 1 >= $2 THEN $3 END, $4)
-              ON CONFLICT ("Channel") DO UPDATE SET
-                "ConsecutiveFailures" = {Health}."ConsecutiveFailures" + 1,
-                "OpenUntil" = CASE WHEN {Health}."ConsecutiveFailures" + 1 >= $2 THEN $3 ELSE {Health}."OpenUntil" END,
-                "UpdatedAt" = $4
-              """
-            : $"""
-              INSERT INTO {Health} ("Channel", "ConsecutiveFailures", "OpenUntil", "UpdatedAt") VALUES ($1, 0, NULL, $4)
-              ON CONFLICT ("Channel") DO UPDATE SET "ConsecutiveFailures" = 0, "OpenUntil" = NULL, "UpdatedAt" = $4
-              """);
+        await using var command = dataSource.CreateCommand(
+            failed
+                ? $"""
+                INSERT INTO {Health} ("Channel", "ConsecutiveFailures", "OpenUntil", "UpdatedAt")
+                VALUES ($1, 1, CASE WHEN 1 >= $2 THEN $3 END, $4)
+                ON CONFLICT ("Channel") DO UPDATE SET
+                  "ConsecutiveFailures" = {Health}."ConsecutiveFailures" + 1,
+                  "OpenUntil" = CASE WHEN {Health}."ConsecutiveFailures" + 1 >= $2 THEN $3 ELSE {Health}."OpenUntil" END,
+                  "UpdatedAt" = $4
+                """
+                : $"""
+                INSERT INTO {Health} ("Channel", "ConsecutiveFailures", "OpenUntil", "UpdatedAt") VALUES ($1, 0, NULL, $4)
+                ON CONFLICT ("Channel") DO UPDATE SET "ConsecutiveFailures" = 0, "OpenUntil" = NULL, "UpdatedAt" = $4
+                """
+        );
         command.Parameters.Add(new() { Value = channel });
         command.Parameters.Add(new() { Value = limits.FailuresBeforeBlocking });
         command.Parameters.Add(new() { Value = now + limits.BlockFor });
@@ -138,16 +179,28 @@ internal sealed class SendSafeguards(NpgsqlDataSource dataSource, IConfiguration
     }
 
     // Adds the units only while they fit under the limit; a limit of 0 blocks the channel.
-    private static async Task<bool> AddAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid scope,
-        string channel, DateOnly day, int units, int limit, CancellationToken ct)
+    private static async Task<bool> AddAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid scope,
+        string channel,
+        DateOnly day,
+        int units,
+        int limit,
+        CancellationToken ct
+    )
     {
         if (units > limit)
             return false;
-        await using var command = new NpgsqlCommand($"""
+        await using var command = new NpgsqlCommand(
+            $"""
             INSERT INTO {Quotas} ("Scope", "Channel", "Day", "Used") VALUES ($1, $2, $3, $4)
             ON CONFLICT ("Scope", "Channel", "Day") DO UPDATE SET "Used" = {Quotas}."Used" + $4
             WHERE {Quotas}."Used" + $4 <= $5
-            """, connection, transaction);
+            """,
+            connection,
+            transaction
+        );
         command.Parameters.Add(new() { Value = scope });
         command.Parameters.Add(new() { Value = channel });
         command.Parameters.Add(new() { Value = day });

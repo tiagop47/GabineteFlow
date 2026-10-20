@@ -8,13 +8,32 @@
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Registar Novo Cliente</h1>
-            <p class="text-sm text-zinc-500">Criação da organização, primeiro estabelecimento e aprovisionamento de subscrição</p>
+            <p class="text-sm text-zinc-500">Criação da organização, primeiro estabelecimento, conta do líder e aprovisionamento de subscrição</p>
         </div>
         <a href="/admin/organizations" class="text-xs font-semibold text-zinc-600 hover:text-zinc-900 bg-white border border-zinc-300 px-3 py-1.5 rounded-lg shadow-sm">
             &larr; Voltar
         </a>
     </div>
 
+    @if (Model.TemporaryPassword is not null)
+    {
+        <div role="alert" class="p-6 rounded-xl bg-white border border-zinc-950 shadow-sm space-y-4">
+            <div>
+                <p class="text-base font-semibold text-zinc-950">Empresa @Model.CreatedOrganizationName criada</p>
+                <p class="text-sm text-zinc-600">Entregue estas credenciais ao líder por um canal privado. Ele entra na aplicação e tem de escolher a sua própria password logo no primeiro acesso.</p>
+            </div>
+            <dl class="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+                <dt class="text-xs font-semibold uppercase tracking-wider text-zinc-600 sm:pt-1">Utilizador</dt>
+                <dd class="font-mono text-lg select-all break-all">@Model.LeaderUserName</dd>
+                <dt class="text-xs font-semibold uppercase tracking-wider text-zinc-600 sm:pt-1">Password temporária</dt>
+                <dd class="font-mono text-lg select-all break-all">@Model.TemporaryPassword</dd>
+            </dl>
+            <p class="text-xs text-zinc-600">A password não volta a ser mostrada. Se se perder, use <strong>Contas → Repor password</strong> na lista de empresas.</p>
+            <a href="/admin/organizations" class="inline-block px-5 py-2.5 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm shadow-sm transition">Já entreguei, voltar às empresas</a>
+        </div>
+    }
+    else
+    {
     @if (!ViewData.ModelState.IsValid)
     {
         <div class="p-4 rounded-lg bg-zinc-100 border border-zinc-400 text-zinc-900 font-mono text-xs">
@@ -48,9 +67,18 @@
             </div>
         </div>
 
-        <!-- Secção 2: Subscrição e Módulos -->
+        <!-- Secção 2: Líder -->
         <div>
-            <h2 class="text-base font-semibold text-zinc-900 border-b border-zinc-200 pb-2 mb-4">2. Licenciamento & Módulos</h2>
+            <h2 class="text-base font-semibold text-zinc-900 border-b border-zinc-200 pb-2 mb-4">2. Líder da Empresa</h2>
+            <label asp-for="LeaderUserName" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Utilizador do Líder *</label>
+            <input asp-for="LeaderUserName" required minlength="3" maxlength="100" autocomplete="off" spellcheck="false" class="w-full sm:w-80 px-3.5 py-2 rounded-lg border border-zinc-300 text-sm font-mono focus:ring-1 focus:ring-black focus:border-black focus:outline-none" placeholder="Ex: ana.silva" />
+            <span asp-validation-for="LeaderUserName" class="block text-xs text-zinc-900 font-mono"></span>
+            <p class="text-xs text-zinc-400 mt-1">É a primeira conta da empresa e gere a equipa e os gabinetes na aplicação. A password temporária é gerada e mostrada uma só vez no fim.</p>
+        </div>
+
+        <!-- Secção 3: Subscrição e Módulos -->
+        <div>
+            <h2 class="text-base font-semibold text-zinc-900 border-b border-zinc-200 pb-2 mb-4">3. Licenciamento & Módulos</h2>
             <div class="space-y-4">
                 <div>
                     <label asp-for="MaxActiveUsers" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Limite de Utilizadores Simultâneos Ativos</label>
@@ -87,4 +115,5 @@
             </button>
         </div>
     </form>
+    }
 </div>

@@ -20,22 +20,35 @@ public sealed class PatientPrivacyService(
 
     // Authorizations live in the communications module; the patient is resolved here with the clinic's own scope.
     public async Task<GabineteFlow.Communications.PatientCommunicationPreferences> GetCommunicationPreferencesAsync(
-        ClinicContext context, Guid patientId, CancellationToken ct)
+        ClinicContext context,
+        Guid patientId,
+        CancellationToken ct
+    )
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
         return await preferences.GetAsync(patient.OrganizationId, patientId, ct);
     }
 
     public async Task<GabineteFlow.Communications.PatientCommunicationPreferences> UpdateCommunicationPreferencesAsync(
-        ClinicContext context, Guid patientId, GabineteFlow.Communications.UpdatePatientCommunicationPreferences request,
-        CancellationToken ct)
+        ClinicContext context,
+        Guid patientId,
+        GabineteFlow.Communications.UpdatePatientCommunicationPreferences request,
+        CancellationToken ct
+    )
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
-        return await preferences.UpdateAsync(context.ClinicId, context.ActorId, patient.OrganizationId, patientId, request, ct);
+        return await preferences.UpdateAsync(
+            context.ClinicId,
+            context.ActorId,
+            patient.OrganizationId,
+            patientId,
+            request,
+            ct
+        );
     }
 
     /// <summary>Admins see every record. A practitioner (scope set by EmployeeAccessFilter) sees only patients with
-    /// a non-cancelled appointment of theirs, other practitioners' confidential records excluded.</summary>
+    /// a non-cancelled appointment authorized by reception/admin, other practitioners' confidential records excluded.</summary>
     public async Task<IReadOnlyList<ClinicalRecordView>> ClinicalTimelineAsync(
         ClinicContext context,
         Guid patientId,

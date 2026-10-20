@@ -47,5 +47,6 @@ internal sealed class CommunicationPreferences
     }
 
     /// <summary>Erasure or opposition: every authorization withdrawn.</summary>
-    public void WithdrawAll(DateTimeOffset at, string actorId) => Change(false, false, false, false, true, at, actorId);
+    public void WithdrawAll(DateTimeOffset at, string actorId) =>
+        Change(false, false, false, false, true, at, actorId);
 }

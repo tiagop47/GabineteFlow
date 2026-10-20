@@ -8,15 +8,20 @@ internal enum OutboxMessageStatus
 {
     Pending = 0,
     Processing = 1,
+
     /// <summary>Confirmed delivered to the handset (delivery report), not just accepted.</summary>
     Delivered = 2,
+
     /// <summary>Definitively not sent: rejected by the provider or out of retries.</summary>
     Failed = 3,
+
     /// <summary>Queued by the provider; delivery not yet confirmed.</summary>
     Accepted = 4,
+
     /// <summary>The provider may or may not have queued it (timeout, ambiguous error). Never retried
     /// automatically: reconcile with the provider first (uSendit API spec, section 7).</summary>
     Unknown = 5,
+
     /// <summary>Withdrawn before any attempt (e.g. reminder of a cancelled appointment).</summary>
     Cancelled = 6,
 }
@@ -31,10 +36,12 @@ internal sealed class OutboxMessage : ClinicEntity
     public string Content { get; private set; } = string.Empty;
     public string EventKey { get; private set; } = string.Empty;
     public string MessageType { get; private set; } = "general";
+
     /// <summary>"transactional" or "promotional": consent rules differ.</summary>
     public string Purpose { get; private set; } = "transactional";
     public Guid? AppointmentId { get; private set; }
     public Guid? TemplateId { get; private set; }
+
     /// <summary>Estimated SMS segments (0 for email or not estimated); the processor estimates again before
     /// reserving credits, so a stale value is never billed.</summary>
     public int Segments { get; private set; }
@@ -204,5 +211,7 @@ internal sealed class OutboxMessage : ClinicEntity
     }
 
     private static string Error(string error) =>
-        string.IsNullOrWhiteSpace(error) ? "Erro desconhecido no envio." : error.Trim()[..Math.Min(error.Trim().Length, 2000)];
+        string.IsNullOrWhiteSpace(error)
+            ? "Erro desconhecido no envio."
+            : error.Trim()[..Math.Min(error.Trim().Length, 2000)];
 }

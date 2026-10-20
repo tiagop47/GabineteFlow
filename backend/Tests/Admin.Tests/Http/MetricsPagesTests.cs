@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GabineteFlow.Admin.Api.Controllers;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Domain.Entities;
@@ -59,6 +60,37 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         Assert.Contains("Análise de Desempenho", html);
         Assert.Contains("Disponibilidade Geral da Plataforma", html);
         Assert.Contains("Flamegraph de Execução da VPS", html);
+    }
+
+    [Fact]
+    public async Task Administrative_pages_use_local_css_and_nonce_bound_scripts()
+    {
+        using var client = await LoginAsync();
+        using var response = await client.GetAsync("/admin/analytics");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        var policy = response.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.DoesNotContain("cdn.tailwindcss.com", html);
+        Assert.DoesNotContain("script-src 'self' 'unsafe-inline'", policy);
+        Assert.Contains("script-src-attr 'none'", policy);
+        Assert.Contains("/css/admin.css", html);
+        var nonce = Regex.Match(policy, "'nonce-([^']+)'").Groups[1].Value;
+        Assert.NotEmpty(nonce);
+        foreach (Match script in Regex.Matches(html, "<script([^>]*)>"))
+        {
+            var attributes = WebUtility.HtmlDecode(script.Groups[1].Value);
+            if (!attributes.Contains("src="))
+                Assert.Contains($"nonce=\"{nonce}\"", attributes);
+        }
+        Assert.DoesNotMatch(@"(?i)\son(?:click|change|submit|input)=", html);
+        using var second = await client.GetAsync("/admin/analytics");
+        Assert.DoesNotContain(
+            $"'nonce-{nonce}'",
+            second.Headers.GetValues("Content-Security-Policy").Single()
+        );
+        using var css = await client.GetAsync("/css/admin.css");
+        Assert.Equal(HttpStatusCode.OK, css.StatusCode);
+        Assert.Contains(".flex", await css.Content.ReadAsStringAsync());
     }
 
     private static async Task<string> Html(HttpClient client, string url)

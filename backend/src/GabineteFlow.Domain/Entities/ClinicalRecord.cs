@@ -9,6 +9,8 @@ public sealed class ClinicalRecord : ClinicEntity
     private ClinicalRecord(Guid clinicId)
         : base(clinicId) { }
 
+    public int Version { get; private set; } = 1;
+
     public Guid PatientId { get; private set; }
     public Guid? AppointmentId { get; private set; }
     public Guid PractitionerId { get; private set; }
@@ -86,5 +88,6 @@ public sealed class ClinicalRecord : ClinicEntity
         Prescription = Rules.Optional(prescription, 1000, "Prescrição / Recomendações");
         IsConfidential = isConfidential;
         UpdatedAt = now.ToUniversalTime();
+        Version++;
     }
 }

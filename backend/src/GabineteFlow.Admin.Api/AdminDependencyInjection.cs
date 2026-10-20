@@ -9,11 +9,11 @@ using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using GabineteFlow.Communications;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
@@ -260,6 +260,17 @@ public static class AdminDependencyInjection
             await adminDb.Database.MigrateAsync();
             if (args.Contains("--migrate"))
                 return true;
+            var devPassword = HostingDefaults.LocalDevelopmentSetting(
+                app.Environment.ContentRootPath,
+                "ADMIN_DEV_PASSWORD"
+            );
+            if (app.Environment.IsDevelopment() && devPassword is not null)
+                await scope
+                    .ServiceProvider.GetRequiredService<PlatformOwnerCredentials>()
+                    .EnsureDevelopmentPasswordAsync(
+                        app.Configuration["PlatformOwner:Username"] ?? "admin",
+                        devPassword
+                    );
         }
 
         return false;
@@ -279,9 +290,13 @@ public static class AdminDependencyInjection
                 headers.CacheControl = "no-cache, no-store";
                 headers.Pragma = "no-cache";
                 headers.XContentTypeOptions = "nosniff";
-                // The pages use the Tailwind CDN and inline scripts; nothing else may load or frame them.
+                // Only local scripts and server-rendered nonce-bearing blocks may execute.
+                var nonce = Convert.ToBase64String(
+                    System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)
+                );
+                http.Items["CspNonce"] = nonce;
                 headers.ContentSecurityPolicy =
-                    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline'; "
+                    $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; "
                     + "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
                 headers.XFrameOptions = "DENY";
                 headers["Referrer-Policy"] = "no-referrer";

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@ang
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
@@ -37,6 +38,7 @@ export class Reports {
   protected readonly cashDate = signal<string>(new Date().toISOString().substring(0, 10));
   protected readonly blindResult = signal<BlindCashCloseResult | null>(null);
   protected readonly showThermalClose = signal(false);
+  private cashRequestVersion = 0;
 
   protected readonly blindForm = inject(FormBuilder).nonNullable.group({
     countedCash: [0, [Validators.required, Validators.min(0)]],
@@ -64,48 +66,29 @@ export class Reports {
         void this.loadActivity();
       }
     });
-
-    // Auto-trigger initial cash reconciliation view
-    effect(() => {
-      const date = this.cashDate();
-      if (this.session.hasModule('Reports')) {
-        void this.loadInitialReconciliation(date);
-      }
-    });
-  }
-
-  async loadInitialReconciliation(date: string): Promise<void> {
-    this.busy.set(true);
-    try {
-      // Run blind close with 0 to get expected figures ready
-      const res = await firstValueFrom(
-        this.api.blindCashClose({
-          date,
-          countedCash: this.blindForm.controls.countedCash.value,
-          countedCard: this.blindForm.controls.countedCard.value,
-          countedMbWay: this.blindForm.controls.countedMbWay.value,
-          notes: this.blindForm.controls.notes.value,
-        }),
-      );
-      this.blindResult.set(res);
-    } catch (err) {
-      this.error.set(errorMessage(err));
-    } finally {
-      this.busy.set(false);
-    }
   }
 
   onCashDateChange(event: Event): void {
     const input = event.target as HTMLInputElement;
-    if (input.value) {
+    if (input.value && input.value !== this.cashDate()) {
+      // Invalidate in-flight responses, including a switch away from and back to the same date.
+      this.cashRequestVersion++;
       this.cashDate.set(input.value);
+      this.blindResult.set(null);
+      this.showThermalClose.set(false);
+      this.blindForm.reset();
+      this.error.set('');
+      this.busy.set(false);
     }
   }
 
   async submitBlindClose(): Promise<void> {
     if (this.blindForm.invalid || this.busy()) return;
+    const requestVersion = ++this.cashRequestVersion;
     this.busy.set(true);
     this.error.set('');
+    this.blindResult.set(null);
+    this.showThermalClose.set(false);
 
     try {
       const val = this.blindForm.getRawValue();
@@ -118,11 +101,11 @@ export class Reports {
           notes: val.notes,
         }),
       );
-      this.blindResult.set(res);
+      if (requestVersion === this.cashRequestVersion) this.blindResult.set(res);
     } catch (err) {
-      this.error.set(errorMessage(err));
+      if (requestVersion === this.cashRequestVersion) this.error.set(errorMessage(err));
     } finally {
-      this.busy.set(false);
+      if (requestVersion === this.cashRequestVersion) this.busy.set(false);
     }
   }
 
@@ -139,10 +122,12 @@ export class Reports {
   }
 
   printA4(): void {
+    if (this.activeTab() === 'cash-close' && (!this.blindResult() || this.busy())) return;
     window.print();
   }
 
   openThermalClose(): void {
+    if (!this.blindResult() || this.busy()) return;
     this.showThermalClose.set(true);
   }
 
@@ -151,8 +136,16 @@ export class Reports {
     this.loadingActivity.set(true);
     this.error.set('');
     try {
-      const start = `${this.actFrom()}T00:00:00Z`;
-      const end = `${this.actTo()}T23:59:59Z`;
+      const zone = this.session.timeZone();
+      const start = Temporal.PlainDate.from(this.actFrom())
+        .toZonedDateTime(zone)
+        .toInstant()
+        .toString();
+      const end = Temporal.PlainDate.from(this.actTo())
+        .add({ days: 1 })
+        .toZonedDateTime(zone)
+        .toInstant()
+        .toString();
       const rep = await firstValueFrom(this.api.activityReport(start, end));
       this.activity.set(rep);
     } catch (err) {

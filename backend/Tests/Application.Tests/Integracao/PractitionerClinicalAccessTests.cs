@@ -304,11 +304,34 @@ public sealed class PractitionerClinicalAccessTests(PostgresFixture fixture) : I
             {
                 type = "Evolution",
                 title = "Registo próprio revisto",
+                version = 1,
                 notes = "y",
                 isConfidential = true,
             }
         );
-        Assert.Equal(HttpStatusCode.OK, editOwn.StatusCode);
+        Assert.True(editOwn.StatusCode == HttpStatusCode.OK, await editOwn.Content.ReadAsStringAsync());
+        var updated = await editOwn.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, updated.GetProperty("version").GetInt32());
+        using var stale = await Send(
+            employee,
+            HttpMethod.Put,
+            $"/api/patients/{treated.Patient}/clinical-records/{own}",
+            new
+            {
+                type = "Evolution",
+                title = "Formulário antigo",
+                notes = "Não pode substituir",
+                version = 1,
+            }
+        );
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        var after = await employee.GetFromJsonAsync<JsonElement[]>(
+            $"/api/patients/{treated.Patient}/clinical-records"
+        );
+        Assert.Equal(
+            "y",
+            after!.Single(r => r.GetProperty("id").GetGuid() == own).GetProperty("notes").GetString()
+        );
 
         using var notTreated = await employee.GetAsync($"/api/patients/{stranger.Patient}/clinical-records");
         Assert.Equal(HttpStatusCode.Forbidden, notTreated.StatusCode);

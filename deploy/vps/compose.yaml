@@ -1,7 +1,7 @@
 name: gabineteflow-vps
 
 x-application: &application
-  image: gabineteflow-vps:local
+  image: gabineteflow-vps:${DEPLOY_REVISION:-local}
   build:
     context: ../..
     dockerfile: Dockerfile
@@ -9,11 +9,12 @@ x-application: &application
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
+    Deployment__Revision: ${DEPLOY_REVISION:-development}
     Clinic__Id: ${CLINIC_ID:?Defina CLINIC_ID}
     Clinic__Name: ${CLINIC_NAME:-Gabinete}
     Clinic__TimeZone: Europe/Lisbon
     # Single-clinic installation: appsettings.json enables multi-tenancy, which needs administrative provisioning.
-    Tenancy__Enabled: 'false'
+    Tenancy__Enabled: "false"
     # Owner account: only migrate/initialize use it. The running API overrides it below.
     ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
     DataProtection__Path: /data/keys
@@ -28,6 +29,28 @@ x-application: &application
     Xd__Password: ${XD_PASSWORD:-}
     Xd__CustomerEntityType: ${XD_CUSTOMER_TYPE:-0}
     Xd__ConnectionId: ${XD_CONNECTION_ID:-}
+    # Provider settings are read from .env; Off remains the default until explicitly configured.
+    Communications__Delivery__Mode: ${Communications__Delivery__Mode:-Off}
+    Communications__RecipientHashKey: ${Communications__RecipientHashKey:-}
+    Communications__RestrictRecipients: ${Communications__RestrictRecipients:-true}
+    Communications__AllowedRecipients__0: ${Communications__AllowedRecipients__0:-}
+    Communications__AllowedRecipients__1: ${Communications__AllowedRecipients__1:-}
+    Communications__AllowedRecipients__2: ${Communications__AllowedRecipients__2:-}
+    Communications__AllowedRecipients__3: ${Communications__AllowedRecipients__3:-}
+    Communications__Limits__SmsCreditsPerOrganizationPerDay: ${Communications__Limits__SmsCreditsPerOrganizationPerDay:-0}
+    Communications__Limits__SmsCreditsPlatformPerDay: ${Communications__Limits__SmsCreditsPlatformPerDay:-0}
+    Communications__Limits__EmailsPerOrganizationPerDay: ${Communications__Limits__EmailsPerOrganizationPerDay:-0}
+    Communications__Limits__EmailsPlatformPerDay: ${Communications__Limits__EmailsPlatformPerDay:-0}
+    USendit__Username: ${USendit__Username:-}
+    USendit__Password: ${USendit__Password:-}
+    USendit__Endpoint: ${USendit__Endpoint:-}
+    USendit__CreditsPerSegmentPortugal: ${USendit__CreditsPerSegmentPortugal:-0}
+    USendit__CreditsPerSegmentInternational: ${USendit__CreditsPerSegmentInternational:-0}
+    Mailgun__ApiKey: ${Mailgun__ApiKey:-}
+    Mailgun__Domain: ${Mailgun__Domain:-}
+    Mailgun__FromEmail: ${Mailgun__FromEmail:-}
+    Mailgun__BaseUrl: ${Mailgun__BaseUrl:-https://api.mailgun.net/v3}
+    Mailgun__WebhookSigningKey: ${Mailgun__WebhookSigningKey:-}
   volumes:
     - app-keys:/data/keys
     - ./secrets/data-protection.pfx:/run/secrets/data-protection.pfx:ro
@@ -40,14 +63,14 @@ x-application: &application
     driver: json-file
     options:
       max-size: 10m
-      max-file: '3'
+      max-file: "3"
 
 services:
   postgres:
     image: postgres:18
     restart: unless-stopped
     ports:
-      - '127.0.0.1:${POSTGRES_LOCAL_PORT:-55432}:5432'
+      - "127.0.0.1:${POSTGRES_LOCAL_PORT:-55432}:5432"
     environment:
       POSTGRES_DB: gabineteflow
       POSTGRES_USER: gabineteflow
@@ -57,7 +80,7 @@ services:
     networks:
       - private
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U gabineteflow -d gabineteflow']
+      test: ["CMD-SHELL", "pg_isready -U gabineteflow -d gabineteflow"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -66,18 +89,20 @@ services:
   app:
     <<: *application
     restart: unless-stopped
+    stop_grace_period: 45s
     environment:
       <<: *environment
       # Runtime login without schema rights, subject to row-level security (permissoes-runtime.sh).
       ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow_app;Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD}
-    # Ready = the API answers and reaches PostgreSQL (/health/ready). The image has no curl: bash /dev/tcp,
-    # with the configured host because AllowedHosts rejects any other.
+    # Loopback-only readiness: no session, proxy or HTTPS dependency.
     healthcheck:
-      test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health/ready HTTP/1.1
-Host: %s
-Connection: close
-
-" "$${AllowedHosts%%;*}" >&3; head -1 <&3 | grep -q " 200 "']
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health/internal-ready HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" "$${AllowedHosts%%;*}" >&3; head -1 <&3 | grep -q " 200 "',
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -86,12 +111,12 @@ Connection: close
   migrate:
     <<: *application
     profiles: [setup]
-    command: ['--migrate']
+    command: ["--migrate"]
 
   initialize:
     <<: *application
     profiles: [setup]
-    command: ['--initialize']
+    command: ["--initialize"]
     environment:
       <<: *environment
       Setup__Username: ${ADMIN_USERNAME:-admin}
@@ -130,9 +155,9 @@ Connection: close
       DOMAIN: ${DOMAIN:?Defina DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Defina ACME_EMAIL}
     ports:
-      - '80:80'
-      - '443:443'
-      - '443:443/udp'
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

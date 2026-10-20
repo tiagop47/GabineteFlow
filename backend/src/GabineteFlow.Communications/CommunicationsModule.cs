@@ -19,6 +19,30 @@ public static class CommunicationsModule
 {
     internal const string LedgerConnection = "communications-ledger";
 
+    /// <summary>Offline preflight: checks names and configuration only, without contacting a provider.</summary>
+    public static int CheckDeliveryConfiguration(
+        IConfiguration configuration,
+        TextWriter output,
+        string? channel = null
+    )
+    {
+        var delivery = new DeliveryConfiguration(configuration);
+        output.WriteLine($"Modo de envio: {delivery.Mode}");
+        var channels = new[] { delivery.Sms, delivery.Email }
+            .Where(x => channel is null || x.Channel == channel)
+            .ToArray();
+        foreach (var item in channels)
+        {
+            output.WriteLine($"{item.Channel}: {(item.Ready ? "configurado" : "bloqueado")}");
+            foreach (var missing in item.Missing)
+                output.WriteLine($"  - {missing}");
+        }
+        output.WriteLine(
+            "Não verifica credenciais, DNS, saldo, licenças, modelos ou permissões dos pacientes. Não envia mensagens."
+        );
+        return channels.Any(x => x.Ready) ? 0 : 2;
+    }
+
     public static IServiceCollection AddCommunications(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -36,20 +60,32 @@ public static class CommunicationsModule
         // Platform ledgers (credits, recipient reservations): own connections, autocommit, row locks.
         services.AddKeyedSingleton(LedgerConnection, (_, _) => NpgsqlDataSource.Create(connectionString));
         services.AddSingleton(sp => new SmsCreditService(
-            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
+            sp.GetRequiredService<TimeProvider>()
+        ));
         services.AddSingleton<ISmsCredits>(sp => sp.GetRequiredService<SmsCreditService>());
         services.AddSingleton<ISmsCreditAdministration>(sp => sp.GetRequiredService<SmsCreditService>());
         if (host == CommunicationsHost.Admin)
             return services;
 
         services.AddScoped<ICommunicationsService, CommunicationsService>();
+        services.AddSingleton<IMailgunDeliveryReports>(sp => new MailgunDeliveryReports(
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
+            configuration,
+            sp.GetRequiredService<TimeProvider>()
+        ));
         services.AddScoped<IMessageTemplateService, TemplatesService>();
         services.AddScoped<ICommunicationSettingsService, SettingsService>();
         services.AddScoped<IRecipientPreferencesService, PreferencesService>();
         services.AddSingleton<IRecipientCooldown>(sp => new RecipientGuard(
-            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), configuration));
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
+            configuration
+        ));
         services.AddSingleton<ISendSafeguards>(sp => new SendSafeguards(
-            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection), configuration, sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
+            configuration,
+            sp.GetRequiredService<TimeProvider>()
+        ));
         services.AddSingleton<ISmsGateway, UsenditSmsGateway>();
         services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
         services.AddScoped<AppointmentNotificationInterceptor>();
@@ -81,6 +117,14 @@ public static class CommunicationsModule
         model.ApplyConfiguration(new SendQuotaConfiguration());
         model.ApplyConfiguration(new SendQuotaUsageConfiguration());
         model.ApplyConfiguration(new ProviderHealthConfiguration());
+        model.Entity<WebhookReceipt>(builder =>
+        {
+            builder.ToTable("webhook_receipts", CommunicationsSchema.Name);
+            builder.HasKey(x => x.TokenHash);
+            builder.Property(x => x.TokenHash).HasMaxLength(64);
+            builder.Property(x => x.PayloadHash).HasMaxLength(64);
+            builder.HasIndex(x => x.ReceivedAt);
+        });
         organizationOwned(typeof(OutboxMessage));
         organizationOwned(typeof(CommunicationPreferences));
         clinicOwned(typeof(MessageTemplate));
@@ -89,7 +133,10 @@ public static class CommunicationsModule
     }
 
     /// <summary>Registers the appointment notification hook when the module is composed in this host.</summary>
-    public static DbContextOptionsBuilder UseCommunications(this DbContextOptionsBuilder options, IServiceProvider services)
+    public static DbContextOptionsBuilder UseCommunications(
+        this DbContextOptionsBuilder options,
+        IServiceProvider services
+    )
     {
         if (services.GetService<AppointmentNotificationInterceptor>() is { } interceptor)
             options.AddInterceptors(interceptor);

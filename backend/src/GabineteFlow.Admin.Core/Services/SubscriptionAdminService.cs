@@ -115,11 +115,17 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
             await repository.GetSubscriptionByOrganizationAsync(organizationId, ct)
             ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-        var definition = ModuleCatalog.Find(request.ModuleCode)
+        var definition =
+            ModuleCatalog.Find(request.ModuleCode)
             ?? throw new AdminDomainException("Módulo comercial desconhecido.");
-        var active = (await repository.ListModulesAsync(sub.Id, ct)).Where(m => m.Active).Select(m => m.ModuleCode).ToArray();
+        var active = (await repository.ListModulesAsync(sub.Id, ct))
+            .Where(m => m.Active)
+            .Select(m => m.ModuleCode)
+            .ToArray();
         if (definition.Dependencies.Any(dependency => !ModuleCatalog.IsLicensed(active, dependency)))
-            throw new AdminDomainException("Ative primeiro os módulos necessários: " + string.Join(", ", definition.Dependencies));
+            throw new AdminDomainException(
+                "Ative primeiro os módulos necessários: " + string.Join(", ", definition.Dependencies)
+            );
         request = request with { ModuleCode = definition.Code };
         var existing = (await repository.ListModulesAsync(sub.Id, ct)).FirstOrDefault(m =>
             m.ModuleCode.Equals(request.ModuleCode, StringComparison.OrdinalIgnoreCase)
@@ -178,7 +184,14 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
             && m.EstablishmentId == establishmentId
         );
 
-        if (modules.Any(m => m.Active && ModuleCatalog.Find(m.ModuleCode)?.Dependencies.Contains(moduleCode, StringComparer.OrdinalIgnoreCase) == true))
+        if (
+            modules.Any(m =>
+                m.Active
+                && ModuleCatalog
+                    .Find(m.ModuleCode)
+                    ?.Dependencies.Contains(moduleCode, StringComparer.OrdinalIgnoreCase) == true
+            )
+        )
             throw new AdminDomainException("Desative primeiro os canais que dependem deste módulo.");
         if (existing is not null && existing.Active)
         {

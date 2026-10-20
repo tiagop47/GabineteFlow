@@ -69,6 +69,12 @@ public sealed class DataRetentionService(
             now.AddDays(-IdempotencyDays),
             ct
         );
+        idempotency += await DeleteAsync(
+            db,
+            """DELETE FROM "PublicBookingSubmissions" WHERE "Id" IN (SELECT "Id" FROM "PublicBookingSubmissions" WHERE "CreatedAt" < {0} LIMIT 5000)""",
+            now.AddDays(-IdempotencyDays),
+            ct
+        );
         var audit =
             AuditDays <= 0
                 ? 0

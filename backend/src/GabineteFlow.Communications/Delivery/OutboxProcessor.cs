@@ -72,22 +72,31 @@ internal sealed class OutboxProcessor(
         var now = clock.GetUtcNow();
 
         // A crash between claim and result leaves "Processing": its outcome cannot be known, so it is reconciled.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
             UPDATE communications.outbox_messages SET "Status" = {(int)OutboxMessageStatus.Unknown},
                 "LastError" = 'Processamento interrompido; resultado por confirmar com o fornecedor.'
-            WHERE "Status" = {(int)OutboxMessageStatus.Processing} AND "NextAttemptAt" < {now - StaleProcessing}
-            """, ct);
+            WHERE "Status" = {(int)OutboxMessageStatus.Processing} AND "NextAttemptAt" < {now
+                - StaleProcessing}
+            """,
+            ct
+        );
 
         // Claim atomically: concurrent instances skip each other's rows (FOR UPDATE SKIP LOCKED).
-        var claimed = await db.Database.SqlQuery<Claimed>($"""
-            UPDATE communications.outbox_messages SET "Status" = {(int)OutboxMessageStatus.Processing}, "NextAttemptAt" = {now}
-            WHERE "Id" IN (
-                SELECT "Id" FROM communications.outbox_messages
-                WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {now}
-                ORDER BY "NextAttemptAt" LIMIT {BatchSize}
-                FOR UPDATE SKIP LOCKED)
-            RETURNING "Id", "OrganizationId"
-            """).ToListAsync(ct);
+        var claimed = await db
+            .Database.SqlQuery<Claimed>(
+                $"""
+                UPDATE communications.outbox_messages SET "Status" = {(int)
+                    OutboxMessageStatus.Processing}, "NextAttemptAt" = {now}
+                WHERE "Id" IN (
+                    SELECT "Id" FROM communications.outbox_messages
+                    WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {now}
+                    ORDER BY "NextAttemptAt" LIMIT {BatchSize}
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING "Id", "OrganizationId"
+                """
+            )
+            .ToListAsync(ct);
 
         foreach (var item in claimed)
             await DispatchAsync(services, item, ct);
@@ -102,14 +111,22 @@ internal sealed class OutboxProcessor(
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
-        var due = await db.Set<OutboxMessage>().AsNoTracking()
-            .Where(x => x.Status == OutboxMessageStatus.Unknown && x.Channel == "sms" && x.NextAttemptAt <= now - ReconcileEvery)
-            .OrderBy(x => x.NextAttemptAt).Take(BatchSize)
+        var due = await db.Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(x =>
+                x.Status == OutboxMessageStatus.Unknown
+                && x.Channel == "sms"
+                && x.NextAttemptAt <= now - ReconcileEvery
+            )
+            .OrderBy(x => x.NextAttemptAt)
+            .Take(BatchSize)
             .Select(x => new Claimed(x.Id, x.OrganizationId))
             .ToListAsync(ct);
         foreach (var item in due)
         {
-            using var tenant = services.GetRequiredService<ICommunicationsTenantScope>().BeginOrganization(item.OrganizationId);
+            using var tenant = services
+                .GetRequiredService<ICommunicationsTenantScope>()
+                .BeginOrganization(item.OrganizationId);
             db.ChangeTracker.Clear();
             var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
             var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
@@ -121,13 +138,18 @@ internal sealed class OutboxProcessor(
                     break;
                 case DeliveryOutcome.Rejected:
                     message.MarkRejected("O fornecedor não tem registo do envio.");
-                    await credits.RefundAsync(message.OrganizationId, message.Id, "SMS não agendado pelo fornecedor", ct);
+                    await credits.RefundAsync(
+                        message.OrganizationId,
+                        message.Id,
+                        "SMS não agendado pelo fornecedor",
+                        ct
+                    );
                     break;
                 default:
                     message.AwaitReconciliation(clock.GetUtcNow());
                     break;
             }
-            await db.SaveChangesAsync(ct);
+            await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
         }
         return due.Count;
     }
@@ -136,7 +158,9 @@ internal sealed class OutboxProcessor(
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         // Every read and write of this message happens inside its organization (EF filters + RLS).
-        using var tenant = services.GetRequiredService<ICommunicationsTenantScope>().BeginOrganization(item.OrganizationId);
+        using var tenant = services
+            .GetRequiredService<ICommunicationsTenantScope>()
+            .BeginOrganization(item.OrganizationId);
         db.ChangeTracker.Clear();
         var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
         var credits = services.GetRequiredService<ISmsCredits>();
@@ -180,16 +204,31 @@ internal sealed class OutboxProcessor(
             {
                 // The credits per segment in the spec are examples; without the account's confirmed price the
                 // budget cannot be checked, so nothing leaves.
-                message.MarkRejected("Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).");
+                message.MarkRejected(
+                    "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…)."
+                );
                 return;
             }
             var reserved = sms
-                ? ConfirmedPricing!.Credits(message.Recipient.TrimStart('+'), SmsSegmentEstimator.Estimate(message.Content).Segments)
+                ? ConfirmedPricing!.Credits(
+                    message.Recipient.TrimStart('+'),
+                    SmsSegmentEstimator.Estimate(message.Content).Segments
+                )
                 : 0;
-            if (!await safeguards.TryConsumeQuotaAsync(message.OrganizationId, message.Id, message.Channel, sms ? reserved : 1, ct))
+            if (
+                !await safeguards.TryConsumeQuotaAsync(
+                    message.OrganizationId,
+                    message.Id,
+                    message.Channel,
+                    sms ? reserved : 1,
+                    ct
+                )
+            )
             {
                 // Daily limit of the organization or of the platform reached: next UTC day, no attempt counted.
-                message.Postpone(new DateTimeOffset(clock.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero));
+                message.Postpone(
+                    new DateTimeOffset(clock.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero)
+                );
                 message.Note("Limite diário de envios atingido; adiada para amanhã.");
                 return;
             }
@@ -203,26 +242,57 @@ internal sealed class OutboxProcessor(
                 }
             }
 
-            if (!await services.GetRequiredService<IRecipientCooldown>()
-                    .TryReserveAsync(message.OrganizationId, message.Channel, message.Recipient, message.EventKey,
-                        context.PatientId?.ToString("N"), ct))
+            if (
+                !await services
+                    .GetRequiredService<IRecipientCooldown>()
+                    .TryReserveAsync(
+                        message.OrganizationId,
+                        message.Channel,
+                        message.Recipient,
+                        message.EventKey,
+                        context.PatientId?.ToString("N"),
+                        ct
+                    )
+            )
             {
                 // Nothing left. Either the minimum interval since this recipient's last message has not passed
                 // (a later attempt succeeds) or this event was already reserved (every attempt fails until
                 // MaxAttempts). The reservation cannot tell them apart; both are free and never send twice.
                 // The reservation is kept for the next attempt and returned only when the message gives up.
-                message.MarkFailed("Aguardar: mensagem recente para este destinatário ou evento já reservado.", clock.GetUtcNow());
+                message.MarkFailed(
+                    "Aguardar: mensagem recente para este destinatário ou evento já reservado.",
+                    clock.GetUtcNow()
+                );
                 if (sms && message.Status == OutboxMessageStatus.Failed)
-                    await credits.RefundAsync(message.OrganizationId, message.Id, "Bloqueado pelo intervalo entre mensagens", ct);
+                    await credits.RefundAsync(
+                        message.OrganizationId,
+                        message.Id,
+                        "Bloqueado pelo intervalo entre mensagens",
+                        ct
+                    );
                 return;
             }
 
             var result = sms
-                ? await services.GetRequiredService<ISmsGateway>()
-                    .SendAsync(new SmsSubmission(message.Id, message.Recipient, message.Content, context.SmsSender!), ct)
-                : await services.GetRequiredService<IEmailGateway>()
-                    .SendAsync(new EmailSubmission(message.Id, message.Recipient, message.RecipientName,
-                        message.Subject ?? context.ClinicName, message.Content, context.ClinicName), ct);
+                ? await services
+                    .GetRequiredService<ISmsGateway>()
+                    .SendAsync(
+                        new SmsSubmission(message.Id, message.Recipient, message.Content, context.SmsSender!),
+                        ct
+                    )
+                : await services
+                    .GetRequiredService<IEmailGateway>()
+                    .SendAsync(
+                        new EmailSubmission(
+                            message.Id,
+                            message.Recipient,
+                            message.RecipientName,
+                            message.Subject ?? context.ClinicName,
+                            message.Content,
+                            context.ClinicName
+                        ),
+                        ct
+                    );
             await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, ct);
 
             switch (result.Outcome)
@@ -230,91 +300,220 @@ internal sealed class OutboxProcessor(
                 case DeliveryOutcome.Accepted:
                     message.MarkAccepted(result.MessageId, clock.GetUtcNow());
                     if (sms)
-                        await credits.SettleAsync(message.OrganizationId, message.Id, result.CreditsSpent ?? reserved, ct);
+                        await credits.SettleAsync(
+                            message.OrganizationId,
+                            message.Id,
+                            result.CreditsSpent ?? reserved,
+                            ct
+                        );
                     break;
                 case DeliveryOutcome.Unknown:
-                    message.MarkUnknown("Resultado desconhecido (" + result.ErrorCode + "); a confirmar com o fornecedor.");
+                    message.MarkUnknown(
+                        "Resultado desconhecido (" + result.ErrorCode + "); a confirmar com o fornecedor."
+                    );
                     break;
                 default:
                     message.MarkRejected("Não enviado (" + result.ErrorCode + ").");
                     if (sms)
-                        await credits.RefundAsync(message.OrganizationId, message.Id, "SMS não enviado: " + result.ErrorCode, ct);
+                        await credits.RefundAsync(
+                            message.OrganizationId,
+                            message.Id,
+                            "SMS não enviado: " + result.ErrorCode,
+                            ct
+                        );
                     break;
             }
         }
         finally
         {
-            await db.SaveChangesAsync(CancellationToken.None);
-            logger.LogInformation("Outbox: mensagem {Id} ({Channel}) → {Status}.", message.Id, message.Channel, message.Status);
+            await PersistAsync(db, message, OutboxMessageStatus.Processing, CancellationToken.None);
+            logger.LogInformation(
+                "Outbox: mensagem {Id} ({Channel}) → {Status}.",
+                message.Id,
+                message.Channel,
+                message.Status
+            );
         }
+    }
+
+    // A delivery callback can arrive before the send HTTP call returns. Never overwrite its terminal result.
+    internal static async Task PersistAsync(
+        DbContext db,
+        OutboxMessage message,
+        OutboxMessageStatus expected,
+        CancellationToken ct
+    )
+    {
+        await db.Set<OutboxMessage>()
+            .Where(x => x.Id == message.Id && x.Status == expected)
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.Status, message.Status)
+                        .SetProperty(x => x.AttemptCount, message.AttemptCount)
+                        .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
+                        .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
+                        .SetProperty(x => x.DeliveredAt, message.DeliveredAt)
+                        .SetProperty(x => x.ExternalMessageId, message.ExternalMessageId)
+                        .SetProperty(x => x.LastError, message.LastError),
+                ct
+            );
+        db.Entry(message).State = EntityState.Detached;
     }
 
     /// <summary>The account's price, confirmed in configuration; null when either value is missing.</summary>
     private SmsPricing? ConfirmedPricing =>
-        int.TryParse(configuration["USendit:CreditsPerSegmentPortugal"], out var pt) && pt > 0
-        && int.TryParse(configuration["USendit:CreditsPerSegmentInternational"], out var intl) && intl > 0
+        int.TryParse(configuration["USendit:CreditsPerSegmentPortugal"], out var pt)
+        && pt > 0
+        && int.TryParse(configuration["USendit:CreditsPerSegmentInternational"], out var intl)
+        && intl > 0
             ? new(pt, intl)
             : null;
 
     /// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.</summary>
-    private sealed record DispatchContext(string? Denied, string ClinicName, string? SmsSender, Guid? PatientId = null);
+    private sealed record DispatchContext(
+        string? Denied,
+        string ClinicName,
+        string? SmsSender,
+        Guid? PatientId = null
+    );
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
     /// preferences, licence and appointment state.</summary>
-    private static async Task<DispatchContext> ResolveAsync(IServiceProvider services, DbContext db,
-        OutboxMessage message, DateTimeOffset now, CancellationToken ct)
+    private static async Task<DispatchContext> ResolveAsync(
+        IServiceProvider services,
+        DbContext db,
+        OutboxMessage message,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
     {
-        var clinic = await db.Set<Clinic>().AsNoTracking().Where(x => x.Id == message.ClinicId)
-            .Select(x => new { x.Name, x.TimeZone }).SingleAsync(ct);
-        var settings = await db.Set<CommunicationSettings>().AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
+        var clinic = await db.Set<Clinic>()
+            .AsNoTracking()
+            .Where(x => x.Id == message.ClinicId)
+            .Select(x => new { x.Name, x.TimeZone })
+            .SingleAsync(ct);
+        var settings = await db.Set<CommunicationSettings>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         DispatchContext Deny(string code) => new(code, clinic.Name, settings?.SmsSender);
         if (settings is null)
             return Deny("comunicações não configuradas");
+        if (
+            message.TemplateId is { } templateId
+            && !await db.Set<MessageTemplate>()
+                .AnyAsync(
+                    x =>
+                        x.Id == templateId
+                        && x.ClinicId == message.ClinicId
+                        && x.Active
+                        && x.Channel == message.Channel,
+                    ct
+                )
+        )
+            return Deny("modelo removido ou desativado");
         if (channel == CommunicationChannel.Sms && settings.SmsSender is null)
             return Deny("remetente SMS não configurado");
 
-        var licensed = services.GetService<ICommunicationsLicensing>() is { } licensing
+        var licensed =
+            services.GetService<ICommunicationsLicensing>() is { } licensing
             && await licensing.IsLicensedAsync(message.OrganizationId, ct);
-        var channelLicensed = services.GetService<ICommunicationsLicensing>() is { } channelLicensing
+        var channelLicensed =
+            services.GetService<ICommunicationsLicensing>() is { } channelLicensing
             && await channelLicensing.IsChannelLicensedAsync(message.OrganizationId, message.Channel, ct);
         // Without a known recipient record nothing is authorized.
         var preferences = new RecipientPreferences(false, new(false, false), new(false, false));
         Guid? patientId = null;
         if (message.AppointmentId is { } appointmentId)
         {
-            var appointment = await db.Set<Appointment>().AsNoTracking().Where(x => x.Id == appointmentId)
-                .Select(x => new { x.PatientId, x.Status }).SingleOrDefaultAsync(ct);
+            var appointment = await db.Set<Appointment>()
+                .AsNoTracking()
+                .Where(x => x.Id == appointmentId)
+                .Select(x => new
+                {
+                    x.PatientId,
+                    x.Status,
+                    x.StartsAt,
+                })
+                .SingleOrDefaultAsync(ct);
             if (appointment is null)
                 return Deny("consulta inexistente");
-            if (appointment.Status == AppointmentStatus.Cancelled && message.MessageType != AppointmentNotificationPlanner.Cancellation)
+            if (
+                message.MessageType != AppointmentNotificationPlanner.Cancellation
+                && (
+                    appointment.StartsAt <= now
+                    || appointment.Status is AppointmentStatus.Completed or AppointmentStatus.NoShow
+                )
+            )
+                return Deny("consulta terminada ou hora da consulta ultrapassada");
+            if (
+                appointment.Status == AppointmentStatus.Cancelled
+                && message.MessageType != AppointmentNotificationPlanner.Cancellation
+            )
                 return Deny("consulta cancelada");
-            var active = await db.Set<Patient>().AsNoTracking()
+            var patient = await db.Set<Patient>()
+                .AsNoTracking()
                 .Where(x => x.OrganizationId == message.OrganizationId && x.Id == appointment.PatientId)
-                .Select(x => (bool?)x.Active)
+                .Select(x => new
+                {
+                    x.Active,
+                    x.Phone,
+                    x.Email,
+                })
                 .SingleOrDefaultAsync(ct);
-            if (active is null)
+            if (patient is null)
                 return Deny("paciente inexistente");
+            try
+            {
+                var current = message.Channel == "sms" ? patient.Phone : patient.Email;
+                if (
+                    string.IsNullOrWhiteSpace(current)
+                    || RecipientGuard.NormalizeRecipient(message.Channel, current)
+                        != RecipientGuard.NormalizeRecipient(message.Channel, message.Recipient)
+                )
+                    return Deny("contacto do paciente alterado; mensagem antiga não enviada");
+            }
+            catch (ArgumentException)
+            {
+                return Deny("contacto do paciente inválido");
+            }
             patientId = appointment.PatientId;
-            var granted = await db.Set<CommunicationPreferences>().AsNoTracking()
-                .SingleOrDefaultAsync(x => x.OrganizationId == message.OrganizationId && x.PatientId == appointment.PatientId, ct);
-            preferences = new RecipientPreferences(!active.Value,
+            var granted = await db.Set<CommunicationPreferences>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.OrganizationId == message.OrganizationId && x.PatientId == appointment.PatientId,
+                    ct
+                );
+            preferences = new RecipientPreferences(
+                !patient.Active,
                 new(granted?.TransactionalSmsAllowed ?? false, granted?.PromotionalSmsConsent ?? false),
-                new(granted?.TransactionalEmailAllowed ?? false, granted?.PromotionalEmailConsent ?? false));
+                new(granted?.TransactionalEmailAllowed ?? false, granted?.PromotionalEmailConsent ?? false)
+            );
         }
 
-        var decision = CommunicationPolicy.Evaluate(new CommunicationPolicyContext(
-            channel,
-            message.Purpose == "promotional" ? CommunicationPurpose.Promotional : CommunicationPurpose.Transactional,
-            SendingEnabled: true,
-            OrganizationEnabled: true,
-            licensed, channelLicensed, channelLicensed,
-            Authorized: true,
-            settings.ChannelEnabled(channel),
-            HasRecipient: !string.IsNullOrWhiteSpace(message.Recipient),
-            preferences,
-            TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone)).DateTime),
-            message.Purpose == "promotional" ? settings.QuietHours : null));
+        var decision = CommunicationPolicy.Evaluate(
+            new CommunicationPolicyContext(
+                channel,
+                message.Purpose == "promotional"
+                    ? CommunicationPurpose.Promotional
+                    : CommunicationPurpose.Transactional,
+                SendingEnabled: true,
+                OrganizationEnabled: true,
+                licensed,
+                channelLicensed,
+                channelLicensed,
+                Authorized: true,
+                settings.ChannelEnabled(channel),
+                HasRecipient: !string.IsNullOrWhiteSpace(message.Recipient),
+                preferences,
+                TimeOnly.FromDateTime(
+                    TimeZoneInfo
+                        .ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone))
+                        .DateTime
+                ),
+                message.Purpose == "promotional" ? settings.QuietHours : null
+            )
+        );
         return decision.Allowed ? new(null, clinic.Name, settings.SmsSender, patientId) : Deny(decision.Code);
     }
 }

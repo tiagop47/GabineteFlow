@@ -76,9 +76,9 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             request.ExpectedPrice,
             request.AdministrativeNotes
         );
-        // Online requests hold the slot like any booking, under the same overlap constraints, until accepted.
+        // Unverified online requests do not reserve capacity. Approval acquires the same booking locks and constraints.
         if (onlineRequest)
-            appointment.MarkOnlineRequest();
+            appointment.MarkOnlineRequest(clock.GetUtcNow());
         return await store.AddAppointmentAsync(appointment, context, key, hash, ct);
     }
 
@@ -117,6 +117,24 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             version,
             a => a.ApproveOnlineRequest(),
             "Appointment.OnlineApproved",
+            ct
+        );
+    }
+
+    public Task<AppointmentView> SettleFreeAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        CancellationToken ct
+    )
+    {
+        ValidateVersion(id, version);
+        return store.UpdateAppointmentAsync(
+            context,
+            id,
+            version,
+            a => a.SettleFree(clock.GetUtcNow()),
+            "Appointment.SettledFree",
             ct
         );
     }

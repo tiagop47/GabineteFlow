@@ -70,9 +70,8 @@ public sealed class EmployeeAccessFilter(
         var allowed = permission.Operation switch
         {
             EmployeeOperation.Read or EmployeeOperation.ReadOwnAvailability => read,
-            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn or EmployeeOperation.ReceiveClient => HttpMethods.IsPost(
-                action.HttpContext.Request.Method
-            ),
+            EmployeeOperation.ScheduleOwn or EmployeeOperation.ManageOwn or EmployeeOperation.ReceiveClient =>
+                HttpMethods.IsPost(action.HttpContext.Request.Method),
             EmployeeOperation.OwnPatientsClinical => read
                 || HttpMethods.IsPost(action.HttpContext.Request.Method)
                 || HttpMethods.IsPut(action.HttpContext.Request.Method),

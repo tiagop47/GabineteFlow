@@ -12,44 +12,102 @@ using Npgsql;
 namespace GabineteFlow.Infrastructure.Repositories;
 
 /// <summary>Reception use cases. The API enforces roles; this service also verifies the current company license.</summary>
-public sealed class SmartSchedulingService(ApplicationDbContext db, IClinicApplicationService appointments,
-    IClinicRepository repository, WaitlistMatcher matcher, TimeProvider clock, IOrganizationModules modules)
+public sealed class SmartSchedulingService(
+    ApplicationDbContext db,
+    IClinicApplicationService appointments,
+    IClinicRepository repository,
+    WaitlistMatcher matcher,
+    TimeProvider clock,
+    IOrganizationModules modules
+)
 {
     public async Task<PagedResult<WaitlistEntryView>> ListAsync(Guid clinic, int page, CancellationToken ct)
     {
         await LicensedOrganizationAsync(clinic, ct);
-        if (page is < 1 or > 10000) throw new DomainException("Página inválida.");
+        if (page is < 1 or > 10000)
+            throw new DomainException("Página inválida.");
         var query = db.WaitlistEntries.AsNoTracking().Where(e => e.ClinicId == clinic);
         var count = await query.CountAsync(ct);
-        var items = await (from entry in query
-            join patient in db.Patients on new { entry.OrganizationId, Id = entry.PatientId } equals new { patient.OrganizationId, patient.Id }
-            join service in db.Services on new { entry.ClinicId, Id = entry.ServiceId } equals new { service.ClinicId, service.Id }
+        var items = await (
+            from entry in query
+            join patient in db.Patients
+                on new { entry.OrganizationId, Id = entry.PatientId } equals new
+                {
+                    patient.OrganizationId,
+                    patient.Id,
+                }
+            join service in db.Services
+                on new { entry.ClinicId, Id = entry.ServiceId } equals new { service.ClinicId, service.Id }
             orderby entry.RequestedAt descending, entry.Id
-            select new WaitlistEntryView(entry.Id, entry.PatientId, patient.Name, patient.Phone,
-                entry.ServiceId, service.Name, entry.PreferredPractitionerId, null,
-                entry.EarliestStart, entry.LatestEnd, entry.RequestedAt, entry.Status, entry.Version, entry.AppointmentId))
-            .Skip((page - 1) * 30).Take(30).ToListAsync(ct);
+            select new WaitlistEntryView(
+                entry.Id,
+                entry.PatientId,
+                patient.Name,
+                patient.Phone,
+                entry.ServiceId,
+                service.Name,
+                entry.PreferredPractitionerId,
+                null,
+                entry.EarliestStart,
+                entry.LatestEnd,
+                entry.RequestedAt,
+                entry.Status,
+                entry.Version,
+                entry.AppointmentId
+            )
+        )
+            .Skip((page - 1) * 30)
+            .Take(30)
+            .ToListAsync(ct);
         return new(items, page, 30, count);
     }
 
-    public async Task<WaitlistEntry> AddAsync(ClinicContext context, AddWaitlistEntry request, CancellationToken ct)
+    public async Task<WaitlistEntry> AddAsync(
+        ClinicContext context,
+        AddWaitlistEntry request,
+        CancellationToken ct
+    )
     {
         var organization = await LicensedOrganizationAsync(context.ClinicId, ct);
-        var patient = await db.Patients.SingleOrDefaultAsync(p => p.OrganizationId == organization && p.Id == request.PatientId && p.Active, ct)
-            ?? throw new NotFoundException();
-        var service = await db.Services.SingleOrDefaultAsync(s => s.ClinicId == context.ClinicId && s.Id == request.ServiceId && s.Active, ct)
-            ?? throw new NotFoundException();
-        if (request.PreferredPractitionerId is Guid person && !(await repository.ListPractitionersAsync(context.ClinicId, ct)).Any(p => p.Id == person && p.Active))
+        var patient =
+            await db.Patients.SingleOrDefaultAsync(
+                p => p.OrganizationId == organization && p.Id == request.PatientId && p.Active,
+                ct
+            ) ?? throw new NotFoundException();
+        var service =
+            await db.Services.SingleOrDefaultAsync(
+                s => s.ClinicId == context.ClinicId && s.Id == request.ServiceId && s.Active,
+                ct
+            ) ?? throw new NotFoundException();
+        if (
+            request.PreferredPractitionerId is Guid person
+            && !(await repository.ListPractitionersAsync(context.ClinicId, ct)).Any(p =>
+                p.Id == person && p.Active
+            )
+        )
             throw new NotFoundException();
-        var entry = new WaitlistEntry(context.ClinicId, organization, patient.Id, service.Id, request.PreferredPractitionerId,
-            AppointmentApplication.ParseInstant(request.EarliestStart), AppointmentApplication.ParseInstant(request.LatestEnd), clock.GetUtcNow());
+        var entry = new WaitlistEntry(
+            context.ClinicId,
+            organization,
+            patient.Id,
+            service.Id,
+            request.PreferredPractitionerId,
+            AppointmentApplication.ParseInstant(request.EarliestStart),
+            AppointmentApplication.ParseInstant(request.LatestEnd),
+            clock.GetUtcNow()
+        );
         if (entry.LatestEnd - entry.EarliestStart < TimeSpan.FromMinutes(service.DurationMinutes))
             throw new DomainException("O intervalo é demasiado curto para o serviço.");
         db.WaitlistEntries.Add(entry);
         Audit(context, "Waitlist.Added", entry.Id);
-        try { await db.SaveChangesAsync(ct); }
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
-        { throw new ConflictException("O paciente já está em espera por este serviço no gabinete."); }
+        {
+            throw new ConflictException("O paciente já está em espera por este serviço no gabinete.");
+        }
         return entry;
     }
 
@@ -57,69 +115,167 @@ public sealed class SmartSchedulingService(ApplicationDbContext db, IClinicAppli
     {
         await LicensedOrganizationAsync(clinic, ct);
         var now = clock.GetUtcNow();
-        var activePeople = (await repository.ListPractitionersAsync(clinic, ct)).Where(p => p.Active).Select(p => p.Id).ToArray();
-        return await (from vacancy in db.Appointments.AsNoTracking()
+        var activePeople = (await repository.ListPractitionersAsync(clinic, ct))
+            .Where(p => p.Active)
+            .Select(p => p.Id)
+            .ToArray();
+        return await (
+            from vacancy in db.Appointments.AsNoTracking()
             join practitioner in db.Practitioners on vacancy.PractitionerId equals practitioner.Id
-            where vacancy.ClinicId == clinic && vacancy.Status == AppointmentStatus.Cancelled
-                && vacancy.StartsAt >= now && vacancy.StartsAt <= now.AddDays(90)
-                && practitioner.Active && activePeople.Contains(practitioner.Id)
-                && !db.Appointments.Any(a => a.ClinicId == clinic && a.PractitionerId == vacancy.PractitionerId
-                    && a.Status != AppointmentStatus.Cancelled && a.Status != AppointmentStatus.NoShow
-                    && a.StartsAt < vacancy.EndsAt && a.EndsAt > vacancy.StartsAt)
+            where
+                vacancy.ClinicId == clinic
+                && vacancy.Status == AppointmentStatus.Cancelled
+                && vacancy.StartsAt >= now
+                && vacancy.StartsAt <= now.AddDays(90)
+                && practitioner.Active
+                && activePeople.Contains(practitioner.Id)
+                && !db.Appointments.Any(a =>
+                    a.ClinicId == clinic
+                    && a.PractitionerId == vacancy.PractitionerId
+                    && a.Status != AppointmentStatus.Cancelled
+                    && a.Status != AppointmentStatus.NoShow
+                    && a.StartsAt < vacancy.EndsAt
+                    && a.EndsAt > vacancy.StartsAt
+                )
             orderby vacancy.StartsAt, vacancy.Id
-            select new VacancyView(vacancy.Id, vacancy.ServiceName, practitioner.Name, vacancy.StartsAt, vacancy.EndsAt))
-            .Take(100).ToListAsync(ct);
+            select new VacancyView(
+                vacancy.Id,
+                vacancy.ServiceName,
+                practitioner.Name,
+                vacancy.StartsAt,
+                vacancy.EndsAt
+            )
+        )
+            .Take(100)
+            .ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyList<WaitlistSuggestion>> SuggestionsAsync(Guid clinic, Guid vacancyId, CancellationToken ct)
+    public async Task<IReadOnlyList<WaitlistSuggestion>> SuggestionsAsync(
+        Guid clinic,
+        Guid vacancyId,
+        CancellationToken ct
+    )
     {
         await LicensedOrganizationAsync(clinic, ct);
         var vacancy = await VacancyAsync(clinic, vacancyId, ct);
-        var candidates = await (from entry in db.WaitlistEntries.AsNoTracking()
+        var candidates = await (
+            from entry in db.WaitlistEntries.AsNoTracking()
             join service in db.Services on entry.ServiceId equals service.Id
             join patient in db.Patients on entry.PatientId equals patient.Id
-            where entry.ClinicId == clinic && entry.OrganizationId == vacancy.OrganizationId && entry.Status == "Waiting"
-                && entry.ServiceId == vacancy.ServiceId && service.Active && patient.Active
-                && entry.EarliestStart < vacancy.EndsAt && entry.LatestEnd > vacancy.StartsAt
-                && (entry.PreferredPractitionerId == null || entry.PreferredPractitionerId == vacancy.PractitionerId)
-                && !db.Appointments.Any(a => a.OrganizationId == vacancy.OrganizationId && a.PatientId == entry.PatientId
-                    && a.Status != AppointmentStatus.Cancelled && a.Status != AppointmentStatus.NoShow
-                    && a.StartsAt < (entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt).AddMinutes(service.DurationMinutes)
-                    && a.EndsAt > (entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt))
+            where
+                entry.ClinicId == clinic
+                && entry.OrganizationId == vacancy.OrganizationId
+                && entry.Status == "Waiting"
+                && entry.ServiceId == vacancy.ServiceId
+                && service.Active
+                && patient.Active
+                && entry.EarliestStart < vacancy.EndsAt
+                && entry.LatestEnd > vacancy.StartsAt
+                && (
+                    entry.PreferredPractitionerId == null
+                    || entry.PreferredPractitionerId == vacancy.PractitionerId
+                )
+                && !db.Appointments.Any(a =>
+                    a.OrganizationId == vacancy.OrganizationId
+                    && a.PatientId == entry.PatientId
+                    && a.Status != AppointmentStatus.Cancelled
+                    && a.Status != AppointmentStatus.NoShow
+                    && a.StartsAt
+                        < (
+                            entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt
+                        ).AddMinutes(service.DurationMinutes)
+                    && a.EndsAt
+                        > (entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt)
+                )
             orderby entry.RequestedAt, entry.Id
-            select new { Entry = entry, service.DurationMinutes, patient.Name, patient.Phone })
-            .Take(200).ToListAsync(ct);
-        var matches = matcher.FindMatches(new(vacancy.OrganizationId, new HashSet<Guid> { clinic },
-            new HashSet<string> { SmartSchedulingModule.Code }), vacancy,
-            candidates.Select(c => new WaitlistCandidate(c.Entry.Id, c.Entry.OrganizationId, c.Entry.PatientId,
-                c.Entry.ServiceId, c.DurationMinutes, new HashSet<Guid> { clinic }, c.Entry.PreferredPractitionerId,
-                [new(c.Entry.EarliestStart, c.Entry.LatestEnd)], c.Entry.RequestedAt)), clock.GetUtcNow());
+            select new
+            {
+                Entry = entry,
+                service.DurationMinutes,
+                patient.Name,
+                patient.Phone,
+            }
+        )
+            .Take(200)
+            .ToListAsync(ct);
+        var matches = matcher.FindMatches(
+            new(
+                vacancy.OrganizationId,
+                new HashSet<Guid> { clinic },
+                new HashSet<string> { SmartSchedulingModule.Code }
+            ),
+            vacancy,
+            candidates.Select(c => new WaitlistCandidate(
+                c.Entry.Id,
+                c.Entry.OrganizationId,
+                c.Entry.PatientId,
+                c.Entry.ServiceId,
+                c.DurationMinutes,
+                new HashSet<Guid> { clinic },
+                c.Entry.PreferredPractitionerId,
+                [new(c.Entry.EarliestStart, c.Entry.LatestEnd)],
+                c.Entry.RequestedAt
+            )),
+            clock.GetUtcNow()
+        );
         var result = new List<WaitlistSuggestion>();
         foreach (var match in matches)
         {
             var candidate = candidates.Single(c => c.Entry.Id == match.EntryId);
-            result.Add(new(match.EntryId, candidate.Entry.Version, candidate.Name, candidate.Phone, match.StartsAt, match.EndsAt));
+            result.Add(
+                new(
+                    match.EntryId,
+                    candidate.Entry.Version,
+                    candidate.Name,
+                    candidate.Phone,
+                    match.StartsAt,
+                    match.EndsAt
+                )
+            );
         }
         return result;
     }
 
-    public async Task<CreatedAppointment> ApproveAsync(ClinicContext context, Guid id, ApproveWaitlistSuggestion request, CancellationToken ct)
+    public async Task<CreatedAppointment> ApproveAsync(
+        ClinicContext context,
+        Guid id,
+        ApproveWaitlistSuggestion request,
+        CancellationToken ct
+    )
     {
         await LicensedOrganizationAsync(context.ClinicId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var entry = await LockedEntry(context.ClinicId, id, request.Version, ct);
-        var suggestion = (await SuggestionsAsync(context.ClinicId, request.VacancyId, ct)).SingleOrDefault(s => s.EntryId == id)
-            ?? throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
+        var suggestion =
+            (await SuggestionsAsync(context.ClinicId, request.VacancyId, ct)).SingleOrDefault(s =>
+                s.EntryId == id
+            ) ?? throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
         var vacancy = await VacancyAsync(context.ClinicId, request.VacancyId, ct);
         CreatedAppointment result;
-        try {
-            result = await appointments.ScheduleAsync(context,
-                new(entry.PatientId, entry.ServiceId, vacancy.PractitionerId, suggestion.StartsAt.ToString("O"),
-                    (int)(suggestion.EndsAt - suggestion.StartsAt).TotalMinutes), $"waitlist:{entry.Id}", ct);
+        try
+        {
+            result = await appointments.ScheduleAsync(
+                context,
+                new(
+                    entry.PatientId,
+                    entry.ServiceId,
+                    vacancy.PractitionerId,
+                    suggestion.StartsAt.ToString("O"),
+                    (int)(suggestion.EndsAt - suggestion.StartsAt).TotalMinutes
+                ),
+                $"waitlist:{entry.Id}",
+                ct
+            );
         }
-        catch (Exception ex) when (ex is PostgresException { SqlState: "55P03" }
-            || ex is DbUpdateException { InnerException: PostgresException { SqlState: "55P03" } })
-        { throw new ConflictException("A agenda está ocupada por outra operação. Atualize e tente novamente."); }
+        catch (Exception ex)
+            when (ex is PostgresException { SqlState: "55P03" }
+                || ex is DbUpdateException { InnerException: PostgresException { SqlState: "55P03" } }
+            )
+        {
+            throw new ConflictException(
+                "A agenda está ocupada por outra operação. Atualize e tente novamente."
+            );
+        }
         entry.Book(result.Appointment.Id);
         Audit(context, "Waitlist.Booked", entry.Id);
         await db.SaveChangesAsync(ct);
@@ -137,38 +293,76 @@ public sealed class SmartSchedulingService(ApplicationDbContext db, IClinicAppli
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
     private async Task<WaitlistEntry> LockedEntry(Guid clinic, Guid id, int version, CancellationToken ct)
     {
         // Bound lock waits even when a client keeps a competing transaction open.
         await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '3s'", ct);
         var key = $"waitlist:{clinic}:{id}";
-        try { await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct); }
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))",
+                ct
+            );
+        }
         catch (PostgresException ex) when (ex.SqlState == "55P03")
-        { throw new ConflictException("A entrada está a ser tratada por outra pessoa. Atualize e tente novamente."); }
-        var entry = await db.WaitlistEntries.SingleOrDefaultAsync(e => e.ClinicId == clinic && e.Id == id, ct) ?? throw new NotFoundException();
-        if (entry.Version != version) throw new StaleVersionException();
-        if (entry.Status != "Waiting") throw new ConflictException("Esta entrada já foi tratada.");
+        {
+            throw new ConflictException(
+                "A entrada está a ser tratada por outra pessoa. Atualize e tente novamente."
+            );
+        }
+        var entry =
+            await db.WaitlistEntries.SingleOrDefaultAsync(e => e.ClinicId == clinic && e.Id == id, ct)
+            ?? throw new NotFoundException();
+        if (entry.Version != version)
+            throw new StaleVersionException();
+        if (entry.Status != "Waiting")
+            throw new ConflictException("Esta entrada já foi tratada.");
         return entry;
     }
+
     private async Task<AppointmentVacancy> VacancyAsync(Guid clinic, Guid id, CancellationToken ct)
     {
-        var a = await db.Appointments.AsNoTracking().SingleOrDefaultAsync(a => a.ClinicId == clinic && a.Id == id && a.Status == AppointmentStatus.Cancelled, ct)
+        var a =
+            await db
+                .Appointments.AsNoTracking()
+                .SingleOrDefaultAsync(
+                    a => a.ClinicId == clinic && a.Id == id && a.Status == AppointmentStatus.Cancelled,
+                    ct
+                )
             ?? throw new NotFoundException();
-        if (a.StartsAt < clock.GetUtcNow() || !(await repository.ListPractitionersAsync(clinic, ct)).Any(p => p.Id == a.PractitionerId && p.Active))
+        if (
+            a.StartsAt < clock.GetUtcNow()
+            || !(await repository.ListPractitionersAsync(clinic, ct)).Any(p =>
+                p.Id == a.PractitionerId && p.Active
+            )
+        )
             throw new ConflictException("O horário ou o profissional já não está disponível.");
-        if (await db.Appointments.AnyAsync(other => other.ClinicId == clinic && other.PractitionerId == a.PractitionerId
-            && other.Status != AppointmentStatus.Cancelled && other.Status != AppointmentStatus.NoShow
-            && other.StartsAt < a.EndsAt && other.EndsAt > a.StartsAt, ct))
+        if (
+            await db.Appointments.AnyAsync(
+                other =>
+                    other.ClinicId == clinic
+                    && other.PractitionerId == a.PractitionerId
+                    && other.Status != AppointmentStatus.Cancelled
+                    && other.Status != AppointmentStatus.NoShow
+                    && other.StartsAt < a.EndsAt
+                    && other.EndsAt > a.StartsAt,
+                ct
+            )
+        )
             throw new ConflictException("Esta vaga já foi ocupada.");
         return new(a.OrganizationId, clinic, a.ServiceId, a.PractitionerId, a.StartsAt, a.EndsAt);
     }
+
     private void Audit(ClinicContext context, string action, Guid id) =>
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, id, clock.GetUtcNow()));
 
     private async Task<Guid> LicensedOrganizationAsync(Guid clinic, CancellationToken ct)
     {
         var organization = await repository.GetOrganizationIdAsync(clinic, ct);
-        if (!await modules.HasModuleAsync(organization, SmartSchedulingModule.Code, ct)) throw new NotFoundException();
+        if (!await modules.HasModuleAsync(organization, SmartSchedulingModule.Code, ct))
+            throw new NotFoundException();
         return organization;
     }
 }

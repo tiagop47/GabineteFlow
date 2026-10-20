@@ -15,6 +15,7 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.AdministrativeNotes).HasMaxLength(1000);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.Property(x => x.PaymentRecorded).HasDefaultValue(false);
+        builder.Property(x => x.ClinicalAccessAuthorized).HasDefaultValue(false);
         builder.Property(x => x.Attendance).HasMaxLength(20).HasDefaultValue("Expected");
         builder.Property(x => x.Origin).HasMaxLength(20).HasDefaultValue("Staff");
         builder.Property(x => x.PendingApproval).HasDefaultValue(false);

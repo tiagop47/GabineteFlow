@@ -11,6 +11,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
+import { Pagination } from '../../shared/pagination';
 import { PatientPrivacy } from './patient-privacy';
 import { Session } from '../../core/auth';
 import {
@@ -32,6 +33,7 @@ import { ClinicalRecordEditor } from './clinical-record-editor';
   selector: 'gf-patient-detail',
   imports: [
     PatientPrivacy,
+    Pagination,
     RouterLink,
     Icon,
     StatusBadge,
@@ -50,6 +52,9 @@ export class PatientDetail {
   protected readonly session = inject(Session);
 
   protected readonly patient = signal<Patient | null>(null);
+  protected readonly historyPage = signal(1);
+  protected readonly historyTotal = signal(0);
+  protected readonly historyPageSize = 20;
   protected readonly appointmentHistory = signal<PatientAppointmentHistoryItem[]>([]);
   protected readonly records = signal<ClinicalRecord[]>([]);
 
@@ -98,6 +103,7 @@ export class PatientDetail {
     effect((onCleanup) => {
       this.patient.set(null);
       this.patientError.set('');
+      this.historyPage.set(1);
       const sub = this.api.patient(this.id()).subscribe({
         next: (p) => this.patient.set(p),
         error: (e) => this.patientError.set(errorMessage(e)),
@@ -109,16 +115,20 @@ export class PatientDetail {
       this.refresh();
       this.loading.set(true);
       this.error.set('');
-      const sub = this.api.patientAppointmentHistory(this.id()).subscribe({
-        next: (res) => {
-          this.appointmentHistory.set(res.items);
-          this.loading.set(false);
-        },
-        error: (e) => {
-          this.error.set(errorMessage(e));
-          this.loading.set(false);
-        },
-      });
+      const sub = this.api
+        .patientAppointmentHistory(this.id(), this.historyPage(), this.historyPageSize)
+        .subscribe({
+          next: (res) => {
+            this.appointmentHistory.set(res.items);
+            this.historyTotal.set(res.totalCount);
+            this.historyPage.set(res.page);
+            this.loading.set(false);
+          },
+          error: (e) => {
+            this.error.set(errorMessage(e));
+            this.loading.set(false);
+          },
+        });
       onCleanup(() => sub.unsubscribe());
     });
 
@@ -138,6 +148,15 @@ export class PatientDetail {
       });
       onCleanup(() => sub.unsubscribe());
     });
+  }
+
+  protected moveHistory(page: number): void {
+    if (
+      !this.loading() &&
+      page >= 1 &&
+      page <= Math.max(1, Math.ceil(this.historyTotal() / this.historyPageSize))
+    )
+      this.historyPage.set(page);
   }
 
   protected move(direction: number): void {

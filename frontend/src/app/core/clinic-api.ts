@@ -141,14 +141,32 @@ export class ClinicApi {
     );
   }
   arrival(appointment: Appointment) {
-    return this.http.post<Appointment>(`/api/appointments/${appointment.id}/arrival`, {}, {
-      headers: { 'If-Match': `"${appointment.version}"` },
-    });
+    return this.http.post<Appointment>(
+      `/api/appointments/${appointment.id}/arrival`,
+      {},
+      {
+        headers: { 'If-Match': `"${appointment.version}"` },
+      },
+    );
   }
   appointment(id: string) {
     return this.http.get<AppointmentDetails>(`/api/appointments/${id}`, {
       params: { enrichXd: true },
     });
+  }
+  authorizeClinicalAccess(appointment: Appointment) {
+    return this.http.post<Appointment>(
+      `/api/appointments/${appointment.id}/authorize-clinical-access`,
+      null,
+      { headers: { 'If-Match': `"${appointment.version}"` } },
+    );
+  }
+  settleFreeAppointment(appointment: Appointment) {
+    return this.http.post<Appointment>(
+      `/api/appointments/${appointment.id}/settle-free`,
+      null,
+      { headers: { 'If-Match': `"${appointment.version}"` } },
+    );
   }
   book(booking: Booking, key: string) {
     return this.http.post<Appointment>('/api/appointments', booking, {

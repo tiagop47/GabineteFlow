@@ -112,18 +112,13 @@
     </form>
     <div class="team-filter-bar">
       <label class="check">
-        <input
-          type="checkbox"
-          [checked]="showInactive()"
-          (change)="toggleShowInactive()"
-        />
+        <input type="checkbox" [checked]="showInactive()" (change)="toggleShowInactive()" />
         <span>Mostrar inativos</span>
       </label>
     </div>
     @if (loading()) {
     <p role="status">A carregar funcionários…</p>
-    } @for (member of members(); track member.id) {
-    @if (showInactive() || member.active) {
+    } @for (member of members(); track member.id) { @if (showInactive() || member.active) {
     <button
       type="button"
       class="member secondary"
@@ -133,13 +128,13 @@
       <strong>{{ member.name }}</strong
       ><span>{{ member.username }} · {{ member.active ? 'Ativo' : 'Inativo' }}</span> @if
       (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
-      <small>Líder da organização</small> }
-      @if (member.active) {
-      <small>{{ hasAgenda(member) ? 'Com agenda neste gabinete' : 'Sem agenda neste gabinete' }}</small>
+      <small>Líder da organização</small> } @if (member.active) {
+      <small
+        >{{ hasAgenda(member) ? 'Com agenda neste gabinete' : 'Sem agenda neste gabinete' }}</small
+      >
       }
     </button>
-    }
-    } @empty { @if (!loading()) {
+    } } @empty { @if (!loading()) {
     <p>Ainda não existem funcionários para esta pesquisa.</p>
     } }
     <div class="actions">
@@ -242,12 +237,11 @@
   <h3>Acessos aos estabelecimentos</h3>
   @if (member.active && !hasAgenda(member)) {
   <p class="subtle">
-    Esta pessoa pertence à equipa, mas ainda não tem agenda no gabinete em uso.
-    Para realizar consultas aqui, escolha este gabinete e o papel Funcionário no formulário abaixo.
-    A atribuição cria o perfil de agenda ligado à conta, sem criar outra pessoa.
+    Esta pessoa pertence à equipa, mas ainda não tem agenda no gabinete em uso. Para realizar
+    consultas aqui, escolha este gabinete e o papel Funcionário no formulário abaixo. A atribuição
+    cria o perfil de agenda ligado à conta, sem criar outra pessoa.
   </p>
-  }
-  @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
+  } @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
   <p class="subtle">
     Tem acesso aos gabinetes pela liderança da organização. Se também realiza consultas, pode
     associar um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.
@@ -286,7 +280,8 @@
     <label
       >Perfil de agenda<select formControlName="practitionerId">
         <option value="">
-          {{ currentProfile() ? 'Manter ' + profileLabel(currentProfile()!) : 'Criar perfil novo com o nome da pessoa' }}
+          {{ currentProfile() ? 'Manter ' + profileLabel(currentProfile()!) : 'Criar perfil novo com
+          o nome da pessoa' }}
         </option>
         @for (profile of availableProfiles(); track profile.id) {
         <option [value]="profile.id">Usar perfil antigo: {{ profileLabel(profile) }}</option>
@@ -311,23 +306,23 @@
   <div class="danger-zone">
     <div>
       <strong>Repor palavra-passe</strong>
-      <p class="subtle">Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao entrar e as sessões abertas terminam. Não se aplica a líderes.</p>
+      <p class="subtle">
+        Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao
+        entrar e as sessões abertas terminam. Não se aplica a líderes.
+      </p>
     </div>
-    <button
-      type="button"
-      class="secondary"
-      [disabled]="busy()"
-      (click)="resetting.set(member)"
-    >
+    <button type="button" class="secondary" [disabled]="busy()" (click)="resetting.set(member)">
       Repor palavra-passe
     </button>
   </div>
-  }
-  @if (member.userId !== session.user()?.id) {
+  } @if (member.userId !== session.user()?.id) {
   <div class="danger-zone">
     <div>
       <strong>Remover colaborador da organização</strong>
-      <p class="subtle">Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de consultas e dados clínicos é conservado para conformidade legal.</p>
+      <p class="subtle">
+        Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de consultas
+        e dados clínicos é conservado para conformidade legal.
+      </p>
     </div>
     <button
       type="button"
@@ -343,19 +338,21 @@
 } } @if (resetting(); as member) {
 <gf-dialog title="Repor palavra-passe" [busy]="busy()" (closed)="resetting.set(null)">
   <p>
-    Repor a palavra-passe de <strong>{{ member.name }}</strong>? A atual deixa de funcionar e as sessões
-    abertas terminam.
+    Repor a palavra-passe de <strong>{{ member.name }}</strong>? A atual deixa de funcionar e as
+    sessões abertas terminam.
   </p>
   <div class="actions">
-    <button type="button" class="secondary" [disabled]="busy()" (click)="resetting.set(null)">Cancelar</button>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="resetting.set(null)">
+      Cancelar
+    </button>
     <button type="button" [disabled]="busy()" (click)="confirmReset()">Repor palavra-passe</button>
   </div>
 </gf-dialog>
 } @if (reset(); as done) {
 <gf-dialog title="Palavra-passe temporária" (closed)="reset.set(null)">
   <p>
-    Entregue a <strong>{{ done.name }}</strong> esta palavra-passe por um canal privado. Não volta a ser mostrada e
-    terá de ser substituída no primeiro acesso.
+    Entregue a <strong>{{ done.name }}</strong> esta palavra-passe por um canal privado. Não volta a
+    ser mostrada e terá de ser substituída no primeiro acesso.
   </p>
   <p class="temporary-password" role="status">{{ done.password }}</p>
   <div class="actions">
@@ -365,11 +362,14 @@
 } @if (removing(); as member) {
 <gf-dialog title="Remover funcionário" [busy]="busy()" (closed)="removing.set(null)">
   <p>
-    Remover <strong>{{ member.name }}</strong> da organização? Todos os acessos aos gabinetes são revogados e a
-    conta deixa de poder entrar. O histórico de consultas e dados clínicos é conservado.
+    Remover <strong>{{ member.name }}</strong> da organização? Todos os acessos aos gabinetes são
+    revogados e a conta deixa de poder entrar. O histórico de consultas e dados clínicos é
+    conservado.
   </p>
   <div class="actions">
-    <button type="button" class="secondary" [disabled]="busy()" (click)="removing.set(null)">Cancelar</button>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="removing.set(null)">
+      Cancelar
+    </button>
     <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmRemoval()">
       Remover funcionário
     </button>

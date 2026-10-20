@@ -8,5 +8,6 @@ public sealed record UpdateClinicalRecord(
     string Notes,
     string? Diagnosis = null,
     string? Prescription = null,
-    bool IsConfidential = false
+    bool IsConfidential = false,
+    int Version = 0
 );

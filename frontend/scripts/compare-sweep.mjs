@@ -19,15 +19,24 @@ for (const file of readdirSync(join(root, before)).filter((f) => f.endsWith('.pn
     rows.push({ file, changed: 'em falta', height: '' });
     continue;
   }
-  const width = Math.min(a.width, b.width), height = Math.min(a.height, b.height);
+  const width = Math.min(a.width, b.width),
+    height = Math.min(a.height, b.height);
   let changed = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      const i = (y * a.width + x) * 4, j = (y * b.width + x) * 4;
-      const delta = Math.abs(a.data[i] - b.data[j]) + Math.abs(a.data[i + 1] - b.data[j + 1]) + Math.abs(a.data[i + 2] - b.data[j + 2]);
+      const i = (y * a.width + x) * 4,
+        j = (y * b.width + x) * 4;
+      const delta =
+        Math.abs(a.data[i] - b.data[j]) +
+        Math.abs(a.data[i + 1] - b.data[j + 1]) +
+        Math.abs(a.data[i + 2] - b.data[j + 2]);
       if (delta > 48) changed++;
     }
-  rows.push({ file, changed: ((changed / (width * height)) * 100).toFixed(1) + '%', height: `${a.height} → ${b.height}` });
+  rows.push({
+    file,
+    changed: ((changed / (width * height)) * 100).toFixed(1) + '%',
+    height: `${a.height} → ${b.height}`,
+  });
 }
 rows.sort((x, y) => parseFloat(y.changed) - parseFloat(x.changed));
 for (const r of rows) console.log(`${r.changed.padStart(8)}  ${r.height.padEnd(14)}  ${r.file}`);

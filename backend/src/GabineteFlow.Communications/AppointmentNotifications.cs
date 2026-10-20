@@ -128,30 +128,40 @@ internal static class AppointmentNotificationPlanner
         }
     }
 
-    private static PlannedMessage Build(AppointmentNotificationContext context, Guid templateId, string type, DateTimeOffset notBefore)
+    private static PlannedMessage Build(
+        AppointmentNotificationContext context,
+        Guid templateId,
+        string type,
+        DateTimeOffset notBefore
+    )
     {
         if (!context.Templates.TryGetValue(templateId, out var template) || !template.Active)
             throw new DomainException("modelo inexistente ou inativo.");
         var channel = template.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         var patient = context.Patient;
-        var recipient = channel == CommunicationChannel.Sms ? InternationalPhone(patient.Phone) : patient.Email?.Trim();
+        var recipient =
+            channel == CommunicationChannel.Sms ? InternationalPhone(patient.Phone) : patient.Email?.Trim();
 
-        var decision = CommunicationPolicy.Evaluate(new CommunicationPolicyContext(
-            channel,
-            CommunicationPurpose.Transactional,
-            context.SendingEnabled,
-            OrganizationEnabled: true,
-            context.CommunicationsLicensed,
-            SmsLicensed: context.SmsLicensed,
-            EmailLicensed: context.EmailLicensed,
-            Authorized: true,
-            context.Settings.ChannelEnabled(channel),
-            HasRecipient: !string.IsNullOrEmpty(recipient),
-            new RecipientPreferences(
-                BlockedAll: !patient.Active,
-                new ChannelPreferences(patient.TransactionalSmsAllowed, PromotionalConsent: false),
-                new ChannelPreferences(patient.TransactionalEmailAllowed, PromotionalConsent: false)),
-            TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(context.Now, context.ClinicTimeZone).DateTime)));
+        var decision = CommunicationPolicy.Evaluate(
+            new CommunicationPolicyContext(
+                channel,
+                CommunicationPurpose.Transactional,
+                context.SendingEnabled,
+                OrganizationEnabled: true,
+                context.CommunicationsLicensed,
+                SmsLicensed: context.SmsLicensed,
+                EmailLicensed: context.EmailLicensed,
+                Authorized: true,
+                context.Settings.ChannelEnabled(channel),
+                HasRecipient: !string.IsNullOrEmpty(recipient),
+                new RecipientPreferences(
+                    BlockedAll: !patient.Active,
+                    new ChannelPreferences(patient.TransactionalSmsAllowed, PromotionalConsent: false),
+                    new ChannelPreferences(patient.TransactionalEmailAllowed, PromotionalConsent: false)
+                ),
+                TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(context.Now, context.ClinicTimeZone).DateTime)
+            )
+        );
         if (!decision.Allowed)
             throw new DomainException(decision.Code);
 
@@ -172,7 +182,18 @@ internal static class AppointmentNotificationPlanner
         var segments = email ? 0 : SmsSegmentEstimator.Estimate(content).Segments;
         // The appointment version makes every change a distinct event: moving A→B→A never collides.
         var key = $"appointment:{context.Appointment.AppointmentId:N}:v{context.Appointment.Version}:{type}";
-        return new PlannedMessage(template.Channel, recipient!, patient.Name, subject, content, key, type, notBefore, template.Id, segments);
+        return new PlannedMessage(
+            template.Channel,
+            recipient!,
+            patient.Name,
+            subject,
+            content,
+            key,
+            type,
+            notBefore,
+            template.Id,
+            segments
+        );
     }
 
     /// <summary>E.164 ("+351912345678"). The country is never guessed: a number without an explicit
@@ -181,13 +202,17 @@ internal static class AppointmentNotificationPlanner
     {
         if (string.IsNullOrWhiteSpace(phone))
             return null;
-        var value = string.Concat(phone.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '(' or ')' or '.')));
+        var value = string.Concat(
+            phone.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '(' or ')' or '.'))
+        );
         if (value.StartsWith("00", StringComparison.Ordinal))
             value = value[2..];
         else if (value.StartsWith('+'))
             value = value[1..];
         else
             return null;
-        return value.Length is >= 8 and <= 15 && value.All(char.IsAsciiDigit) && value[0] != '0' ? "+" + value : null;
+        return value.Length is >= 8 and <= 15 && value.All(char.IsAsciiDigit) && value[0] != '0'
+            ? "+" + value
+            : null;
     }
 }

@@ -74,7 +74,7 @@ O backend segue a organização descrita em [Arquitetura](docs/ARQUITETURA.md): 
 - Consulta de marcação com enriquecimento XD opcional; o histórico local permanece disponível durante falha XD.
 - Testes de domínio e HTTP com PostgreSQL real, incluindo um novo host a ler os dados persistidos.
 
-Esta entrega inclui API e interface Angular: login, agenda diária/semanal, visão de hoje, pacientes e configuração de serviços/profissionais. **Ainda não é o MVP comercial completo**: faltam edição completa, timeline fiscal, notificações, documentos, backups automatizados e gestão visual de contas. O plano inicial está documentado em [ANALISE-E-PLANO.md](docs/archive/ANALISE-E-PLANO.md).
+Esta entrega inclui API e interface Angular: login, agenda diária/semanal, visão de hoje, pacientes e configuração de serviços/profissionais. **Ainda não é o MVP comercial completo**: faltam edição completa, timeline fiscal, notificações, documentos, backups automatizados e gestão visual de contas.
 
 Executar a interface seguindo [frontend/README.md](frontend/README.md). Para servir tudo pela API, executar `npm ci` e `npm run publish:api` na pasta frontend antes de iniciar/publicar a API. Pré-visualizações sintéticas: [computador](docs/screenshots/agenda-desktop.png) e [telemóvel](docs/screenshots/agenda-mobile.png).
 

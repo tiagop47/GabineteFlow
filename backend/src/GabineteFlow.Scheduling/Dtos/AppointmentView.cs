@@ -18,5 +18,7 @@ public sealed record AppointmentView(
     string? AdministrativeNotes,
     string Attendance = "Expected",
     string Origin = "Staff",
-    bool PendingApproval = false
+    bool PendingApproval = false,
+    bool ClinicalAccessAuthorized = false,
+    bool PaymentRecorded = false
 );

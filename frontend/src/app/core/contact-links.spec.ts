@@ -7,7 +7,16 @@ describe('Contacto manual com indicativo explícito', () => {
     expect(whatsappContactUrl('+34 612345678')).toBe('https://wa.me/34612345678');
   });
   it('recusa números locais e contactos inválidos sem presumir +351', () => {
-    for (const phone of [null, undefined, '', '912345678', '351912345678', '+351abc', '+012345678', '+351912345678?text=x'])
+    for (const phone of [
+      null,
+      undefined,
+      '',
+      '912345678',
+      '351912345678',
+      '+351abc',
+      '+012345678',
+      '+351912345678?text=x',
+    ])
       expect(whatsappContactUrl(phone)).toBeNull();
   });
   it('não inclui dados clínicos ou uma mensagem fabricada no URL', () => {

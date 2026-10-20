@@ -78,18 +78,8 @@ public sealed class AdminApplicationService(
                     ct
                 );
 
-                // Provision administrator access so the creator / platform admin can operate this establishment
-                var initialUser =
-                    string.IsNullOrWhiteSpace(actorId) || actorId == "PlatformOwner" ? "admin" : actorId;
-                var initialAccess = new EstablishmentAccess(
-                    Guid.NewGuid(),
-                    org.Id,
-                    est.Id,
-                    initialUser,
-                    EstablishmentRole.Admin,
-                    now
-                );
-                await repository.AddUserAccessAsync(initialAccess, ct);
+                // No access is granted here: the platform owner is not a clinic account. The organization's first
+                // account is its leader, provisioned with ClinicAccountService.ProvisionLeaderAsync.
 
                 // Provision default subscription (Active with Core module)
                 var subId = Guid.NewGuid();

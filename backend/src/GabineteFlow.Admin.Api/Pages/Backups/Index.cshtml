@@ -154,7 +154,7 @@
                                     <span class="text-zinc-700 font-mono font-semibold">Por confirmar</span>
                                     <div class="font-mono text-zinc-500">@BackupDestination.Fingerprint(d.ObservedHostKey)</div>
                                     <form method="post" asp-page-handler="Trust" asp-route-id="@d.Id" class="mt-1"
-                                          onsubmit="return confirm('Confirma que esta impressão digital é a do servidor de destino?');">
+                                          data-confirm="Confirma que esta impressão digital é a do servidor de destino?">
                                         <button type="submit" class="px-2 py-1 rounded border border-zinc-400 bg-zinc-100 text-zinc-900 font-mono text-xs font-semibold">Confiar nesta chave</button>
                                     </form>
                                 }

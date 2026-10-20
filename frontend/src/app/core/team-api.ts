@@ -81,7 +81,12 @@ export class TeamApi {
     return this.http.delete<void>(`/api/team/members/${id}`);
   }
   /** practitionerId: an existing agenda profile of the workspace to give to this person (keeps its history). */
-  assign(member: TeamMember, establishmentId: string, role: string, practitionerId?: string | null) {
+  assign(
+    member: TeamMember,
+    establishmentId: string,
+    role: string,
+    practitionerId?: string | null,
+  ) {
     const existing = member.assignments.find((a) => a.establishmentId === establishmentId);
     return this.http.put<TeamMember>(
       `/api/team/members/${member.id}/assignments/${establishmentId}`,

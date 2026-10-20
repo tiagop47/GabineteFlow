@@ -46,7 +46,11 @@ internal sealed class CommunicationSettingsConfiguration : IEntityTypeConfigurat
         builder.ToTable(
             "CommunicationSettings",
             CommunicationsSchema.Name,
-            t => t.HasCheckConstraint("communication_reminder_hours", "\"ReminderHoursBefore\" BETWEEN 1 AND 72")
+            t =>
+                t.HasCheckConstraint(
+                    "communication_reminder_hours",
+                    "\"ReminderHoursBefore\" BETWEEN 1 AND 72"
+                )
         );
         builder.Ignore(x => x.QuietHours);
         builder.Property(x => x.SmsSender).HasMaxLength(16);
@@ -79,7 +83,14 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(x => x.ExternalMessageId).HasMaxLength(200);
         builder.Property(x => x.Purpose).HasMaxLength(20).HasDefaultValue("transactional");
         builder.HasIndex(x => new { x.Status, x.NextAttemptAt });
-        builder.HasIndex(x => new { x.OrganizationId, x.Channel, x.EventKey }).IsUnique();
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.Channel,
+                x.EventKey,
+            })
+            .IsUnique();
         // Pending reminders of one appointment are withdrawn when it moves or is cancelled.
         builder.HasIndex(x => new { x.AppointmentId, x.Status }).HasFilter("\"AppointmentId\" IS NOT NULL");
         builder.HasIndex(x => new { x.ClinicId, x.CreatedAt });
@@ -93,7 +104,8 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
     }
 }
 
-internal sealed class CommunicationPreferencesConfiguration : IEntityTypeConfiguration<CommunicationPreferences>
+internal sealed class CommunicationPreferencesConfiguration
+    : IEntityTypeConfiguration<CommunicationPreferences>
 {
     public void Configure(EntityTypeBuilder<CommunicationPreferences> builder)
     {
@@ -149,7 +161,12 @@ internal sealed class SendQuotaConfiguration : IEntityTypeConfiguration<SendQuot
             CommunicationsSchema.Name,
             t => t.HasCheckConstraint("send_quota_used", "\"Used\" >= 0")
         );
-        builder.HasKey(x => new { x.Scope, x.Channel, x.Day });
+        builder.HasKey(x => new
+        {
+            x.Scope,
+            x.Channel,
+            x.Day,
+        });
         builder.Property(x => x.Channel).HasMaxLength(5);
     }
 }
@@ -174,7 +191,8 @@ internal sealed class ProviderHealthConfiguration : IEntityTypeConfiguration<Pro
     }
 }
 
-internal sealed class CommunicationReservationConfiguration : IEntityTypeConfiguration<CommunicationReservation>
+internal sealed class CommunicationReservationConfiguration
+    : IEntityTypeConfiguration<CommunicationReservation>
 {
     public void Configure(EntityTypeBuilder<CommunicationReservation> builder)
     {
@@ -185,7 +203,23 @@ internal sealed class CommunicationReservationConfiguration : IEntityTypeConfigu
         builder.Property(x => x.RecipientKey).HasMaxLength(64).IsRequired();
         builder.Property(x => x.ClientKey).HasMaxLength(64);
         builder.Property(x => x.EventKey).HasMaxLength(64).IsRequired();
-        builder.HasIndex(x => new { x.OrganizationId, x.Channel, x.RecipientKey, x.EventKey }).IsUnique();
-        builder.HasIndex(x => new { x.OrganizationId, x.Channel, x.ClientKey, x.EventKey }).IsUnique();
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.Channel,
+                x.RecipientKey,
+                x.EventKey,
+            })
+            .IsUnique();
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.Channel,
+                x.ClientKey,
+                x.EventKey,
+            })
+            .IsUnique();
     }
 }

@@ -46,8 +46,6 @@
     <File Path="docs/ARQUITETURA.md" />
     <File Path="docs/SCHEDULING.md" />
     <File Path="docs/XD-VALIDACAO.md" />
-    <File Path="docs/archive/ANALISE-E-PLANO.md" />
-    <File Path="docs/archive/VALIDACAO-INICIAL.md" />
     <File Path="compose.yaml" />
   </Folder>
 </Solution>

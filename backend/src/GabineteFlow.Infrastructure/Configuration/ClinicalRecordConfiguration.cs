@@ -9,6 +9,7 @@ public sealed class ClinicalRecordConfiguration : IEntityTypeConfiguration<Clini
     public void Configure(EntityTypeBuilder<ClinicalRecord> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
+        builder.Property(x => x.Version).IsConcurrencyToken();
         builder.Property(x => x.PractitionerName).HasMaxLength(100).IsRequired();
         builder.Property(x => x.Type).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Title).HasMaxLength(150).IsRequired();

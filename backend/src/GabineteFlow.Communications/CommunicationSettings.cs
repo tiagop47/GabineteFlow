@@ -16,6 +16,7 @@ internal sealed partial class CommunicationSettings : ClinicEntity
 
     public bool SmsEnabled { get; private set; }
     public bool EmailEnabled { get; private set; }
+
     /// <summary>uSendit originator: alphanumeric up to 11 characters or numeric up to 16 digits (API spec 5.2.3).</summary>
     public string? SmsSender { get; private set; }
     public Guid? ConfirmationTemplateId { get; private set; }
@@ -23,6 +24,7 @@ internal sealed partial class CommunicationSettings : ClinicEntity
     public int ReminderHoursBefore { get; private set; } = 24;
     public Guid? RescheduleTemplateId { get; private set; }
     public Guid? CancellationTemplateId { get; private set; }
+
     /// <summary>Local window where promotional messages are never sent (transactional ones are).</summary>
     public TimeOnly? QuietHoursStart { get; private set; }
     public TimeOnly? QuietHoursEnd { get; private set; }

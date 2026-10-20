@@ -1,4 +1,4 @@
-﻿import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -23,6 +23,12 @@ import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import {
+  COUNTRY_DIAL_CODES,
+  DEFAULT_COUNTRY_CODE,
+  formatInternationalPhone,
+  splitPhone,
+} from '../../core/phone';
 import {
   OnlineBookingApi,
   OnlineBookingReceipt,
@@ -55,13 +61,24 @@ export class PublicBooking implements OnInit {
   protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
   protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
   protected readonly step = signal(0);
+  protected readonly countryCodes = COUNTRY_DIAL_CODES;
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(100)]],
+    countryCode: [DEFAULT_COUNTRY_CODE],
     // Checked as the client types it ("912 789 456"): the same normalization review() applies before sending.
     phone: ['', [Validators.required, phoneNumber]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
     consent: [false, Validators.requiredTrue],
     website: [''],
+  });
+  protected readonly selectedPhonePlaceholder = computed(() => {
+    const code = this.form.controls.countryCode.value;
+    return COUNTRY_DIAL_CODES.find((c) => c.code === code)?.placeholder || '912 345 678';
+  });
+  protected readonly formattedPhone = computed(() => {
+    const raw = this.form.controls.phone.value;
+    const code = this.form.controls.countryCode.value;
+    return formatInternationalPhone(code, raw) || raw;
   });
   protected readonly page = signal<PublicBookingPage | null>(null);
   protected readonly loadError = signal<string | null>(null);
@@ -178,7 +195,14 @@ export class PublicBooking implements OnInit {
     this.move(2);
   }
   protected review(): void {
-    this.form.controls.phone.setValue(this.form.controls.phone.value.replace(/[\s().-]/g, ''));
+    const raw = this.form.controls.phone.value.replace(/[\s().-]/g, '');
+    if (raw.startsWith('+') || raw.startsWith('00')) {
+      const { code, number } = splitPhone(raw);
+      this.form.controls.countryCode.setValue(code);
+      this.form.controls.phone.setValue(number);
+    } else {
+      this.form.controls.phone.setValue(raw);
+    }
     this.form.controls.name.setValue(this.form.controls.name.value.trim());
     this.form.controls.email.setValue(this.form.controls.email.value.trim());
     this.form.markAllAsTouched();
@@ -238,12 +262,14 @@ export class PublicBooking implements OnInit {
     const slot = this.chosen();
     if (this.form.invalid || this.sending() || !slot || this.step() !== 3 || this.receipt()) return;
     const value = this.form.getRawValue();
+    const rawNumber = value.phone.replace(/[\s().-]/g, '');
+    const normalizedPhone = formatInternationalPhone(value.countryCode, rawNumber) || rawNumber;
     const body = {
       serviceId: this.serviceId()!,
       practitionerId: slot.practitionerId,
       startsAt: slot.startsAt,
       name: value.name.trim(),
-      phone: value.phone,
+      phone: normalizedPhone,
       email: value.email.trim() || null,
       consent: value.consent,
       website: value.website,

@@ -29,13 +29,25 @@ Esta instalacao e de gabinete unico (`Tenancy__Enabled=false` no Compose); o mod
 
 ## Atualizar e operar
 
-Atualize os ficheiros do projeto, conservando `deploy/vps/.env`, `deploy/vps/secrets/`, `.local/` e os volumes Docker. Execute novamente:
+O pipeline também pode publicar uma revisão Git exata, com verificação estrita da chave SSH e confirmação da versão HTTP. Requer o secret `VPS_KNOWN_HOSTS`, além das credenciais de publicação existentes. Consulte [contratos e operação da revisão](../../docs/CONTRATOS-REVISAO-2026-10-19.md) para os requisitos, a migration e o procedimento.
+
+Para aplicar patches numa instalação existente com checkout Git, obtenha a nova revisão e execute o atualizador dedicado:
 
 ```bash
-sudo bash deploy/vps/instalar.sh
+cd /opt/gabineteflow
+git pull --ff-only
+sudo bash deploy/vps/atualizar.sh
 ```
 
-O instalador compila primeiro, faz backup se PostgreSQL ja esta em execucao, para a API durante as migrations e inicia-a novamente. Conserva o ID do gabinete, contas e passwords. Nao tente reverter migrations automaticamente: depois de uma alteracao incompativel, use o backup e a versao de codigo correspondente.
+O atualizador conserva PostgreSQL, proxy, volumes, configuração, certificados, contas e dados. Compila primeiro com o serviço atual ligado, verifica as migrations e cria um backup validado. Sem migrations, substitui apenas a aplicação, com uma interrupção breve durante o arranque. Com migrations, pausa a aplicação e o agente de backup, faz uma segunda cópia com as últimas gravações, aplica as alterações e valida a nova aplicação. O comando não reinstala o sistema nem executa o provisionamento de contas. Use `instalar.sh` na primeira instalação.
+
+Para aceitar apenas patches que não precisam de migrations, use `sudo bash deploy/vps/atualizar.sh --sem-migracoes`: se houver alterações de esquema pendentes, recusa a atualização e mantém a versão atual ligada. O atualizador também recusa código com migrations desconhecidas perante uma base de dados mais recente.
+
+Uma VPS com uma só instância não garante interrupção zero: o tempo depende do arranque, do backup final e das migrations. Para eliminar a pausa em atualizações compatíveis são necessárias duas instâncias e troca de tráfego, além de migrations compatíveis com ambas as versões.
+
+Se falhar antes de iniciar migrations, o script mantém ou repõe a imagem anterior sem restaurar a base de dados, preservando as gravações recentes. Depois de iniciar migrations, não tenta um downgrade automático que possa ser incompatível: conserva os dados e backups para diagnóstico. O resultado e a etapa ficam em `deploy/vps/.local/updates/`. Uma falha de migração pode exigir intervenção para retomar a aplicação.
+
+Para publicações pelo pipeline, `publicar.sh` usa o mesmo atualizador sobre uma release isolada. Nas releases, `.release-revision` identifica a versão sem depender de um checkout Git. Os ficheiros de configuração e backups são os mesmos da instalação original. Mudanças ao proxy, PostgreSQL ou infraestrutura exigem um procedimento próprio; este comando atualiza os serviços da aplicação.
 
 ```bash
 cd deploy/vps
@@ -48,13 +60,22 @@ Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na In
 
 ## Saúde, retenção e alertas
 
-- `app` tem healthcheck em `/health/ready` (API a responder e PostgreSQL acessível); `docker compose ps` mostra `unhealthy` e o `proxy` só arranca com a app pronta. O Docker não reinicia sozinho um contentor `unhealthy`: ver `docker compose logs app`.
+- `app` tem healthcheck interno em `/health/internal-ready` (API a responder e PostgreSQL acessível); `docker compose ps` mostra `unhealthy` e o `proxy` só arranca com a app pronta. O Docker não reinicia sozinho um contentor `unhealthy`: ver `docker compose logs app`.
 - A API apaga em lotes, de 6 em 6 horas, chaves de idempotência com mais de 30 dias e mensagens do outbox entregues/falhadas com mais de 180 dias. A auditoria é mantida para sempre. Variáveis: `Retention__IdempotencyDays`, `Retention__OutboxDays`, `Retention__AuditDays` (0 = manter), `Retention__IntervalHours`, `Retention__Enabled`.
 - O painel Admin mostra em todas as páginas «Requer atenção» quando o agente de backup não dá sinal, quando não há cópia fora da VPS há mais de 36 h ou quando houve erros da aplicação nas últimas 24 h. O espaço em disco da VPS não é medido pelo painel (corre no computador, pelo túnel): `df -h` na VPS.
 
 ## Comunicações (SMS/email)
 
 Os envios ligam-se por configuração (guia completo em `docs/COMUNICACOES.md`, «Ligar SMS e email»): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `USendit__Username`, `USendit__Password`, `USendit__Endpoint` (por omissão o sandbox `https://apitest.usendit.pt/v2/remoteusendit.asmx`), `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres), `USendit__CreditsPerSegmentPortugal` e `USendit__CreditsPerSegmentInternational` (preço confirmado da conta; sem eles nenhum SMS sai) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. Os créditos SMS de cada empresa atribuem-se no painel Admin, em **Créditos SMS**. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
+
+As variáveis já estão ligadas no Compose. Referência: [`comunicacoes.env.example`](comunicacoes.env.example).
+Acrescentar entradas em falta, conservando a RecipientHashKey. Verificação sem envio:
+`docker compose run --rm --no-deps app --check-communications` (ou `--check-sms`/`--check-email`).
+Para email, preencher `Mailgun__WebhookSigningKey` e registar Delivered e Permanent failure
+em `https://<DOMAIN>/webhooks/communications/mailgun`. Aplicar a migration
+`CommunicationDeliveryReports` e `permissoes-runtime.sh` antes de recriar a API.
+Alterações ao `.env` exigem recriação, não apenas `restart`.
+SMS envia e reconcilia aceitação; DR Forwarder ainda exige o contrato da Sendit.
 
 ## Configurar ou trocar o IP do XD (noutra VPS ou servidor)
 

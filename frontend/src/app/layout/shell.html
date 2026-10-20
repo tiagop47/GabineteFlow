@@ -38,8 +38,8 @@
       </a>
       @if (session.can('Patients.Manage')) {
       <a routerLink="/agenda-inteligente" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon name="calendar" />Agenda Inteligente
-        @if (!session.hasModule('SmartScheduling')) { <span class="nav-module-badge">PRO</span> }
+        <gf-icon name="calendar" />Agenda Inteligente @if (!session.hasModule('SmartScheduling')) {
+        <span class="nav-module-badge">PRO</span> }
       </a>
       <a routerLink="/pacientes" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="people" />Pacientes</a
@@ -87,7 +87,9 @@
         ><gf-icon name="link" />Marcação online</a
       >
       } }
-      <a routerLink="/modulos" routerLinkActive="active" ariaCurrentWhenActive="page"><gf-icon name="settings" />Módulos</a>
+      <a routerLink="/modulos" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="settings" />Módulos</a
+      >
     </nav>
     <div class="sidebar-bottom">
       <div class="quiet-note">

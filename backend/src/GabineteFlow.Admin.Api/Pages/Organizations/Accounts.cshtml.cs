@@ -17,7 +17,8 @@ public sealed class AccountsModel(ClinicAccountService accounts, IAdminRepositor
 
     public string? ResetUserName { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid orgId, CancellationToken ct) => await LoadAsync(orgId, ct);
+    public async Task<IActionResult> OnGetAsync(Guid orgId, CancellationToken ct) =>
+        await LoadAsync(orgId, ct);
 
     public async Task<IActionResult> OnPostResetAsync(Guid orgId, string userId, CancellationToken ct)
     {

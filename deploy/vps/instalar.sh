@@ -11,7 +11,9 @@ fi
 [[ $EUID == 0 ]] || { echo 'Execute este instalador com sudo.' >&2; exit 1; }
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$directory"
-exec 9>.install.lock
+lock_directory=$directory
+[[ ! -f .env ]] || lock_directory=$(dirname -- "$(readlink -f -- .env)")
+exec 9>"$lock_directory/.install.lock"
 flock -n 9 || { echo 'Ja existe uma instalacao em curso.' >&2; exit 1; }
 
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
@@ -66,6 +68,7 @@ fi
 chmod 600 .env
 # Installations created before the runtime role existed get its password once; existing values are kept.
 grep -q '^APP_DB_PASSWORD=' .env || printf 'APP_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
+grep -q '^Communications__RecipientHashKey=' .env || printf 'Communications__RecipientHashKey=%s\n' "$(openssl rand -hex 32)" >> .env
 set -a
 . ./.env
 set +a

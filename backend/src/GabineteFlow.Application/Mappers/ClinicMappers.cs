@@ -66,7 +66,9 @@ public static class ClinicMappers
             entity.AdministrativeNotes,
             entity.Attendance,
             entity.Origin,
-            entity.PendingApproval
+            entity.PendingApproval,
+            entity.ClinicalAccessAuthorized,
+            entity.PaymentRecorded
         );
 
     public static ClinicalRecordView ToDto(this ClinicalRecord entity) =>
@@ -84,6 +86,7 @@ public static class ClinicMappers
             entity.IsConfidential,
             entity.RecordedAt,
             entity.CreatedAt,
-            entity.UpdatedAt
+            entity.UpdatedAt,
+            entity.Version
         );
 }

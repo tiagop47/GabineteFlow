@@ -32,6 +32,8 @@ public sealed class CashMovement : ClinicEntity
     )
     {
         Rules.Identifier(clinicId, "Gabinete");
+        if (!Enum.IsDefined(type) || !Enum.IsDefined(method))
+            throw new DomainException("Tipo de movimento ou método de pagamento inválido.");
         if (amount <= 0 || amount > 999999.99m || decimal.Round(amount, 2) != amount)
             throw new DomainException(
                 "O valor do movimento deve ser superior a zero e até duas casas decimais."

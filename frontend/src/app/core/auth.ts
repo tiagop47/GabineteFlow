@@ -116,9 +116,7 @@ export class Session {
       (this.user()?.capabilities?.includes('Team.Manage') ?? false),
   );
   readonly timeZone = computed(() => this.user()?.timeZone ?? 'Europe/Lisbon');
-  readonly activeModules = computed<string[]>(
-    () => this.user()?.activeModules ?? [],
-  );
+  readonly activeModules = computed<string[]>(() => this.user()?.activeModules ?? []);
 
   hasModule(moduleCode: string): boolean {
     return this.activeModules().some((m) => m.toLowerCase() === moduleCode.toLowerCase());
@@ -335,5 +333,8 @@ export const permitted =
 export const agendaReader: CanActivateFn = () =>
   inject(Session).canReadAgenda() || inject(Router).createUrlTree(['/meu-gabinete']);
 
-export const licensed = (module: string): CanActivateFn => () =>
-  inject(Session).hasModule(module) || inject(Router).createUrlTree(['/modulos'], { queryParams: { module } });
+export const licensed =
+  (module: string): CanActivateFn =>
+  () =>
+    inject(Session).hasModule(module) ||
+    inject(Router).createUrlTree(['/modulos'], { queryParams: { module } });

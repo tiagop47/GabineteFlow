@@ -70,4 +70,80 @@ public sealed class DomainTests
     [InlineData(481)]
     public void Invalid_duration_rejected(int minutes) =>
         Assert.Throws<DomainException>(() => Appointment().Reschedule(DateTimeOffset.UtcNow, minutes));
+
+
+    [Fact]
+    public void Free_appointment_can_be_settled()
+    {
+        var clinic = Guid.NewGuid();
+        var appointment = GabineteFlow.Domain.Entities.Appointment.Schedule(
+            clinic,
+            new(clinic, "Paciente", DateTimeOffset.UtcNow),
+            new(clinic, "Consulta Gratuita", 30, 0),
+            new(clinic, "Profissional"),
+            DateTimeOffset.UtcNow,
+            30,
+            0,
+            null
+        );
+
+        appointment.SettleFree(DateTimeOffset.UtcNow);
+
+        Assert.True(appointment.PaymentRecorded);
+        Assert.Equal(2, appointment.Version);
+    }
+
+    [Fact]
+    public void SettleFree_rejects_non_zero_price_or_duplicate_settlement()
+    {
+        var clinic = Guid.NewGuid();
+        var paid = GabineteFlow.Domain.Entities.Appointment.Schedule(
+            clinic,
+            new(clinic, "Paciente", DateTimeOffset.UtcNow),
+            new(clinic, "Consulta Paga", 30, 25),
+            new(clinic, "Profissional"),
+            DateTimeOffset.UtcNow,
+            30,
+            25,
+            null
+        );
+
+        Assert.Throws<DomainException>(() => paid.SettleFree(DateTimeOffset.UtcNow));
+
+        var free = GabineteFlow.Domain.Entities.Appointment.Schedule(
+            clinic,
+            new(clinic, "Paciente", DateTimeOffset.UtcNow),
+            new(clinic, "Consulta Gratuita", 30, 0),
+            new(clinic, "Profissional"),
+            DateTimeOffset.UtcNow,
+            30,
+            0,
+            null
+        );
+
+        free.SettleFree(DateTimeOffset.UtcNow);
+        Assert.Throws<DomainException>(() => free.SettleFree(DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void SettleFree_rejects_cancelled_appointment()
+    {
+        var clinic = Guid.NewGuid();
+        var appointment = GabineteFlow.Domain.Entities.Appointment.Schedule(
+            clinic,
+            new(clinic, "Paciente", DateTimeOffset.UtcNow),
+            new(clinic, "Consulta Gratuita", 30, 0),
+            new(clinic, "Profissional"),
+            DateTimeOffset.UtcNow,
+            30,
+            0,
+            null
+        );
+
+        appointment.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
+        Assert.Throws<DomainException>(() => appointment.SettleFree(DateTimeOffset.UtcNow));
+    }
+
+
+
 }

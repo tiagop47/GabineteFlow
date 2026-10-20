@@ -16,8 +16,16 @@ namespace GabineteFlow.Infrastructure.Migrations
         {
             migrationBuilder.EnsureSchema(name: "communications");
 
-            migrationBuilder.RenameTable(name: "outbox_messages", newName: "outbox_messages", newSchema: "communications");
-            migrationBuilder.RenameTable(name: "MessageTemplates", newName: "MessageTemplates", newSchema: "communications");
+            migrationBuilder.RenameTable(
+                name: "outbox_messages",
+                newName: "outbox_messages",
+                newSchema: "communications"
+            );
+            migrationBuilder.RenameTable(
+                name: "MessageTemplates",
+                newName: "MessageTemplates",
+                newSchema: "communications"
+            );
             migrationBuilder.RenameTable(
                 name: "CommunicationSettings",
                 newName: "CommunicationSettings",
@@ -35,8 +43,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                     TransactionalEmailAllowed = table.Column<bool>(type: "boolean", nullable: false),
                     PromotionalSmsConsent = table.Column<bool>(type: "boolean", nullable: false),
                     PromotionalEmailConsent = table.Column<bool>(type: "boolean", nullable: false),
-                    UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    UpdatedBy = table.Column<string>(type: "character varying(450)", maxLength: 450, nullable: true),
+                    UpdatedAt = table.Column<DateTimeOffset>(
+                        type: "timestamp with time zone",
+                        nullable: true
+                    ),
+                    UpdatedBy = table.Column<string>(
+                        type: "character varying(450)",
+                        maxLength: 450,
+                        nullable: true
+                    ),
                     Version = table.Column<int>(type: "integer", nullable: false),
                 },
                 constraints: table =>
@@ -222,8 +237,16 @@ namespace GabineteFlow.Infrastructure.Migrations
                 """
             );
             migrationBuilder.DropTable(name: "recipient_preferences", schema: "communications");
-            migrationBuilder.RenameTable(name: "outbox_messages", schema: "communications", newName: "outbox_messages");
-            migrationBuilder.RenameTable(name: "MessageTemplates", schema: "communications", newName: "MessageTemplates");
+            migrationBuilder.RenameTable(
+                name: "outbox_messages",
+                schema: "communications",
+                newName: "outbox_messages"
+            );
+            migrationBuilder.RenameTable(
+                name: "MessageTemplates",
+                schema: "communications",
+                newName: "MessageTemplates"
+            );
             migrationBuilder.RenameTable(
                 name: "CommunicationSettings",
                 schema: "communications",

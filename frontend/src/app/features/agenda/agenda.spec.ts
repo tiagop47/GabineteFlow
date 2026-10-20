@@ -141,7 +141,9 @@ describe('Agenda partilhada por funcionário', () => {
     expect(headings[1].textContent).toContain('Sem funcionário associado');
     expect(headings[1].textContent).not.toContain('Inativo');
     // No new bookings on a profile nobody owns; its history stays visible and colored by state.
-    expect(fixture.nativeElement.querySelector('[aria-label^="Marcar com Bruno Costa"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[aria-label^="Marcar com Bruno Costa"]'),
+    ).toBeNull();
     const cancelled = fixture.nativeElement.querySelector('[data-id="b"]') as HTMLElement;
     expect(cancelled.classList).toContain('status-card');
     expect(cancelled.dataset['status']).toBe('Cancelled');

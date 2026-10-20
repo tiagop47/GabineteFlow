@@ -5,22 +5,30 @@ using Microsoft.EntityFrameworkCore;
 namespace GabineteFlow.Communications;
 
 /// <summary>Automatic sends of one clinic: channels, sender, template per event, reminder lead time, quiet hours.</summary>
-internal sealed class SettingsService(ICommunicationsDatabase database, TimeProvider clock) : ICommunicationSettingsService
+internal sealed class SettingsService(ICommunicationsDatabase database, TimeProvider clock)
+    : ICommunicationSettingsService
 {
     private DbContext Db => database.Context;
 
     public async Task<CommunicationSettingsView> GetAsync(Guid clinicId, CancellationToken ct)
     {
-        var settings = await Db.Set<CommunicationSettings>().AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
+        var settings = await Db.Set<CommunicationSettings>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
         return settings is null
             ? View(new CommunicationSettings(clinicId, clock.GetUtcNow()), saved: false, version: 0)
             : View(settings);
     }
 
-    public async Task<CommunicationSettingsView> SaveAsync(Guid clinicId, string actorId, SaveCommunicationSettings request,
-        CancellationToken ct)
+    public async Task<CommunicationSettingsView> SaveAsync(
+        Guid clinicId,
+        string actorId,
+        SaveCommunicationSettings request,
+        CancellationToken ct
+    )
     {
-        var settings = await Db.Set<CommunicationSettings>().SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
+        var settings = await Db.Set<CommunicationSettings>()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
         if (settings is null)
         {
             if (request.Version != 0)
@@ -45,7 +53,8 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             clock.GetUtcNow()
         );
         await EnsureTemplatesUsableAsync(settings, ct);
-        Db.Set<AuditEntry>().Add(new(clinicId, actorId, "CommunicationSettings.Updated", settings.Id, clock.GetUtcNow()));
+        Db.Set<AuditEntry>()
+            .Add(new(clinicId, actorId, "CommunicationSettings.Updated", settings.Id, clock.GetUtcNow()));
         try
         {
             await Db.SaveChangesAsync(ct);
@@ -67,14 +76,27 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
     {
         var ids = new[]
         {
-            settings.ConfirmationTemplateId, settings.ReminderTemplateId,
-            settings.RescheduleTemplateId, settings.CancellationTemplateId,
-        }.Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
+            settings.ConfirmationTemplateId,
+            settings.ReminderTemplateId,
+            settings.RescheduleTemplateId,
+            settings.CancellationTemplateId,
+        }
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .Distinct()
+            .ToArray();
         if (ids.Length == 0)
             return;
-        var templates = await Db.Set<MessageTemplate>().AsNoTracking()
+        var templates = await Db.Set<MessageTemplate>()
+            .AsNoTracking()
             .Where(x => x.ClinicId == settings.ClinicId && ids.Contains(x.Id))
-            .Select(x => new { x.Id, x.Name, x.Channel, x.Active })
+            .Select(x => new
+            {
+                x.Id,
+                x.Name,
+                x.Channel,
+                x.Active,
+            })
             .ToListAsync(ct);
         foreach (var id in ids)
         {
@@ -84,11 +106,16 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             var channel = template.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
             if (!settings.ChannelEnabled(channel))
                 throw new DomainException(
-                    $"O modelo «{template.Name}» usa {(channel == CommunicationChannel.Sms ? "SMS" : "email")}, que está desligado.");
+                    $"O modelo «{template.Name}» usa {(channel == CommunicationChannel.Sms ? "SMS" : "email")}, que está desligado."
+                );
         }
     }
 
-    private static CommunicationSettingsView View(CommunicationSettings x, bool saved = true, int? version = null) =>
+    private static CommunicationSettingsView View(
+        CommunicationSettings x,
+        bool saved = true,
+        int? version = null
+    ) =>
         new(
             saved,
             x.SmsEnabled,

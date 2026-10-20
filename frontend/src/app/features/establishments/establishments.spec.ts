@@ -73,8 +73,20 @@ describe('Escolha de organização e gabinete', () => {
 
   it('apresenta ecrã de conta suspensa com email de contacto quando todos os gabinetes estão suspensos', async () => {
     auth.establishments.mockResolvedValue([
-      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede', operational: false },
-      { id: 'b', organizationId: 'org-a', organizationName: 'Organização A', name: 'Porto', operational: false },
+      {
+        id: 'a',
+        organizationId: 'org-a',
+        organizationName: 'Organização A',
+        name: 'Sede',
+        operational: false,
+      },
+      {
+        id: 'b',
+        organizationId: 'org-a',
+        organizationName: 'Organização A',
+        name: 'Porto',
+        operational: false,
+      },
     ]);
     const fixture = TestBed.createComponent(Establishments);
     fixture.detectChanges();

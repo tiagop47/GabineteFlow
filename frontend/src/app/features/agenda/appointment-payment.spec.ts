@@ -39,6 +39,7 @@ describe('Recebimento da consulta', () => {
   const api = {
     appointment: vi.fn(),
     addCashMovement: vi.fn(),
+    settleFreeAppointment: vi.fn(),
     workspace: () =>
       of({ id: 'clinic', name: 'Principal', timeZone: 'Europe/Lisbon', ticketWidthMm: 80 }),
   };
@@ -105,5 +106,31 @@ describe('Recebimento da consulta', () => {
     component.startPayment();
     await component.submitPayment();
     expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+  });
+
+  it('liquida consulta gratuita (0,00 €) sem criar movimento de caixa e atualiza o estado para liquidada', async () => {
+    const freeAppointment = { ...appointment, expectedPrice: 0 };
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: freeAppointment, payment: null }),
+    );
+    api.settleFreeAppointment.mockReturnValue(
+      of({ ...freeAppointment, paymentRecorded: true, version: 2 }),
+    );
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+    const settleBtn = buttons.find((b) => b.textContent?.includes('Liquidar Consulta Gratuita'));
+    expect(settleBtn).not.toBeNull();
+
+    component.startPayment();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.settleFreeAppointment).toHaveBeenCalledTimes(1);
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Consulta Liquidada · 0,00 € (Isenta)');
+    expect(fixture.nativeElement.textContent).not.toContain('Registar Pagamento');
   });
 });

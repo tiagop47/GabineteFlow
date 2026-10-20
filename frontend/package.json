@@ -9,10 +9,12 @@
     "lint": "eslint .",
     "lint:ui": "node scripts/lint-ui.mjs --strict",
     "e2e": "playwright test",
-    "test:api": "npx newman run ../postman/GabineteFlow_API_Tests.postman_collection.json -e ../postman/local.postman_environment.json --insecure",
+    "test:api": "npm --prefix .. run test:api",
     "publish:api": "npm run build && node scripts/publish.mjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "build:admin": "node scripts/build-admin-css.mjs",
+    "prebuild": "npm run build:admin"
   },
   "dependencies": {
     "@angular/common": "21.2.25",

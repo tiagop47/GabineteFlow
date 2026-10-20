@@ -15,6 +15,7 @@ describe('ClinicalRecordEditor', () => {
   ];
 
   const mockRecord: ClinicalRecord = {
+    version: 1,
     id: 'record-1',
     patientId: 'patient-1',
     appointmentId: null,
@@ -133,6 +134,7 @@ describe('ClinicalRecordEditor', () => {
     await fixture.whenStable();
 
     expect(api.updateClinicalRecord).toHaveBeenCalledWith('patient-1', 'record-1', {
+      version: 1,
       type: 'Evolution',
       title: 'Sessão de Fisioterapia #3',
       notes: 'Nova nota de evolução atualizada.',
@@ -141,5 +143,24 @@ describe('ClinicalRecordEditor', () => {
       isConfidential: true,
     });
     expect(savedSpy).toHaveBeenCalledWith(mockRecord);
+  });
+  it.each([
+    ['title', 151],
+    ['notes', 4001],
+    ['diagnosis', 251],
+  ] as const)('recusa %s acima do limite do servidor', async (field, size) => {
+    mount();
+    await fixture.whenStable();
+    fill('title', 'Consulta');
+    fill('notes', 'Notas');
+    fill(field, 'a'.repeat(size));
+    const submit = (fixture.nativeElement as HTMLElement).querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement;
+    submit.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.addClinicalRecord).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
   });
 });

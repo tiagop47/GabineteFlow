@@ -387,6 +387,9 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     // Transaction & Concurrency
     public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> operation, CancellationToken ct)
     {
+        // Join a caller's transaction so a larger unit (organization + leader account) commits or fails as one.
+        if (db.Database.CurrentTransaction is not null)
+            return await operation();
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
@@ -399,6 +402,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
     public async Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await operation();
+            return;
+        }
         var strategy = db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {

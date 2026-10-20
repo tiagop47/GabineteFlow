@@ -16,5 +16,6 @@ public sealed record ClinicalRecordView(
     bool IsConfidential,
     DateTimeOffset RecordedAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? UpdatedAt
+    DateTimeOffset? UpdatedAt,
+    int Version = 1
 );

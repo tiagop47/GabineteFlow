@@ -29,6 +29,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(ICommunicationsService),
         nameof(ICommunicationsTenantScope),
         nameof(IMessageTemplateService),
+        nameof(IMailgunDeliveryReports),
         nameof(IRecipientPreferencesService),
         nameof(ISmsCreditAdministration),
         nameof(MessageTemplateView),
@@ -70,7 +71,10 @@ public sealed class CommunicationsArchitectureTests
     {
         var exported = Module.GetExportedTypes().Select(x => x.Name).Order().ToArray();
         Assert.Equal(PublicSurface.Order().ToArray(), exported);
-        Assert.All(Module.GetExportedTypes(), type => Assert.Equal("GabineteFlow.Communications", type.Namespace));
+        Assert.All(
+            Module.GetExportedTypes(),
+            type => Assert.Equal("GabineteFlow.Communications", type.Namespace)
+        );
     }
 
     [Fact]
@@ -79,7 +83,12 @@ public sealed class CommunicationsArchitectureTests
         var friends = Module.GetCustomAttributes<InternalsVisibleToAttribute>().Select(x => x.AssemblyName);
         Assert.All(
             friends,
-            friend => Assert.True(friend.EndsWith(".Tests", StringComparison.Ordinal) || friend == "DynamicProxyGenAssembly2", friend)
+            friend =>
+                Assert.True(
+                    friend.EndsWith(".Tests", StringComparison.Ordinal)
+                        || friend == "DynamicProxyGenAssembly2",
+                    friend
+                )
         );
     }
 
@@ -90,8 +99,12 @@ public sealed class CommunicationsArchitectureTests
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), false))
             // Migration history keeps its names (TransactionalOutbox, MessageTemplates...): it only describes tables.
-            .Where(type => !typeof(Migration).IsAssignableFrom(type) && !typeof(ModelSnapshot).IsAssignableFrom(type))
-            .Where(type => type.Namespace == "GabineteFlow.Communications" || CommunicationsConcepts.IsMatch(type.Name))
+            .Where(type =>
+                !typeof(Migration).IsAssignableFrom(type) && !typeof(ModelSnapshot).IsAssignableFrom(type)
+            )
+            .Where(type =>
+                type.Namespace == "GabineteFlow.Communications" || CommunicationsConcepts.IsMatch(type.Name)
+            )
             .Select(type => $"{type.Assembly.GetName().Name}: {type.FullName}")
             .ToArray();
         Assert.Empty(leaks);

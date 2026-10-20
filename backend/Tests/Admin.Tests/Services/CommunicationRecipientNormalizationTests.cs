@@ -20,9 +20,7 @@ public sealed class CommunicationRecipientNormalizationTests
     [InlineData("email", "not-an-email")]
     [InlineData("other", "+351912345678")]
     public void Ambiguous_or_invalid_contacts_fail_closed(string channel, string input) =>
-        Assert.Throws<ArgumentException>(() =>
-            RecipientGuard.NormalizeRecipient(channel, input)
-        );
+        Assert.Throws<ArgumentException>(() => RecipientGuard.NormalizeRecipient(channel, input));
 
     [Fact]
     public async Task Missing_stable_hash_secret_blocks_before_any_database_connection()

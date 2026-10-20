@@ -128,7 +128,7 @@
                             </td>
                             <td class="py-3 px-4 text-right">
                                 @if (item.Status != "Archived") {
-                                <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" onsubmit="return confirm('Arquivar esta ligação? Os registos e o histórico serão conservados.');" class="inline">
+                                <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" data-confirm="Arquivar esta ligação? Os registos e o histórico serão conservados." class="inline">
                                     @Html.AntiForgeryToken()
                                     <button type="submit" class="text-xs text-zinc-500 hover:text-black underline font-mono">ARQUIVAR</button>
                                 </form>
@@ -148,7 +148,7 @@
             <p class="font-sans text-xs text-zinc-500 mb-4">Selecione o provedor para parametrizar a organização ou estabelecimentos:</p>
 
             <div class="flex flex-wrap gap-2" role="tablist">
-                <button type="button" onclick="switchTab('xd')" id="tab-btn-xd" class="px-4 py-2 text-xs font-mono font-semibold transition border border-black bg-black text-white">
+                <button type="button" data-tab="xd" id="tab-btn-xd" class="px-4 py-2 text-xs font-mono font-semibold transition border border-black bg-black text-white">
                     XD SOFTWARE (FATURAÇÃO)
                 </button>
             </div>
@@ -171,7 +171,7 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                             <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Organização *</label>
-                            <select asp-for="OrganizationId" id="xd-org-select" onchange="onOrgChange('xd')" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required>
+                            <select asp-for="OrganizationId" id="xd-org-select" data-org-change="xd" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required>
                                 <option value="">-- SELECIONE A ORGANIZAÇÃO --</option>
                                 @foreach (var org in Model.Organizations)
                                 {
@@ -199,20 +199,20 @@
                             <div class="relative flex-1 min-w-[200px]">
                                 <input type="text"
                                        id="xd-est-search"
-                                       oninput="filterEstablishments('xd')"
+                                       data-filter-establishments="xd"
                                        placeholder="Pesquisar gabinete por nome..."
                                        class="w-full pl-7 pr-3 py-1.5 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black bg-white" />
                                 <span class="absolute inset-y-0 left-2 flex items-center text-zinc-400 text-[11px]">🔍</span>
                             </div>
                             <div class="flex items-center gap-1.5">
-                                <button type="button" onclick="toggleSelectAll('xd', true)" class="px-2.5 py-1.5 border border-zinc-300 bg-white hover:bg-zinc-200 text-[10px] font-mono font-bold uppercase text-black transition">
+                                <button type="button" data-select-all="xd" data-selected="true" class="px-2.5 py-1.5 border border-zinc-300 bg-white hover:bg-zinc-200 text-[10px] font-mono font-bold uppercase text-black transition">
                                     Todos
                                 </button>
-                                <button type="button" onclick="toggleSelectAll('xd', false)" class="px-2.5 py-1.5 border border-zinc-300 bg-white hover:bg-zinc-200 text-[10px] font-mono font-bold uppercase text-zinc-600 transition">
+                                <button type="button" data-select-all="xd" data-selected="false" class="px-2.5 py-1.5 border border-zinc-300 bg-white hover:bg-zinc-200 text-[10px] font-mono font-bold uppercase text-zinc-600 transition">
                                     Nenhum
                                 </button>
                                 <label class="flex items-center gap-1.5 text-[10px] text-zinc-600 font-mono pl-2 cursor-pointer select-none">
-                                    <input type="checkbox" id="xd-filter-org-only" onchange="filterEstablishments('xd')" checked class="rounded border-zinc-300 text-black focus:ring-black" />
+                                    <input type="checkbox" id="xd-filter-org-only" data-filter-establishments="xd" checked class="rounded border-zinc-300 text-black focus:ring-black" />
                                     <span>Apenas da Organização</span>
                                 </label>
                             </div>
@@ -224,7 +224,7 @@
                                 <div class="org-group pt-2 first:pt-0" data-org-id="@org.Organization.Id" data-org-name="@org.Organization.LegalName.ToLowerInvariant()">
                                     <div class="flex items-center justify-between mb-2">
                                         <label class="flex items-center gap-2 cursor-pointer select-none">
-                                            <input type="checkbox" id="org-chk-xd-@org.Organization.Id" onchange="toggleOrgGroup('xd', '@org.Organization.Id', this.checked)" class="rounded border-zinc-300 text-black focus:ring-black org-master-check" checked />
+                                            <input type="checkbox" id="org-chk-xd-@org.Organization.Id" data-org-group="xd" data-org-id="@org.Organization.Id" class="rounded border-zinc-300 text-black focus:ring-black org-master-check" checked />
                                             <span class="text-[11px] font-bold text-black uppercase">
                                                 @org.Organization.LegalName
                                             </span>
@@ -237,7 +237,7 @@
                                             <label class="est-item flex items-center space-x-2 text-xs text-black cursor-pointer hover:bg-white p-1.5 rounded border border-transparent hover:border-zinc-200 transition"
                                                    data-name="@est.Name.ToLowerInvariant()"
                                                    data-org-id="@org.Organization.Id">
-                                                <input type="checkbox" name="SelectedEstablishmentIds" value="@est.Id" onchange="updateEstCount('xd')" class="rounded border-zinc-300 text-black focus:ring-black est-checkbox" checked />
+                                                <input type="checkbox" name="SelectedEstablishmentIds" value="@est.Id" data-est-count="xd" class="rounded border-zinc-300 text-black focus:ring-black est-checkbox" checked />
                                                 <span class="truncate font-semibold text-zinc-800" title="@est.Name">@est.Name</span>
                                             </label>
                                         }
@@ -301,7 +301,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="@ViewContext.HttpContext.Items["CspNonce"]">
     function switchTab(tab) {
         const tabs = ['xd'];
         tabs.forEach(t => {

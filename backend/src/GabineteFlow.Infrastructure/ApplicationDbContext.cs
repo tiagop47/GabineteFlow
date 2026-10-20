@@ -38,8 +38,10 @@ public sealed class ApplicationDbContext(
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
+    public DbSet<PublicBookingSubmission> PublicBookingSubmissions => Set<PublicBookingSubmission>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
-    public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries => Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
+    public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries =>
+        Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
@@ -135,6 +137,7 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
+        model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
 
         ApplyTenantFilters(model);
@@ -177,6 +180,7 @@ public sealed class ApplicationDbContext(
         ClinicOwned<AuditEntry>(model);
         ClinicOwned<IdempotencyRecord>(model);
         ClinicOwned<OnlineBookingSettings>(model);
+        ClinicOwned<PublicBookingSubmission>(model);
         ClinicOwned<GabineteFlow.Scheduling.Availability.PractitionerAvailability>(model);
     }
 

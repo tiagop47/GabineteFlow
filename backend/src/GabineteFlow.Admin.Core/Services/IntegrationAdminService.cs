@@ -21,7 +21,14 @@ public sealed class IntegrationAdminService(IAdminRepository repository, TimePro
         // Former per-organization SMS/email gateways: SMS and email now use the platform's central
         // provider accounts (communications module). Rows are kept only so they can be archived.
         if (conn.Provider is IntegrationProvider.USendit or IntegrationProvider.Mailgun)
-            return ("", 0, "", "", 0, "Configuração antiga por empresa, sem efeito: os envios usam a conta central da plataforma.");
+            return (
+                "",
+                0,
+                "",
+                "",
+                0,
+                "Configuração antiga por empresa, sem efeito: os envios usam a conta central da plataforma."
+            );
 
         var xd = IntegrationConfigSerializer.Deserialize(conn.EncryptedConfiguration);
         return (

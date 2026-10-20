@@ -221,15 +221,17 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             .Factory.Services.GetRequiredService<DataRetentionService>()
             .RunOnceAsync(default);
         // Finished messages are cleaned by the communications module itself.
-        var outbox = await fixture.Factory.Services.GetRequiredService<OutboxRetention>().RunOnceAsync(default);
+        var outbox = await fixture
+            .Factory.Services.GetRequiredService<OutboxRetention>()
+            .RunOnceAsync(default);
         Assert.True(removed.Idempotency >= 1 && outbox >= 1);
         Assert.Equal(0, removed.Audit);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             Assert.False(await db.IdempotencyRecords.AnyAsync(x => x.Key == key));
-            var left = await db
-                .Set<OutboxMessage>().Where(x => x.Id == delivered || x.Id == pending || x.Id == recent)
+            var left = await db.Set<OutboxMessage>()
+                .Where(x => x.Id == delivered || x.Id == pending || x.Id == recent)
                 .Select(x => x.Id)
                 .ToListAsync();
             Assert.Equal(new[] { pending, recent }.Order(), left.Order());

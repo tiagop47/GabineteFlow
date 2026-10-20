@@ -7,10 +7,15 @@
       A subscrição da sua organização encontra-se suspensa ou sem acesso ativo neste momento.
     </p>
     <div class="contact-box">
-      <p>Para reativar a sua conta ou recuperar o acesso aos seus gabinetes, contacte o suporte através do email:</p>
+      <p>
+        Para reativar a sua conta ou recuperar o acesso aos seus gabinetes, contacte o suporte
+        através do email:
+      </p>
       <a [href]="'mailto:' + supportEmail()" class="support-email-link">{{ supportEmail() }}</a>
     </div>
-    <button type="button" class="secondary" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
+    <button type="button" class="secondary" (click)="logout()" [disabled]="busy()">
+      Terminar sessão
+    </button>
   </section>
   } @else {
   <section aria-labelledby="selection-heading">

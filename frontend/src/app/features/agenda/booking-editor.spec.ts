@@ -208,14 +208,14 @@ describe('Criar paciente durante uma marcação', () => {
     expect(api.createPatient).toHaveBeenCalledWith({
       name: 'Novo Paciente Criado Pelo Funcionario',
       email: null,
-      phone: '912345678',
+      phone: '+351912345678',
       taxNumber: null,
     });
     created.next({
       id: 'emp-patient',
       name: 'Novo Paciente Criado Pelo Funcionario',
       email: null,
-      phone: '912345678',
+      phone: '+351912345678',
       taxNumber: null,
       active: true,
     });
