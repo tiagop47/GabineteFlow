@@ -9,7 +9,8 @@ namespace GabineteFlow.Communications;
 /// <summary>Reserves permission to attempt once; never sends or retries anything.
 /// One autocommit statement on its own connection: it survives a rollback or crash of the caller, and database
 /// time plus exclusion constraints arbitrate concurrent processes (no read-then-write race, no memory lock).</summary>
-internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration configuration) : IRecipientCooldown
+internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration configuration)
+    : IRecipientCooldown
 {
     public const int MinimumIntervalSeconds = 60;
 
@@ -46,18 +47,22 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 )
             );
 
-        await using var command = dataSource.CreateCommand($"""
+        await using var command = dataSource.CreateCommand(
+            $"""
             WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS now)
             INSERT INTO {CommunicationsSchema.Name}.communication_reservations
                 ("Id", "OrganizationId", "Channel", "RecipientKey", "ClientKey", "EventKey", "ReservedAt", "BlockedUntil")
             SELECT $1, $2, $3, $4, $5, $6, now, now + $7 * interval '1 second' FROM instant
             ON CONFLICT DO NOTHING
-            """);
+            """
+        );
         command.Parameters.Add(new() { Value = Guid.NewGuid() });
         command.Parameters.Add(new() { Value = organizationId });
         command.Parameters.Add(new() { Value = channel });
         command.Parameters.Add(new() { Value = Hash(channel, contact) });
-        command.Parameters.Add(new() { Value = clientId is null ? DBNull.Value : Hash("client", clientId.Trim()) });
+        command.Parameters.Add(
+            new() { Value = clientId is null ? DBNull.Value : Hash("client", clientId.Trim()) }
+        );
         command.Parameters.Add(new() { Value = Hash("event", businessEventId.Trim()) });
         command.Parameters.Add(new() { Value = MinimumIntervalSeconds });
         return await command.ExecuteNonQueryAsync(ct) == 1;

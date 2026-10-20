@@ -1,5 +1,29 @@
 # Coordenação — Codex e Antigravity (AGY)
 
+### 2026-10-20 — Claude Code — limpeza de ficheiros locais e docs obsoletos (concluído; não commitado)
+
+Pedido do utilizador («apaga tudo, mesmo backups; ainda não há VPS»). Apagado: todo o conteúdo de `.local/` (testes, stress, E2E, builds, logs, scripts soltos `fix_*.py`/`add_*.py`, `usendit-spec.txt` e os dumps em `.local/backups/`), `bin/`/`obj/` do backend, `frontend/.angular`, `dist` e `test-results` (~5,1 GB). Docs versionados removidos: `docs/archive/` (2), `REVISAO-COMUNICACOES-CODEX.md`, `DIVIDA-TECNICA.md`; referências retiradas de `README.md`, `GabineteFlow.slnx` e `ESTADO-PRODUTO.md`. **Não** foram tocados os ficheiros por versionar em curso (migration `ReviewSecurityAndBooking`, `InternalReadiness*`, `PublicBookingSubmission*`, `deploy/vps/atualizar.sh`/`publicar.sh`, CSS/JS do Admin, docs de revisão de 19/10). Se precisarem de algum log ou script de `.local/`, já não existe. Verificação: `dotnet build GabineteFlow.slnx` limpo, 0 avisos.
+
+### 2026-10-20 — Claude Code — password local do painel Admin pelo `.env` (concluído; não commitado)
+
+Pedido do utilizador: definir pelo `.env` a password por omissão do proprietário do Admin. Novo `ADMIN_DEV_PASSWORD` (só Development, dentro do bloco de inicialização, que os testes desligam com `Setup:InitializeOnStart=false`): `PlatformOwnerCredentials.EnsureDevelopmentPasswordAsync` cria o proprietário ou repõe-lhe a password só quando o hash guardado não coincide. `HostingDefaults.LocalDevelopmentSetting` passa a ser o leitor genérico do `.env` (também usado para `POSTGRES_PASSWORD`). `.env.example` e `AUTENTICACAO-ADMIN.md` atualizados.
+
+**Verificação:** Admin 118; login com a password do `.env` aceite e a anterior recusada; um segundo arranque não repõe nada (1 `PasswordResetFromServer` antes e depois).
+
+### 2026-10-20 — Claude Code — conta do líder ao criar empresa no Admin (concluído; não commitado)
+
+Pedido do utilizador: ao criar uma empresa no painel Admin não se percebe que utilizador foi criado nem com que password. Na verdade não era criada conta nenhuma: só um acesso Admin com `UserId = "admin"` (texto literal, sem conta Identity), que além disso ocupava um lugar da subscrição. Ficheiros: `Admin.Core/Services/AdminApplicationService.CreateOrganizationAsync`, `Admin.Core/Services/ClinicAccountService` (+`ProvisionLeaderAsync`), `Admin.Core/Persistence/AdminRepository.ExecuteInTransactionAsync`, `Admin.Api/Pages/Organizations/New.*`, `wwwroot/css/admin.css` (regenerado), teste em `TeamAndOwnAgendaTests`, `AUTENTICACAO-ADMIN.md`. Sem migrations.
+
+**Feito:** o formulário pede o utilizador do líder; empresa, gabinete, subscrição, módulos e conta do líder ficam numa só transação (`ExecuteInTransactionAsync` junta-se a uma transação já aberta). A conta é criada em `AspNetUsers` com a claim `must_change_password` e registada em `organization_leaders`; a password temporária aparece uma só vez na resposta (sem TempData). Regras: um líder ativo por empresa, nome único (3–100, caracteres do Identity), limite de lugares. Deixa de ser criado o acesso fantasma `"admin"`. A API `POST /admin/api/organizations` continua sem líder (não alterada).
+
+**Verificação:** Domain 70, Admin 118, Application 271 (+1, 1 skip) em PostgreSQL real. Os 2 testes que leem `deploy/vps/*.sql` só passam com artefactos dentro do repositório (procuram a partir da pasta da DLL). E2E manual: formulário → credenciais mostradas → login na app → 403 até mudar a password → mudança → `establishments` com a "Sede" → `members/self` 200.
+
+### 2026-10-20 — Claude Code — password da BD local: `.env` antes da variável de ambiente (concluído)
+
+A API em Development falhava com `28P01 password authentication failed`: uma `POSTGRES_PASSWORD` do utilizador do Windows (de outro projeto) sobrepunha-se ao `.env` com que o `compose.yaml` cria o contentor. `HostingDefaults.LocalDevelopmentConnectionString` passa a ler primeiro o `.env` do repositório e só depois a variável de ambiente. Só esse método foi alterado; `Tests/Shared/TestPostgres.cs` já lia o `.env`.
+
+**Verificação:** build limpo; API arranca, migra e fica a escutar em `https://localhost:7240` com a variável errada ainda definida.
+
 ### 2026-10-19 — Claude Code — reposição de passwords sem email (concluído no código; não commitado ainda)
 
 Pedido do utilizador: as passwords não eram repostas por ninguém; falta uma forma fácil para o admin. Reservo: `AuthController` (+`change-password`), `TeamController`/`TeamAdministrationService` (+`ResetPasswordAsync`), `AuthenticationService`, `SessionView.MustChangePassword`, `Application/Security/PasswordPolicy`, `Middleware/PasswordChangeRequiredMiddleware`, `Admin.Core/Services/ClinicAccountService`, `Admin.Api` (`PlatformOwnerCredentials`, `Pages/Account`, `Pages/Organizations/Accounts`, CLI `--reset-admin-password`), frontend `features/account`, `team-api.ts`, `team.*` (bloco «Repor palavra-passe»), `auth.ts` (guard + `changePassword`), `errors.ts`, `layout/shell.html` (ícone da conta). Sem migrations: a obrigação de mudança é uma claim Identity (`must_change_password`).

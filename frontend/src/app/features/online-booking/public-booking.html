@@ -48,8 +48,8 @@
       </div>
     </dl>
     <gf-alert tone="info"
-      >O horário está reservado enquanto o gabinete analisa o pedido. A consulta ainda não está
-      confirmada. Não precisa de repetir o pedido.</gf-alert
+      >O horário só fica reservado após aprovação do gabinete. O pedido expira em 24 horas. A
+      consulta ainda não está confirmada. Não precisa de repetir o pedido.</gf-alert
     >
     <button gfButton variant="primary" (click)="downloadReceipt()">
       Guardar comprovativo do pedido
@@ -175,7 +175,8 @@
         }
       </div>
       <p class="m-0 text-sm text-muted">
-        Horários no fuso {{ p.timeZone }}. A seleção só fica reservada depois de enviar o pedido.
+        Horários no fuso {{ p.timeZone }}. O envio é um pedido; só a aprovação do gabinete reserva o
+        horário.
       </p>
       @if (loadingSlots()) {
       <p class="m-0 text-sm text-muted" role="status">A procurar horários livres…</p>
@@ -225,24 +226,38 @@
           @if (form.controls.name.touched && form.controls.name.invalid) {
           <span class="text-sm text-danger">Indique o nome completo (3 a 100 caracteres).</span> }
         </label>
-        <label class="flex flex-col gap-1 text-sm font-medium"
-          >Telemóvel
-          <input
-            gfField
-            formControlName="phone"
-            aria-label="Telemóvel"
-            type="tel"
-            autocomplete="tel"
-            inputmode="tel"
-            required
-            aria-describedby="phone-help"
-          />
+        <div class="flex flex-col gap-1 text-sm font-medium">
+          <label for="public-phone">Telemóvel</label>
+          <div class="flex gap-2">
+            <select
+              formControlName="countryCode"
+              aria-label="Indicativo do país"
+              class="w-44 shrink-0 rounded-md border border-edge bg-canvas px-2 py-2 text-sm text-ink"
+            >
+              @for (c of countryCodes; track c.code) {
+              <option [value]="c.code">{{ c.flag }} {{ c.name }} ({{ c.code }})</option>
+              }
+            </select>
+            <input
+              id="public-phone"
+              gfField
+              formControlName="phone"
+              aria-label="Telemóvel"
+              type="tel"
+              autocomplete="tel"
+              inputmode="tel"
+              required
+              [placeholder]="selectedPhonePlaceholder()"
+              aria-describedby="phone-help"
+              class="flex-1"
+            />
+          </div>
           <span id="phone-help" class="text-sm font-normal text-muted"
-            >9 dígitos ou indicativo internacional, por exemplo +351.</span
+            >Portugal (+351) predefinido. Indique o número ou altere o indicativo.</span
           >
           @if (form.controls.phone.touched && form.controls.phone.invalid) {
           <span class="text-sm text-danger">Verifique o número de telemóvel.</span> }
-        </label>
+        </div>
         <label class="flex flex-col gap-1 text-sm font-medium"
           >Email (opcional)
           <input
@@ -296,7 +311,7 @@
         </div>
         <div>
           <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
-          <dd class="m-0">{{ form.controls.phone.value }}</dd>
+          <dd class="m-0">{{ formattedPhone() }}</dd>
         </div>
         @if (form.controls.email.value) {
         <div>

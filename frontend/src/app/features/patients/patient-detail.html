@@ -10,10 +10,7 @@
   </div>
   <div class="header-actions">
     <button class="secondary" (click)="patientEditor.set(true)">Editar paciente</button>
-    <a
-      routerLink="/comunicacoes"
-      class="secondary inline-flex items-center gap-1.5 no-underline"
-    >
+    <a routerLink="/comunicacoes" class="secondary inline-flex items-center gap-1.5 no-underline">
       <gf-icon name="message" />Enviar Mensagem
     </a>
     @if (canManageClinical()) {
@@ -212,6 +209,14 @@
     <p class="alert" role="alert">{{ error() }}</p>
     <button class="secondary" (click)="reload()">Tentar novamente</button>
     } @else {
+    <gf-pagination
+      [page]="historyPage()"
+      [totalCount]="historyTotal()"
+      [pageSize]="historyPageSize"
+      [disabled]="loading()"
+      label="Histórico de consultas"
+      (pageChange)="moveHistory($event)"
+    />
     <div class="timeline">
       @for (item of appointmentHistory(); track item.appointment.id) {
       <button class="timeline-item" (click)="detail.set(item.appointment.id)">

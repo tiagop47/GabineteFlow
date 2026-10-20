@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +8,11 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace GabineteFlow.Admin.Api.Pages.Organizations;
 
-public sealed class NewModel(AdminApplicationService applicationService) : PageModel
+public sealed class NewModel(
+    AdminApplicationService applicationService,
+    ClinicAccountService accounts,
+    AdminDbContext db
+) : PageModel
 {
     [BindProperty]
     [Required(ErrorMessage = "A razão social é obrigatória.")]
@@ -32,6 +37,20 @@ public sealed class NewModel(AdminApplicationService applicationService) : PageM
     [BindProperty]
     public bool EnableCommunicationsModule { get; set; } = true;
 
+    [BindProperty]
+    [Required(ErrorMessage = "Indique o utilizador do líder da empresa.")]
+    [StringLength(
+        100,
+        MinimumLength = 3,
+        ErrorMessage = "O utilizador do líder deve ter 3 a 100 caracteres."
+    )]
+    public string LeaderUserName { get; set; } = string.Empty;
+
+    public string? CreatedOrganizationName { get; private set; }
+
+    /// <summary>Shown once, in the response of the creation; never stored or redirected through TempData.</summary>
+    public string? TemporaryPassword { get; private set; }
+
     public void OnGet() { }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
@@ -45,6 +64,8 @@ public sealed class NewModel(AdminApplicationService applicationService) : PageM
 
         try
         {
+            // The organization and its leader account are created together or not at all.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var org = await applicationService.CreateOrganizationAsync(
                 actorId,
                 new CreateOrganizationRequest(
@@ -68,9 +89,15 @@ public sealed class NewModel(AdminApplicationService applicationService) : PageM
                 );
             }
 
-            TempData["Success"] =
-                $"Organização '{org.LegalName}' criada com sucesso. O líder gere os gabinetes na aplicação.";
-            return Redirect("/admin/organizations");
+            (LeaderUserName, TemporaryPassword) = await accounts.ProvisionLeaderAsync(
+                actorId,
+                org.Id,
+                LeaderUserName,
+                ct
+            );
+            await transaction.CommitAsync(ct);
+            CreatedOrganizationName = org.TradeName ?? org.LegalName;
+            return Page();
         }
         catch (Exception ex)
         {

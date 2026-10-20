@@ -37,21 +37,52 @@ public sealed class Appointment : ClinicEntity
     public string? AdministrativeNotes { get; private set; }
     public AppointmentStatus Status { get; private set; }
     public int Version { get; private set; } = 1;
+    public bool ClinicalAccessAuthorized { get; private set; }
+
+    public void AuthorizeClinicalAccess(bool initial = false)
+    {
+        if (PendingApproval || Status == AppointmentStatus.Cancelled)
+            throw new DomainException("Autorize apenas uma marcação aceite e não cancelada.");
+        if (ClinicalAccessAuthorized)
+            throw new DomainException("O acesso clínico já está autorizado.");
+        ClinicalAccessAuthorized = true;
+        if (!initial)
+            Version++;
+    }
+
     public bool PaymentRecorded { get; private set; }
+
+    public void SettleFree(DateTimeOffset now)
+    {
+        if (PaymentRecorded)
+            throw new DomainException("Esta consulta já tem a liquidação registada.");
+        if (ExpectedPrice != 0m)
+            throw new DomainException("Apenas consultas com valor previsto de 0,00 € podem ser liquidadas como gratuitas.");
+        if (Status == AppointmentStatus.Cancelled)
+            throw new DomainException("Não é possível liquidar uma marcação cancelada.");
+        if (PendingApproval)
+            throw new DomainException("Aceite primeiro o pedido online.");
+        PaymentRecorded = true;
+        Version++;
+    }
     public string Attendance { get; private set; } = "Expected";
 
     /// <summary>"Staff" (created in the app) or "Online" (public booking page).</summary>
     public string Origin { get; private set; } = "Staff";
 
-    /// <summary>Online request holding its slot until the reception accepts or cancels it.</summary>
+    public DateTimeOffset? OnlineRequestExpiresAt { get; private set; }
+
+    /// <summary>Unverified request: it reserves no slot until reception approval.</summary>
     public bool PendingApproval { get; private set; }
 
-    public void MarkOnlineRequest()
+    public void MarkOnlineRequest(DateTimeOffset? now = null)
     {
         if (Version != 1 || Status != AppointmentStatus.Scheduled)
             throw new DomainException("Só uma marcação nova pode ser um pedido online.");
         Origin = "Online";
         PendingApproval = true;
+        var expires = (now ?? DateTimeOffset.UtcNow).AddHours(24);
+        OnlineRequestExpiresAt = expires < StartsAt ? expires : StartsAt;
     }
 
     public void ApproveOnlineRequest()

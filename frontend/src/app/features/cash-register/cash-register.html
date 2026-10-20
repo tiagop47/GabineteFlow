@@ -237,8 +237,7 @@
       </div>
       @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
       <div class="mt-4 border-t border-dashed border-line pt-2.5">
-        <h5 class="m-0 mb-2 text-xs text-muted uppercase tracking-wide"
-        >
+        <h5 class="m-0 mb-2 text-xs tracking-wide text-muted uppercase">
           Faturação por Colaborador (XD)
         </h5>
         @for (emp of rec.xdTotalsByEmployee; track emp.employeeId) {
@@ -263,8 +262,11 @@
       <span>Total Faturado XD:</span>
       <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
     </div>
-    <div class="rec-row bold" [class.text-danger]="rec.difference !== 0"
-      [class.text-success]="rec.difference === 0">
+    <div
+      class="rec-row bold"
+      [class.text-danger]="rec.difference !== 0"
+      [class.text-success]="rec.difference === 0"
+    >
       <span>Diferença / Ajuste Pendente:</span>
       <span>{{ rec.difference | number: '1.2-2' }} €</span>
     </div>

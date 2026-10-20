@@ -54,12 +54,16 @@ internal sealed class UsenditSmsGateway(
     {
         if (Credentials() is not { } account)
             return new(DeliveryOutcome.Unknown, ErrorCode: "usendit_not_configured");
-        var (outcome, body) = await PostAsync("GetPartnerEvents", new Dictionary<string, string>
-        {
-            ["username"] = account.Username,
-            ["password"] = account.Password,
-            ["partnerEventId"] = messageId.ToString("N"),
-        }, ct);
+        var (outcome, body) = await PostAsync(
+            "GetPartnerEvents",
+            new Dictionary<string, string>
+            {
+                ["username"] = account.Username,
+                ["password"] = account.Password,
+                ["partnerEventId"] = messageId.ToString("N"),
+            },
+            ct
+        );
         // Reconciliation never sends: anything short of a clear answer stays unknown.
         if (outcome is not null)
             return new(DeliveryOutcome.Unknown, ErrorCode: outcome.ErrorCode);
@@ -69,7 +73,10 @@ internal sealed class UsenditSmsGateway(
             XNamespace ns = root.Name.Namespace;
             var status = root.Element(ns + "PartnerEventsStatus")?.Value;
             if (status is not ("SUCCESS" or "SCHEDULE_OK" or "0"))
-                return new(DeliveryOutcome.Unknown, ErrorCode: "usendit_" + (status ?? "no_status").ToLowerInvariant());
+                return new(
+                    DeliveryOutcome.Unknown,
+                    ErrorCode: "usendit_" + (status ?? "no_status").ToLowerInvariant()
+                );
             var events = root.Descendants(ns + "PartnerEvent")
                 .Where(x => x.Element(ns + "PartnerEventId")?.Value == messageId.ToString("N"))
                 .Select(x => x.Element(ns + "EventId")?.Value)
@@ -92,20 +99,36 @@ internal sealed class UsenditSmsGateway(
     {
         var schedule = Code(result, "ScheduleStatus");
         var item = Code(result, "ScheduleMessageStatus");
-        int? credits = result.TryGetValue("CreditsSpent", out var spent)
+        int? credits =
+            result.TryGetValue("CreditsSpent", out var spent)
             && decimal.TryParse(spent, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)
-            ? (int)Math.Ceiling(value) : null;
+                ? (int)Math.Ceiling(value)
+                : null;
         result.TryGetValue("MsgGuid", out var guid);
         return schedule switch
         {
-            "SCHEDULE_OK" or "0" when item is "SCHEDULED" or "0" or null =>
-                new(DeliveryOutcome.Accepted, string.IsNullOrWhiteSpace(guid) ? null : guid, null, credits),
-            "SCHEDULE_OK" or "0" or "SCHEDULE_OK_WARNING" or "1" =>
-                new(DeliveryOutcome.Rejected, ErrorCode: "usendit_" + (item ?? "invalid_contact").ToLowerInvariant()),
+            "SCHEDULE_OK" or "0" when item is "SCHEDULED" or "0" or null => new(
+                DeliveryOutcome.Accepted,
+                string.IsNullOrWhiteSpace(guid) ? null : guid,
+                null,
+                credits
+            ),
+            "SCHEDULE_OK" or "0" or "SCHEDULE_OK_WARNING" or "1" => new(
+                DeliveryOutcome.Rejected,
+                ErrorCode: "usendit_" + (item ?? "invalid_contact").ToLowerInvariant()
+            ),
             // The provider answered that the schedule failed internally; whether a partial schedule exists is
             // not stated, so it is reconciled before anything else.
-            "INTERNAL_CONFIGURATION_ERROR" or "9" or "PROCESS_SCHEDULE_LIST_ERROR" or "10" or "SCHEDULE_ERROR" or "11" or null =>
-                new(DeliveryOutcome.Unknown, ErrorCode: "usendit_" + (schedule ?? "unreadable_response").ToLowerInvariant()),
+            "INTERNAL_CONFIGURATION_ERROR"
+            or "9"
+            or "PROCESS_SCHEDULE_LIST_ERROR"
+            or "10"
+            or "SCHEDULE_ERROR"
+            or "11"
+            or null => new(
+                DeliveryOutcome.Unknown,
+                ErrorCode: "usendit_" + (schedule ?? "unreadable_response").ToLowerInvariant()
+            ),
             _ => new(DeliveryOutcome.Rejected, ErrorCode: "usendit_" + schedule.ToLowerInvariant()),
         };
     }
@@ -125,46 +148,78 @@ internal sealed class UsenditSmsGateway(
                 return new Dictionary<string, string>();
             }
         }
-        return QueryHelpers.ParseQuery(text.StartsWith('?') ? text : "?" + text)
+        return QueryHelpers
+            .ParseQuery(text.StartsWith('?') ? text : "?" + text)
             .ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
     }
 
     private static string? Code(IReadOnlyDictionary<string, string> result, string key) =>
-        result.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim().ToUpperInvariant() : null;
+        result.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim().ToUpperInvariant()
+            : null;
 
     /// <summary>Returns a final outcome when the call did not produce a readable body; otherwise the body.</summary>
     private async Task<(GatewayResult? Outcome, string? Body)> PostAsync(
-        string operation, Dictionary<string, string> form, CancellationToken ct)
+        string operation,
+        Dictionary<string, string> form,
+        CancellationToken ct
+    )
     {
-        var endpoint = (configuration["USendit:Endpoint"] ?? SandboxEndpoint).TrimEnd('/');
+        var configured = configuration["USendit:Endpoint"];
+        var endpoint = (string.IsNullOrWhiteSpace(configured) ? SandboxEndpoint : configured).TrimEnd('/');
         try
         {
             var client = httpClientFactory.CreateClient(HttpClientName);
-            using var response = await client.PostAsync($"{endpoint}/{operation}", new FormUrlEncodedContent(form), ct);
+            using var response = await client.PostAsync(
+                $"{endpoint}/{operation}",
+                new FormUrlEncodedContent(form),
+                ct
+            );
             var body = await response.Content.ReadAsStringAsync(ct);
             if (response.IsSuccessStatusCode)
                 return (null, body);
             logger.LogWarning("uSendit {Operation}: HTTP {Status}.", operation, (int)response.StatusCode);
             // 4xx: the request was refused before processing. 5xx: it may have been processed (spec section 7).
-            return ((int)response.StatusCode is >= 400 and < 500
-                ? new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: $"usendit_http_{(int)response.StatusCode}")
-                : new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: $"usendit_http_{(int)response.StatusCode}"), null);
+            return (
+                (int)response.StatusCode is >= 400 and < 500
+                    ? new GatewayResult(
+                        DeliveryOutcome.Rejected,
+                        ErrorCode: $"usendit_http_{(int)response.StatusCode}"
+                    )
+                    : new GatewayResult(
+                        DeliveryOutcome.Unknown,
+                        ErrorCode: $"usendit_http_{(int)response.StatusCode}"
+                    ),
+                null
+            );
         }
         catch (HttpRequestException ex) when (TransportFailure.NothingLeft(ex))
         {
-            logger.LogWarning("uSendit {Operation}: ligação não estabelecida ({Error}).", operation, ex.HttpRequestError);
+            logger.LogWarning(
+                "uSendit {Operation}: ligação não estabelecida ({Error}).",
+                operation,
+                ex.HttpRequestError
+            );
             return (new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"), null);
         }
         catch (InvalidOperationException ex)
         {
             // The HTTP safety handler (ExternalCommunicationSafety) refuses before any byte leaves.
             logger.LogWarning("uSendit {Operation}: pedido bloqueado ({Message}).", operation, ex.Message);
-            return (new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked"), null);
+            return (
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked"),
+                null
+            );
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex)
+            when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             // Timeout or broken connection after the request may have arrived: never retried automatically.
-            logger.LogWarning("uSendit {Operation}: resultado desconhecido ({Type}).", operation, ex.GetType().Name);
+            logger.LogWarning(
+                "uSendit {Operation}: resultado desconhecido ({Type}).",
+                operation,
+                ex.GetType().Name
+            );
             return (new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"), null);
         }
     }

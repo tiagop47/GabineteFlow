@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
@@ -17,6 +18,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Serilog;
 using Serilog.Events;
 
@@ -259,6 +261,7 @@ public static class DependencyInjection
     {
         builder.Services.AddScoped<IClinicApplicationService, ClinicApplication>();
         builder.Services.AddScoped<OnlineBookingService>();
+        builder.Services.AddHostedService<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
         builder.Services.AddScoped<PatientPrivacyService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();
@@ -304,6 +307,35 @@ public static class DependencyInjection
 
         if (tenancyEnabled && (args.Contains("--bootstrap") || args.Contains("--initialize")))
             throw new InvalidOperationException("Use administrative provisioning in tenant mode.");
+
+        if (args.Contains("--check-migrations"))
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var known = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
+            // The admin host shares __EFMigrationsHistory when both contexts use the same database.
+            known.UnionWith(
+                typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
+                    .Assembly.GetTypes()
+                    .Select(type => type.GetCustomAttribute<MigrationAttribute>()?.Id)
+                    .OfType<string>()
+            );
+            var applied = await db.Database.GetAppliedMigrationsAsync();
+            if (applied.Any(migration => !known.Contains(migration)))
+            {
+                Console.WriteLine(
+                    "Database contains migrations unknown to this application version. Update refused."
+                );
+                Environment.ExitCode = 3;
+                return true;
+            }
+            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
+            Console.WriteLine(
+                pending.Length == 0 ? "Database schema is current." : $"Pending migrations: {pending.Length}."
+            );
+            Environment.ExitCode = pending.Length == 0 ? 0 : 2;
+            return true;
+        }
 
         if (args.Contains("--migrate"))
         {
@@ -352,6 +384,7 @@ public static class DependencyInjection
     {
         var tenancyEnabled = app.Configuration.GetValue<bool>("Tenancy:Enabled");
 
+        app.UseInternalReadiness();
         app.UseForwardedHeaders();
         app.UseMiddleware<ExcecoesMiddleware>();
         if (!app.Environment.IsDevelopment())
@@ -386,7 +419,18 @@ public static class DependencyInjection
             }
         );
 
-        app.MapGet("/health/live", () => Results.Ok(new { status = "alive" })).AllowAnonymous();
+        app.MapGet(
+                "/health/live",
+                () =>
+                    Results.Ok(
+                        new
+                        {
+                            status = "alive",
+                            revision = app.Configuration["Deployment:Revision"] ?? "development",
+                        }
+                    )
+            )
+            .AllowAnonymous();
 
         app.MapGet(
                 "/health/ready",
@@ -417,7 +461,8 @@ internal sealed class CommunicationsLicensing(IOrganizationModules modules) : IC
         modules.HasModuleAsync(organizationId, "Communications", ct);
 
     public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
-        channel switch {
+        channel switch
+        {
             "sms" => modules.HasModuleAsync(organizationId, "Sms", ct),
             "email" => modules.HasModuleAsync(organizationId, "Email", ct),
             _ => Task.FromResult(false),

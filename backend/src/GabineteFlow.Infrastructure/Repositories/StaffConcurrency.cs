@@ -66,7 +66,8 @@ public static class StaffConcurrency
                 .Appointments.AsNoTracking()
                 .AnyAsync(
                     x =>
-                        x.Id != appointment.Id
+                        !x.PendingApproval
+                        && x.Id != appointment.Id
                         && x.StaffOrganizationId == staff.OrganizationId
                         && x.StaffMemberId == staff.Id
                         && (

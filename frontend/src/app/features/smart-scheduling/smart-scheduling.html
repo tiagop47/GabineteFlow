@@ -25,7 +25,13 @@
             placeholder="Nome ou telemóvel (mínimo 2 caracteres)"
         /></label>
         <label class="block"
-          >Paciente<select gfField aria-label="Paciente" name="patientId" [(ngModel)]="patientId" required>
+          >Paciente<select
+            gfField
+            aria-label="Paciente"
+            name="patientId"
+            [(ngModel)]="patientId"
+            required
+          >
             <option value="">Selecione o paciente</option>
             @for (patient of patients(); track patient.id) {
             <option [value]="patient.id">{{ patient.name }}</option>
@@ -33,7 +39,13 @@
           </select></label
         >
         <label class="block"
-          >Serviço<select gfField aria-label="Serviço" name="serviceId" [(ngModel)]="serviceId" required>
+          >Serviço<select
+            gfField
+            aria-label="Serviço"
+            name="serviceId"
+            [(ngModel)]="serviceId"
+            required
+          >
             <option value="">Selecione o serviço</option>
             @for (service of services(); track service.id) {
             <option [value]="service.id">
@@ -43,7 +55,12 @@
           </select></label
         >
         <label class="block"
-          >Profissional preferido<select gfField aria-label="Profissional preferido" name="practitionerId" [(ngModel)]="practitionerId">
+          >Profissional preferido<select
+            gfField
+            aria-label="Profissional preferido"
+            name="practitionerId"
+            [(ngModel)]="practitionerId"
+          >
             <option value="">Sem preferência</option>
             @for (person of practitioners(); track person.id) {
             <option [value]="person.id">{{ person.name }}</option>

@@ -1,11 +1,18 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Infrastructure.Services;
+using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace GabineteFlow.Application.Tests.Integracao;
 
@@ -21,7 +28,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     );
 
     [PostgresFact]
-    public async Task Page_offers_only_working_hours_and_a_request_holds_the_slot_until_the_reception_accepts()
+    public async Task Page_offers_working_hours_and_only_approval_reserves_the_slot()
     {
         var s = await Configure(practitioners: 1);
         using var visitor = Anonymous();
@@ -49,7 +56,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         var pending = await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests");
         var request = Assert.Single(pending!);
         Assert.Equal("912000001", request.GetProperty("patientPhone").GetString());
-        Assert.DoesNotContain(slots[0], await Slots(visitor, s, null));
+        Assert.Contains(slots[0], await Slots(visitor, s, null));
 
         using var accepted = await Send(
             s.Staff,
@@ -108,35 +115,164 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.Empty((await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!);
     }
 
-    // "Any practitioner": simultaneous visitors choosing the same time must be spread over the free
-    // practitioners instead of all colliding on the first one.
     [PostgresFact]
-    public async Task Simultaneous_requests_for_any_practitioner_fill_every_free_practitioner_and_never_double_book()
+    public async Task Unverified_parallel_requests_do_not_consume_capacity_and_only_one_can_be_approved()
     {
-        var s = await Configure(practitioners: 4);
+        var s = await Configure(practitioners: 1);
         using var visitor = Anonymous();
         var slot = (await Slots(visitor, s, null)).Min();
-        // Like a browser that loaded the page: the antiforgery cookie exists before the simultaneous submits.
         await visitor.GetAsync("/api/auth/csrf");
         var results = await Task.WhenAll(
             Enumerable.Range(0, 5).Select(i => Request(visitor, s, slot, null, $"91300000{i}"))
         );
-        var summary = string.Join(
-            " | ",
-            await Task.WhenAll(
-                results.Select(async r => $"{(int)r.StatusCode} {await r.Content.ReadAsStringAsync()}")
-            )
+        Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        foreach (var result in results)
+            result.Dispose();
+        Assert.Contains(slot, await Slots(visitor, s, null));
+        var pending = (await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!
+            .Where(r => r.GetProperty("startsAt").GetDateTimeOffset() == slot)
+            .ToArray();
+        // Configure retires earlier practitioners; identify this scenario's requests by their contact.
+        pending = pending
+            .Where(r => r.GetProperty("patientPhone").GetString()!.StartsWith("91300000"))
+            .ToArray();
+        Assert.Equal(5, pending.Length);
+        using var accepted = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{pending[0].GetProperty("id").GetGuid()}/approve",
+            null,
+            version: pending[0].GetProperty("version").GetInt32()
         );
-        Assert.True(results.Count(r => r.StatusCode == HttpStatusCode.Created) == 4, summary);
-        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        using var conflict = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{pending[1].GetProperty("id").GetGuid()}/approve",
+            null,
+            version: pending[1].GetProperty("version").GetInt32()
+        );
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.DoesNotContain(slot, await Slots(visitor, s, null));
+    }
 
+    [PostgresFact]
+    public async Task Public_receipt_replays_after_approval_and_rejects_changed_payload_without_creating_patients()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        var slot = (await Slots(visitor, s, null)).Min();
+        var key = Guid.NewGuid().ToString();
+        var body = new OnlineBookingRequest(
+            s.Service,
+            null,
+            slot.ToString("O"),
+            "Pessoa Teste",
+            "914000001",
+            null,
+            true,
+            null
+        );
+        using var first = await Send(
+            visitor,
+            HttpMethod.Post,
+            $"/api/public/booking/{s.Slug}/requests",
+            body,
+            key
+        );
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var receipt = await first.Content.ReadAsStringAsync();
+        var pending = (await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!.Single(
+            r => r.GetProperty("patientPhone").GetString() == "914000001"
+        );
+        using var accepted = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{pending.GetProperty("id").GetGuid()}/approve",
+            null,
+            version: pending.GetProperty("version").GetInt32()
+        );
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        using var replay = await Send(
+            visitor,
+            HttpMethod.Post,
+            $"/api/public/booking/{s.Slug}/requests",
+            body,
+            key
+        );
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(receipt, await replay.Content.ReadAsStringAsync());
+        using var changed = await Send(
+            visitor,
+            HttpMethod.Post,
+            $"/api/public/booking/{s.Slug}/requests",
+            body with
+            {
+                Name = "Outra Pessoa",
+            },
+            key
+        );
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var booked = await db
-            .Appointments.Where(x => x.StartsAt == slot && x.PendingApproval)
-            .Select(x => x.PractitionerId)
-            .ToListAsync();
-        Assert.Equal(4, booked.Distinct().Count());
+        Assert.Equal(1, await db.Patients.CountAsync(p => p.Phone == "914000001"));
+    }
+
+    [PostgresFact]
+    public async Task Expired_requests_cannot_be_approved_and_public_contacts_never_reuse_a_verified_patient()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        var slot = (await Slots(visitor, s, null)).Min();
+        var phone = "915000001";
+        var patientId = await Created(
+            await Send(
+                s.Staff,
+                HttpMethod.Post,
+                "/api/patients",
+                new { name = "Paciente Online " + phone, phone }
+            )
+        );
+        using var created = await Request(visitor, s, slot, null, phone);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var pending = (await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!.Single(
+            r => r.GetProperty("patientPhone").GetString() == phone
+        );
+        Assert.NotEqual(patientId, pending.GetProperty("patientId").GetGuid());
+        var id = pending.GetProperty("id").GetGuid();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"Appointments\" SET \"OnlineRequestExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {id}"
+            );
+        }
+        using var expired = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{id}/approve",
+            null,
+            version: pending.GetProperty("version").GetInt32()
+        );
+        Assert.Equal(HttpStatusCode.Conflict, expired.StatusCode);
+        var expiry = fixture
+            .Factory.Services.GetServices<IHostedService>()
+            .OfType<OnlineRequestExpiryService>()
+            .Single();
+        await expiry.RunOnceAsync(default);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var appointment = await db.Appointments.SingleAsync(x => x.Id == id);
+            Assert.False(appointment.PendingApproval);
+            Assert.Equal(AppointmentStatus.Cancelled, appointment.Status);
+            Assert.True(
+                await db.AuditEntries.AnyAsync(x =>
+                    x.ResourceId == id && x.Action == "Appointment.OnlineExpired"
+                )
+            );
+        }
+        Assert.Contains(slot, await Slots(visitor, s, null));
     }
 
     [PostgresFact]
@@ -208,8 +344,17 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         // The leader supplies real hours; readiness and the public page immediately use the same source.
         var latest = await s.Staff.GetFromJsonAsync<JsonElement>($"/api/practitioners/{person}/availability");
-        using var unrestricted = await Send(s.Staff, HttpMethod.Put, $"/api/practitioners/{person}/availability",
-            new AvailabilityDefinition(false, [new WeeklyWindow((int)s.Day.DayOfWeek, 9 * 60, 12 * 60)], [], latest.GetProperty("version").GetInt32()));
+        using var unrestricted = await Send(
+            s.Staff,
+            HttpMethod.Put,
+            $"/api/practitioners/{person}/availability",
+            new AvailabilityDefinition(
+                false,
+                [new WeeklyWindow((int)s.Day.DayOfWeek, 9 * 60, 12 * 60)],
+                [],
+                latest.GetProperty("version").GetInt32()
+            )
+        );
         Assert.Equal(HttpStatusCode.OK, unrestricted.StatusCode);
         page = await visitor.GetFromJsonAsync<JsonElement>($"/api/public/booking/{s.Slug}");
         Assert.Empty(page.GetProperty("practitioners").EnumerateArray());
@@ -232,6 +377,97 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.Empty(readiness.GetProperty("unavailablePractitioners").EnumerateArray());
         using var anonymousReadiness = await visitor.GetAsync("/api/online-booking/readiness");
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousReadiness.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Team_slot_search_uses_constant_database_queries()
+    {
+        var s = await Configure(practitioners: 4);
+        var counter = new QueryCounter();
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(counter)
+                .Options
+        );
+        var repository = new SlotRepository(db, new AgendaAccessContext());
+        var from = new DateTimeOffset(s.Day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        var one = await repository.SearchManyAsync(
+            fixture.ClinicId,
+            [s.Practitioners[0]],
+            s.Service,
+            from,
+            from.AddHours(4),
+            15,
+            default
+        );
+        var singleCount = counter.Count;
+        counter.Count = 0;
+        var team = await repository.SearchManyAsync(
+            fixture.ClinicId,
+            s.Practitioners,
+            s.Service,
+            from,
+            from.AddHours(4),
+            15,
+            default
+        );
+        Assert.Equal(6, singleCount);
+        Assert.Equal(singleCount, counter.Count);
+        Assert.Equal(4, team.Count);
+        Assert.Equal(one[s.Practitioners[0]].TimeZone, team[s.Practitioners[0]].TimeZone);
+        Assert.Equal(one[s.Practitioners[0]].Items, team[s.Practitioners[0]].Items);
+    }
+
+    private sealed class QueryCounter : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken ct = default
+        )
+        {
+            Count++;
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_retries_create_only_one_public_patient_and_receipt()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        var slot = (await Slots(visitor, s, null)).Min();
+        var key = Guid.NewGuid().ToString();
+        var body = new OnlineBookingRequest(
+            s.Service,
+            s.Practitioners[0],
+            slot.ToString("O"),
+            "Pessoa Repetida",
+            "916000001",
+            null,
+            true
+        );
+        await visitor.GetAsync("/api/auth/csrf");
+        var results = await Task.WhenAll(
+            Enumerable
+                .Range(0, 4)
+                .Select(_ =>
+                    Send(visitor, HttpMethod.Post, $"/api/public/booking/{s.Slug}/requests", body, key)
+                )
+        );
+        Assert.All(results, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        var receipts = await Task.WhenAll(results.Select(response => response.Content.ReadAsStringAsync()));
+        Assert.Single(receipts.Distinct());
+        foreach (var response in results)
+            response.Dispose();
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(1, await db.Patients.CountAsync(x => x.Phone == "916000001"));
+        Assert.Equal(1, await db.PublicBookingSubmissions.CountAsync(x => x.Key == key));
     }
 
     private async Task<Setup> Configure(int practitioners, DateOnly? specificDay = null)

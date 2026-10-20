@@ -128,7 +128,9 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText('Detalhes da marcação')).toBeVisible();
   await expect(dialog.locator('a[href="tel:+351910000000"]')).toBeVisible();
-  await expect(dialog.getByRole('link', { name: 'Abrir conversa com o paciente no WhatsApp' })).toHaveAttribute('href', 'https://wa.me/351910000000');
+  await expect(
+    dialog.getByRole('link', { name: 'Abrir conversa com o paciente no WhatsApp' }),
+  ).toHaveAttribute('href', 'https://wa.me/351910000000');
   await dialog.getByRole('button', { name: 'Registar chegada', exact: true }).click();
   await expect(
     dialog.getByRole('button', { name: 'Iniciar atendimento', exact: true }),

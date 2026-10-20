@@ -47,7 +47,12 @@ public sealed class ControllerTests
         // Malformed bodies are refused after the limiter counted them: no database is needed.
         for (var i = 0; i < 30; i++)
         {
-            using var counted = await SendRaw(client, HttpMethod.Put, "/api/communications/settings", "not json");
+            using var counted = await SendRaw(
+                client,
+                HttpMethod.Put,
+                "/api/communications/settings",
+                "not json"
+            );
             Assert.NotEqual(HttpStatusCode.TooManyRequests, counted.StatusCode);
         }
         using var limited = await SendRaw(client, HttpMethod.Put, "/api/communications/settings", "not json");
@@ -70,7 +75,12 @@ public sealed class ControllerTests
         factory.Repository.VerifyNoOtherCalls();
     }
 
-    private static async Task<HttpResponseMessage> SendRaw(HttpClient client, HttpMethod method, string url, string body)
+    private static async Task<HttpResponseMessage> SendRaw(
+        HttpClient client,
+        HttpMethod method,
+        string url,
+        string body
+    )
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         var request = new HttpRequestMessage(method, url)

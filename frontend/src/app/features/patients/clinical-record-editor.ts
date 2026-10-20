@@ -43,9 +43,9 @@ export class ClinicalRecordEditor implements OnInit {
   protected readonly form = this.fb.nonNullable.group({
     practitionerId: ['', [Validators.required]],
     type: ['Consultation' as ClinicalRecordType, [Validators.required]],
-    title: ['', [Validators.required, Validators.maxLength(200)]],
-    notes: ['', [Validators.required]],
-    diagnosis: ['', [Validators.maxLength(500)]],
+    title: ['', [Validators.required, Validators.maxLength(150)]],
+    notes: ['', [Validators.required, Validators.maxLength(4000)]],
+    diagnosis: ['', [Validators.maxLength(250)]],
     prescription: ['', [Validators.maxLength(1000)]],
     isConfidential: [false],
   });
@@ -53,7 +53,8 @@ export class ClinicalRecordEditor implements OnInit {
   async ngOnInit(): Promise<void> {
     try {
       const list = await firstValueFrom(this.api.practitioners());
-      this.practitioners.set(list.filter((p) => p.active));
+      const active = list.filter((p) => p.active);
+      this.practitioners.set(active);
 
       const record = this.initialRecord();
       if (record) {
@@ -66,8 +67,8 @@ export class ClinicalRecordEditor implements OnInit {
           prescription: record.prescription ?? '',
           isConfidential: record.isConfidential,
         });
-      } else if (list.length > 0) {
-        this.form.controls.practitionerId.setValue(list[0].id);
+      } else if (active.length > 0) {
+        this.form.controls.practitionerId.setValue(active[0].id);
       }
     } catch (e) {
       this.error.set(errorMessage(e));
@@ -89,6 +90,7 @@ export class ClinicalRecordEditor implements OnInit {
       if (existing) {
         result = await firstValueFrom(
           this.api.updateClinicalRecord(this.patientId(), existing.id, {
+            version: existing.version,
             type: v.type,
             title: v.title.trim(),
             notes: v.notes.trim(),

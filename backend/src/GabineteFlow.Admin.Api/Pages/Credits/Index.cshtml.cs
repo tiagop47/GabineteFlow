@@ -10,7 +10,12 @@ namespace GabineteFlow.Admin.Api.Pages.Credits;
 /// <summary>SMS credits of each organization, drawn from the platform's own uSendit account.</summary>
 public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepository organizations) : PageModel
 {
-    public sealed record WalletRow(Guid OrganizationId, string OrganizationName, int Balance, DateTimeOffset? UpdatedAt);
+    public sealed record WalletRow(
+        Guid OrganizationId,
+        string OrganizationName,
+        int Balance,
+        DateTimeOffset? UpdatedAt
+    );
 
     public IReadOnlyList<WalletRow> Wallets { get; private set; } = [];
     public IReadOnlyList<SmsLedgerView> Ledger { get; private set; } = [];
@@ -32,8 +37,12 @@ public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepositor
         // Every company is listed; one that never had credits shows a zero balance.
         var wallets = (await credits.ListAsync(ct)).ToDictionary(x => x.OrganizationId);
         Wallets = (await organizations.ListOrganizationsAsync(ct))
-            .Select(x => new WalletRow(x.Id, x.TradeName ?? x.LegalName,
-                wallets.GetValueOrDefault(x.Id)?.Balance ?? 0, wallets.GetValueOrDefault(x.Id)?.UpdatedAt))
+            .Select(x => new WalletRow(
+                x.Id,
+                x.TradeName ?? x.LegalName,
+                wallets.GetValueOrDefault(x.Id)?.Balance ?? 0,
+                wallets.GetValueOrDefault(x.Id)?.UpdatedAt
+            ))
             .OrderBy(x => x.OrganizationName)
             .ToList();
         if (Selected is null)

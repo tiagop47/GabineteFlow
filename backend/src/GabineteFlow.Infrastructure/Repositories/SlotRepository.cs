@@ -15,6 +15,20 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset to,
         int stepMinutes,
         CancellationToken ct
+    ) =>
+        (await SearchManyAsync(clinic, [practitionerId], serviceId, from, to, stepMinutes, ct))[
+            practitionerId
+        ];
+
+    // Six batched reads, independent of team size; no parallel operations on a shared DbContext.
+    public async Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> practitionerIds,
+        Guid serviceId,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct
     )
     {
         if (
@@ -24,14 +38,17 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             || stepMinutes % 5 != 0
         )
             throw new DomainException("Pesquise até 7 dias, com passos de 5 a 60 minutos em múltiplos de 5.");
-        if (scope.OwnAgendaOnly && scope.PractitionerId != practitionerId)
+        var ids = practitionerIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return new Dictionary<Guid, SlotSearchResult>();
+        if (scope.OwnAgendaOnly && ids.Any(id => id != scope.PractitionerId))
             throw new NotFoundException();
-        if (
-            !await db.Practitioners.AnyAsync(
-                x => x.ClinicId == clinic && x.Id == practitionerId && x.Active,
-                ct
-            )
-        )
+        var active = await db
+            .Practitioners.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && ids.Contains(x.Id) && x.Active)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+        if (active.Count != ids.Length)
             throw new NotFoundException();
         var duration =
             await db
@@ -39,34 +56,37 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 .Select(x => (int?)x.DurationMinutes)
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
-        var schedule = await db
+        var schedules = await db
             .PractitionerAvailability.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitionerId, ct);
-        var zone =
-            schedule?.TimeZone
-            ?? await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
-        var staff = await (
+            .Where(x => x.ClinicId == clinic && ids.Contains(x.PractitionerId))
+            .ToDictionaryAsync(x => x.PractitionerId, ct);
+        var clinicZone = await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
+        var links = await (
             from link in db.PractitionerStaffLinks.AsNoTracking()
-            where link.ClinicId == clinic && link.PractitionerId == practitionerId
-            join s in db.StaffMembers.AsNoTracking()
-                on new { link.OrganizationId, Id = link.StaffMemberId } equals new { s.OrganizationId, s.Id }
-            select s
-        ).SingleOrDefaultAsync(ct);
-        if (staff is { Active: false })
-            return new([], zone, false);
-        var buffer = staff?.TransferBufferMinutes ?? 0;
-        var paddedFrom = from.AddMinutes(-buffer);
-        var paddedTo = to.AddMinutes(buffer);
-        var staffId = staff?.Id;
-        var organizationId = staff?.OrganizationId;
+            where link.ClinicId == clinic && ids.Contains(link.PractitionerId)
+            join staff in db.StaffMembers.AsNoTracking()
+                on new { link.OrganizationId, Id = link.StaffMemberId } equals new
+                {
+                    staff.OrganizationId,
+                    staff.Id,
+                }
+            select new { link.PractitionerId, Staff = staff }
+        ).ToDictionaryAsync(x => x.PractitionerId, x => x.Staff, ct);
+        var staffIds = links.Values.Select(x => x.Id).Distinct().ToArray();
+        var orgIds = links.Values.Select(x => x.OrganizationId).Distinct().ToArray();
+        var maxBuffer = links.Count == 0 ? 0 : links.Values.Max(x => x.TransferBufferMinutes);
+        var paddedFrom = from.AddMinutes(-maxBuffer);
+        var paddedTo = to.AddMinutes(maxBuffer);
         var busy = await db
             .Appointments.AsNoTracking()
             .Where(x =>
-                (
-                    x.ClinicId == clinic && x.PractitionerId == practitionerId
-                    || staffId.HasValue
-                        && x.StaffMemberId == staffId
-                        && x.StaffOrganizationId == organizationId
+                !x.PendingApproval
+                && (
+                    x.ClinicId == clinic && ids.Contains(x.PractitionerId)
+                    || x.StaffMemberId.HasValue
+                        && staffIds.Contains(x.StaffMemberId.Value)
+                        && x.StaffOrganizationId.HasValue
+                        && orgIds.Contains(x.StaffOrganizationId.Value)
                 )
                 && x.StartsAt < paddedTo
                 && x.StartsAt > paddedFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
@@ -80,32 +100,60 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             .Select(x => new
             {
                 x.ClinicId,
+                x.PractitionerId,
+                x.StaffMemberId,
+                x.StaffOrganizationId,
                 x.StartsAt,
                 x.EndsAt,
             })
             .ToListAsync(ct);
-        var result = new List<AvailableSlot>();
-        for (
-            var start = from.ToUniversalTime();
-            start.AddMinutes(duration) <= to;
-            start = start.AddMinutes(stepMinutes)
-        )
+        var result = new Dictionary<Guid, SlotSearchResult>();
+        foreach (var id in ids)
         {
-            ct.ThrowIfCancellationRequested();
-            var end = start.AddMinutes(duration);
-            if (schedule is not null && !schedule.Allows(start, end))
+            schedules.TryGetValue(id, out var schedule);
+            links.TryGetValue(id, out var staff);
+            var zone = schedule?.TimeZone ?? clinicZone;
+            if (staff is { Active: false })
+            {
+                result[id] = new([], zone, false);
                 continue;
-            if (
-                busy.Any(x =>
-                    x.StartsAt < end.AddMinutes(x.ClinicId == clinic ? 0 : buffer)
-                    && x.EndsAt > start.AddMinutes(x.ClinicId == clinic ? 0 : -buffer)
+            }
+            var buffer = staff?.TransferBufferMinutes ?? 0;
+            var occupied = busy.Where(x =>
+                    x.ClinicId == clinic && x.PractitionerId == id
+                    || staff is not null
+                        && x.StaffMemberId == staff.Id
+                        && x.StaffOrganizationId == staff.OrganizationId
                 )
+                .ToArray();
+            var found = new List<AvailableSlot>();
+            var truncated = false;
+            for (
+                var start = from.ToUniversalTime();
+                start.AddMinutes(duration) <= to;
+                start = start.AddMinutes(stepMinutes)
             )
-                continue;
-            if (result.Count == 200)
-                return new(result, zone, true);
-            result.Add(new(practitionerId, start, end));
+            {
+                ct.ThrowIfCancellationRequested();
+                var end = start.AddMinutes(duration);
+                if (schedule is not null && !schedule.Allows(start, end))
+                    continue;
+                if (
+                    occupied.Any(x =>
+                        x.StartsAt < end.AddMinutes(x.ClinicId == clinic ? 0 : buffer)
+                        && x.EndsAt > start.AddMinutes(x.ClinicId == clinic ? 0 : -buffer)
+                    )
+                )
+                    continue;
+                if (found.Count == 200)
+                {
+                    truncated = true;
+                    break;
+                }
+                found.Add(new(id, start, end));
+            }
+            result[id] = new(found, zone, truncated);
         }
-        return new(result, zone, false);
+        return result;
     }
 }

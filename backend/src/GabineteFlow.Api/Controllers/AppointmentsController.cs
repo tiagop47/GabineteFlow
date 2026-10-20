@@ -115,7 +115,34 @@ public sealed class AppointmentsController(
             item.Status,
             item.Version,
             item.Attendance,
+            item.ClinicalAccessAuthorized,
+            item.PaymentRecorded,
         };
+
+    [HttpPost("{id:guid}/authorize-clinical-access")]
+    [Authorize(Roles = "Admin,Reception")]
+    public async Task<IActionResult> AuthorizeClinicalAccess(Guid id, CancellationToken ct)
+    {
+        var result = await repository!.UpdateAppointmentAsync(
+            context,
+            id,
+            Version(),
+            a => a.AuthorizeClinicalAccess(),
+            "Appointment.ClinicalAccessAuthorized",
+            ct
+        );
+        SetVersion(result.Version);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/settle-free")]
+    [Authorize(Roles = "Admin,Reception")]
+    public async Task<IActionResult> SettleFree(Guid id, CancellationToken ct)
+    {
+        var result = await service.SettleFreeAppointmentAsync(context, id, Version(), ct);
+        SetVersion(result.Version);
+        return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
+    }
 
     [HttpPost("{id:guid}/attendance")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
@@ -140,8 +167,13 @@ public sealed class AppointmentsController(
     public async Task<IActionResult> Arrival(Guid id, CancellationToken ct)
     {
         var result = await repository!.UpdateAppointmentAsync(
-            context, id, Version(), appointment => appointment.RecordAttendance("Arrived"),
-            "Appointment.ArrivalRegistered", ct);
+            context,
+            id,
+            Version(),
+            appointment => appointment.RecordAttendance("Arrived"),
+            "Appointment.ArrivalRegistered",
+            ct
+        );
         SetVersion(result.Version);
         // Reception assistance never discloses notes, prices or payment records to a colleague.
         return Ok(PersonalView(result));

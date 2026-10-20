@@ -12,12 +12,29 @@
     <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
       <label class="full"
         >Nome<input formControlName="name" autocomplete="name" maxlength="100" required /></label
-      ><label
-        >Telefone<input
-          type="tel"
-          formControlName="phone"
-          autocomplete="tel"
-          maxlength="30" /></label
+      ><div class="full">
+        <label for="patient-phone">Telefone / Telemóvel</label>
+        <div class="flex gap-2">
+          <select
+            formControlName="countryCode"
+            aria-label="Indicativo do país"
+            class="w-44 shrink-0"
+          >
+            @for (c of countryCodes; track c.code) {
+            <option [value]="c.code">{{ c.flag }} {{ c.name }} ({{ c.code }})</option>
+            }
+          </select>
+          <input
+            id="patient-phone"
+            type="tel"
+            formControlName="phone"
+            autocomplete="tel"
+            [placeholder]="selectedPlaceholder()"
+            maxlength="20"
+            class="flex-1"
+          />
+        </div>
+      </div>
       ><label
         >NIF <span class="help">Opcional</span
         ><input formControlName="taxNumber" maxlength="30" /></label

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
@@ -9,8 +10,68 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfiguration? configuration = null) : IOnlineBookingRepository
+public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfiguration? configuration = null)
+    : IOnlineBookingRepository
 {
+    public async Task<OnlineBookingReceipt> ExecuteRequestAsync(
+        Guid clinic,
+        string key,
+        string hash,
+        DateTimeOffset now,
+        Func<Task<OnlineBookingReceipt>> submit,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serializes the per-clinic pending limit and patient creation, including across API instances.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"public-booking:{clinic}"}, 0))",
+            ct
+        );
+        var replay = await db
+            .PublicBookingSubmissions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Key == key, ct);
+        if (replay is not null)
+        {
+            if (replay.RequestHash != hash)
+                throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
+            return JsonSerializer.Deserialize<OnlineBookingReceipt>(replay.ReceiptJson)!;
+        }
+        await ExpireAsync(db, clinic, now, ct);
+        if (await db.Appointments.CountAsync(x => x.ClinicId == clinic && x.PendingApproval, ct) >= 200)
+            throw new ConflictException("O gabinete tem muitos pedidos em análise. Contacte-o diretamente.");
+        var receipt = await submit();
+        db.PublicBookingSubmissions.Add(new(clinic, key, hash, JsonSerializer.Serialize(receipt), now));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return receipt;
+    }
+
+    internal static Task<int> ExpireAsync(
+        ApplicationDbContext db,
+        Guid? clinic,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            WITH expired AS (
+                UPDATE "Appointments" SET "PendingApproval" = false, "Status" = 'Cancelled', "Version" = "Version" + 1
+                WHERE "Id" IN (
+                    SELECT "Id" FROM "Appointments"
+                    WHERE ({clinic}::uuid IS NULL OR "ClinicId" = {clinic}::uuid)
+                      AND "PendingApproval" AND "OnlineRequestExpiresAt" <= {now}
+                    LIMIT 5000 FOR UPDATE SKIP LOCKED
+                ) AND "PendingApproval" AND "OnlineRequestExpiresAt" <= {now}
+                RETURNING "Id", "ClinicId"
+            )
+            INSERT INTO "AuditEntries" ("Id", "ClinicId", "ActorId", "Action", "ResourceId", "At")
+              SELECT gen_random_uuid(), "ClinicId", 'online-booking-expiry', 'Appointment.OnlineExpired', "Id", {now}
+              FROM expired
+            """,
+            ct
+        );
+
     public async Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct) =>
         await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
@@ -86,15 +147,19 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfigurat
         CancellationToken ct
     ) =>
         await (
-            from practitioner in (configuration?.GetValue<bool>("Tenancy:Enabled") == true
-                ? TeamPractitioners.Active(db, clinic) : db.Practitioners).AsNoTracking()
+            from practitioner in (
+                configuration?.GetValue<bool>("Tenancy:Enabled") == true
+                    ? TeamPractitioners.Active(db, clinic)
+                    : db.Practitioners
+            ).AsNoTracking()
             where
                 practitioner.ClinicId == clinic
                 && practitioner.Active
                 && db.PractitionerAvailability.Any(a =>
                     a.ClinicId == clinic
                     && a.PractitionerId == practitioner.Id
-                    && a.Enforced && a.WindowsJson != "[]"
+                    && a.Enforced
+                    && a.WindowsJson != "[]"
                 )
                 && !db.PractitionerStaffLinks.Any(link =>
                     link.ClinicId == clinic
@@ -122,19 +187,6 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfigurat
             .ClinicOrganizations.Where(x => x.ClinicId == clinic)
             .Select(x => x.OrganizationId)
             .SingleAsync(ct);
-        var normalized = name.ToLower();
-        var existing = await db
-            .Patients.AsNoTracking()
-            .Where(x =>
-                x.OrganizationId == organization
-                && x.Active
-                && x.Phone == phone
-                && x.Name.ToLower() == normalized
-            )
-            .Select(x => (Guid?)x.Id)
-            .FirstOrDefaultAsync(ct);
-        if (existing is { } id)
-            return (id, false);
         var patient = new Patient(organization, name, now, email, phone);
         db.Patients.Add(patient);
         db.AuditEntries.Add(
@@ -182,6 +234,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfigurat
             where
                 appointment.ClinicId == clinic
                 && appointment.PendingApproval
+                && appointment.OnlineRequestExpiresAt > now
                 && appointment.Status == AppointmentStatus.Scheduled
                 && appointment.EndsAt > now
                 && appointment.StartsAt > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
@@ -219,6 +272,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfigurat
             where
                 appointment.ClinicId == clinic
                 && appointment.PendingApproval
+                && appointment.OnlineRequestExpiresAt > now
                 && appointment.Status == AppointmentStatus.Scheduled
                 && appointment.EndsAt > now
                 && patient.Phone == phone

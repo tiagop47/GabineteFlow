@@ -9,8 +9,12 @@ namespace GabineteFlow.Communications;
 /// <summary>Removes finished outbox messages after Retention:OutboxDays (180 by default), in batches, every
 /// Retention:IntervalHours. Messages with an unknown outcome stay until reconciled. Runs through the application
 /// DbContext outside any request, i.e. in the host's system scope.</summary>
-internal sealed class OutboxRetention(IServiceScopeFactory scopes, IConfiguration configuration, TimeProvider clock,
-    ILogger<OutboxRetention> logger) : BackgroundService
+internal sealed class OutboxRetention(
+    IServiceScopeFactory scopes,
+    IConfiguration configuration,
+    TimeProvider clock,
+    ILogger<OutboxRetention> logger
+) : BackgroundService
 {
     private const int Batch = 5000;
 
@@ -34,14 +38,16 @@ internal sealed class OutboxRetention(IServiceScopeFactory scopes, IConfiguratio
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogError(ex, "Retenção de mensagens falhou; nova tentativa em {Interval}.", interval);
+                    logger.LogError(
+                        ex,
+                        "Retenção de mensagens falhou; nova tentativa em {Interval}.",
+                        interval
+                    );
                 }
                 await Task.Delay(interval, stoppingToken);
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
     public async Task<int> RunOnceAsync(CancellationToken ct)
@@ -54,18 +60,31 @@ internal sealed class OutboxRetention(IServiceScopeFactory scopes, IConfiguratio
         do
         {
             // Accepted, Delivered, Failed and Cancelled; never Pending, Processing or Unknown.
-            removed = await db.Database.ExecuteSqlRawAsync("""
+            removed = await db.Database.ExecuteSqlRawAsync(
+                """
                 DELETE FROM communications.outbox_messages WHERE "Id" IN
                   (SELECT "Id" FROM communications.outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3, 4, 6) LIMIT 5000)
-                """, [cutoff], ct);
+                """,
+                [cutoff],
+                ct
+            );
             total += removed;
         } while (removed == Batch);
         // Daily limit counters only matter for their own day; a month is kept for analysis.
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-35);
-        await db.Database.ExecuteSqlRawAsync("""
+        await db.Database.ExecuteSqlRawAsync(
+            """
             DELETE FROM communications.send_quota_usage WHERE "Day" < {0};
             DELETE FROM communications.send_quotas WHERE "Day" < {0};
-            """, [day], ct);
+            """,
+            [day],
+            ct
+        );
+        await db.Database.ExecuteSqlRawAsync(
+            "DELETE FROM communications.webhook_receipts WHERE \"ReceivedAt\" < {0}",
+            [clock.GetUtcNow().AddDays(-2)],
+            ct
+        );
         return total;
     }
 

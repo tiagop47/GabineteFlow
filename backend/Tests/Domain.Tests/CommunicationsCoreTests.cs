@@ -37,29 +37,37 @@ public sealed class CommunicationsCoreTests
     public void Template_validation_does_not_need_patient_data_but_render_requires_values()
     {
         TemplateRenderer.Validate("{{nome_paciente}}: {{data_consulta}}");
-        Assert.Throws<DomainException>(() => TemplateRenderer.Render(
-            "{{nome_paciente}}", new Dictionary<string, string?>()
-        ));
-        Assert.Throws<DomainException>(() => TemplateRenderer.Render(
-            "{{nome_paciente}}", new Dictionary<string, string?> { ["nome_paciente"] = " " }
-        ));
+        Assert.Throws<DomainException>(() =>
+            TemplateRenderer.Render("{{nome_paciente}}", new Dictionary<string, string?>())
+        );
+        Assert.Throws<DomainException>(() =>
+            TemplateRenderer.Render(
+                "{{nome_paciente}}",
+                new Dictionary<string, string?> { ["nome_paciente"] = " " }
+            )
+        );
     }
 
     [Fact]
     public void Html_render_encodes_values_and_keeps_authored_markup_and_plain_sms_values()
     {
         var values = new Dictionary<string, string?> { ["nome_paciente"] = "<script>&\"" };
-        Assert.Equal("<p>&lt;script&gt;&amp;&quot;</p>", TemplateRenderer.Render("<p>{{nome_paciente}}</p>", values, true));
+        Assert.Equal(
+            "<p>&lt;script&gt;&amp;&quot;</p>",
+            TemplateRenderer.Render("<p>{{nome_paciente}}</p>", values, true)
+        );
         Assert.Equal("<script>&\"", TemplateRenderer.Render("{{nome_paciente}}", values));
     }
 
     [Fact]
     public void Template_expansion_has_a_bound()
     {
-        Assert.Throws<DomainException>(() => TemplateRenderer.Render(
-            "{{nome_paciente}}{{nome_paciente}}",
-            new Dictionary<string, string?> { ["nome_paciente"] = new string('a', 11000) }
-        ));
+        Assert.Throws<DomainException>(() =>
+            TemplateRenderer.Render(
+                "{{nome_paciente}}{{nome_paciente}}",
+                new Dictionary<string, string?> { ["nome_paciente"] = new string('a', 11000) }
+            )
+        );
     }
 
     [Theory]
@@ -76,16 +84,28 @@ public sealed class CommunicationsCoreTests
     [InlineData('ã', 134, (int)SmsEncoding.Ucs2, 134, 2)]
     [InlineData('ã', 135, (int)SmsEncoding.Ucs2, 135, 3)]
     // The encoding arrives as int: the enum is internal to the module and test methods are public.
-    public void Sms_estimates_transport_segments(char character, int count, int encoding, int units, int segments)
+    public void Sms_estimates_transport_segments(
+        char character,
+        int count,
+        int encoding,
+        int units,
+        int segments
+    )
     {
-        Assert.Equal(new SmsEstimate((SmsEncoding)encoding, units, segments), SmsSegmentEstimator.Estimate(new string(character, count)));
+        Assert.Equal(
+            new SmsEstimate((SmsEncoding)encoding, units, segments),
+            SmsSegmentEstimator.Estimate(new string(character, count))
+        );
     }
 
     [Fact]
     public void Sms_counts_extension_symbols_twice_but_unicode_switches_entire_message_to_ucs2()
     {
         Assert.Equal(new SmsEstimate(SmsEncoding.Gsm7, 20, 1), SmsSegmentEstimator.Estimate("\f^{}\\[~]|€"));
-        Assert.Equal(new SmsEstimate(SmsEncoding.Ucs2, 71, 2), SmsSegmentEstimator.Estimate(new string('€', 70) + "ã"));
+        Assert.Equal(
+            new SmsEstimate(SmsEncoding.Ucs2, 71, 2),
+            SmsSegmentEstimator.Estimate(new string('€', 70) + "ã")
+        );
         // "á" is outside the GSM-7 alphabet ("à" is in it): the whole message goes as UCS-2.
         Assert.Equal(SmsEncoding.Ucs2, SmsSegmentEstimator.Estimate("Olá\r\n").Encoding);
         Assert.Equal(SmsEncoding.Gsm7, SmsSegmentEstimator.Estimate("Ate à consulta\r\n").Encoding);
@@ -95,14 +115,25 @@ public sealed class CommunicationsCoreTests
     [Fact]
     public void Sms_rejects_supplementary_or_unpaired_surrogates()
     {
-        foreach (var text in new[] { "Olá 😀", new string('\ud800', 1), new string('\udfff', 1), "a" + '\udfff' + "b" })
+        foreach (
+            var text in new[]
+            {
+                "Olá 😀",
+                new string('\ud800', 1),
+                new string('\udfff', 1),
+                "a" + '\udfff' + "b",
+            }
+        )
             Assert.Throws<DomainException>(() => SmsSegmentEstimator.Estimate(text));
     }
 
     [Fact]
     public void Global_gate_wins_over_other_checks()
     {
-        Assert.Equal("communications_disabled", CommunicationPolicy.Evaluate(Eligible() with { SendingEnabled = false, Authorized = false }).Code);
+        Assert.Equal(
+            "communications_disabled",
+            CommunicationPolicy.Evaluate(Eligible() with { SendingEnabled = false, Authorized = false }).Code
+        );
     }
 
     [Fact]
@@ -110,13 +141,38 @@ public sealed class CommunicationsCoreTests
     {
         var context = Eligible() with
         {
-            Preferences = new RecipientPreferences(false, new ChannelPreferences(true, false), new ChannelPreferences(false, true)),
+            Preferences = new RecipientPreferences(
+                false,
+                new ChannelPreferences(true, false),
+                new ChannelPreferences(false, true)
+            ),
         };
         Assert.True(CommunicationPolicy.Evaluate(context).Allowed);
-        Assert.Equal("promotional_consent_required", CommunicationPolicy.Evaluate(context with { Purpose = CommunicationPurpose.Promotional }).Code);
-        Assert.Equal("transactional_disabled", CommunicationPolicy.Evaluate(context with { Channel = CommunicationChannel.Email }).Code);
-        Assert.True(CommunicationPolicy.Evaluate(context with { Channel = CommunicationChannel.Email, Purpose = CommunicationPurpose.Promotional }).Allowed);
-        Assert.Equal("recipient_opted_out", CommunicationPolicy.Evaluate(context with { Preferences = context.Preferences with { BlockedAll = true } }).Code);
+        Assert.Equal(
+            "promotional_consent_required",
+            CommunicationPolicy.Evaluate(context with { Purpose = CommunicationPurpose.Promotional }).Code
+        );
+        Assert.Equal(
+            "transactional_disabled",
+            CommunicationPolicy.Evaluate(context with { Channel = CommunicationChannel.Email }).Code
+        );
+        Assert.True(
+            CommunicationPolicy
+                .Evaluate(
+                    context with
+                    {
+                        Channel = CommunicationChannel.Email,
+                        Purpose = CommunicationPurpose.Promotional,
+                    }
+                )
+                .Allowed
+        );
+        Assert.Equal(
+            "recipient_opted_out",
+            CommunicationPolicy
+                .Evaluate(context with { Preferences = context.Preferences with { BlockedAll = true } })
+                .Code
+        );
     }
 
     [Fact]
@@ -131,9 +187,17 @@ public sealed class CommunicationsCoreTests
         Assert.False(CommunicationPolicy.Evaluate(context with { ChannelEnabled = false }).Allowed);
         Assert.False(CommunicationPolicy.Evaluate(context with { HasRecipient = false }).Allowed);
         Assert.True(CommunicationPolicy.Evaluate(context with { EmailLicensed = false }).Allowed);
-        Assert.False(CommunicationPolicy.Evaluate(context with { Channel = CommunicationChannel.Email, EmailLicensed = false }).Allowed);
-        Assert.False(CommunicationPolicy.Evaluate(context with { Purpose = (CommunicationPurpose)99 }).Allowed);
-        Assert.False(CommunicationPolicy.Evaluate(context with { Channel = (CommunicationChannel)99 }).Allowed);
+        Assert.False(
+            CommunicationPolicy
+                .Evaluate(context with { Channel = CommunicationChannel.Email, EmailLicensed = false })
+                .Allowed
+        );
+        Assert.False(
+            CommunicationPolicy.Evaluate(context with { Purpose = (CommunicationPurpose)99 }).Allowed
+        );
+        Assert.False(
+            CommunicationPolicy.Evaluate(context with { Channel = (CommunicationChannel)99 }).Allowed
+        );
     }
 
     [Theory]
@@ -145,7 +209,13 @@ public sealed class CommunicationsCoreTests
     [InlineData(8, 0, false)]
     public void Quiet_hours_cross_midnight_without_automatic_requeue(int hour, int minute, bool blocked)
     {
-        var result = CommunicationPolicy.Evaluate(Eligible() with { QuietHours = new QuietHours(new TimeOnly(22, 0), new TimeOnly(8, 0)), LocalTime = new TimeOnly(hour, minute) });
+        var result = CommunicationPolicy.Evaluate(
+            Eligible() with
+            {
+                QuietHours = new QuietHours(new TimeOnly(22, 0), new TimeOnly(8, 0)),
+                LocalTime = new TimeOnly(hour, minute),
+            }
+        );
         Assert.Equal(!blocked, result.Allowed);
         Assert.Equal(blocked ? "quiet_hours" : "eligible", result.Code);
     }
@@ -160,11 +230,23 @@ public sealed class CommunicationsCoreTests
         Assert.False(hours.Contains(new TimeOnly(0, 0)));
     }
 
-    private static CommunicationPolicyContext Eligible() => new(
-        CommunicationChannel.Sms, CommunicationPurpose.Transactional,
-        SendingEnabled: true, OrganizationEnabled: true, CommunicationsLicensed: true,
-        SmsLicensed: true, EmailLicensed: true, Authorized: true, ChannelEnabled: true,
-        HasRecipient: true, Preferences: new RecipientPreferences(false, new ChannelPreferences(true, true), new ChannelPreferences(true, true)),
-        LocalTime: new TimeOnly(12, 0)
-    );
+    private static CommunicationPolicyContext Eligible() =>
+        new(
+            CommunicationChannel.Sms,
+            CommunicationPurpose.Transactional,
+            SendingEnabled: true,
+            OrganizationEnabled: true,
+            CommunicationsLicensed: true,
+            SmsLicensed: true,
+            EmailLicensed: true,
+            Authorized: true,
+            ChannelEnabled: true,
+            HasRecipient: true,
+            Preferences: new RecipientPreferences(
+                false,
+                new ChannelPreferences(true, true),
+                new ChannelPreferences(true, true)
+            ),
+            LocalTime: new TimeOnly(12, 0)
+        );
 }

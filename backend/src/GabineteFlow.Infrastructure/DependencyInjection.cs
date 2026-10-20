@@ -20,15 +20,19 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException(
                 "Configure ConnectionStrings__Clinic (PostgreSQL próprio)."
             );
-        services.AddDbContext<ApplicationDbContext>((sp, o) =>
-        {
-            o.UseNpgsql(connection);
-            // Appointment changes queue their notifications in the same transaction (no-op while sending is off).
-            o.UseCommunications(sp);
-        });
+        services.AddDbContext<ApplicationDbContext>(
+            (sp, o) =>
+            {
+                o.UseNpgsql(connection);
+                // Appointment changes queue their notifications in the same transaction (no-op while sending is off).
+                o.UseCommunications(sp);
+            }
+        );
         // Ports of the communications module: same database and tenant scope as the rest of the clinic.
         services.AddScoped<ICommunicationsDatabase, CommunicationsDatabase>();
-        services.AddScoped<ICommunicationsTenantScope>(sp => sp.GetRequiredService<Tenancy.TenantDataScope>());
+        services.AddScoped<ICommunicationsTenantScope>(sp =>
+            sp.GetRequiredService<Tenancy.TenantDataScope>()
+        );
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.AddScoped<Tenancy.TenantDataScope>();

@@ -14,24 +14,51 @@ namespace GabineteFlow.Api.Controllers;
 [Authorize(Policy = "Clinic")]
 [RequireModule(SmartSchedulingModule.Code)]
 [EnableRateLimiting("smart-scheduling")]
-public sealed class SmartSchedulingController(SmartSchedulingService service, ClinicContext context) : ControllerBase
+public sealed class SmartSchedulingController(SmartSchedulingService service, ClinicContext context)
+    : ControllerBase
 {
     [HttpGet("waitlist")]
     public async Task<IActionResult> List([FromQuery] int page = 1, CancellationToken ct = default)
-    { Response.Headers.CacheControl = "no-store"; return Ok(await service.ListAsync(context.ClinicId, page, ct)); }
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await service.ListAsync(context.ClinicId, page, ct));
+    }
+
     [HttpPost("waitlist")]
     public async Task<IActionResult> Add(AddWaitlistEntry request, CancellationToken ct)
-    { var entry = await service.AddAsync(context, request, ct); return StatusCode(201, new { entry.Id, entry.Version }); }
+    {
+        var entry = await service.AddAsync(context, request, ct);
+        return StatusCode(201, new { entry.Id, entry.Version });
+    }
+
     [HttpGet("vacancies")]
-    public async Task<IActionResult> Vacancies(CancellationToken ct) => Ok(await service.VacanciesAsync(context.ClinicId, ct));
+    public async Task<IActionResult> Vacancies(CancellationToken ct) =>
+        Ok(await service.VacanciesAsync(context.ClinicId, ct));
+
     [HttpGet("vacancies/{id:guid}/suggestions")]
     public async Task<IActionResult> Suggestions(Guid id, CancellationToken ct)
-    { Response.Headers.CacheControl = "no-store"; return Ok(await service.SuggestionsAsync(context.ClinicId, id, ct)); }
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await service.SuggestionsAsync(context.ClinicId, id, ct));
+    }
+
     [HttpPost("waitlist/{id:guid}/approve")]
-    public async Task<IActionResult> Approve(Guid id, ApproveWaitlistSuggestion request, CancellationToken ct) =>
-        StatusCode(201, (await service.ApproveAsync(context, id, request, ct)).Appointment);
+    public async Task<IActionResult> Approve(
+        Guid id,
+        ApproveWaitlistSuggestion request,
+        CancellationToken ct
+    ) => StatusCode(201, (await service.ApproveAsync(context, id, request, ct)).Appointment);
+
     [HttpPost("waitlist/{id:guid}/cancel")]
-    public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelWaitlistEntry request, CancellationToken ct)
-    { await service.CancelAsync(context, id, request.Version, ct); return NoContent(); }
+    public async Task<IActionResult> Cancel(
+        Guid id,
+        [FromBody] CancelWaitlistEntry request,
+        CancellationToken ct
+    )
+    {
+        await service.CancelAsync(context, id, request.Version, ct);
+        return NoContent();
+    }
+
     public sealed record CancelWaitlistEntry(int Version);
 }

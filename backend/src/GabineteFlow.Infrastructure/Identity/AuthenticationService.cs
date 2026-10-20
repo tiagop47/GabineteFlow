@@ -80,7 +80,11 @@ public sealed class AuthenticationService(
         var clinic = await db.Clinics.AsNoTracking().SingleAsync(c => c.Id == context.ClinicId, ct);
         var activeModules =
             tenantMode && tenant?.ActiveModules is not null
-                ? tenant.ActiveModules.Where(code => GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, code)).ToList()
+                ? tenant
+                    .ActiveModules.Where(code =>
+                        GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, code)
+                    )
+                    .ToList()
                 : GabineteFlow.Domain.Commercial.ModuleCatalog.All.Select(m => m.Code).ToList();
 
         var roles = tenantMode

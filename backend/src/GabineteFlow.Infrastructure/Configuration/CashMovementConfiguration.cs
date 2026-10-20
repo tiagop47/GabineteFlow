@@ -16,5 +16,16 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
         builder.Property(x => x.Description).HasMaxLength(250);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.HasIndex(x => new { x.ClinicId, x.CreatedAt });
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint(
+                "cash_movement_type",
+                "\"Type\" IN ('Income','Expense','Float','Withdrawal')"
+            );
+            t.HasCheckConstraint(
+                "cash_movement_method",
+                "\"Method\" IN ('Cash','Card','MbWay','BankTransfer','Other')"
+            );
+        });
     }
 }

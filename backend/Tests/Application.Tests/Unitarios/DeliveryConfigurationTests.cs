@@ -22,11 +22,13 @@ public sealed class DeliveryConfigurationTests
         ["Communications:Limits:SmsCreditsPlatformPerDay"] = "200",
         ["Communications:RecipientHashKey"] = "chave-estavel-de-teste-com-32-caracteres-ou-mais",
         ["Communications:AllowedRecipients:0"] = "+351 912 345 678",
+        ["Communications:AllowedRecipients:1"] = "test@example.invalid",
     };
 
     private static readonly Dictionary<string, string?> EmailReady = new()
     {
         ["Mailgun:ApiKey"] = Secret,
+        ["Mailgun:WebhookSigningKey"] = Secret,
         ["Mailgun:Domain"] = "mg.exemplo.pt",
         ["Mailgun:BaseUrl"] = "https://api.eu.mailgun.net/v3",
         ["Communications:Limits:EmailsPerOrganizationPerDay"] = "100",
@@ -35,9 +37,46 @@ public sealed class DeliveryConfigurationTests
 
     private static IConfiguration Config(string? mode, params Dictionary<string, string?>[] parts)
     {
-        var values = parts.SelectMany(x => x).GroupBy(x => x.Key).ToDictionary(x => x.Key, x => x.Last().Value);
+        var values = parts
+            .SelectMany(x => x)
+            .GroupBy(x => x.Key)
+            .ToDictionary(x => x.Key, x => x.Last().Value);
         values["Communications:Delivery:Mode"] = mode;
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    }
+
+    [Fact]
+    public void Preflight_is_channel_specific_and_never_prints_credentials()
+    {
+        var output = new StringWriter();
+        var configuration = Config("Sandbox", SmsReady);
+        Assert.Equal(0, CommunicationsModule.CheckDeliveryConfiguration(configuration, output, "sms"));
+        Assert.Equal(2, CommunicationsModule.CheckDeliveryConfiguration(configuration, output, "email"));
+        Assert.DoesNotContain(Secret, output.ToString());
+        Assert.Contains("Mailgun__WebhookSigningKey", output.ToString());
+    }
+
+    [Theory]
+    [InlineData("Mailgun:WebhookSigningKey", "")]
+    [InlineData("Mailgun:Domain", "https://mg.exemplo.pt")]
+    [InlineData("Mailgun:FromEmail", "no-reply@another.invalid")]
+    public void Email_requires_a_verified_domain_sender_and_delivery_signing_key(string key, string value)
+    {
+        var values = new Dictionary<string, string?>(EmailReady) { [key] = value };
+        Assert.False(new DeliveryConfiguration(Config("Sandbox", SmsReady, values)).ChannelReady("email"));
+    }
+
+    [Fact]
+    public void Live_restricted_without_any_recipient_cannot_claim_readiness()
+    {
+        var values = new Dictionary<string, string?>(SmsReady)
+        {
+            ["USendit:Endpoint"] = DeliveryConfiguration.UsenditProductionEndpoint,
+            ["Communications:AllowedRecipients:0"] = "",
+        };
+        Assert.False(new DeliveryConfiguration(Config("Live", values)).ChannelReady("sms"));
+        values["Communications:RestrictRecipients"] = "false";
+        Assert.True(new DeliveryConfiguration(Config("Live", values)).ChannelReady("sms"));
     }
 
     [Theory]
@@ -85,7 +124,10 @@ public sealed class DeliveryConfigurationTests
     [Fact]
     public void Sandbox_never_points_at_production_and_live_never_falls_back_to_the_test_endpoint()
     {
-        var production = new Dictionary<string, string?>(SmsReady) { ["USendit:Endpoint"] = DeliveryConfiguration.UsenditProductionEndpoint };
+        var production = new Dictionary<string, string?>(SmsReady)
+        {
+            ["USendit:Endpoint"] = DeliveryConfiguration.UsenditProductionEndpoint,
+        };
         Assert.False(new DeliveryConfiguration(Config("Sandbox", production)).ChannelReady("sms"));
 
         // Live without an explicit endpoint would silently hit the sandbox: refused until it is configured.
@@ -103,7 +145,10 @@ public sealed class DeliveryConfigurationTests
         var delivery = new DeliveryConfiguration(Config("Sandbox", SmsReady, EmailReady));
         Assert.True(delivery.ChannelReady("email"));
         Assert.Equal("api.eu.mailgun.net", delivery.Email.ProviderHost);
-        var plainHttp = new Dictionary<string, string?>(EmailReady) { ["Mailgun:BaseUrl"] = "http://api.eu.mailgun.net/v3" };
+        var plainHttp = new Dictionary<string, string?>(EmailReady)
+        {
+            ["Mailgun:BaseUrl"] = "http://api.eu.mailgun.net/v3",
+        };
         Assert.False(new DeliveryConfiguration(Config("Sandbox", SmsReady, plainHttp)).ChannelReady("email"));
     }
 
@@ -114,39 +159,62 @@ public sealed class DeliveryConfigurationTests
         using var provider = Services(Config("Sandbox", SmsReady), probe);
         var factory = provider.GetRequiredService<IHttpClientFactory>();
 
-        using (var ok = await factory.CreateClient(UsenditSmsGateway.HttpClientName)
-                   .PostAsync("https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage", new StringContent("")))
+        using (
+            var ok = await factory
+                .CreateClient(UsenditSmsGateway.HttpClientName)
+                .PostAsync(
+                    "https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage",
+                    new StringContent("")
+                )
+        )
             Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Equal(1, probe.Calls);
 
-        foreach (var blocked in new[]
-                 {
-                     "https://api.mailgun.net/v3/x/messages", // email is not ready
-                     "http://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage", // not HTTPS
-                     "https://exemplo.invalid/", // any other host
-                 })
+        foreach (
+            var blocked in new[]
+            {
+                "https://api.mailgun.net/v3/x/messages", // email is not ready
+                "http://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage", // not HTTPS
+                "https://exemplo.invalid/", // any other host
+            }
+        )
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                factory.CreateClient().PostAsync(blocked, new StringContent("")));
+                factory.CreateClient().PostAsync(blocked, new StringContent(""))
+            );
         Assert.Equal(1, probe.Calls);
 
         // Mode Off with the same credentials: nothing at all leaves.
         var off = new Probe();
         using var closed = Services(Config("Off", SmsReady), off);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => closed.GetRequiredService<IHttpClientFactory>()
-            .CreateClient(UsenditSmsGateway.HttpClientName)
-            .PostAsync("https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage", new StringContent("")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            closed
+                .GetRequiredService<IHttpClientFactory>()
+                .CreateClient(UsenditSmsGateway.HttpClientName)
+                .PostAsync(
+                    "https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage",
+                    new StringContent("")
+                )
+        );
         Assert.Equal(0, off.Calls);
     }
 
     [Fact]
     public async Task With_keys_in_place_the_real_gateway_sends_through_the_barrier()
     {
-        var probe = new Probe("<string>ScheduleStatus=SCHEDULE_OK&amp;ScheduleMessageStatus=SCHEDULED&amp;CreditsSpent=1&amp;MsgGuid=abc</string>");
+        var probe = new Probe(
+            "<string>ScheduleStatus=SCHEDULE_OK&amp;ScheduleMessageStatus=SCHEDULED&amp;CreditsSpent=1&amp;MsgGuid=abc</string>"
+        );
         var config = Config("Sandbox", SmsReady);
         using var provider = Services(config, probe);
-        var gateway = new UsenditSmsGateway(provider.GetRequiredService<IHttpClientFactory>(), config,
-            NullLogger<UsenditSmsGateway>.Instance);
-        var result = await gateway.SendAsync(new SmsSubmission(Guid.NewGuid(), "+351912345678", "Lembrete", "Gabinete"), default);
+        var gateway = new UsenditSmsGateway(
+            provider.GetRequiredService<IHttpClientFactory>(),
+            config,
+            NullLogger<UsenditSmsGateway>.Instance
+        );
+        var result = await gateway.SendAsync(
+            new SmsSubmission(Guid.NewGuid(), "+351912345678", "Lembrete", "Gabinete"),
+            default
+        );
         Assert.Equal((DeliveryOutcome.Accepted, 1), (result.Outcome, result.CreditsSpent));
         Assert.Equal("apitest.usendit.pt", probe.LastHost);
     }
@@ -156,7 +224,9 @@ public sealed class DeliveryConfigurationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(config);
-        services.AddHttpClient(UsenditSmsGateway.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => probe);
+        services
+            .AddHttpClient(UsenditSmsGateway.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => probe);
         services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => probe);
         services.AddExternalHttpSafety();
         return services.BuildServiceProvider();
@@ -168,11 +238,16 @@ public sealed class DeliveryConfigurationTests
         public int Calls;
         public string? LastHost;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken ct
+        )
         {
             Interlocked.Increment(ref Calls);
             LastHost = request.RequestUri?.Host;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+            return Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }
+            );
         }
     }
 }

@@ -61,6 +61,8 @@ venv/
 .work/
 **/.work/
 .local/
+.releases/
+.publish.lock
 **/.local/
 deploy/vps/secrets/
 deploy/vps/.install.lock

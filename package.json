@@ -4,8 +4,11 @@
   "private": true,
   "description": "GabineteFlow - Sistema de Gestão para Clínicas e Gabinetes",
   "scripts": {
-    "test:api": "npx newman run postman/GabineteFlow_API_Tests.postman_collection.json -e postman/local.postman_environment.json --insecure",
-    "test:api:bail": "npx newman run postman/GabineteFlow_API_Tests.postman_collection.json -e postman/local.postman_environment.json --insecure --bail",
-    "test:api:report": "npx newman run postman/GabineteFlow_API_Tests.postman_collection.json -e postman/local.postman_environment.json --insecure --reporters cli,json --reporter-json-export postman/test-results.json"
+    "test:api": "postman collection run postman/GabineteFlow_API_Tests.postman_collection.json -e postman/local.postman_environment.json --insecure --no-report-events",
+    "test:api:bail": "npm run test:api -- --bail",
+    "test:api:report": "node scripts/run-postman.mjs",
+    "test:api:sandbox": "node scripts/run-postman.mjs",
+    "test:api:ui": "node scripts/run-postman.mjs --manual",
+    "test:api:check": "node postman/scripts/check-collection.mjs"
   }
 }

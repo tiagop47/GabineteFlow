@@ -5,20 +5,32 @@ using Microsoft.EntityFrameworkCore;
 namespace GabineteFlow.Communications;
 
 /// <summary>Authorizations of each patient, kept by the module. A patient without a row authorized nothing.</summary>
-internal sealed class PreferencesService(ICommunicationsDatabase database, TimeProvider clock) : IRecipientPreferencesService
+internal sealed class PreferencesService(ICommunicationsDatabase database, TimeProvider clock)
+    : IRecipientPreferencesService
 {
     private DbContext Db => database.Context;
 
-    public async Task<PatientCommunicationPreferences> GetAsync(Guid organizationId, Guid patientId, CancellationToken ct)
+    public async Task<PatientCommunicationPreferences> GetAsync(
+        Guid organizationId,
+        Guid patientId,
+        CancellationToken ct
+    )
     {
         await EnsurePatientAsync(organizationId, patientId, ct);
-        var row = await Db.Set<CommunicationPreferences>().AsNoTracking()
+        var row = await Db.Set<CommunicationPreferences>()
+            .AsNoTracking()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
         return View(row);
     }
 
-    public async Task<PatientCommunicationPreferences> UpdateAsync(Guid clinicId, string actorId, Guid organizationId, Guid patientId,
-        UpdatePatientCommunicationPreferences request, CancellationToken ct)
+    public async Task<PatientCommunicationPreferences> UpdateAsync(
+        Guid clinicId,
+        string actorId,
+        Guid organizationId,
+        Guid patientId,
+        UpdatePatientCommunicationPreferences request,
+        CancellationToken ct
+    )
     {
         var active = await EnsurePatientAsync(organizationId, patientId, ct);
         var row = await Db.Set<CommunicationPreferences>()
@@ -38,12 +50,23 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             ("PromotionalSmsConsent", row.PromotionalSmsConsent, request.PromotionalSmsConsent),
             ("PromotionalEmailConsent", row.PromotionalEmailConsent, request.PromotionalEmailConsent),
         };
-        row.Change(request.TransactionalSmsAllowed, request.TransactionalEmailAllowed, request.PromotionalSmsConsent,
-            request.PromotionalEmailConsent, active, at, actorId);
+        row.Change(
+            request.TransactionalSmsAllowed,
+            request.TransactionalEmailAllowed,
+            request.PromotionalSmsConsent,
+            request.PromotionalEmailConsent,
+            active,
+            at,
+            actorId
+        );
         // Consent is evidence: who granted or revoked what, and when, stays in the audit trail.
-        Db.Set<AuditEntry>().Add(new(clinicId, actorId, "Patient.CommunicationPreferencesUpdated", patientId, at));
+        Db.Set<AuditEntry>()
+            .Add(new(clinicId, actorId, "Patient.CommunicationPreferencesUpdated", patientId, at));
         foreach (var (name, before, after) in changes.Where(change => change.Item2 != change.Item3))
-            Db.Set<AuditEntry>().Add(new(clinicId, actorId, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patientId, at));
+            Db.Set<AuditEntry>()
+                .Add(
+                    new(clinicId, actorId, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patientId, at)
+                );
         try
         {
             await Db.SaveChangesAsync(ct);
@@ -60,7 +83,12 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         return View(row);
     }
 
-    public async Task WithdrawAllAsync(Guid organizationId, Guid patientId, string actorId, CancellationToken ct)
+    public async Task WithdrawAllAsync(
+        Guid organizationId,
+        Guid patientId,
+        string actorId,
+        CancellationToken ct
+    )
     {
         var row = await Db.Set<CommunicationPreferences>()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
@@ -69,10 +97,13 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
 
     private async Task<bool> EnsurePatientAsync(Guid organizationId, Guid patientId, CancellationToken ct)
     {
-        var patient = await Db.Set<Patient>().AsNoTracking()
-            .Where(x => x.OrganizationId == organizationId && x.Id == patientId)
-            .Select(x => new { x.Active })
-            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+        var patient =
+            await Db.Set<Patient>()
+                .AsNoTracking()
+                .Where(x => x.OrganizationId == organizationId && x.Id == patientId)
+                .Select(x => new { x.Active })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         return patient.Active;
     }
 
@@ -80,6 +111,13 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
     private static PatientCommunicationPreferences View(CommunicationPreferences? x) =>
         x is null
             ? new(false, false, false, false, null, null, 1)
-            : new(x.TransactionalSmsAllowed, x.TransactionalEmailAllowed, x.PromotionalSmsConsent, x.PromotionalEmailConsent,
-                x.UpdatedAt, x.UpdatedBy, x.Version);
+            : new(
+                x.TransactionalSmsAllowed,
+                x.TransactionalEmailAllowed,
+                x.PromotionalSmsConsent,
+                x.PromotionalEmailConsent,
+                x.UpdatedAt,
+                x.UpdatedBy,
+                x.Version
+            );
 }

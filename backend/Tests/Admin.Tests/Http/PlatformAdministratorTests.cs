@@ -206,11 +206,17 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
         await using var db = Context();
         var credentials = new PlatformOwnerCredentials(db, TimeProvider.System);
         for (var i = 0; i < 5; i++)
-            Assert.Null(await credentials.ChangePasswordAsync(account.Id, "wrong-" + i, "BrandNewPassword456#"));
+            Assert.Null(
+                await credentials.ChangePasswordAsync(account.Id, "wrong-" + i, "BrandNewPassword456#")
+            );
         // Locked: even the right current password is refused until the lockout ends.
         Assert.Null(await credentials.ChangePasswordAsync(account.Id, Password, "BrandNewPassword456#"));
         await using var verify = Context();
-        Assert.True((await verify.PlatformAdministrators.AsNoTracking().SingleAsync(x => x.Id == account.Id)).LockoutEnd > DateTimeOffset.UtcNow);
+        Assert.True(
+            (
+                await verify.PlatformAdministrators.AsNoTracking().SingleAsync(x => x.Id == account.Id)
+            ).LockoutEnd > DateTimeOffset.UtcNow
+        );
     }
 
     [Fact]

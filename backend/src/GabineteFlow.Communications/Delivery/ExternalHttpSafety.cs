@@ -16,8 +16,11 @@ internal static class ExternalHttpSafety
         services.AddHttpClient();
         // Fails closed: without configuration the mode is Off and every request stays blocked.
         services.TryAddSingleton(sp => new DeliveryConfiguration(
-            sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()));
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, ProviderOnlyFilter>());
+            sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()
+        ));
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, ProviderOnlyFilter>()
+        );
         return services;
     }
 
@@ -33,17 +36,25 @@ internal static class ExternalHttpSafety
 
     private sealed class ProviderOnlyHandler(DeliveryConfiguration delivery) : DelegatingHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken ct
+        )
         {
             // Decided per request, so a configuration change never leaves an old client allowed.
             var uri = request.RequestUri;
-            var allowed = uri is { Scheme: "https" } && delivery.Mode != DeliveryMode.Off
+            var allowed =
+                uri is { Scheme: "https" }
+                && delivery.Mode != DeliveryMode.Off
                 && new[] { delivery.Sms, delivery.Email }.Any(channel =>
-                    channel.Ready && string.Equals(channel.ProviderHost, uri.Host, StringComparison.OrdinalIgnoreCase));
+                    channel.Ready
+                    && string.Equals(channel.ProviderHost, uri.Host, StringComparison.OrdinalIgnoreCase)
+                );
             return allowed
                 ? base.SendAsync(request, ct)
                 : throw new InvalidOperationException(
-                    "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado.");
+                    "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado."
+                );
         }
     }
 }

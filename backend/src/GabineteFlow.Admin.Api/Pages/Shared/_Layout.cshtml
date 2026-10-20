@@ -4,24 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] · GabineteFlow Admin</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        brand: {
-                            50: '#f0fdf4',
-                            500: '#22c55e',
-                            600: '#16a34a',
-                            700: '#15803d',
-                            900: '#14532d',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <link rel="stylesheet" href="~/css/admin.css" asp-append-version="true" />
 </head>
 <body class="h-full bg-zinc-50 text-zinc-800 font-sans antialiased">
     @if (User.Identity?.IsAuthenticated == true)
@@ -217,7 +200,7 @@
     }
 
     @await RenderSectionAsync("Scripts", required: false)
-    <script>
+    <script nonce="@ViewContext.HttpContext.Items["CspNonce"]">
         (function() {
             var btn = document.getElementById('mobileMenuBtn');
             var content = document.getElementById('sidebarContent');
@@ -239,5 +222,6 @@
             }
         })();
     </script>
+    <script src="~/js/admin.js" asp-append-version="true"></script>
 </body>
 </html>

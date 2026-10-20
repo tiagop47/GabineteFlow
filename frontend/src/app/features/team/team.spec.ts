@@ -91,36 +91,105 @@ describe('Equipa e Gabinetes da organização', () => {
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const member = {
-      id: 'member', userId: 'staff-user', username: 'sofia', name: 'Sofia',
-      active: true, transferBufferMinutes: 0, version: 1, assignments: [],
+      id: 'member',
+      userId: 'staff-user',
+      username: 'sofia',
+      name: 'Sofia',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
     };
     const instance = fixture.componentInstance;
     expect(instance['hasAgenda'](member)).toBe(false);
-    const linked = { ...member, assignments: [{
-      establishmentId: 'est-1', establishmentName: 'Gabinete Principal', role: 'Practitioner',
-      active: true, practitionerId: 'profile', version: 1,
-    }] };
+    const linked = {
+      ...member,
+      assignments: [
+        {
+          establishmentId: 'est-1',
+          establishmentName: 'Gabinete Principal',
+          role: 'Practitioner',
+          active: true,
+          practitionerId: 'profile',
+          version: 1,
+        },
+      ],
+    };
     expect(instance['hasAgenda'](linked)).toBe(true);
     expect(instance['hasAgenda']({ ...linked, active: false })).toBe(false);
-    expect(instance['hasAgenda']({ ...linked, assignments: [{ ...linked.assignments[0], establishmentId: 'other' }] })).toBe(false);
+    expect(
+      instance['hasAgenda']({
+        ...linked,
+        assignments: [{ ...linked.assignments[0], establishmentId: 'other' }],
+      }),
+    ).toBe(false);
     instance['select'](member);
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('ainda não tem agenda no gabinete em uso');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'ainda não tem agenda no gabinete em uso',
+    );
   });
 
   it('oferece perfis antigos sem funcionário e entrega o escolhido com as suas consultas', async () => {
     const member = {
-      id: 'member', userId: 'staff-user', username: 'jose', name: 'José Tiago',
-      active: true, transferBufferMinutes: 0, version: 1,
-      assignments: [{ establishmentId: 'est-1', establishmentName: 'Gabinete Principal',
-        role: 'Practitioner', active: true, practitionerId: 'empty', version: 3 }],
+      id: 'member',
+      userId: 'staff-user',
+      username: 'jose',
+      name: 'José Tiago',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [
+        {
+          establishmentId: 'est-1',
+          establishmentName: 'Gabinete Principal',
+          role: 'Practitioner',
+          active: true,
+          practitionerId: 'empty',
+          version: 3,
+        },
+      ],
     };
-    mockTeamApi.agendaProfiles.mockReturnValue(of([
-      { id: 'empty', name: 'José Tiago', active: true, staffMemberId: 'member', staffMemberName: 'José Tiago', appointments: 0, upcomingAppointments: 0 },
-      { id: 'old', name: 'Tiago Peixoto', active: true, staffMemberId: null, staffMemberName: null, appointments: 21, upcomingAppointments: 2 },
-      { id: 'owned', name: 'Sofia', active: true, staffMemberId: 'sofia', staffMemberName: 'Sofia', appointments: 4, upcomingAppointments: 0 },
-      { id: 'off', name: 'Desativado', active: false, staffMemberId: null, staffMemberName: null, appointments: 1, upcomingAppointments: 0 },
-    ]));
+    mockTeamApi.agendaProfiles.mockReturnValue(
+      of([
+        {
+          id: 'empty',
+          name: 'José Tiago',
+          active: true,
+          staffMemberId: 'member',
+          staffMemberName: 'José Tiago',
+          appointments: 0,
+          upcomingAppointments: 0,
+        },
+        {
+          id: 'old',
+          name: 'Tiago Peixoto',
+          active: true,
+          staffMemberId: null,
+          staffMemberName: null,
+          appointments: 21,
+          upcomingAppointments: 2,
+        },
+        {
+          id: 'owned',
+          name: 'Sofia',
+          active: true,
+          staffMemberId: 'sofia',
+          staffMemberName: 'Sofia',
+          appointments: 4,
+          upcomingAppointments: 0,
+        },
+        {
+          id: 'off',
+          name: 'Desativado',
+          active: false,
+          staffMemberId: null,
+          staffMemberName: null,
+          appointments: 1,
+          upcomingAppointments: 0,
+        },
+      ]),
+    );
     mockTeamApi.assign.mockReturnValue(of(member));
     const fixture = TestBed.createComponent(Team);
     fixture.detectChanges();
@@ -132,7 +201,9 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.detectChanges();
     expect(mockTeamApi.agendaProfiles).toHaveBeenCalledWith('est-1');
     const options = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('select[formControlName=practitionerId] option'),
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        'select[formControlName=practitionerId] option',
+      ),
       (o) => o.textContent!.trim(),
     );
     expect(options).toEqual([

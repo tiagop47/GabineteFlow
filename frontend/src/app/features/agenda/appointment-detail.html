@@ -51,7 +51,20 @@
     </div>
     }
   </dl>
-  @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
+  @if (!details.appointment.clinicalAccessAuthorized && !details.appointment.pendingApproval &&
+  details.appointment.status !== 'Cancelled') {
+  <div class="integration-note">
+    <p>
+      O acesso clínico deste profissional ao paciente aguarda autorização da receção ou
+      administração.
+    </p>
+    @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
+    <button class="secondary" [disabled]="busy()" (click)="authorizeClinicalAccess()">
+      Autorizar acesso clínico
+    </button>
+    }
+  </div>
+  } @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
   <p class="notes">{{ details.appointment.administrativeNotes }}</p>
   } @if (!session.ownAgendaOnly()) {
   <div class="integration-note">
@@ -72,12 +85,26 @@
       Reimprimir talão
     </button>
   </div>
+  } @else if (session.can('Finance.Read') && details.appointment.paymentRecorded) {
+  <div
+    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
+    role="status"
+  >
+    <strong>Consulta Liquidada · 0,00 € (Isenta)</strong>
+    <p class="my-2">Esta consulta foi liquidada como gratuita/isenta de cobrança.</p>
+  </div>
   } @if (session.can('Appointments.Manage')) { @if (paying()) {
   <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
     <h3>Registar Pagamento</h3>
     <div class="form-grid">
       <label
-        >Valor (€)<input type="number" step="0.01" min="0.01" formControlName="amount" required
+        >Valor integral (€)<input
+          type="number"
+          step="0.01"
+          min="0.01"
+          formControlName="amount"
+          required
+          readonly
       /></label>
       <label
         >Método de Pagamento<select formControlName="method" required>
@@ -87,6 +114,10 @@
         </select></label
       >
     </div>
+    <p class="help">
+      O recebimento deve corresponder ao valor previsto da consulta. Pagamentos parciais não são
+      suportados.
+    </p>
     <label
       >Notas / Observações<input
         type="text"
@@ -157,12 +188,19 @@
     </button>
     } @if (details.appointment.status === 'Scheduled') {
     <button class="primary" (click)="confirming.set('confirm')">Confirmar presença</button> } @if
-    (session.can('Finance.Read') && !details.payment) {<button
+    (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded) { @if
+    (details.appointment.expectedPrice === 0) {<button
+      class="secondary"
+      [disabled]="busy()"
+      (click)="settleFree()"
+    >
+      ✓ Liquidar Consulta Gratuita (0,00 €)</button
+    >} @else {<button
       class="secondary"
       (click)="startPayment()"
     >
       💰 Registar Pagamento</button
-    >} <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started())
+    >}} <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started())
     { <button class="secondary" (click)="confirming.set('complete')">Concluir consulta</button
     ><button class="secondary" (click)="confirming.set('no-show')">Registar falta</button> }<button
       class="danger-button"
@@ -172,11 +210,17 @@
     </button>
   </div>
   } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read') &&
-  !details.payment) {
+  !details.payment && !details.appointment.paymentRecorded) {
   <div class="action-grid">
+    @if (details.appointment.expectedPrice === 0) {
+    <button class="primary" type="button" [disabled]="busy()" (click)="settleFree()">
+      ✓ Liquidar Consulta Gratuita (0,00 €)
+    </button>
+    } @else {
     <button class="primary" type="button" (click)="startPayment()">
       💰 Registar Pagamento & Emitir Talão
     </button>
+    }
   </div>
   } } } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
@@ -184,7 +228,7 @@
     Atualizar dados da marcação
   </button>
   } @if (!loading() && data(); as own) { @if (!session.isAdmin() && (session.user()?.roles ??
-  []).includes('Practitioner')) {
+  []).includes('Practitioner') && own.appointment.clinicalAccessAuthorized) {
   <gf-own-clinical-records
     [patientId]="own.appointment.patientId"
     [practitionerId]="own.appointment.practitionerId"

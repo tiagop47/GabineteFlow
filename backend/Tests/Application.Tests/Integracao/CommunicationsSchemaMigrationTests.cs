@@ -13,10 +13,12 @@ namespace GabineteFlow.Application.Tests.Integracao;
 public sealed class CommunicationsSchemaMigrationTests
 {
     [PostgresFact]
-    public Task Clinic_migrating_first_moves_the_admin_ledgers_with_their_rows() => MovesWithoutLoss(clinicFirst: true);
+    public Task Clinic_migrating_first_moves_the_admin_ledgers_with_their_rows() =>
+        MovesWithoutLoss(clinicFirst: true);
 
     [PostgresFact]
-    public Task Admin_migrating_first_keeps_its_ledgers_until_the_clinic_moves_them() => MovesWithoutLoss(clinicFirst: false);
+    public Task Admin_migrating_first_keeps_its_ledgers_until_the_clinic_moves_them() =>
+        MovesWithoutLoss(clinicFirst: false);
 
     private static async Task MovesWithoutLoss(bool clinicFirst)
     {
@@ -28,7 +30,11 @@ public sealed class CommunicationsSchemaMigrationTests
             await create.ExecuteNonQueryAsync();
         try
         {
-            var target = new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
+            var target = new NpgsqlConnectionStringBuilder(server)
+            {
+                Database = database,
+                Pooling = false,
+            }.ConnectionString;
             await using var clinic = new ApplicationDbContext(
                 new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(target).Options
             );
@@ -38,10 +44,21 @@ public sealed class CommunicationsSchemaMigrationTests
             await clinic.GetService<IMigrator>().MigrateAsync(Before(clinic, "_CommunicationsSchema"));
             await admin.GetService<IMigrator>().MigrateAsync(Before(admin, "_CommunicationsLeaveAdmin"));
 
-            var organization = new Organization(Guid.NewGuid(), "Migração", null, null, DateTimeOffset.UtcNow);
+            var organization = new Organization(
+                Guid.NewGuid(),
+                "Migração",
+                null,
+                null,
+                DateTimeOffset.UtcNow
+            );
             admin.Organizations.Add(organization);
             await admin.SaveChangesAsync();
-            var (org, consenting, silent, message) = (organization.Id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var (org, consenting, silent, message) = (
+                organization.Id,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                Guid.NewGuid()
+            );
             await clinic.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                 INSERT INTO "Patients" ("Id", "OrganizationId", "Name", "Active", "CreatedAt", "Version",
@@ -72,38 +89,69 @@ public sealed class CommunicationsSchemaMigrationTests
                 await clinic.Database.MigrateAsync();
             }
 
-            Assert.Equal(24, await Scalar<int>(clinic, $"SELECT \"Balance\" AS \"Value\" FROM communications.sms_wallets WHERE \"OrganizationId\" = '{org}'"));
-            Assert.Equal(2, await Scalar<int>(clinic, "SELECT count(*)::int AS \"Value\" FROM communications.sms_ledger"));
-            Assert.Equal(1, await Scalar<int>(clinic, "SELECT count(*)::int AS \"Value\" FROM communications.communication_reservations"));
+            Assert.Equal(
+                24,
+                await Scalar<int>(
+                    clinic,
+                    $"SELECT \"Balance\" AS \"Value\" FROM communications.sms_wallets WHERE \"OrganizationId\" = '{org}'"
+                )
+            );
+            Assert.Equal(
+                2,
+                await Scalar<int>(clinic, "SELECT count(*)::int AS \"Value\" FROM communications.sms_ledger")
+            );
+            Assert.Equal(
+                1,
+                await Scalar<int>(
+                    clinic,
+                    "SELECT count(*)::int AS \"Value\" FROM communications.communication_reservations"
+                )
+            );
             Assert.Equal(
                 0,
-                await Scalar<int>(clinic, """
+                await Scalar<int>(
+                    clinic,
+                    """
                     SELECT count(*)::int AS "Value" FROM (VALUES (to_regclass('admin.sms_wallets')),
                       (to_regclass('admin.sms_ledger')), (to_regclass('admin.communication_reservations'))) t(r)
                     WHERE r IS NOT NULL
-                    """)
+                    """
+                )
             );
             // Only what was authorized moves; the patient without choices keeps "nothing authorized" (no row).
             Assert.Equal(
                 "True|False|False|True|reception-1|1",
-                await Scalar<string>(clinic, $"""
+                await Scalar<string>(
+                    clinic,
+                    $"""
                     SELECT concat_ws('|', initcap("TransactionalSmsAllowed"::text), initcap("TransactionalEmailAllowed"::text),
                       initcap("PromotionalSmsConsent"::text), initcap("PromotionalEmailConsent"::text), "UpdatedBy", "Version")
                       AS "Value"
                     FROM communications.recipient_preferences WHERE "PatientId" = '{consenting}'
-                    """)
+                    """
+                )
             );
-            Assert.Equal(1, await Scalar<int>(clinic, "SELECT count(*)::int AS \"Value\" FROM communications.recipient_preferences"));
+            Assert.Equal(
+                1,
+                await Scalar<int>(
+                    clinic,
+                    "SELECT count(*)::int AS \"Value\" FROM communications.recipient_preferences"
+                )
+            );
             Assert.Equal(
                 0,
-                await Scalar<int>(clinic, """
+                await Scalar<int>(
+                    clinic,
+                    """
                     SELECT count(*)::int AS "Value" FROM information_schema.columns
                     WHERE table_name = 'Patients' AND column_name IN ('TransactionalSmsAllowed', 'PromotionalEmailConsent')
-                    """)
+                    """
+                )
             );
             // The credits ledger is evidence: the database itself refuses to rewrite it.
             await Assert.ThrowsAsync<PostgresException>(() =>
-                clinic.Database.ExecuteSqlRawAsync("UPDATE communications.sms_ledger SET \"Amount\" = 1000"));
+                clinic.Database.ExecuteSqlRawAsync("UPDATE communications.sms_ledger SET \"Amount\" = 1000")
+            );
             Assert.False(clinic.Database.HasPendingModelChanges());
             Assert.False(admin.Database.HasPendingModelChanges());
         }
@@ -111,7 +159,10 @@ public sealed class CommunicationsSchemaMigrationTests
         {
             if (!database.StartsWith("gf_comms_migration_", StringComparison.Ordinal))
                 throw new InvalidOperationException();
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", connection);
+            await using var drop = new NpgsqlCommand(
+                $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                connection
+            );
             await drop.ExecuteNonQueryAsync();
         }
     }
@@ -119,5 +170,6 @@ public sealed class CommunicationsSchemaMigrationTests
     private static string Before(DbContext db, string migration) =>
         db.Database.GetMigrations().TakeWhile(x => !x.EndsWith(migration, StringComparison.Ordinal)).Last();
 
-    private static Task<T> Scalar<T>(DbContext db, string sql) => db.Database.SqlQueryRaw<T>(sql).SingleAsync();
+    private static Task<T> Scalar<T>(DbContext db, string sql) =>
+        db.Database.SqlQueryRaw<T>(sql).SingleAsync();
 }

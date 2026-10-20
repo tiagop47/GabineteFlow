@@ -31,22 +31,13 @@ public static class HostingDefaults
     }
 
     /// <summary>
-    /// Local Postgres connection string for Development only: POSTGRES_PASSWORD from the environment or the
-    /// repository .env, with the documented local default as last resort.
+    /// Local Postgres connection string for Development only: POSTGRES_PASSWORD from the repository .env (the
+    /// file compose.yaml creates the container from), then the environment, with the documented local default
+    /// as last resort. The .env wins so an unrelated machine-wide POSTGRES_PASSWORD cannot shadow it.
     /// </summary>
     public static string LocalDevelopmentConnectionString(string contentRootPath)
     {
-        var root = new DirectoryInfo(contentRootPath);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "compose.yaml")))
-            root = root.Parent;
-        var envFile = root is null ? null : Path.Combine(root.FullName, ".env");
-        var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD");
-        if (string.IsNullOrWhiteSpace(password) && envFile is not null && File.Exists(envFile))
-            password = File.ReadLines(envFile)
-                .Select(line => line.Trim())
-                .FirstOrDefault(line => line.StartsWith("POSTGRES_PASSWORD=", StringComparison.Ordinal))
-                ?["POSTGRES_PASSWORD=".Length..]?.Trim()
-                .Trim('"', '\'');
+        var password = LocalDevelopmentSetting(contentRootPath, "POSTGRES_PASSWORD");
         return new NpgsqlConnectionStringBuilder
         {
             Host = "localhost",
@@ -55,6 +46,28 @@ public static class HostingDefaults
             Username = "gabineteflow",
             Password = string.IsNullOrWhiteSpace(password) ? "password123" : password,
         }.ConnectionString;
+    }
+
+    /// <summary>
+    /// A Development-only setting: the value in the repository .env (found next to compose.yaml), then the
+    /// environment variable of the same name. Null when neither is set.
+    /// </summary>
+    public static string? LocalDevelopmentSetting(string contentRootPath, string key)
+    {
+        var root = new DirectoryInfo(contentRootPath);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "compose.yaml")))
+            root = root.Parent;
+        var envFile = root is null ? null : Path.Combine(root.FullName, ".env");
+        string? value = null;
+        if (envFile is not null && File.Exists(envFile))
+            value = File.ReadLines(envFile)
+                .Select(line => line.Trim())
+                .FirstOrDefault(line => line.StartsWith(key + "=", StringComparison.Ordinal))
+                ?[(key.Length + 1)..]?.Trim()
+                .Trim('"', '\'');
+        if (string.IsNullOrWhiteSpace(value))
+            value = Environment.GetEnvironmentVariable(key);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>Fixed-window policy partitioned by the key the caller derives from the request.</summary>
@@ -70,7 +83,13 @@ public static class HostingDefaults
             context =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     (partitionKey ?? ClientAddress)(context),
-                    _ => new() { PermitLimit = permitLimit, Window = window, QueueLimit = 0 }
+                    _ =>
+                        new()
+                        {
+                            PermitLimit = permitLimit,
+                            Window = window,
+                            QueueLimit = 0,
+                        }
                 )
         );
 

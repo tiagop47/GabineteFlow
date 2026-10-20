@@ -28,6 +28,8 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
                 x.ClinicId == clinicId
                 && x.PractitionerId == practitionerId
                 && x.PatientId == patientId
+                && x.ClinicalAccessAuthorized
+                && !x.PendingApproval
                 && x.Status != AppointmentStatus.Cancelled,
             ct
         );

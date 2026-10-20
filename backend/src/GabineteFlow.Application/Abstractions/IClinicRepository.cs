@@ -12,6 +12,12 @@ namespace GabineteFlow.Application.Abstractions;
 public interface IClinicRepository : IAppointmentRepository
 {
     Task<CashMovementView?> GetAppointmentPaymentAsync(Guid clinic, Guid appointment, CancellationToken ct);
+    Task<ActivityReport> GetActivityReportAsync(
+        Guid clinic,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    );
     Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct);
     Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
         Guid clinic,

@@ -43,22 +43,44 @@ public interface ICommunicationsService
 public interface IMessageTemplateService
 {
     Task<IReadOnlyList<MessageTemplateView>> ListAsync(Guid clinicId, CancellationToken ct);
-    Task<MessageTemplateView> CreateAsync(Guid clinicId, string actorId, SaveMessageTemplate request, CancellationToken ct);
-    Task<MessageTemplateView> UpdateAsync(Guid clinicId, string actorId, Guid id, SaveMessageTemplate request, CancellationToken ct);
+    Task<MessageTemplateView> CreateAsync(
+        Guid clinicId,
+        string actorId,
+        SaveMessageTemplate request,
+        CancellationToken ct
+    );
+    Task<MessageTemplateView> UpdateAsync(
+        Guid clinicId,
+        string actorId,
+        Guid id,
+        SaveMessageTemplate request,
+        CancellationToken ct
+    );
 }
 
 public interface ICommunicationSettingsService
 {
     Task<CommunicationSettingsView> GetAsync(Guid clinicId, CancellationToken ct);
-    Task<CommunicationSettingsView> SaveAsync(Guid clinicId, string actorId, SaveCommunicationSettings request, CancellationToken ct);
+    Task<CommunicationSettingsView> SaveAsync(
+        Guid clinicId,
+        string actorId,
+        SaveCommunicationSettings request,
+        CancellationToken ct
+    );
 }
 
 /// <summary>What each patient authorized (transactional per channel, promotional consent per channel).</summary>
 public interface IRecipientPreferencesService
 {
     Task<PatientCommunicationPreferences> GetAsync(Guid organizationId, Guid patientId, CancellationToken ct);
-    Task<PatientCommunicationPreferences> UpdateAsync(Guid clinicId, string actorId, Guid organizationId, Guid patientId,
-        UpdatePatientCommunicationPreferences request, CancellationToken ct);
+    Task<PatientCommunicationPreferences> UpdateAsync(
+        Guid clinicId,
+        string actorId,
+        Guid organizationId,
+        Guid patientId,
+        UpdatePatientCommunicationPreferences request,
+        CancellationToken ct
+    );
 
     /// <summary>Withdraws every authorization (erasure). Tracked in the shared DbContext and saved by the caller's
     /// SaveChanges, so it commits together with the anonymization.</summary>
@@ -70,8 +92,15 @@ public interface ISmsCreditAdministration
 {
     Task<IReadOnlyList<SmsWalletView>> ListAsync(CancellationToken ct);
     Task<IReadOnlyList<SmsLedgerView>> LedgerAsync(Guid organizationId, int take, CancellationToken ct);
+
     /// <summary>Positive assigns, negative withdraws; a reason is mandatory. Returns the new balance.</summary>
-    Task<int> AdjustAsync(string actorId, Guid organizationId, int amount, string reason, CancellationToken ct);
+    Task<int> AdjustAsync(
+        string actorId,
+        Guid organizationId,
+        int amount,
+        string reason,
+        CancellationToken ct
+    );
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);
 }
 
@@ -196,15 +225,26 @@ public enum SmsLedgerKind
 {
     /// <summary>Credits assigned by the platform operator.</summary>
     Credit,
+
     /// <summary>Credits withdrawn by the platform operator.</summary>
     Debit,
+
     /// <summary>Estimate taken before a send.</summary>
     Reserve,
+
     /// <summary>Reservation returned: the message certainly did not leave.</summary>
     Refund,
+
     /// <summary>Difference between the estimate and what the provider charged.</summary>
     Settle,
 }
 
 public sealed record SmsLedgerView(
-    DateTimeOffset At, SmsLedgerKind Kind, int Amount, int BalanceAfter, string Reason, Guid? MessageId, string ActorId);
+    DateTimeOffset At,
+    SmsLedgerKind Kind,
+    int Amount,
+    int BalanceAfter,
+    string Reason,
+    Guid? MessageId,
+    string ActorId
+);

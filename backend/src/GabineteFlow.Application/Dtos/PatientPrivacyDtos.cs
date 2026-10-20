@@ -11,4 +11,3 @@ public sealed record PatientExport(
 
 /// <summary>The operator retypes the patient's name, as with any destructive confirmation.</summary>
 public sealed record AnonymizePatient(string ConfirmName, int Version);
-

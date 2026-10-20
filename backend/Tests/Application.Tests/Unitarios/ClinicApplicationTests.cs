@@ -711,7 +711,8 @@ public sealed class ClinicApplicationTests
             "Nova nota",
             "Novo diagnóstico",
             "Nova prescrição",
-            true
+            true,
+            Version: 1
         );
 
         var result = await service.UpdateClinicalRecordAsync(

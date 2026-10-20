@@ -22,6 +22,10 @@ public sealed class ClinicRepository(
         await OrganizationScope(clinic).Select(x => (Guid?)x).SingleOrDefaultAsync(ct)
         ?? throw new DomainException("O gabinete não tem organização operacional definida.");
 
+    private bool CanAuthorizeClinicalAccess =>
+        http?.HttpContext?.User.IsInRole("Admin") == true
+        || http?.HttpContext?.User.IsInRole("Reception") == true;
+
     private Guid? SessionOrganization =>
         http?.HttpContext?.Features.Get<TenantExecutionContext>()?.OrganizationId;
 
@@ -405,7 +409,8 @@ public sealed class ClinicRepository(
             throw new NotFoundException();
         // An outer use case may atomically consume a waitlist entry with this booking.
         await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(ct) : null;
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         // Serialize retries of the same intention across API instances. Otherwise concurrent
         // inserts can deadlock between the exclusion constraints and the idempotency index.
         var requestIdentity = $"{context.ClinicId}:{context.ActorId}:{key}";
@@ -416,13 +421,14 @@ public sealed class ClinicRepository(
         var existing = await ReplayAsync(context, key, hash, ct);
         if (existing is not null)
         {
-            if (transaction is not null) await transaction.CommitAsync(ct);
+            if (transaction is not null)
+                await transaction.CommitAsync(ct);
             return existing;
         }
         await AvailabilityRepository.LockAsync(db, context.ClinicId, appointment.PractitionerId, ct);
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, appointment.PatientId, ct);
-        if (staff is not null)
+        if (staff is not null && !appointment.PendingApproval)
             await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
         if (
             !await AvailabilityRepository.IsWithinUsualHoursAsync(
@@ -436,6 +442,11 @@ public sealed class ClinicRepository(
         )
             Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
         // One transaction for appointment, request identity and audit. Constraints arbitrate concurrent requests.
+        if (!appointment.PendingApproval && CanAuthorizeClinicalAccess)
+        {
+            appointment.AuthorizeClinicalAccess(initial: true);
+            Audit(context.ClinicId, context.ActorId, "Appointment.ClinicalAccessAuthorized", appointment.Id);
+        }
         db.Appointments.Add(appointment);
         db.IdempotencyRecords.Add(new(context.ClinicId, context.ActorId, key, hash, appointment.Id));
         Audit(context.ClinicId, context.ActorId, "Appointment.Created", appointment.Id);
@@ -446,7 +457,8 @@ public sealed class ClinicRepository(
         catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { SqlState: "23505" or "23P01" })
         {
-            if (transaction is null) throw new ConflictException(AppointmentConflictMessage(ex));
+            if (transaction is null)
+                throw new ConflictException(AppointmentConflictMessage(ex));
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             var replay = await ReplayAsync(context, key, hash, ct);
@@ -454,7 +466,8 @@ public sealed class ClinicRepository(
                 return replay;
             throw new ConflictException(AppointmentConflictMessage(ex));
         }
-        if (transaction is not null) await transaction.CommitAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         return new(
             await GetAppointmentAsync(context.ClinicId, appointment.Id, ct) ?? throw new NotFoundException(),
             false
@@ -495,10 +508,12 @@ public sealed class ClinicRepository(
         DateTimeOffset to,
         Guid? patient,
         CancellationToken ct
-    ) =>
-        await Views(
+    )
+    {
+        var items = await Views(
                 db.Appointments.Where(x =>
                         x.ClinicId == clinic
+                        && !x.PendingApproval
                         && (
                             access == null
                             || !access.OwnAgendaOnly
@@ -511,9 +526,13 @@ public sealed class ClinicRepository(
                     )
                     .OrderBy(x => x.StartsAt)
                     .ThenBy(x => x.Id)
-                    .Take(1000)
+                    .Take(5001)
             )
             .ToListAsync(ct);
+        if (items.Count > 5000)
+            throw new DomainException("Demasiadas marcações. Consulte um intervalo mais curto.");
+        return items;
+    }
 
     public async Task<AppointmentView> UpdateAppointmentAsync(
         ClinicContext context,
@@ -545,16 +564,43 @@ public sealed class ClinicRepository(
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
                 ct
             ) ?? throw new NotFoundException();
+        if (action == "Appointment.OnlineApproved" && appointment.OnlineRequestExpiresAt <= clock.GetUtcNow())
+            throw new ConflictException(
+                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+            );
         if (appointment.Version != version)
             throw new StaleVersionException();
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, resources.PatientId, ct);
-        update(appointment);
+
         if (
-            action == "Appointment.Rescheduled"
-            || appointment.Status
-                is GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
-                    or GabineteFlow.Domain.Enums.AppointmentStatus.Confirmed
+            action == "Appointment.OnlineApproved"
+            && !await AvailabilityRepository.IsWithinUsualHoursAsync(
+                db,
+                context.ClinicId,
+                appointment.PractitionerId,
+                appointment.StartsAt,
+                appointment.EndsAt,
+                ct
+            )
+        )
+            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
+        if (action == "Appointment.ClinicalAccessAuthorized" && !CanAuthorizeClinicalAccess)
+            throw new UnauthorizedAccessException();
+        update(appointment);
+        if (action == "Appointment.OnlineApproved" && CanAuthorizeClinicalAccess)
+        {
+            appointment.AuthorizeClinicalAccess(initial: true);
+            Audit(context.ClinicId, context.ActorId, "Appointment.ClinicalAccessAuthorized", appointment.Id);
+        }
+        if (
+            !appointment.PendingApproval
+            && (
+                action == "Appointment.Rescheduled"
+                || appointment.Status
+                    is GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
+                        or GabineteFlow.Domain.Enums.AppointmentStatus.Confirmed
+            )
         )
         {
             if (staff is not null)
@@ -597,6 +643,10 @@ public sealed class ClinicRepository(
                 throw new DomainException("O paciente do movimento não corresponde à consulta.");
             if (movement.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
             {
+                if (movement.Amount != appointment.ExpectedPrice)
+                    throw new DomainException(
+                        "Registe o valor integral previsto para a consulta. Pagamentos parciais não são suportados."
+                    );
                 // Atomic compare-and-set on the appointment PK: competing API instances cannot both claim it.
                 // The marker, movement and audit commit together, including when the client closes the receipt.
                 var claimed = await db
@@ -784,6 +834,7 @@ public sealed class ClinicRepository(
     )
     {
         db.ClinicalRecords.Update(record);
+        db.Entry(record).Property(x => x.Version).OriginalValue = record.Version - 1;
         Audit(record.ClinicId, actor, "ClinicalRecord.Updated", record.Id);
         await Save(ct);
         return record;
@@ -840,12 +891,18 @@ public sealed class ClinicRepository(
         var teamName = await (
             from link in db.PractitionerStaffLinks
             join member in db.StaffMembers
-                on new { link.OrganizationId, Id = link.StaffMemberId }
-                equals new { member.OrganizationId, member.Id }
+                on new { link.OrganizationId, Id = link.StaffMemberId } equals new
+                {
+                    member.OrganizationId,
+                    member.Id,
+                }
             where link.ClinicId == context.ClinicId && link.PractitionerId == id
-            select member.Name).SingleOrDefaultAsync(ct);
+            select member.Name
+        ).SingleOrDefaultAsync(ct);
         if (teamName is not null && request.Name.Trim() != teamName)
-            throw new DomainException("Altere o nome em Funcionários para atualizar todos os gabinetes da pessoa.");
+            throw new DomainException(
+                "Altere o nome em Funcionários para atualizar todos os gabinetes da pessoa."
+            );
         entity.Update(request.Name, request.TypeId);
         Audit(context.ClinicId, context.ActorId, "Practitioner.Updated", id);
         await Save(ct);
@@ -932,6 +989,82 @@ public sealed class ClinicRepository(
         ).ToListAsync(ct);
 
         return new(pagedAppointments, page, pageSize, count);
+    }
+
+    public async Task<ActivityReport> GetActivityReportAsync(
+        Guid clinic,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    )
+    {
+        // Both breakdowns and the totals describe one database snapshot; no agenda row limit applies.
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead,
+            ct
+        );
+        var appointments = db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinic
+                && !x.PendingApproval
+                && (SessionOrganization == null || x.OrganizationId == SessionOrganization)
+                && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
+                && x.StartsAt < to
+                && x.EndsAt > from
+                && x.StartsAt > from.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+            );
+        var byPractitioner = await (
+            from a in appointments
+            join p in db.Practitioners.AsNoTracking()
+                on new { a.ClinicId, Id = a.PractitionerId } equals new { p.ClinicId, p.Id }
+            group a by new { a.PractitionerId, p.Name } into g
+            select new PractitionerActivity(
+                g.Key.PractitionerId,
+                g.Key.Name,
+                g.Count(),
+                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed),
+                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled),
+                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.NoShow),
+                g.Sum(a =>
+                    a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed ? a.ExpectedPrice : 0m
+                ),
+                g.Sum(a =>
+                    a.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled ? a.ExpectedPrice : 0m
+                )
+            )
+        ).ToListAsync(ct);
+        var byService = await appointments
+            .GroupBy(a => new { a.ServiceId, a.ServiceName })
+            .Select(g => new ServiceActivity(
+                g.Key.ServiceId,
+                g.Key.ServiceName,
+                g.Count(),
+                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed),
+                g.Sum(a =>
+                    a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed ? a.ExpectedPrice : 0m
+                ),
+                g.Sum(a =>
+                    a.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled ? a.ExpectedPrice : 0m
+                )
+            ))
+            .ToListAsync(ct);
+        await transaction.CommitAsync(ct);
+        var total = byPractitioner.Sum(x => x.TotalAppointments);
+        var completed = byPractitioner.Sum(x => x.CompletedAppointments);
+        return new(
+            from.ToString("O"),
+            to.ToString("O"),
+            total,
+            completed,
+            byPractitioner.Sum(x => x.CancelledAppointments),
+            byPractitioner.Sum(x => x.NoShowAppointments),
+            byPractitioner.Sum(x => x.ExpectedRevenue),
+            byPractitioner.Sum(x => x.CompletedRevenue),
+            total == 0 ? 0 : Math.Round(100.0 * completed / total, 1),
+            byPractitioner.OrderByDescending(x => x.CompletedRevenue).ThenBy(x => x.PractitionerId).ToList(),
+            byService.OrderByDescending(x => x.CompletedRevenue).ThenBy(x => x.ServiceId).ToList()
+        );
     }
 
     private void Audit(Guid clinic, string actor, string action, Guid resource) =>

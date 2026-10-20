@@ -9,10 +9,16 @@ internal static class TransportFailure
 {
     public static bool NothingLeft(HttpRequestException ex) =>
         ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError
-        || (ex.HttpRequestError == HttpRequestError.ConnectionError
-            && ex.InnerException is SocketException
-            {
-                SocketErrorCode: SocketError.ConnectionRefused or SocketError.HostUnreachable
-                    or SocketError.NetworkUnreachable or SocketError.AddressNotAvailable or SocketError.HostNotFound
-            });
+        || (
+            ex.HttpRequestError == HttpRequestError.ConnectionError
+            && ex.InnerException
+                is SocketException
+                {
+                    SocketErrorCode: SocketError.ConnectionRefused
+                        or SocketError.HostUnreachable
+                        or SocketError.NetworkUnreachable
+                        or SocketError.AddressNotAvailable
+                        or SocketError.HostNotFound
+                }
+        );
 }

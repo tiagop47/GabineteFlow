@@ -6,9 +6,12 @@ namespace GabineteFlow.Communications;
 
 /// <summary>Dashboard of one clinic. Every figure comes from the database: a clinic without patients sees nulls,
 /// and a database failure surfaces as an error instead of a page of zeros.</summary>
-internal sealed class CommunicationsService(ICommunicationsDatabase database, IDeliveryGate gate, ISmsCredits? credits = null,
-    DeliveryConfiguration? delivery = null)
-    : ICommunicationsService
+internal sealed class CommunicationsService(
+    ICommunicationsDatabase database,
+    IDeliveryGate gate,
+    ISmsCredits? credits = null,
+    DeliveryConfiguration? delivery = null
+) : ICommunicationsService
 {
     private DbContext Db => database.Context;
 
@@ -31,11 +34,19 @@ internal sealed class CommunicationsService(ICommunicationsDatabase database, ID
         decimal? attendanceRate =
             completed + noShow > 0 ? Math.Round((decimal)completed / (completed + noShow) * 100, 1) : null;
 
-        var clinicName = await Db.Set<Clinic>().Where(c => c.Id == clinicId).Select(c => c.Name).SingleAsync(ct);
+        var clinicName = await Db.Set<Clinic>()
+            .Where(c => c.Id == clinicId)
+            .Select(c => c.Name)
+            .SingleAsync(ct);
         var samplePatient = await patients
             .Where(p => p.Phone != null && p.Phone != "")
             .OrderBy(p => p.Name)
-            .Select(p => new { p.Name, p.Email, p.Phone })
+            .Select(p => new
+            {
+                p.Name,
+                p.Email,
+                p.Phone,
+            })
             .FirstOrDefaultAsync(ct);
         var sampleService = await Db.Set<Service>()
             .Where(s => s.ClinicId == clinicId)
@@ -51,11 +62,12 @@ internal sealed class CommunicationsService(ICommunicationsDatabase database, ID
         var now = DateTimeOffset.UtcNow;
         var startOfMonth = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
         // Sent = accepted by the provider; a delivery report may later confirm it as delivered.
-        var sent = Db.Set<OutboxMessage>().Where(m =>
-            m.OrganizationId == orgId
-            && (m.Status == OutboxMessageStatus.Accepted || m.Status == OutboxMessageStatus.Delivered)
-            && (m.AcceptedAt ?? m.DeliveredAt) >= startOfMonth
-        );
+        var sent = Db.Set<OutboxMessage>()
+            .Where(m =>
+                m.OrganizationId == orgId
+                && (m.Status == OutboxMessageStatus.Accepted || m.Status == OutboxMessageStatus.Delivered)
+                && (m.AcceptedAt ?? m.DeliveredAt) >= startOfMonth
+            );
         var smsSentMonth = await sent.CountAsync(m => m.Channel == "sms", ct);
         var emailsSentMonth = await sent.CountAsync(m => m.Channel == "email", ct);
 
@@ -91,11 +103,14 @@ internal sealed class CommunicationsService(ICommunicationsDatabase database, ID
             SmsCreditsTotal: null,
             preview,
             // Readiness per channel, so the clinic sees exactly which setting is still missing.
-            delivery is null ? null : [Status(delivery.Sms), Status(delivery.Email)]
+            delivery is null
+                ? null
+                : [Status(delivery.Sms), Status(delivery.Email)]
         );
     }
 
-    private static DeliveryChannelStatus Status(ChannelReadiness channel) => new(channel.Channel, channel.Ready, channel.Missing);
+    private static DeliveryChannelStatus Status(ChannelReadiness channel) =>
+        new(channel.Channel, channel.Ready, channel.Missing);
 
     public async Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct)
     {
@@ -117,5 +132,8 @@ internal sealed class CommunicationsService(ICommunicationsDatabase database, ID
     }
 
     private Task<Guid> OrganizationAsync(Guid clinicId, CancellationToken ct) =>
-        Db.Set<ClinicOrganization>().Where(c => c.ClinicId == clinicId).Select(c => c.OrganizationId).FirstOrDefaultAsync(ct);
+        Db.Set<ClinicOrganization>()
+            .Where(c => c.ClinicId == clinicId)
+            .Select(c => c.OrganizationId)
+            .FirstOrDefaultAsync(ct);
 }

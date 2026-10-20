@@ -29,7 +29,17 @@ public interface IOnlineBookingRepository
     /// <summary>Active practitioners with a configured working schedule; others are never offered online.</summary>
     Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(Guid clinic, CancellationToken ct);
 
-    /// <summary>Reuses an active patient with the same name and phone in the organization, else creates one.</summary>
+    /// <summary>Serializes submissions and replays a stable receipt before checking mutable booking state.</summary>
+    Task<OnlineBookingReceipt> ExecuteRequestAsync(
+        Guid clinic,
+        string key,
+        string hash,
+        DateTimeOffset now,
+        Func<Task<OnlineBookingReceipt>> submit,
+        CancellationToken ct
+    );
+
+    /// <summary>Creates a separate unverified patient; never associates a public request by name/phone alone.</summary>
     Task<(Guid Id, bool Created)> FindOrCreatePatientAsync(
         Guid clinic,
         string name,

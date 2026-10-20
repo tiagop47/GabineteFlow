@@ -1,5 +1,12 @@
 import { Routes } from '@angular/router';
-import { administrator, authenticated, teamManager, permitted, agendaReader, licensed } from './core/auth';
+import {
+  administrator,
+  authenticated,
+  teamManager,
+  permitted,
+  agendaReader,
+  licensed,
+} from './core/auth';
 export const routes: Routes = [
   {
     path: 'estabelecimentos',
@@ -32,14 +39,17 @@ export const routes: Routes = [
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
       {
-        path: 'modulos', title: 'Módulos · GabineteFlow',
-        loadComponent: () => import('./features/modules/modules').then(m => m.Modules),
+        path: 'modulos',
+        title: 'Módulos · GabineteFlow',
+        loadComponent: () => import('./features/modules/modules').then((m) => m.Modules),
       },
       {
-        path: 'agenda-inteligente', title: 'Agenda Inteligente · GabineteFlow',
+        path: 'agenda-inteligente',
+        title: 'Agenda Inteligente · GabineteFlow',
         canActivate: [permitted('Patients.Manage'), licensed('SmartScheduling')],
         runGuardsAndResolvers: 'always',
-        loadComponent: () => import('./features/smart-scheduling/smart-scheduling').then(m => m.SmartScheduling),
+        loadComponent: () =>
+          import('./features/smart-scheduling/smart-scheduling').then((m) => m.SmartScheduling),
       },
       {
         path: 'funcionarios',

@@ -17,7 +17,14 @@ public sealed class ModulesController : ControllerBase
     {
         var tenant = HttpContext.Features.Get<TenantExecutionContext>();
         Response.Headers.CacheControl = "no-store";
-        return Ok(ModuleCatalog.All.Select(m => new { m.Code, m.Name, m.Dependencies,
-            Licensed = tenant is null || ModuleCatalog.IsLicensed(tenant.ActiveModules, m.Code) }));
+        return Ok(
+            ModuleCatalog.All.Select(m => new
+            {
+                m.Code,
+                m.Name,
+                m.Dependencies,
+                Licensed = tenant is null || ModuleCatalog.IsLicensed(tenant.ActiveModules, m.Code),
+            })
+        );
     }
 }

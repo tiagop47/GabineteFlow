@@ -38,7 +38,7 @@
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="userId" value="@account.UserId" />
                     <button type="submit"
-                            onclick="return confirm('Repor a password desta conta? A atual deixa de funcionar e as sessões abertas terminam.');"
+                            data-confirm="Repor a password desta conta? A atual deixa de funcionar e as sessões abertas terminam."
                             class="text-xs font-mono font-semibold text-black hover:underline">REPOR PASSWORD</button>
                 </form>
             </div>

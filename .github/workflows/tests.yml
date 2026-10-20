@@ -154,6 +154,20 @@ jobs:
         run: npm test
         working-directory: frontend
 
+      - name: Verify publisher in an isolated container
+        run: >-
+          docker run --rm --network none --entrypoint bash
+          -e GF_PUBLISH_TEST_CONTAINER=1
+          --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly"
+          postgres:18 /source/deploy/vps/tests/publicar-test.sh
+
+      - name: Verify updater failure handling in an isolated container
+        run: >-
+          docker run --rm --network none --entrypoint bash
+          -e GF_PUBLISH_TEST_CONTAINER=1
+          --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly"
+          postgres:18 /source/deploy/vps/tests/atualizar-test.sh
+
   # ========================================================
   # STAGE 4: QUALITY (Quality Gates & Design Tokens)
   # ========================================================
@@ -190,26 +204,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download Frontend Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: frontend-dist
-          path: frontend/dist/web
-
-      - name: Deploy to VPS
+      - name: Publish and verify exact revision on VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          if [ -z "$VPS_HOST" ] || [ -z "$VPS_SSH_KEY" ]; then
-            echo "Avisos: Secrets VPS_HOST / VPS_SSH_KEY ainda não configurados no GitHub Secrets."
-            echo "Etapa de deploy validada com sucesso até configuração dos secrets."
-            exit 0
-          fi
-          echo "Iniciando deploy automatizado para $VPS_HOST..."
-          mkdir -p ~/.ssh
-          echo "$VPS_SSH_KEY" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh -o StrictHostKeyChecking=no "$VPS_USER@$VPS_HOST" "cd /opt/gabineteflow && ./deploy/vps/permissoes-runtime.sh"
-          echo "Deploy concluído com sucesso!"
+          set -Eeuo pipefail
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY VPS_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name em falta; nenhuma publicação foi efetuada."
+              exit 1
+            fi
+          done
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 1
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          ssh_options=(-i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts)
+          # git archive transfers exactly the reviewed commit, without local secrets or generated test files.
+          git archive --format=tar.gz --output=release.tar.gz "$GITHUB_SHA"
+          ssh "${ssh_options[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /opt/gabineteflow/.releases'
+          scp "${ssh_options[@]}" release.tar.gz "$VPS_USER@$VPS_HOST:/opt/gabineteflow/.releases/$GITHUB_SHA.tar.gz"
+          ssh "${ssh_options[@]}" "$VPS_USER@$VPS_HOST" "sudo -n bash -s -- '$GITHUB_SHA'" < deploy/vps/publicar.sh

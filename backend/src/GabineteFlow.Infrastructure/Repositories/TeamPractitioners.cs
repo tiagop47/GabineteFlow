@@ -7,9 +7,17 @@ namespace GabineteFlow.Infrastructure.Repositories;
 internal static class TeamPractitioners
 {
     public static IQueryable<Practitioner> Active(ApplicationDbContext db, Guid clinic) =>
-        db.Practitioners.Where(practitioner => practitioner.ClinicId == clinic && practitioner.Active
-            && db.PractitionerStaffLinks.Any(link => link.ClinicId == clinic
+        db.Practitioners.Where(practitioner =>
+            practitioner.ClinicId == clinic
+            && practitioner.Active
+            && db.PractitionerStaffLinks.Any(link =>
+                link.ClinicId == clinic
                 && link.PractitionerId == practitioner.Id
-                && db.StaffMembers.Any(member => member.OrganizationId == link.OrganizationId
-                    && member.Id == link.StaffMemberId && member.Active)));
+                && db.StaffMembers.Any(member =>
+                    member.OrganizationId == link.OrganizationId
+                    && member.Id == link.StaffMemberId
+                    && member.Active
+                )
+            )
+        );
 }

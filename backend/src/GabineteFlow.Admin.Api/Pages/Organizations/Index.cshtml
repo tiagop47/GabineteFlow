@@ -117,7 +117,7 @@
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="orgId" value="@item.Organization.Id"/>
                     <button type="submit"
-                            onclick="return confirm('Deseja suspender a subscrição desta empresa? As operações de todos os seus gabinetes ficarão bloqueadas.');"
+                            data-confirm="Deseja suspender a subscrição desta empresa? As operações de todos os seus gabinetes ficarão bloqueadas."
                             class="text-xs font-mono font-medium text-zinc-500 hover:text-black underline">
                       SUSPENDER
                     </button>
@@ -128,7 +128,7 @@
                   <form method="post" asp-page-handler="Reactivate" class="inline">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="orgId" value="@item.Organization.Id"/>
-                    <button type="submit" onclick="return confirm('Deseja reativar a subscrição deste cliente?');"
+                    <button type="submit" data-confirm="Deseja reativar a subscrição deste cliente?"
                             class="text-xs font-mono font-bold text-black hover:underline">
                       REATIVAR
                     </button>

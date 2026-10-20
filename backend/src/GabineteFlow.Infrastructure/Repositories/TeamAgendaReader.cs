@@ -1,13 +1,14 @@
+using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
-using GabineteFlow.Application.Dtos;
+using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccessor? http = null) : ITeamAgendaReader
+public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccessor? http = null)
+    : ITeamAgendaReader
 {
     public async Task<TeamAgenda> ReadAsync(
         Guid clinic,
@@ -23,6 +24,7 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccess
             from appointment in db.Appointments.AsNoTracking()
             where
                 appointment.ClinicId == clinic
+                && !appointment.PendingApproval
                 && appointment.StartsAt < to
                 && appointment.EndsAt > rangeStart
                 && appointment.StartsAt > rangeStart.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
@@ -66,13 +68,19 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccess
         var activeTeam = TeamPractitioners.Active(db, clinic).Select(x => x.Id);
         var resources = await db
             .Practitioners.AsNoTracking()
-            .Where(x => x.ClinicId == clinic
-                && ((organizationMode ? activeTeam.Contains(x.Id) : x.Active) || booked.Contains(x.Id)))
+            .Where(x =>
+                x.ClinicId == clinic
+                && ((organizationMode ? activeTeam.Contains(x.Id) : x.Active) || booked.Contains(x.Id))
+            )
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
-            .Select(x => new AgendaResource(x.Id, x.Name,
+            .Select(x => new AgendaResource(
+                x.Id,
+                x.Name,
                 organizationMode ? activeTeam.Contains(x.Id) : x.Active,
-                !organizationMode || db.PractitionerStaffLinks.Any(l => l.ClinicId == clinic && l.PractitionerId == x.Id)))
+                !organizationMode
+                    || db.PractitionerStaffLinks.Any(l => l.ClinicId == clinic && l.PractitionerId == x.Id)
+            ))
             .ToListAsync(ct);
         return new(resources, items);
     }

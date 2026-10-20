@@ -6,6 +6,7 @@ public enum EmployeeOperation
     Read,
     ScheduleOwn,
     ManageOwn,
+
     /// <summary>Register a client's arrival for a colleague in the authorized workspace; no other transition.</summary>
     ReceiveClient,
     ReadOwnAvailability,

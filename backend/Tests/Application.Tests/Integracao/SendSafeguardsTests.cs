@@ -14,7 +14,9 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
             // The recipient rules never touch the database; without a test server they still run.
             source ??= NpgsqlDataSource.Create(fixture.Connection is { Length: > 0 } c ? c : "Host=unused"),
             new ConfigurationBuilder()
-                .AddInMemoryCollection(settings.Select(x => new KeyValuePair<string, string?>(x.Key, x.Value)))
+                .AddInMemoryCollection(
+                    settings.Select(x => new KeyValuePair<string, string?>(x.Key, x.Value))
+                )
                 .Build(),
             TimeProvider.System
         );
@@ -38,7 +40,10 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         Assert.False(listed.RecipientAllowed("email", "+351912345678"));
         Assert.False(listed.RecipientAllowed("sms", "912345678"));
 
-        Assert.True(Safeguards(("Communications:RestrictRecipients", "false")).RecipientAllowed("sms", "+351912345679"));
+        Assert.True(
+            Safeguards(("Communications:RestrictRecipients", "false"))
+                .RecipientAllowed("sms", "+351912345679")
+        );
     }
 
     [PostgresFact]
@@ -51,8 +56,9 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         };
         var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
         var messages = Enumerable.Range(0, 20).Select(_ => Guid.NewGuid()).ToArray();
-        var granted = await Task.WhenAll(messages.Select(id =>
-            Safeguards(limits).TryConsumeQuotaAsync(first, id, "sms", 1, default)));
+        var granted = await Task.WhenAll(
+            messages.Select(id => Safeguards(limits).TryConsumeQuotaAsync(first, id, "sms", 1, default))
+        );
         Assert.Equal(5, granted.Count(x => x));
 
         // A retry of a counted message passes without using the limit again.
@@ -61,20 +67,32 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
 
         // The platform ceiling holds across organizations: only 2 of the 7 credits are left, which also shows the
         // 15 refused attempts above took nothing from the platform counter (all or nothing).
-        var others = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ =>
-            Safeguards(limits).TryConsumeQuotaAsync(second, Guid.NewGuid(), "sms", 1, default)));
+        var others = await Task.WhenAll(
+            Enumerable
+                .Range(0, 10)
+                .Select(_ =>
+                    Safeguards(limits).TryConsumeQuotaAsync(second, Guid.NewGuid(), "sms", 1, default)
+                )
+        );
         Assert.Equal(2, others.Count(x => x));
-        Assert.False(await Safeguards(limits).TryConsumeQuotaAsync(second, Guid.NewGuid(), "sms", 1, default));
+        Assert.False(
+            await Safeguards(limits).TryConsumeQuotaAsync(second, Guid.NewGuid(), "sms", 1, default)
+        );
 
         // Email has its own limits; 0 closes a channel.
-        Assert.False(await Safeguards(("Communications:Limits:EmailsPerOrganizationPerDay", "0"))
-            .TryConsumeQuotaAsync(first, Guid.NewGuid(), "email", 1, default));
+        Assert.False(
+            await Safeguards(("Communications:Limits:EmailsPerOrganizationPerDay", "0"))
+                .TryConsumeQuotaAsync(first, Guid.NewGuid(), "email", 1, default)
+        );
         Assert.False(await Safeguards().TryConsumeQuotaAsync(first, Guid.NewGuid(), "email", 1, default));
         Assert.False(await Safeguards().TryConsumeQuotaAsync(first, Guid.NewGuid(), "sms", 1, default));
-        Assert.True(await Safeguards(
-            ("Communications:Limits:EmailsPerOrganizationPerDay", "5"),
-            ("Communications:Limits:EmailsPlatformPerDay", "5"))
-            .TryConsumeQuotaAsync(first, Guid.NewGuid(), "email", 1, default));
+        Assert.True(
+            await Safeguards(
+                    ("Communications:Limits:EmailsPerOrganizationPerDay", "5"),
+                    ("Communications:Limits:EmailsPlatformPerDay", "5")
+                )
+                .TryConsumeQuotaAsync(first, Guid.NewGuid(), "email", 1, default)
+        );
     }
 
     [PostgresFact]
@@ -92,11 +110,20 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
 
         // A refusal is an answer: the provider works, the count starts again.
         await guard.RecordOutcomeAsync("email", DeliveryOutcome.Rejected, default);
-        await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
-            Safeguards(settings).RecordOutcomeAsync("email", DeliveryOutcome.Unknown, default)));
+        await Task.WhenAll(
+            Enumerable
+                .Range(0, 3)
+                .Select(_ =>
+                    Safeguards(settings).RecordOutcomeAsync("email", DeliveryOutcome.Unknown, default)
+                )
+        );
         var blocked = await guard.BlockedUntilAsync("email", default);
         Assert.NotNull(blocked);
-        Assert.InRange(blocked.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(10));
+        Assert.InRange(
+            blocked.Value - DateTimeOffset.UtcNow,
+            TimeSpan.FromMinutes(9),
+            TimeSpan.FromMinutes(10)
+        );
         // Channels are independent.
         Assert.Null(await guard.BlockedUntilAsync("sms", default));
 

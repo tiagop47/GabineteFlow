@@ -27,7 +27,7 @@
         <div class="flex items-center space-x-3">
             @if (Model.Summary.UnresolvedCount > 0)
             {
-                <form method="post" asp-page-handler="ResolveAll" onsubmit="return confirm('Tem a certeza que deseja marcar TODOS os erros pendentes como resolvidos?');">
+                <form method="post" asp-page-handler="ResolveAll" data-confirm="Tem a certeza que deseja marcar TODOS os erros pendentes como resolvidos?">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="onlyUnresolved" value="@Model.OnlyUnresolved.ToString().ToLowerInvariant()" />
                     <input type="hidden" name="search" value="@Model.Search" />
@@ -43,7 +43,7 @@
 
             @if (Model.Summary.TotalCount > Model.Summary.UnresolvedCount)
             {
-                <form method="post" asp-page-handler="ClearResolved" onsubmit="return confirm('Deseja eliminar definitivamente os erros que já foram resolvidos?');">
+                <form method="post" asp-page-handler="ClearResolved" data-confirm="Deseja eliminar definitivamente os erros que já foram resolvidos?">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="onlyUnresolved" value="@Model.OnlyUnresolved.ToString().ToLowerInvariant()" />
                     <input type="hidden" name="search" value="@Model.Search" />

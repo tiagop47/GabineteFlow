@@ -455,6 +455,27 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("sms_wallets", "communications");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Communications.WebhookReceipt", b =>
+                {
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TokenHash");
+
+                    b.HasIndex("ReceivedAt");
+
+                    b.ToTable("webhook_receipts", "communications");
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Appointment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -475,12 +496,20 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ClinicalAccessAuthorized")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTimeOffset>("EndsAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("ExpectedPrice")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)");
+
+                    b.Property<DateTimeOffset?>("OnlineRequestExpiresAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
@@ -661,7 +690,12 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.HasIndex("OrganizationId", "PatientId");
 
-                    b.ToTable("CashMovements");
+                    b.ToTable("CashMovements", t =>
+                        {
+                            t.HasCheckConstraint("cash_movement_method", "\"Method\" IN ('Cash','Card','MbWay','BankTransfer','Other')");
+
+                            t.HasCheckConstraint("cash_movement_type", "\"Type\" IN ('Income','Expense','Float','Withdrawal')");
+                        });
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.CatalogType", b =>
@@ -805,6 +839,10 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -1087,6 +1125,45 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasIndex("OrganizationId", "StaffMemberId");
 
                     b.ToTable("PractitionerStaffLinks", (string)null);
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.PublicBookingSubmission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ReceiptJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("ClinicId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("PublicBookingSubmissions");
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Service", b =>
@@ -1729,6 +1806,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("OrganizationId", "StaffMemberId")
                         .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.PublicBookingSubmission", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

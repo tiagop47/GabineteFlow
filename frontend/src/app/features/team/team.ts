@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -114,7 +121,9 @@ export class Team {
       profile.appointments === 0
         ? 'sem consultas'
         : `${profile.appointments} consulta${profile.appointments === 1 ? '' : 's'}` +
-          (profile.upcomingAppointments ? `, ${profile.upcomingAppointments} futura${profile.upcomingAppointments === 1 ? '' : 's'}` : '');
+          (profile.upcomingAppointments
+            ? `, ${profile.upcomingAppointments} futura${profile.upcomingAppointments === 1 ? '' : 's'}`
+            : '');
     return `${profile.name} — ${history}`;
   }
   private async initialize(): Promise<void> {
@@ -223,9 +232,14 @@ export class Team {
     });
   }
   protected hasAgenda(member: TeamMember): boolean {
-    return member.active && member.assignments.some(
-      (assignment) => assignment.establishmentId === this.session.user()?.clinicId
-        && assignment.active && !!assignment.practitionerId,
+    return (
+      member.active &&
+      member.assignments.some(
+        (assignment) =>
+          assignment.establishmentId === this.session.user()?.clinicId &&
+          assignment.active &&
+          !!assignment.practitionerId,
+      )
     );
   }
   private replace(member: TeamMember): void {

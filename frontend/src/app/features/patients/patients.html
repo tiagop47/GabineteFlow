@@ -22,9 +22,7 @@
   </div>
 </gf-page-header>
 @if (syncMessage()) {
-<div
-  class="panel mb-4 bg-surface border-l-4 border-l-brand-500"
->
+<div class="panel mb-4 border-l-4 border-l-brand-500 bg-surface">
   <p class="m-0 font-medium">{{ syncMessage() }}</p>
 </div>
 } @if (syncError()) {
@@ -78,8 +76,7 @@
         carteira de clientes do XD.' }}
       </p>
       @if (xdAvailable() && !list.query.value) {
-      <div class="flex gap-3 justify-center mt-4 flex-wrap"
-      >
+      <div class="mt-4 flex flex-wrap justify-center gap-3">
         <button class="primary" [disabled]="syncing()" (click)="syncXd()">
           <gf-icon name="link" />{{ syncing() ? 'A sincronizar clientes do XD…' : 'Importar todos os
           clientes do XD' }}

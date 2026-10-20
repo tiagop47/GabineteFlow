@@ -86,11 +86,7 @@ describe('Comunicações: só dados da base de dados', () => {
     expect(page.textContent).toContain('Ainda não há modelos');
     expect(page.textContent).toContain('Desligado');
     expect(page.textContent).toContain('Nenhuma mensagem é enviada');
-    for (const tab of [
-      'Modelos de mensagem',
-      'Envios automáticos',
-      'Histórico de envios',
-    ])
+    for (const tab of ['Modelos de mensagem', 'Envios automáticos', 'Histórico de envios'])
       expect(page.textContent).toContain(tab);
     for (const invented of [
       'maria.silva',
@@ -110,7 +106,11 @@ describe('Comunicações: só dados da base de dados', () => {
       sendingEnabled: true,
       channels: [
         { channel: 'sms', ready: true, missing: [] },
-        { channel: 'email', ready: false, missing: ['Credenciais Mailgun (Mailgun__ApiKey, Mailgun__Domain)'] },
+        {
+          channel: 'email',
+          ready: false,
+          missing: ['Credenciais Mailgun (Mailgun__ApiKey, Mailgun__Domain)'],
+        },
       ],
     });
     fixture.detectChanges();

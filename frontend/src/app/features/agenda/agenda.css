@@ -48,9 +48,5 @@
 }
 /* Columns that take no new bookings are visibly different, not just missing the "+" buttons. */
 .slot-closed {
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 6px,
-    var(--color-subtle) 6px 7px
-  );
+  background: repeating-linear-gradient(135deg, transparent 0 6px, var(--color-subtle) 6px 7px);
 }

@@ -177,7 +177,9 @@ public sealed class OutboxCommunicationsTests
 
         var smsResult = await sms.SendAsync(new(id, "+351900000000", "Never send", "Gabinete"), default);
         var emailResult = await email.SendAsync(
-            new(id, "nobody@example.invalid", null, "Never send", "Never send", "Gabinete"), default);
+            new(id, "nobody@example.invalid", null, "Never send", "Never send", "Gabinete"),
+            default
+        );
         var reconciled = await sms.ReconcileAsync(id, default);
 
         var expected = configured ? "external_http_blocked" : null;
@@ -206,7 +208,9 @@ public sealed class OutboxCommunicationsTests
             NullLogger<OutboxProcessor>.Instance
         );
         var results = await Task.WhenAll(
-            Enumerable.Range(0, 30).Select(i => i % 2 == 0 ? worker.ProcessBatchAsync(default) : worker.ReconcileAsync(default))
+            Enumerable
+                .Range(0, 30)
+                .Select(i => i % 2 == 0 ? worker.ProcessBatchAsync(default) : worker.ReconcileAsync(default))
         );
         Assert.All(results, value => Assert.Equal(0, value));
         scopes.VerifyNoOtherCalls();

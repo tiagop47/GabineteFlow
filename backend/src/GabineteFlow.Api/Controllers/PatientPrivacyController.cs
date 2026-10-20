@@ -21,7 +21,11 @@ public sealed class PatientPrivacyController(PatientPrivacyService privacy, Clin
     }
 
     [HttpPut("communication-preferences")]
-    public async Task<IActionResult> UpdateCommunicationPreferences(Guid id, [FromBody] UpdatePatientCommunicationPreferences request, CancellationToken ct)
+    public async Task<IActionResult> UpdateCommunicationPreferences(
+        Guid id,
+        [FromBody] UpdatePatientCommunicationPreferences request,
+        CancellationToken ct
+    )
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await privacy.UpdateCommunicationPreferencesAsync(context, id, request, ct));

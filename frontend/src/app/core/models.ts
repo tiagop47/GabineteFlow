@@ -96,6 +96,8 @@ export interface Appointment {
   origin?: 'Staff' | 'Online';
   /** Online request holding its slot until the reception accepts or declines it. */
   pendingApproval?: boolean;
+  clinicalAccessAuthorized?: boolean;
+  paymentRecorded?: boolean;
 }
 export interface TeamAgenda {
   resources: Practitioner[];
@@ -255,7 +257,7 @@ export interface BlindCashCloseResult {
   expectedTotal: number;
   cashDifference: number;
   totalDifference: number;
-  status: 'Exato' | 'Quebra' | 'Sobra';
+  status: 'Exato' | 'Quebra' | 'Sobra' | 'Divergente';
   notes?: string;
   reconciliation: CashReconciliationReport;
 }
@@ -304,6 +306,7 @@ export const CLINICAL_RECORD_TYPE_LABELS: Record<ClinicalRecordType, string> = {
 };
 
 export interface ClinicalRecord {
+  version: number;
   id: string;
   patientId: string;
   appointmentId?: string | null;
@@ -333,6 +336,7 @@ export interface CreateClinicalRecord {
 }
 
 export interface UpdateClinicalRecord {
+  version: number;
   type: ClinicalRecordType;
   title: string;
   notes: string;

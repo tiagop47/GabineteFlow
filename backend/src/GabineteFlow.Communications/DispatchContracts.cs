@@ -20,8 +20,14 @@ internal interface ISmsCredits
 /// <summary>Persistent per-recipient/event lock taken before an attempt (never released by failures).</summary>
 internal interface IRecipientCooldown
 {
-    Task<bool> TryReserveAsync(Guid organizationId, string channel, string recipient, string eventKey, string? clientId,
-        CancellationToken ct);
+    Task<bool> TryReserveAsync(
+        Guid organizationId,
+        string channel,
+        string recipient,
+        string eventKey,
+        string? clientId,
+        CancellationToken ct
+    );
 }
 
 /// <summary>Switch over every real delivery. Production reads <see cref="DeliveryConfiguration"/>; only tests substitute it.</summary>
@@ -39,5 +45,10 @@ internal interface IDeliveryGate
 internal sealed record SmsPricing(int CreditsPerSegmentPortugal = 1, int CreditsPerSegmentInternational = 4)
 {
     public int Credits(string msisdn, int segments) =>
-        segments * (msisdn.StartsWith("351", StringComparison.Ordinal) ? CreditsPerSegmentPortugal : CreditsPerSegmentInternational);
+        segments
+        * (
+            msisdn.StartsWith("351", StringComparison.Ordinal)
+                ? CreditsPerSegmentPortugal
+                : CreditsPerSegmentInternational
+        );
 }

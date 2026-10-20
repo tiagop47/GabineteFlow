@@ -131,7 +131,10 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         var now = clock.GetUtcNow();
         if (account is null || !account.Active || account.LockoutEnd > now)
             return null;
-        if (hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, current) == PasswordVerificationResult.Failed)
+        if (
+            hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, current)
+            == PasswordVerificationResult.Failed
+        )
         {
             if (++account.AccessFailedCount >= 5)
             {
@@ -209,6 +212,33 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         return true;
     }
 
+    /// <summary>
+    /// Development only (ADMIN_DEV_PASSWORD in the repository .env): makes the owner account exist with that password.
+    /// Nothing changes while the stored hash already matches, so restarts do not end sessions.
+    /// </summary>
+    public async Task EnsureDevelopmentPasswordAsync(
+        string username,
+        string password,
+        CancellationToken ct = default
+    )
+    {
+        var normalized = username.Trim().ToUpperInvariant();
+        var account = await db
+            .PlatformAdministrators.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.NormalizedUsername == normalized, ct);
+        if (
+            account is not null
+            && hasher.VerifyHashedPassword(account.Id.ToString(), account.PasswordHash, password)
+                != PasswordVerificationResult.Failed
+        )
+            return;
+        var hash = hasher.HashPassword(OwnerId, password);
+        if (account is null)
+            await ProvisionAsync(username, hash, ct);
+        else
+            await ResetFromServerAsync(username, hash, ct);
+    }
+
     private void Audit(PlatformAdministrator account, string action, DateTimeOffset now) =>
         db.CommercialAuditEntries.Add(
             new CommercialAuditEntry(
@@ -244,7 +274,9 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         }
         if (!PasswordPolicy.IsStrong(password))
         {
-            Console.Error.WriteLine("Use uma password com 12 a 512 caracteres, maiúscula, minúscula, número e símbolo.");
+            Console.Error.WriteLine(
+                "Use uma password com 12 a 512 caracteres, maiúscula, minúscula, número e símbolo."
+            );
             return 1;
         }
         Console.WriteLine(new PasswordHasher<string>().HashPassword(OwnerId, password));

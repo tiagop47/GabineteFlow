@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -9,8 +12,8 @@ using GabineteFlow.Scheduling.Services;
 
 namespace GabineteFlow.Application.Services;
 
-/// <summary>Public booking page and its configuration. Requests are ordinary appointments marked as pending
-/// online requests, so the existing overlap constraints and audit apply unchanged.</summary>
+/// <summary>Public booking page and its configuration. Public requests reserve no capacity until the reception approves them.
+/// The public receipt is replayed independently of availability and later approval.</summary>
 public sealed partial class OnlineBookingService(
     IOnlineBookingRepository booking,
     IClinicRepository store,
@@ -141,32 +144,53 @@ public sealed partial class OnlineBookingService(
             .ToList();
         if (practitionerId is not null && practitioners.Count == 0)
             throw new NotFoundException();
-        var result = new List<PublicSlot>();
-        foreach (var practitioner in practitioners)
-        {
-            // Local day boundaries carry the clinic's DST offset; PostgreSQL parameters must be UTC.
-            var found = await slots.SearchAsync(
-                target.ClinicId,
-                practitioner.Id,
-                serviceId,
-                Align(from).ToUniversalTime(),
-                to.ToUniversalTime(),
-                StepMinutes,
-                ct
-            );
-            result.AddRange(
-                found.Items.Select(s => new PublicSlot(
-                    practitioner.Id,
-                    practitioner.Name,
-                    s.StartsAt,
-                    s.EndsAt
-                ))
-            );
-        }
-        return result.OrderBy(s => s.StartsAt).ThenBy(s => s.PractitionerName).ToList();
+        var found = await slots.SearchManyAsync(
+            target.ClinicId,
+            practitioners.Select(p => p.Id).ToArray(),
+            serviceId,
+            Align(from).ToUniversalTime(),
+            to.ToUniversalTime(),
+            StepMinutes,
+            ct
+        );
+        return practitioners
+            .SelectMany(p =>
+                found[p.Id].Items.Select(slot => new PublicSlot(p.Id, p.Name, slot.StartsAt, slot.EndsAt))
+            )
+            .OrderBy(slot => slot.StartsAt)
+            .ThenBy(slot => slot.PractitionerName)
+            .ToList();
     }
 
-    public async Task<OnlineBookingReceipt> RequestAsync(
+    public Task<OnlineBookingReceipt> RequestAsync(
+        PublicBookingTarget target,
+        OnlineBookingRequest request,
+        string key,
+        CancellationToken ct
+    )
+    {
+        key = Rules.Text(key, 64, "Idempotency-Key");
+        var canonical = request with
+        {
+            Name = Rules.Text(request.Name, 100, "Nome"),
+            Phone = NormalizePhone(request.Phone),
+            Email = Rules.Email(request.Email),
+            StartsAt = AppointmentApplication.ParseInstant(request.StartsAt).ToString("O"),
+        };
+        var hash = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical)))
+        );
+        return booking.ExecuteRequestAsync(
+            target.ClinicId,
+            key,
+            hash,
+            clock.GetUtcNow(),
+            () => SubmitAsync(target, canonical, key, ct),
+            ct
+        );
+    }
+
+    private async Task<OnlineBookingReceipt> SubmitAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,
         string key,
@@ -201,26 +225,21 @@ public sealed partial class OnlineBookingService(
         var practitioners = (await booking.ListBookablePractitionersAsync(target.ClinicId, ct))
             .Where(p => request.PractitionerId is null || p.Id == request.PractitionerId)
             .ToList();
-        var free = new List<PublicPractitioner>();
-        foreach (var practitioner in practitioners)
-        {
-            var found = await slots.SearchAsync(
-                target.ClinicId,
-                practitioner.Id,
-                request.ServiceId,
-                start,
-                start.AddHours(12),
-                StepMinutes,
-                ct
-            );
-            if (found.Items.Any(s => s.StartsAt == start))
-                free.Add(practitioner);
-        }
+        var found = await slots.SearchManyAsync(
+            target.ClinicId,
+            practitioners.Select(p => p.Id).ToArray(),
+            request.ServiceId,
+            start,
+            start.AddHours(12),
+            StepMinutes,
+            ct
+        );
+        var free = practitioners.Where(p => found[p.Id].Items.Any(slot => slot.StartsAt == start)).ToList();
         if (free.Count == 0)
             throw new ConflictException(Taken);
 
         var context = new ClinicContext(target.ClinicId, Actor);
-        var (patient, newPatient) = await booking.FindOrCreatePatientAsync(
+        var (patient, _) = await booking.FindOrCreatePatientAsync(
             target.ClinicId,
             name,
             phone,
@@ -228,50 +247,27 @@ public sealed partial class OnlineBookingService(
             now,
             ct
         );
-        var appointments = new AppointmentApplication(store, clock);
-        // Simultaneous visitors pick the same slot: on a practitioner conflict, try the next free one.
-        // The order is fixed (by name) and the idempotency key is per practitioner, so a retried request
-        // walks the same sequence and replays the booking it already made instead of creating another.
-        foreach (var practitioner in free)
-        {
-            try
-            {
-                var created = await appointments.ScheduleAsync(
-                    context,
-                    new ScheduleAppointment(
-                        patient,
-                        request.ServiceId,
-                        practitioner.Id,
-                        start.ToString("O"),
-                        AdministrativeNotes: "Pedido de marcação online"
-                    ),
-                    $"{key}:{practitioner.Id:N}",
-                    ct,
-                    onlineRequest: true
-                );
-                var view = created.Appointment;
-                return new(
-                    view.Id.ToString("N")[..8].ToUpperInvariant(),
-                    view.StartsAt,
-                    view.EndsAt,
-                    view.ServiceName,
-                    view.PractitionerName
-                );
-            }
-            catch (ConflictException ex) when (!ex.Message.Contains("cliente", StringComparison.Ordinal))
-            {
-                // Practitioner or staff member taken meanwhile: next candidate.
-            }
-            catch (ConflictException) when (newPatient)
-            {
-                await booking.DeactivatePatientAsync(patient, ct);
-                throw;
-            }
-        }
-        // Nothing booked: do not leave an unverified patient behind.
-        if (newPatient)
-            await booking.DeactivatePatientAsync(patient, ct);
-        throw new ConflictException(Taken);
+        var created = await new AppointmentApplication(store, clock).ScheduleAsync(
+            context,
+            new ScheduleAppointment(
+                patient,
+                request.ServiceId,
+                free[0].Id,
+                start.ToString("O"),
+                AdministrativeNotes: "Pedido online: contacto por verificar"
+            ),
+            $"{key}:{free[0].Id:N}",
+            ct,
+            onlineRequest: true
+        );
+        var view = created.Appointment;
+        return new(
+            view.Id.ToString("N")[..8].ToUpperInvariant(),
+            view.StartsAt,
+            view.EndsAt,
+            view.ServiceName,
+            view.PractitionerName
+        );
     }
 
     private const string Taken = "Esse horário acabou de ser ocupado. Escolha outro.";
