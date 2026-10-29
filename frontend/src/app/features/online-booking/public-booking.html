@@ -232,7 +232,7 @@
             <select
               formControlName="countryCode"
               aria-label="Indicativo do país"
-              class="w-44 shrink-0 rounded-md border border-edge bg-canvas px-2 py-2 text-sm text-ink"
+              class="border-edge w-44 shrink-0 rounded-md border bg-canvas px-2 py-2 text-sm text-ink"
             >
               @for (c of countryCodes; track c.code) {
               <option [value]="c.code">{{ c.flag }} {{ c.name }} ({{ c.code }})</option>

@@ -9,5 +9,6 @@ public sealed record PatientView(
     string? TaxNumber,
     bool Active,
     DateTimeOffset CreatedAt,
-    int Version = 1
+    int Version = 1,
+    bool IsAnonymized = false
 );

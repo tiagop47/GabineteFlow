@@ -63,7 +63,10 @@ export function formatInternationalPhone(
 /**
  * Validates national number given the selected country dial code.
  */
-export function isValidNationalPhone(code: string, nationalNumber: string | null | undefined): boolean {
+export function isValidNationalPhone(
+  code: string,
+  nationalNumber: string | null | undefined,
+): boolean {
   if (!nationalNumber) return false;
   const num = nationalNumber.replace(/[\s().-]/g, '');
   if (code === '+351') {

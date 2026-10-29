@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../src/GabineteFlow.Api/GabineteFlow.Api.csproj" />
-    <Compile Include="../Shared/TestPostgres.cs" Link="TestPostgres.cs" />
-  </ItemGroup>
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../../src/GabineteFlow.Api/GabineteFlow.Api.csproj" />
+        <Compile Include="../Shared/TestPostgres.cs" Link="TestPostgres.cs" />
+    </ItemGroup>
 </Project>

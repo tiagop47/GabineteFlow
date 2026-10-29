@@ -11,7 +11,7 @@ test('receção preenche cancelamento após confirmar com o paciente, mantendo h
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
-  await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
   const token = (await (await page.request.get('/api/auth/csrf')).json()).token;
   const headers = { 'X-CSRF-TOKEN': token };
   const suffix = Date.now().toString();

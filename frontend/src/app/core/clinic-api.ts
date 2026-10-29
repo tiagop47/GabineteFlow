@@ -162,11 +162,9 @@ export class ClinicApi {
     );
   }
   settleFreeAppointment(appointment: Appointment) {
-    return this.http.post<Appointment>(
-      `/api/appointments/${appointment.id}/settle-free`,
-      null,
-      { headers: { 'If-Match': `"${appointment.version}"` } },
-    );
+    return this.http.post<Appointment>(`/api/appointments/${appointment.id}/settle-free`, null, {
+      headers: { 'If-Match': `"${appointment.version}"` },
+    });
   }
   book(booking: Booking, key: string) {
     return this.http.post<Appointment>('/api/appointments', booking, {

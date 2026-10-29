@@ -1,3 +1,5 @@
+using GabineteFlow.Domain.Exceptions;
+
 namespace GabineteFlow.Domain.Entities;
 
 public sealed class Patient
@@ -40,10 +42,13 @@ public sealed class Patient
     public string? Phone { get; private set; }
     public string? TaxNumber { get; private set; }
     public bool Active { get; private set; } = true;
+    public bool IsAnonymized { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     public void Update(string name, string? email, string? phone, string? taxNumber)
     {
+        if (IsAnonymized)
+            throw new DomainException("Não é possível voltar a identificar um paciente anonimizado.");
         Name = Rules.Text(name, 100, "Nome");
         Email = Rules.Email(email);
         Phone = Rules.Optional(phone, 30, "Telefone");
@@ -53,8 +58,6 @@ public sealed class Patient
 
     public void Deactivate() => Active = false;
 
-    /// <summary>Right to erasure: identifying data removed; the row stays so legally retained
-    /// clinical and financial records keep a (now anonymous) owner.</summary>
     /// <summary>Right to erasure: identifying data removed; the row stays so legally retained clinical and
     /// financial records keep a (now anonymous) owner. Communication authorizations are withdrawn by the
     /// communications module in the same transaction.</summary>
@@ -65,6 +68,7 @@ public sealed class Patient
         Phone = null;
         TaxNumber = null;
         Active = false;
+        IsAnonymized = true;
         Version++;
     }
 }

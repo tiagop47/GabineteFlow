@@ -1,6 +1,6 @@
 # Cobertura da coleção Postman
 
-Gerado por `npm run test:api:check -- --write`. 215 pedidos; 95/95 operações dos controllers da API clínica representadas.
+Gerado por `npm run test:api:check -- --write`. 220 pedidos; 95/95 operações dos controllers da API clínica representadas.
 
 Este inventário compara método e rota; não mede cobertura de código nem prova todos os cenários de negócio. Pedidos negativos também representam uma rota. Healthchecks e a API do painel administrativo não entram no denominador.
 
@@ -27,8 +27,8 @@ Este inventário compara método e rota; não mede cobertura de código nem prov
 | GET | `/api/auth/establishments` | 1 |
 | GET | `/api/practitioners/{practitionerId:guid}/availability` | 4 |
 | PUT | `/api/practitioners/{practitionerId:guid}/availability` | 2 |
-| POST | `/api/cash-register/movements` | 10 |
-| GET | `/api/cash-register/summary` | 4 |
+| POST | `/api/cash-register/movements` | 11 |
+| GET | `/api/cash-register/summary` | 7 |
 | GET | `/api/cash-register/reconciliation` | 1 |
 | GET | `/api/catalog-types` | 1 |
 | POST | `/api/catalog-types` | 1 |
@@ -58,7 +58,7 @@ Este inventário compara método e rota; não mede cobertura de código nem prov
 | GET | `/api/patients` | 1 |
 | GET | `/api/patients/{id:guid}` | 7 |
 | GET | `/api/patients/{id:guid}/appointments` | 1 |
-| PUT | `/api/patients/{id:guid}` | 2 |
+| PUT | `/api/patients/{id:guid}` | 3 |
 | POST | `/api/patients` | 3 |
 | POST | `/api/patients/import-from-xd` | 1 |
 | PUT | `/api/patients/{id:guid}/xd-reference` | 1 |

@@ -24,7 +24,8 @@ public static class ClinicMappers
             entity.TaxNumber,
             entity.Active,
             entity.CreatedAt,
-            entity.Version
+            entity.Version,
+            entity.IsAnonymized
         );
 
     public static ServiceView ToDto(this Service entity) =>

@@ -63,7 +63,7 @@ export class Team {
     name: ['', [Validators.required, Validators.maxLength(100)]],
     username: ['', [Validators.required, Validators.maxLength(100)]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
-    password: ['', [Validators.required, Validators.minLength(12)]],
+    password: ['', [Validators.required, Validators.minLength(5)]],
     establishmentId: ['', Validators.required],
     transferBufferMinutes: [0, [Validators.required, Validators.min(0), Validators.max(180)]],
   });

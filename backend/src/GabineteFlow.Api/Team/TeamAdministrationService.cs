@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -78,7 +79,8 @@ public sealed class TeamAdministrationService(
     ApplicationDbContext db,
     UserManager<AppUser> users,
     IHttpContextAccessor http,
-    TimeProvider clock
+    TimeProvider clock,
+    TenantDataScope dataScope
 )
 {
     private TenantExecutionContext Tenant =>
@@ -904,7 +906,7 @@ public sealed class TeamAdministrationService(
         }
 
         var user = await users.FindByIdAsync(member.UserId);
-        if (user is not null)
+        if (user is not null && !await HasOtherOrganizationAsync(admin, user, ct))
         {
             await users.SetLockoutEnabledAsync(user, true);
             await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
@@ -943,6 +945,10 @@ public sealed class TeamAdministrationService(
         if (!member.Active)
             throw new ConflictException("O colaborador está inativo.");
         var user = await users.FindByIdAsync(member.UserId) ?? throw new NotFoundException();
+        if (await HasOtherOrganizationAsync(admin, user, ct))
+            throw new ConflictException(
+                "Esta conta é partilhada ou pertence a outra organização. A recuperação da password deve ser feita pelo titular ou pelo suporte da plataforma."
+            );
         var password = PasswordPolicy.GenerateTemporary();
         var reset = await users.ResetPasswordAsync(
             user,
@@ -959,6 +965,39 @@ public sealed class TeamAdministrationService(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return password;
+    }
+
+    // Identity credentials are global. Include inactive associations: a local leader must not gain
+    // control of a foreign identity merely because its other workspace was temporarily suspended.
+    private async Task<bool> HasOtherOrganizationAsync(
+        AdminDbContext admin,
+        AppUser user,
+        CancellationToken ct
+    )
+    {
+        var organization = Tenant.OrganizationId;
+        if (
+            await admin.OrganizationLeaders.AnyAsync(
+                x => x.UserId == user.Id && x.OrganizationId != organization,
+                ct
+            )
+            || await admin.EstablishmentAccesses.AnyAsync(
+                x => x.UserId == user.Id && x.OrganizationId != organization,
+                ct
+            )
+        )
+            return true;
+        // The operational context normally cannot see foreign staff/ownership rows. Broaden only
+        // these boolean identity checks; no foreign data is returned or modified.
+        using (dataScope.BeginSystem())
+            return await db.StaffMembers.AnyAsync(
+                    x => x.UserId == user.Id && x.OrganizationId != organization,
+                    ct
+                )
+                || await db.ClinicOrganizations.AnyAsync(
+                    x => x.ClinicId == user.ClinicId && x.OrganizationId != organization,
+                    ct
+                );
     }
 
     /// <summary>Agenda profiles of one workspace with their owner in the team and how much history they hold,

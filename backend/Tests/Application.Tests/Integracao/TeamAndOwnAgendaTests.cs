@@ -20,6 +20,255 @@ namespace GabineteFlow.Application.Tests.Integracao;
 public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [PostgresFact]
+    public async Task Employee_can_finish_own_paid_consultation_early_and_rebook_the_released_time()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+        var colleague = await Employee(world, leader);
+        using var employee = await Login(world, person.Username);
+        using var other = await Login(world, colleague.Username);
+        var resources = await Resources(world.Clinic);
+        var start = DateTimeOffset.UtcNow.AddMinutes(-15);
+        using var created = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            new
+            {
+                patientId = resources.Patient,
+                serviceId = resources.Service,
+                practitionerId = person.Practitioner,
+                startsAt = start.ToString("O"),
+                durationMinutes = 120,
+            },
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var paid = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/cash-register/movements",
+            new
+            {
+                appointmentId = id,
+                patientId = resources.Patient,
+                type = "Income",
+                method = "Cash",
+                amount = 35,
+                description = "Recebimento da consulta",
+            }
+        );
+        Assert.Equal(HttpStatusCode.Created, paid.StatusCode);
+        var receiptId = (await paid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var next = DateTimeOffset.UtcNow.AddMinutes(5);
+        var nextBooking = Booking(resources, person.Practitioner, next.ToString("O"));
+        var slotsPath =
+            $"/api/availability/slots?practitionerId={person.Practitioner}"
+            + $"&serviceId={resources.Service}&from={Uri.EscapeDataString(next.ToString("O"))}"
+            + $"&to={Uri.EscapeDataString(next.AddMinutes(45).ToString("O"))}";
+        var beforeSlots = await employee.GetFromJsonAsync<JsonElement>(slotsPath);
+        Assert.Empty(beforeSlots.GetProperty("items").EnumerateArray());
+        using var blocked = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            nextBooking,
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        using var forbidden = await Send(
+            other,
+            HttpMethod.Post,
+            $"/api/appointments/{id}/complete",
+            version: 1
+        );
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+
+        var before = DateTimeOffset.UtcNow;
+        using var completed = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/appointments/{id}/complete",
+            version: 1
+        );
+        var after = DateTimeOffset.UtcNow;
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Equal("\"2\"", completed.Headers.ETag?.Tag);
+        var result = await completed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Completed", result.GetProperty("status").GetString());
+        Assert.InRange(result.GetProperty("endsAt").GetDateTimeOffset(), before, after);
+        Assert.True(result.GetProperty("paymentRecorded").GetBoolean());
+        Assert.False(result.TryGetProperty("expectedPrice", out _));
+        Assert.False(result.TryGetProperty("administrativeNotes", out _));
+        var afterSlots = await employee.GetFromJsonAsync<JsonElement>(slotsPath);
+        Assert.Single(afterSlots.GetProperty("items").EnumerateArray());
+
+        using var stale = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/appointments/{id}/complete",
+            version: 1
+        );
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var repeated = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/appointments/{id}/complete",
+            version: 2
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+        using var rebooked = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            nextBooking,
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.Created, rebooked.StatusCode);
+        var futureId = (await rebooked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var future = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/appointments/{futureId}/complete",
+            version: 1
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, future.StatusCode);
+        var details = await leader.GetFromJsonAsync<JsonElement>($"/api/appointments/{id}");
+        Assert.Equal(35m, details.GetProperty("appointment").GetProperty("expectedPrice").GetDecimal());
+        Assert.Equal(receiptId, details.GetProperty("payment").GetProperty("id").GetGuid());
+        Assert.Equal(35m, details.GetProperty("payment").GetProperty("amount").GetDecimal());
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Single(
+            await db
+                .AuditEntries.Where(x => x.ResourceId == id && x.Action == "Appointment.Completed")
+                .ToListAsync()
+        );
+    }
+
+    [PostgresFact]
+    public async Task Shared_account_password_and_foreign_sessions_survive_local_team_removal()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+        await using var admin = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        var foreignOrg = await admin
+            .Establishments.Where(x => x.Id == world.ForeignClinic)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        admin.EstablishmentAccesses.Add(
+            new EstablishmentAccess(
+                Guid.NewGuid(),
+                foreignOrg,
+                world.ForeignClinic,
+                person.Member.UserId,
+                EstablishmentRole.Reception,
+                DateTimeOffset.UtcNow
+            )
+        );
+        await admin.SaveChangesAsync();
+        using var foreign = await Login(world, person.Username, world.ForeignClinic);
+        using var before = await foreign.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        string? hash;
+        string? stamp;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == person.Member.UserId);
+            (hash, stamp) = (user.PasswordHash, user.SecurityStamp);
+        }
+        using var reset = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/team/members/{person.Member.Id}/reset-password"
+        );
+        Assert.Equal(HttpStatusCode.Conflict, reset.StatusCode);
+        Assert.DoesNotContain("temporaryPassword", await reset.Content.ReadAsStringAsync());
+
+        // Leadership elsewhere must be protected even without an explicit access row there.
+        var foreignLeader = await Employee(world, leader);
+        admin.OrganizationLeaders.Add(new OrganizationLeader(foreignOrg, foreignLeader.Member.UserId));
+        await admin.SaveChangesAsync();
+        using var leaderReset = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/team/members/{foreignLeader.Member.Id}/reset-password"
+        );
+        Assert.Equal(HttpStatusCode.Conflict, leaderReset.StatusCode);
+
+        using var removed = await Send(leader, HttpMethod.Delete, $"/api/team/members/{person.Member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        using var stillSignedIn = await foreign.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, stillSignedIn.StatusCode);
+        using var newForeignSession = await Login(world, person.Username, world.ForeignClinic);
+        using var newForeignMe = await newForeignSession.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, newForeignMe.StatusCode);
+        using var local = await Login(world, person.Username);
+        using var noLocalAccess = await local.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Forbidden, noLocalAccess.StatusCode);
+        await using var verification = fixture.Factory.Services.CreateAsyncScope();
+        var saved = await verification
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Users.AsNoTracking()
+            .SingleAsync(x => x.Id == person.Member.UserId);
+        Assert.Equal(hash, saved.PasswordHash);
+        Assert.Equal(stamp, saved.SecurityStamp);
+        Assert.Null(saved.LockoutEnd);
+    }
+
+    [PostgresFact]
+    public async Task Foreign_staff_without_access_and_inactive_foreign_memberships_also_protect_global_credentials()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+        await using var admin = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        var foreignOrg = await admin
+            .Establishments.Where(x => x.Id == world.ForeignClinic)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.StaffMembers.Add(new StaffMember(foreignOrg, person.Member.UserId, "Foreign colleague"));
+            await db.SaveChangesAsync();
+        }
+        using var staffReset = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/team/members/{person.Member.Id}/reset-password"
+        );
+        Assert.Equal(HttpStatusCode.Conflict, staffReset.StatusCode);
+        var inactivePerson = await Employee(world, leader);
+        var access = new EstablishmentAccess(
+            Guid.NewGuid(),
+            foreignOrg,
+            world.ForeignClinic,
+            inactivePerson.Member.UserId,
+            EstablishmentRole.Reception,
+            DateTimeOffset.UtcNow
+        );
+        access.Revoke();
+        admin.EstablishmentAccesses.Add(access);
+        await admin.SaveChangesAsync();
+        using var inactiveReset = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/team/members/{inactivePerson.Member.Id}/reset-password"
+        );
+        Assert.Equal(HttpStatusCode.Conflict, inactiveReset.StatusCode);
+    }
+
+    [PostgresFact]
     public async Task Smart_waitlist_is_licensed_scoped_atomic_and_retained_after_revocation()
     {
         await using var world = await CreateWorld();

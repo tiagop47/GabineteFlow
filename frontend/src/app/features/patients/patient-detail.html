@@ -9,7 +9,9 @@
     <p class="subtle">Acompanhamento clínico, histórico de consultas e dados do paciente.</p>
   </div>
   <div class="header-actions">
-    <button class="secondary" (click)="patientEditor.set(true)">Editar paciente</button>
+    <button class="secondary" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
+      Editar paciente
+    </button>
     <a routerLink="/comunicacoes" class="secondary inline-flex items-center gap-1.5 no-underline">
       <gf-icon name="message" />Enviar Mensagem
     </a>
@@ -199,7 +201,9 @@
         <h2>Consultas do Paciente</h2>
       </div>
       <div class="header-actions">
-        <button class="secondary" (click)="patientEditor.set(true)">Editar paciente</button>
+        <button class="secondary" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
+          Editar paciente
+        </button>
       </div>
     </div>
 

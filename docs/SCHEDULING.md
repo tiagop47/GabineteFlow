@@ -1,5 +1,13 @@
 # Módulo de horários e marcações
 
+## Conclusão antecipada
+
+`POST /api/appointments/{id}/complete` mantém o contrato existente: sem corpo, com sessão, CSRF e `If-Match`. Requer permissão de gestão da marcação; um funcionário só pode concluir as suas próprias consultas. A marcação tem de estar aceite, em Scheduled/Confirmed e com início anterior à hora atual do servidor.
+
+Se a consulta ainda decorre, a conclusão define `EndsAt` como a hora atual UTC do servidor, muda o estado para Completed e incrementa a versão uma vez. O intervalo restante fica disponível nas pesquisas de vagas e para novas marcações, sujeito aos horários e restantes conflitos. O preço previsto e o pagamento registado mantêm-se. Se o fim previsto já passou, concluir conserva esse fim, sem prolongar a ocupação. A alteração e a auditoria `Appointment.Completed` são gravadas na mesma transação e usam os bloqueios de agenda existentes.
+
+A resposta 200 devolve a marcação atualizada e o novo ETag. Mantêm-se 400 para transições inválidas (incluindo antes/no instante inicial e pedidos online pendentes), 401 sem sessão, 403 sem capacidade, 404 fora do âmbito e 412 para versão obsoleta. Na UI, durante a consulta, a ação «Terminar agora e libertar agenda» explica o efeito antes de confirmar; a agenda atualiza após sucesso.
+
 ## Agenda partilhada e vista por funcionário (18/10/2026)
 
 A vista diária apresenta todos os profissionais ativos do gabinete lado a lado, de 00:00 a 24:00 em passos de 15 minutos, com cabeçalho e horas fixos e scroll horizontal. Profissionais inativos com marcações no intervalo continuam visíveis como histórico. Contas sem perfil de agenda não representam um recurso marcável. Marcações canceladas e sobreposições apenas visuais usam faixas próprias dentro da coluna, sem ocultar consultas ativas. O resumo de receção identifica hora, cliente, serviço, funcionário e estado. Pesquisa por nome sem acentos ou telefone normalizado destaca a marcação e desloca a grelha até ao resultado; a tabela mostra os resultados correspondentes.

@@ -4626,6 +4626,192 @@
               }
             }
           ]
+        },
+        {
+          "name": "7. Guardar saldo físico antes de despesa por cartão",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cash-register/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cash-register",
+                "summary"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.collectionVariables.set(\"reviewDrawer\", String(s.expectedCashDrawer));",
+                  "pm.collectionVariables.set(\"reviewExpenses\", String(s.totalExpense));",
+                  "pm.collectionVariables.set(\"reviewCashDate\", s.date);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "8. Registar despesa por cartão",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cash-register/movements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cash-register",
+                "movements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"Expense\",\n  \"method\": \"Card\",\n  \"amount\": 7.25,\n  \"description\": \"Review regression: card expense\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Despesa usa cartão\", () => pm.expect(pm.response.json().method).to.eql(\"Card\"));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "9. Despesa por cartão não altera o numerário físico",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/cash-register/summary?date={{reviewCashDate}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const s = pm.response.json();",
+                  "pm.test(\"Gaveta conserva saldo\", () => pm.expect(s.expectedCashDrawer).to.eql(Number(pm.collectionVariables.get(\"reviewDrawer\"))));",
+                  "pm.test(\"Total contabilístico inclui despesa\", () => pm.expect(s.totalExpense).to.be.closeTo(Number(pm.collectionVariables.get(\"reviewExpenses\")) + 7.25, 0.001));"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "10. Data de caixa inválida é recusada",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/api/cash-register/summary?date=2026-02-30"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "response": []
         }
       ]
     },
@@ -10082,7 +10268,54 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Dados pessoais removidos\", () => { const p=pm.response.json(); pm.expect(p.name).to.eql(\"Paciente anonimizado\"); pm.expect(p.email).to.eql(null); pm.expect(p.phone).to.eql(null); pm.expect(p.taxNumber).to.eql(null); pm.expect(p.active).to.eql(false); });"
+                  "pm.test(\"Dados pessoais removidos\", () => { const p=pm.response.json(); pm.expect(p.name).to.eql(\"Paciente anonimizado\"); pm.expect(p.email).to.eql(null); pm.expect(p.phone).to.eql(null); pm.expect(p.taxNumber).to.eql(null); pm.expect(p.active).to.eql(false); });",
+                  "pm.test(\"Anonimização é explícita\", () => pm.expect(pm.response.json().isAnonymized).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Paciente anonimizado não pode voltar a ser identificado",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Establishment-Id",
+                "value": "{{establishmentId}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-CSRF-TOKEN",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/patients/{{erasurePatientId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"Reidentified\",\"version\":2}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -10442,6 +10675,7 @@
         {
           "name": "Concluir atendimento iniciado",
           "request": {
+            "description": "Conclui uma consulta aceite e já iniciada. Se ainda decorre, EndsAt passa à hora UTC do servidor e liberta o tempo restante; se o fim já passou, conserva-o. Não altera preço ou pagamento. Requer CSRF e If-Match; funcionário apenas na própria agenda. Devolve 200 com marcação e ETag atualizados; 400 para transição inválida, 404 fora do âmbito e 412 para versão obsoleta.",
             "method": "POST",
             "header": [
               {

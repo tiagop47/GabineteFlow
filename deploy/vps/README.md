@@ -13,6 +13,12 @@ cd /opt/gabineteflow
 sudo bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
 ```
 
+Na primeira instalacao o instalador pede a password do utilizador `admin` (5+ caracteres, com uma maiuscula e 3 numeros, sem espacos nem plicas); carregar Enter gera uma aleatoria. Sem terminal interativo (por exemplo, num script), indique-a no comando, sabendo que fica no historico da shell:
+
+```bash
+sudo ADMIN_USERNAME=admin ADMIN_PASSWORD='Admin123' bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
+```
+
 O instalador instala Docker pelo repositorio oficial quando necessario, compila a aplicacao, gera configuracao e credenciais, aplica migrations, cria o primeiro admin apenas se nao existem utilizadores, inicia os servicos e verifica HTTPS. A password inicial aparece no final da primeira instalacao. A configuracao fica em `deploy/vps/.env`, legivel apenas por root. Se uma instalacao for interrompida depois de criar o ficheiro, as credenciais continuam la; para consultar apenas a conta inicial:
 
 ```bash

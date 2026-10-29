@@ -17,7 +17,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
-  await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
   await expect(
     page
       .getByRole('navigation', { name: 'Navegação principal' })
@@ -290,7 +290,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   ).toEqual([]);
   await page.goto('/agenda');
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Agenda', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
   // Mobile: account actions live in the navigation drawer.
   await page.getByRole('button', { name: 'Abrir menu' }).click();
   await page.getByRole('button', { name: 'Terminar sessão', exact: true }).click();

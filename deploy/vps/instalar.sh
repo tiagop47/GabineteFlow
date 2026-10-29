@@ -5,6 +5,7 @@ trap 'printf "A instalacao falhou na linha %s. Corrija o erro e execute novament
 
 if [[ ${1:-} == --help ]]; then
     echo 'Uso: sudo bash deploy/vps/instalar.sh [gabinete.exemplo.pt] [email@exemplo.pt]'
+    echo 'Na primeira instalacao pede a password do admin (Enter gera uma); sem terminal, use ADMIN_PASSWORD=... e ADMIN_USERNAME=...'
     echo 'Ubuntu/Debian, dominio apontado a esta VPS, portas 80 e 443 disponiveis.'
     exit 0
 fi
@@ -52,14 +53,33 @@ if [[ ! -f .env ]]; then
     domain=${domain,,}
     [[ $domain =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$ && $domain != *..* ]] || { echo 'Indique um dominio DNS, sem https:// nem caminhos.' >&2; exit 1; }
     [[ $email =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$ ]] || { echo 'Email invalido.' >&2; exit 1; }
+    # Initial admin: ADMIN_USERNAME/ADMIN_PASSWORD from the environment, else asked on a terminal, else generated.
+    admin_username=${ADMIN_USERNAME:-admin}
+    admin_password=${ADMIN_PASSWORD:-}
+    if [[ -z $admin_password && -t 0 ]]; then
+        read -r -s -p 'Password do admin inicial (Enter para gerar uma): ' admin_password
+        echo
+        if [[ -n $admin_password ]]; then
+            read -r -s -p 'Repita a password: ' confirmation
+            echo
+            [[ $confirmation == "$admin_password" ]] || { echo 'As passwords nao coincidem.' >&2; exit 1; }
+        fi
+    fi
+    [[ -n $admin_password ]] || admin_password="Gf!$(openssl rand -hex 20)A9"
+    [[ $admin_username =~ ^[a-zA-Z0-9._@-]{3,64}$ ]] || { echo 'Utilizador admin invalido (letras, numeros, . _ @ -).' >&2; exit 1; }
+    # Validated before .env exists: a rerun keeps the file, so a rejected password could not be corrected later.
+    digits=${admin_password//[^0-9]/}
+    [[ ${#admin_password} -ge 5 && $admin_password =~ [A-Z] && ${#digits} -ge 3 ]] \
+        || { echo 'A password do admin precisa de 5+ caracteres, com uma maiuscula e 3 numeros.' >&2; exit 1; }
+    [[ $admin_password =~ ^[[:graph:]]+$ && $admin_password != *"'"* ]] || { echo 'A password do admin nao pode ter espacos nem plicas.' >&2; exit 1; }
     cat > .env <<EOF
 DOMAIN=$domain
 ACME_EMAIL=$email
 CLINIC_ID=$(cat /proc/sys/kernel/random/uuid)
 CLINIC_NAME=Gabinete
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=Gf!$(openssl rand -hex 20)A9
+ADMIN_USERNAME=$admin_username
+ADMIN_PASSWORD='$admin_password'
 DATA_PROTECTION_PASSWORD=$(openssl rand -hex 32)
 APP_DB_PASSWORD=$(openssl rand -hex 32)
 EOF

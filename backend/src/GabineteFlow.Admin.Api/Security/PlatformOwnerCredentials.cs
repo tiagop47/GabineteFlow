@@ -274,9 +274,7 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         }
         if (!PasswordPolicy.IsStrong(password))
         {
-            Console.Error.WriteLine(
-                "Use uma password com 12 a 512 caracteres, maiúscula, minúscula, número e símbolo."
-            );
+            Console.Error.WriteLine("Use uma password com 5 a 512 caracteres, uma maiúscula e 3 números.");
             return 1;
         }
         Console.WriteLine(new PasswordHasher<string>().HashPassword(OwnerId, password));

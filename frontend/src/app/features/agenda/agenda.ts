@@ -29,7 +29,6 @@ import { Icon } from '../../shared/icon';
 import { StatusBadge } from '../../shared/status-badge';
 import { BookingEditor } from './booking-editor';
 import { AppointmentDetail } from './appointment-detail';
-import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { arrangeAgendaEntries } from './agenda-layout';
@@ -42,7 +41,6 @@ import { ReceptionActions } from './reception-actions';
     StatusBadge,
     BookingEditor,
     AppointmentDetail,
-    PageHeader,
     Dialog,
     OnlineRequests,
     ReceptionActions,

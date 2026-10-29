@@ -14,6 +14,102 @@ namespace GabineteFlow.Application.Tests.Integracao;
 public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [PostgresFact]
+    public async Task Anonymization_removes_xd_links_in_all_organization_workspaces_and_blocks_reidentification()
+    {
+        var (client, service, practitioner) = await Seed();
+        using var ownedClient = client;
+        var patientId = await Created(
+            await Send(client, HttpMethod.Post, "/api/patients/import-from-xd", new { customerId = 123 })
+        );
+        Guid otherPatient;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var org = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var secondClinic = new Clinic(Guid.NewGuid(), "Second workspace");
+            db.Clinics.Add(secondClinic);
+            db.ClinicOrganizations.Add(new ClinicOrganization(secondClinic.Id, org));
+            db.CustomerReferences.Add(
+                new ExternalCustomerReference(
+                    secondClinic.Id,
+                    patientId,
+                    fixture.Xd.ConnectionId,
+                    123,
+                    "key-123",
+                    DateTimeOffset.UtcNow
+                )
+            );
+            var other = new Patient(org, "Other patient", DateTimeOffset.UtcNow);
+            otherPatient = other.Id;
+            db.Patients.Add(other);
+            db.CustomerReferences.Add(
+                new ExternalCustomerReference(
+                    fixture.ClinicId,
+                    other.Id,
+                    fixture.Xd.ConnectionId,
+                    124,
+                    "key-124",
+                    DateTimeOffset.UtcNow
+                )
+            );
+            await db.SaveChangesAsync();
+        }
+        var appointmentId = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/appointments",
+                new
+                {
+                    patientId,
+                    serviceId = service,
+                    practitionerId = practitioner,
+                    startsAt = DateTimeOffset.UtcNow.AddDays(-2).ToString("O"),
+                },
+                Guid.NewGuid().ToString()
+            )
+        );
+        var before = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/appointments/{appointmentId}?enrichXd=true"
+        );
+        Assert.Equal("Available", before.GetProperty("xd").GetProperty("status").GetString());
+        Assert.Equal(
+            "Paciente teste XD",
+            before.GetProperty("xd").GetProperty("customer").GetProperty("name").GetString()
+        );
+        using var erased = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/patients/{patientId}/anonymize",
+            new { confirmName = "Paciente teste XD", version = 1 }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, erased.StatusCode);
+        var after = await client.GetFromJsonAsync<JsonElement>(
+            $"/api/appointments/{appointmentId}?enrichXd=true"
+        );
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("xd").GetProperty("customer").ValueKind);
+        Assert.Equal(
+            "Paciente anonimizado",
+            after.GetProperty("appointment").GetProperty("patientName").GetString()
+        );
+        using var edit = await Send(
+            client,
+            HttpMethod.Put,
+            $"/api/patients/{patientId}",
+            new { name = "Reidentified", version = 2 }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, edit.StatusCode);
+        await using var verification = fixture.Factory.Services.CreateAsyncScope();
+        var stored = verification.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.True((await stored.Patients.AsNoTracking().SingleAsync(x => x.Id == patientId)).IsAnonymized);
+        Assert.Equal(0, await stored.CustomerReferences.CountAsync(x => x.PatientId == patientId));
+        Assert.Equal(1, await stored.CustomerReferences.CountAsync(x => x.PatientId == otherPatient));
+    }
+
+    [PostgresFact]
     public async Task Responses_forbid_framing_foreign_scripts_and_sniffing()
     {
         using var client = fixture.Client();

@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { AppointmentDetails } from '../../core/models';
@@ -27,7 +27,12 @@ describe('Autorização clínica e recebimento integral', () => {
     appointment,
     xd: { status: 'NotConfigured', customer: null, lastVerifiedAt: null },
   };
-  const api = { appointment: vi.fn(), authorizeClinicalAccess: vi.fn() };
+  const api = { appointment: vi.fn(), authorizeClinicalAccess: vi.fn(), transition: vi.fn() };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -96,5 +101,66 @@ describe('Autorização clínica e recebimento integral', () => {
     ) as HTMLInputElement;
     expect(amount.value).toBe('35');
     expect(amount.readOnly).toBe(true);
+  });
+
+  it('confirma a libertação do tempo restante e atualiza a consulta sem alterar o pagamento', async () => {
+    const now = Date.parse('2030-01-07T10:15:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const paid = { ...appointment, status: 'Confirmed' as const, paymentRecorded: true };
+    api.appointment.mockReturnValue(of({ ...details, appointment: paid }));
+    api.transition.mockReturnValue(
+      of({ ...paid, endsAt: new Date(now).toISOString(), status: 'Completed', version: 2 }),
+    );
+    const fixture = await render();
+    const changed = vi.fn();
+    fixture.componentInstance.changed.subscribe(changed);
+    const finish = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Terminar agora e libertar agenda'))!;
+    expect(finish).toBeTruthy();
+    finish.click();
+    fixture.detectChanges();
+    expect(api.transition).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('o tempo restante ficará livre');
+    expect(fixture.nativeElement.textContent).toContain('pagamento mantêm-se');
+    const confirm = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Sim, continuar'))!;
+    confirm.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.transition).toHaveBeenCalledExactlyOnceWith(paid, 'complete');
+    expect(changed).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.textContent).toContain('10:15');
+    expect(fixture.nativeElement.textContent).toContain('Concluída');
+    expect(fixture.nativeElement.textContent).not.toContain('Terminar agora e libertar agenda');
+  });
+
+  it('disponibiliza a conclusão quando chega a hora de início sem reabrir o diálogo', () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T09:59:00Z'));
+    const active = TestBed.createComponent(AppointmentDetail);
+    active.componentRef.setInput('id', 'appointment');
+    active.detectChanges();
+    expect(active.nativeElement.textContent).not.toContain('Terminar agora e libertar agenda');
+    expect(active.nativeElement.textContent).toContain('depois da hora de início');
+    clock.mockReturnValue(Date.parse('2030-01-07T10:01:00Z'));
+    vi.advanceTimersByTime(15000);
+    active.detectChanges();
+    expect(active.nativeElement.textContent).toContain('Terminar agora e libertar agenda');
+    active.destroy();
+  });
+
+  it('mantém o horário e permite atualizar os dados se a conclusão falhar', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
+    api.transition.mockReturnValue(throwError(() => ({ status: 412 })));
+    const fixture = await render();
+    const changed = vi.fn();
+    fixture.componentInstance.changed.subscribe(changed);
+    await fixture.componentInstance.action('complete');
+    fixture.detectChanges();
+    expect(changed).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('10:45');
+    expect(fixture.nativeElement.textContent).toContain('Atualizar dados da marcação');
   });
 });

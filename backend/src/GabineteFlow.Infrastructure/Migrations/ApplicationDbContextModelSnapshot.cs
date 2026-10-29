@@ -1016,6 +1016,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
 
+                    b.Property<bool>("IsAnonymized")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1066,6 +1071,8 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.ToTable("Patients", t =>
                         {
+                            t.HasCheckConstraint("patient_anonymized", "NOT \"IsAnonymized\" OR (NOT \"Active\" AND \"Email\" IS NULL AND \"Phone\" IS NULL AND \"TaxNumber\" IS NULL)");
+
                             t.HasCheckConstraint("patient_tax_normalized", "\"TaxNumber\" IS NULL OR (\"TaxNumber\" <> '' AND \"TaxNumber\" = upper(regexp_replace(\"TaxNumber\", '[[:space:]./-]', '', 'g')))");
                         });
                 });

@@ -57,6 +57,7 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var patient =
             await db.Patients.SingleOrDefaultAsync(
                 x => x.OrganizationId == organizationId && x.Id == patientId,
@@ -65,12 +66,20 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
         if (patient.Version != version)
             throw new StaleVersionException();
         patient.Anonymize(PatientPrivacyService.AnonymizedName);
+        // Explicit erasure exception to immutable history: remove the identifying XD mapping in every
+        // workspace of this organization, while preserving appointments, clinical records and audit.
+        await db
+            .CustomerReferences.Where(x =>
+                x.PatientId == patientId && EF.Property<Guid>(x, "OrganizationId") == organizationId
+            )
+            .ExecuteDeleteAsync(ct);
         db.AuditEntries.Add(
             new(context.ClinicId, context.ActorId, "Patient.Anonymized", patientId, clock.GetUtcNow())
         );
         try
         {
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {

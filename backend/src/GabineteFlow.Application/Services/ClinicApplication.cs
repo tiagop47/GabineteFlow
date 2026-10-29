@@ -450,7 +450,11 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         var appointment = await store.GetAppointmentAsync(clinic, id, ct) ?? throw new NotFoundException();
-        var reference = await store.GetReferenceAsync(clinic, appointment.PatientId, ct);
+        var patient =
+            await store.GetPatientAsync(clinic, appointment.PatientId, ct) ?? throw new NotFoundException();
+        var reference = patient.IsAnonymized
+            ? null
+            : await store.GetReferenceAsync(clinic, appointment.PatientId, ct);
         var info = new XdEnrichment(
             reference is null ? "NotLinked" : "NotRequested",
             null,
@@ -484,8 +488,6 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
                 }
         }
 
-        var patient =
-            await store.GetPatientAsync(clinic, appointment.PatientId, ct) ?? throw new NotFoundException();
         var payment = await store.GetAppointmentPaymentAsync(clinic, id, ct);
         return new(appointment, info, new(patient.Phone, patient.Email), payment);
     }
@@ -593,17 +595,32 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         return await store.AddCashMovementAsync(context, movement, ct);
     }
 
+    private DateOnly CashDate(string? value, TimeZoneInfo zone)
+    {
+        if (value is null)
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+        if (
+            !DateOnly.TryParseExact(
+                value,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var date
+            )
+        )
+            throw new DomainException("Indique a data no formato AAAA-MM-DD.");
+        return date;
+    }
+
     public async Task<CashRegisterSummary> GetDailyCashRegisterAsync(
         Guid clinic,
         string? dateString,
         CancellationToken ct
     )
     {
-        if (!DateOnly.TryParse(dateString, CultureInfo.InvariantCulture, out var date))
-            date = DateOnly.FromDateTime(clock.GetUtcNow().DateTime);
-
         var ws = await store.GetWorkspaceAsync(clinic, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
+        var date = CashDate(dateString, tz);
 
         var dayStartLocal = date.ToDateTime(TimeOnly.MinValue);
         var dayEndLocal = date.ToDateTime(TimeOnly.MaxValue);
@@ -634,7 +651,16 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var totalExpense = movements.Where(m => m.Type == CashMovementType.Expense).Sum(m => m.Amount);
         var totalWithdrawal = movements.Where(m => m.Type == CashMovementType.Withdrawal).Sum(m => m.Amount);
 
-        var expectedCashDrawer = totalFloat + cashIncome - totalExpense - totalWithdrawal;
+        var cashFloat = movements
+            .Where(m => m.Type == CashMovementType.Float && m.Method == PaymentMethod.Cash)
+            .Sum(m => m.Amount);
+        var cashExpense = movements
+            .Where(m => m.Type == CashMovementType.Expense && m.Method == PaymentMethod.Cash)
+            .Sum(m => m.Amount);
+        var cashWithdrawal = movements
+            .Where(m => m.Type == CashMovementType.Withdrawal && m.Method == PaymentMethod.Cash)
+            .Sum(m => m.Amount);
+        var expectedCashDrawer = cashFloat + cashIncome - cashExpense - cashWithdrawal;
 
         return new CashRegisterSummary(
             date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -658,10 +684,8 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         CancellationToken ct
     )
     {
-        if (!DateOnly.TryParse(dateString, CultureInfo.InvariantCulture, out var date))
-            date = DateOnly.FromDateTime(clock.GetUtcNow().DateTime);
-
         var summary = await GetDailyCashRegisterAsync(clinic, dateString, ct);
+        var date = DateOnly.ParseExact(summary.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         IReadOnlyList<XdMethodTotal> xdTotals = [];
         IReadOnlyList<XdEmployeeDailyTotal> xdEmployeeTotals = [];
@@ -759,7 +783,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var closedBy = string.IsNullOrWhiteSpace(context.ActorId) ? "Receção" : context.ActorId;
 
         return new BlindCashCloseResult(
-            request.Date,
+            sum.Date,
             closedBy,
             closedAt,
             countedCash,
