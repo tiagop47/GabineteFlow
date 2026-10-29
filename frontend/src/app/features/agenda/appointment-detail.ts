@@ -9,8 +9,9 @@ import {
   signal,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, interval } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { AppointmentDetails } from '../../core/models';
@@ -56,6 +57,7 @@ export class AppointmentDetail {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly refresh = signal(0);
+  private readonly now = signal(Date.now());
   protected readonly rescheduling = signal(false);
   protected readonly confirming = signal<Action | null>(null);
   protected readonly paying = signal(false);
@@ -100,6 +102,9 @@ export class AppointmentDetail {
     IdentityMismatch: 'A identificação XD precisa de revisão.',
   };
   constructor() {
+    interval(15000)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.now.set(Date.now()));
     effect((onCleanup) => {
       const id = this.id();
       this.refresh();
@@ -126,7 +131,10 @@ export class AppointmentDetail {
     });
   }
   started(): boolean {
-    return Date.parse(this.data()?.appointment.startsAt ?? '') <= Date.now();
+    return Date.parse(this.data()?.appointment.startsAt ?? '') < this.now();
+  }
+  endsEarly(): boolean {
+    return this.started() && this.now() < Date.parse(this.data()?.appointment.endsAt ?? '');
   }
   reload(): void {
     this.refresh.update((value) => value + 1);
@@ -214,9 +222,7 @@ export class AppointmentDetail {
     this.busy.set(true);
     this.error.set('');
     try {
-      const appointment = await firstValueFrom(
-        this.api.settleFreeAppointment(appt),
-      );
+      const appointment = await firstValueFrom(this.api.settleFreeAppointment(appt));
       this.data.update((data) => (data ? { ...data, appointment } : data));
       this.changed.emit();
     } catch (error) {

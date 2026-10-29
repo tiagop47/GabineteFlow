@@ -120,7 +120,9 @@ describe('Recebimento da consulta', () => {
     const component = fixture.componentInstance;
     fixture.detectChanges();
 
-    const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('button'),
+    ) as HTMLButtonElement[];
     const settleBtn = buttons.find((b) => b.textContent?.includes('Liquidar Consulta Gratuita'));
     expect(settleBtn).not.toBeNull();
 
@@ -133,4 +135,31 @@ describe('Recebimento da consulta', () => {
     expect(fixture.nativeElement.textContent).toContain('Consulta Liquidada · 0,00 € (Isenta)');
     expect(fixture.nativeElement.textContent).not.toContain('Registar Pagamento');
   });
+
+  it.each([35, undefined])(
+    'não presume isenção quando falta o recibo de uma consulta paga com preço %s',
+    async (expectedPrice) => {
+      const paid = { ...appointment, expectedPrice, paymentRecorded: true };
+      api.appointment.mockReturnValue(of({ ...details, appointment: paid, payment: null }));
+      const fixture = mount();
+      expect(fixture.nativeElement.textContent).toContain('Pagamento registado');
+      expect(fixture.nativeElement.textContent).not.toContain('Isenta');
+      expect(fixture.nativeElement.textContent).not.toContain('Registar Pagamento');
+      expect(fixture.nativeElement.textContent).not.toContain('Reimprimir talão');
+      fixture.componentInstance.startPayment();
+      expect(api.addCashMovement).not.toHaveBeenCalled();
+
+      api.appointment.mockReturnValue(of({ ...details, appointment: paid, payment }));
+      const refresh = Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent?.trim() === 'Atualizar dados')!;
+      refresh.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Pagamento registado · 35,00');
+      expect(fixture.nativeElement.textContent).toContain('Reimprimir talão');
+      expect(api.addCashMovement).not.toHaveBeenCalled();
+    },
+  );
 });

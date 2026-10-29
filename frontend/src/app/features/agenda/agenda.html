@@ -1,13 +1,4 @@
-<gf-page-header
-  [title]="canReadBoard() ? 'Agenda' : 'A minha agenda'"
-  description="Acompanhe as consultas do gabinete. Pode marcar em qualquer hora do dia."
->
-  @if (session.can('Appointments.Manage')) {
-  <button actions gfButton variant="primary" (click)="openSlot(date(), 9)">
-    <gf-icon name="plus" />Nova marcação
-  </button>
-  }
-</gf-page-header>
+<h1 class="sr-only">{{ canReadBoard() ? 'Agenda' : 'A minha agenda' }}</h1>
 @if (session.hasModule('OnlineBooking') && (session.isAdmin() ||
 session.user()?.roles?.includes('Reception'))) {
 <gf-online-requests [timeZone]="session.timeZone()" (changed)="reload()" />
@@ -33,23 +24,30 @@ session.user()?.roles?.includes('Reception'))) {
         <gf-icon name="chevron" />
       </button>
     </div>
-    <div class="flex gap-1" role="group" aria-label="Vista da agenda">
-      <button
-        gfButton
-        [variant]="mode() === 'day' ? 'primary' : 'secondary'"
-        [attr.aria-pressed]="mode() === 'day'"
-        (click)="mode.set('day')"
-      >
-        Dia
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="flex gap-1" role="group" aria-label="Vista da agenda">
+        <button
+          gfButton
+          [variant]="mode() === 'day' ? 'primary' : 'secondary'"
+          [attr.aria-pressed]="mode() === 'day'"
+          (click)="mode.set('day')"
+        >
+          Dia
+        </button>
+        <button
+          gfButton
+          [variant]="mode() === 'week' ? 'primary' : 'secondary'"
+          [attr.aria-pressed]="mode() === 'week'"
+          (click)="mode.set('week')"
+        >
+          Semana
+        </button>
+      </div>
+      @if (session.can('Appointments.Manage')) {
+      <button gfButton variant="primary" (click)="openSlot(date(), 9)">
+        <gf-icon name="plus" />Nova marcação
       </button>
-      <button
-        gfButton
-        [variant]="mode() === 'week' ? 'primary' : 'secondary'"
-        [attr.aria-pressed]="mode() === 'week'"
-        (click)="mode.set('week')"
-      >
-        Semana
-      </button>
+      }
     </div>
   </div>
   <div class="flex flex-wrap items-end gap-3 px-4 pb-4 text-sm">

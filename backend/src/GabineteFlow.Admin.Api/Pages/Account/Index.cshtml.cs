@@ -33,7 +33,7 @@ public sealed class IndexModel(PlatformOwnerCredentials credentials) : PageModel
         {
             ModelState.AddModelError(
                 string.Empty,
-                "A palavra-passe atual está errada ou a nova não cumpre os requisitos: 12 a 512 caracteres, com maiúscula, minúscula, número e símbolo, e diferente da atual."
+                "A palavra-passe atual está errada ou a nova não cumpre os requisitos: 5 a 512 caracteres, com uma maiúscula e 3 números, e diferente da atual."
             );
             return Page();
         }

@@ -16,7 +16,7 @@
   />
 
   @if (summary(); as s) {
-  <section gfCard class="mb-4 p-4" aria-labelledby="delivery-status">
+  <section gfCard class="p-5 md:p-6" aria-labelledby="delivery-status">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="delivery-status" class="m-0 text-base font-semibold">Estado dos envios</h2>
       <gf-badge [tone]="s.mode === 'Live' ? 'success' : s.mode === 'Sandbox' ? 'info' : 'neutral'"
@@ -30,31 +30,32 @@
     </p>
     } @if (!s.sendingEnabled) {
     <p class="m-0 mt-2 text-sm text-muted">
-      Nenhuma mensagem é enviada a pacientes enquanto nenhum canal estiver pronto.
+      Os envios estão em pausa. Pode preparar os seus modelos e lembretes enquanto aguarda a
+      ativação.
     </p>
     }
-    <ul class="m-0 mt-3 grid list-none gap-3 p-0 md:grid-cols-2">
+    <ul class="m-0 mt-5 grid list-none gap-3 p-0 md:grid-cols-2">
       @for (channel of s.channels ?? []; track channel.channel) {
-      <li class="rounded-md border border-line p-3" [attr.data-channel]="channel.channel">
+      <li class="rounded-xl border border-line bg-subtle p-4" [attr.data-channel]="channel.channel">
         <div class="flex items-center justify-between gap-2">
-          <strong class="text-sm"
-            >{{ channel.channel === 'sms' ? 'SMS (uSendit)' : 'Email (Mailgun)' }}</strong
-          >
-          <gf-badge [tone]="channel.ready ? 'success' : 'warning'"
-            >{{ channel.ready ? 'Pronto' : 'Por configurar' }}</gf-badge
+          <strong class="text-sm">{{ channel.channel === 'sms' ? 'SMS' : 'Email' }}</strong>
+          <gf-badge [tone]="channel.ready ? 'success' : 'neutral'"
+            >{{ channel.ready ? 'Pronto' : 'A aguardar ativação' }}</gf-badge
           >
         </div>
-        @if (channel.missing.length) {
-        <p class="m-0 mt-2 text-xs text-muted">Falta configurar na plataforma:</p>
-        <ul class="m-0 mt-1 pl-4 text-xs text-muted">
-          @for (item of channel.missing; track item) {
-          <li>{{ item }}</li>
-          }
-        </ul>
-        }
+        <p class="m-0 mt-2 text-sm text-muted">
+          {{ channel.ready ? (s.mode === 'Sandbox' ? 'Disponível apenas para destinatários de teste
+          autorizados.' : 'Disponível para enviar mensagens aos seus pacientes.') : 'A ativação
+          deste canal é feita pela equipa da plataforma.' }}
+        </p>
       </li>
       }
     </ul>
+    @if (!s.sendingEnabled) {
+    <p class="m-0 mt-4 text-xs text-muted">
+      Para ativar os envios, contacte o suporte da plataforma.
+    </p>
+    }
   </section>
   <dl class="m-0 grid grid-cols-2 gap-3 md:grid-cols-5">
     <div gfCard class="p-4">

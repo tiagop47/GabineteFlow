@@ -46,7 +46,7 @@ describe('A minha conta', () => {
     await component['submit']();
     component['form'].setValue({
       currentPassword: 'x',
-      newPassword: 'Forte-Palavra-1',
+      newPassword: 'Forte-Palavra-123',
       confirmation: 'Outra-Palavra-1',
     });
     await component['submit']();
@@ -61,15 +61,15 @@ describe('A minha conta', () => {
     const component = await harness.navigateByUrl('/conta', Account);
     component['form'].setValue({
       currentPassword: 'Gf!TEMP-0001a9',
-      newPassword: 'Forte-Palavra-1',
-      confirmation: 'Forte-Palavra-1',
+      newPassword: 'Forte-Palavra-123',
+      confirmation: 'Forte-Palavra-123',
     });
     const pending = component['submit']();
     const http = TestBed.inject(HttpTestingController);
     const change = http.expectOne('/api/auth/change-password');
     expect(change.request.body).toEqual({
       currentPassword: 'Gf!TEMP-0001a9',
-      newPassword: 'Forte-Palavra-1',
+      newPassword: 'Forte-Palavra-123',
     });
     change.flush(null, { status: 204, statusText: 'No Content' });
     await vi.waitFor(() =>
@@ -86,8 +86,8 @@ describe('A minha conta', () => {
     const component = await harness.navigateByUrl('/conta', Account);
     component['form'].setValue({
       currentPassword: 'errada',
-      newPassword: 'Forte-Palavra-1',
-      confirmation: 'Forte-Palavra-1',
+      newPassword: 'Forte-Palavra-123',
+      confirmation: 'Forte-Palavra-123',
     });
     const pending = component['submit']();
     const http = TestBed.inject(HttpTestingController);

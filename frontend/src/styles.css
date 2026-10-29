@@ -501,10 +501,12 @@
   .search-box gf-icon {
     position: absolute;
     left: 12px;
-    top: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
     color: var(--color-muted);
   }
-  .search-box input {
+  .search-box input[type='search'] {
     padding-left: 38px;
   }
   .skip-link {

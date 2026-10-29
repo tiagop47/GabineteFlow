@@ -90,8 +90,14 @@
     class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
     role="status"
   >
+    @if (details.appointment.expectedPrice === 0) {
     <strong>Consulta Liquidada · 0,00 € (Isenta)</strong>
     <p class="my-2">Esta consulta foi liquidada como gratuita/isenta de cobrança.</p>
+    } @else {
+    <strong>Pagamento registado</strong>
+    <p class="my-2">O detalhe do recibo não está disponível. Atualize os dados para o consultar.</p>
+    <button class="secondary" [disabled]="busy()" (click)="reload()">Atualizar dados</button>
+    }
   </div>
   } @if (session.can('Appointments.Manage')) { @if (paying()) {
   <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
@@ -169,6 +175,12 @@
   } @else if (confirming(); as actionName) {
   <div class="confirmation">
     <p>{{ actionNames[actionName] }} para {{ details.appointment.patientName }}?</p>
+    @if (actionName === 'complete' && endsEarly()) {
+    <p>
+      A consulta será concluída agora e o tempo restante ficará livre na agenda. O valor e o
+      pagamento mantêm-se.
+    </p>
+    }
     <div class="form-actions">
       <button class="secondary" [disabled]="busy()" (click)="confirming.set(null)">Voltar</button
       ><button class="primary" [disabled]="busy()" (click)="action(actionName)">
@@ -195,13 +207,10 @@
       (click)="settleFree()"
     >
       ✓ Liquidar Consulta Gratuita (0,00 €)</button
-    >} @else {<button
-      class="secondary"
-      (click)="startPayment()"
-    >
-      💰 Registar Pagamento</button
-    >}} <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started())
-    { <button class="secondary" (click)="confirming.set('complete')">Concluir consulta</button
+    >} @else {<button class="secondary" (click)="startPayment()">💰 Registar Pagamento</button>}}
+    <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started()) {
+    <button class="primary" [disabled]="busy()" (click)="confirming.set('complete')">
+      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
     ><button class="secondary" (click)="confirming.set('no-show')">Registar falta</button> }<button
       class="danger-button"
       (click)="confirming.set('cancel')"
@@ -209,7 +218,9 @@
       Cancelar marcação
     </button>
   </div>
-  } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read') &&
+  @if (!started()) {
+  <p class="help">Pode concluir a consulta e libertar o tempo restante depois da hora de início.</p>
+  } } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read') &&
   !details.payment && !details.appointment.paymentRecorded) {
   <div class="action-grid">
     @if (details.appointment.expectedPrice === 0) {

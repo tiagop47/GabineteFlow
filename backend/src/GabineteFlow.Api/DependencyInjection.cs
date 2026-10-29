@@ -9,6 +9,7 @@ using GabineteFlow.Api.Middleware;
 using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Security;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
@@ -126,11 +127,17 @@ public static class DependencyInjection
         builder
             .Services.AddIdentity<AppUser, IdentityRole>(o =>
             {
-                o.Password.RequiredLength = 12;
+                // Built-in checks off: PasswordPolicyValidator applies PasswordPolicy (also used by the Admin panel).
+                o.Password.RequiredLength = PasswordPolicy.MinimumLength;
+                o.Password.RequireLowercase = false;
+                o.Password.RequireNonAlphanumeric = false;
+                o.Password.RequireUppercase = false;
+                o.Password.RequireDigit = false;
                 o.Lockout.MaxFailedAccessAttempts = 5;
                 o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
             })
             .AddEntityFrameworkStores<ApplicationDbContext>()
+            .AddPasswordValidator<PasswordPolicyValidator>()
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<ClinicClaimsFactory>();
 

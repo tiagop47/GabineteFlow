@@ -149,12 +149,7 @@ public sealed class PatientPrivacyService(
     )
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
-        if (
-            patient.Name == AnonymizedName
-            && patient.Email is null
-            && patient.Phone is null
-            && patient.TaxNumber is null
-        )
+        if (patient.IsAnonymized)
             return;
         if (
             !string.Equals(

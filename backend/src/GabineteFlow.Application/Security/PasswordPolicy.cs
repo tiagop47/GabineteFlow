@@ -8,18 +8,17 @@ public static class PasswordPolicy
     /// <summary>Marks accounts whose password was set by someone else: the owner must choose their own before using the API.</summary>
     public const string MustChangeClaim = "must_change_password";
 
-    public const int MinimumLength = 12;
+    public const int MinimumLength = 5;
     public const int MaximumLength = 512;
+    public const int MinimumDigits = 3;
 
-    /// <summary>Random temporary password that satisfies the Identity rules (length, upper, lower, digit, symbol).</summary>
+    /// <summary>Random temporary password that satisfies the rules (length, upper, digits).</summary>
     public static string GenerateTemporary() =>
-        "Gf!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(10)) + "a9";
+        "Gf!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(10)) + "a429";
 
     /// <summary>The rule the clinic accounts enforce through Identity, applied to platform administrators too.</summary>
     public static bool IsStrong(string? password) =>
         password is { Length: >= MinimumLength and <= MaximumLength }
         && password.Any(char.IsUpper)
-        && password.Any(char.IsLower)
-        && password.Any(char.IsDigit)
-        && password.Any(c => !char.IsLetterOrDigit(c));
+        && password.Count(char.IsDigit) >= MinimumDigits;
 }

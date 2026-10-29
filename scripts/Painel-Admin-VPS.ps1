@@ -67,7 +67,7 @@ try {
     }
     if ($CriarAdministrador) {
         $env:PlatformOwner__Username = Read-Host 'Utilizador do painel (ex.: email)'
-        Write-Host 'Escolha a password do painel (minimo 12 caracteres):'
+        Write-Host 'Escolha a password do painel (minimo 5 caracteres, uma maiuscula e 3 numeros):'
         $hash = & dotnet run --project $project -- --hash-admin-password
         if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel gerar o hash da password.' }
         $env:PlatformOwner__PasswordHash = ($hash | Select-Object -Last 1).Trim()

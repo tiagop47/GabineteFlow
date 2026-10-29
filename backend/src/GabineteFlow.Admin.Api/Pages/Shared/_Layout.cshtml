@@ -16,7 +16,7 @@
                 <div class="flex flex-col flex-1">
                     <!-- Brand Header with Mobile Hamburger -->
                     <div class="h-16 flex items-center justify-between px-6 border-b border-zinc-200">
-                        <a href="/admin/metrics" class="flex items-center space-x-3 text-zinc-950 font-bold tracking-tight text-lg group">
+                        <a asp-page="/Metrics/Index" class="flex items-center space-x-3 text-zinc-950 font-bold tracking-tight text-lg group">
                             <span class="w-9 h-9 rounded-xl bg-zinc-950 text-white flex items-center justify-center font-black tracking-tight shadow-sm transition-transform group-hover:scale-105">GF</span>
                             <div class="flex flex-col leading-tight">
                                 <span class="text-base font-semibold text-zinc-950 tracking-tight">GabineteFlow</span>
@@ -54,7 +54,7 @@
                             var isAna = currentPath.StartsWith("/admin/analytics", StringComparison.OrdinalIgnoreCase);
                         }
 
-                        <a href="/admin/metrics"
+                        <a asp-page="/Metrics/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isMet ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isMet ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
@@ -62,7 +62,7 @@
                             <span>Métricas & Uso</span>
                         </a>
 
-                        <a href="/admin/infrastructure"
+                        <a asp-page="/Infrastructure/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isInf ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isInf ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
@@ -70,7 +70,7 @@
                             <span>Servidor & Docker</span>
                         </a>
 
-                        <a href="/admin/analytics"
+                        <a asp-page="/Analytics/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isAna ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isAna ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
@@ -78,7 +78,7 @@
                             <span>Análise & Tendências</span>
                         </a>
 
-                        <a href="/admin/organizations"
+                        <a asp-page="/Organizations/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isOrg ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isOrg ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
@@ -86,7 +86,7 @@
                             <span>Empresas</span>
                         </a>
 
-                        <a href="/admin/subscriptions"
+                        <a asp-page="/Subscriptions/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isSub ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isSub ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
@@ -94,7 +94,7 @@
                             <span>Subscrições & Módulos</span>
                         </a>
 
-                        <a href="/admin/integrations"
+                        <a asp-page="/Integrations/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isInt ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isInt ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -102,7 +102,7 @@
                             <span>Integrações & Gateways</span>
                         </a>
 
-                        <a href="/admin/credits"
+                        <a asp-page="/Credits/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isCred ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isCred ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4-.83L3 20l1.4-3.72A7.96 7.96 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -110,7 +110,7 @@
                             <span>Créditos SMS</span>
                         </a>
 
-                        <a href="/admin/backups"
+                        <a asp-page="/Backups/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isBak ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isBak ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7c0-1.657 3.582-3 8-3s8 1.343 8 3-3.582 3-8 3-8-1.343-8-3zm0 0v10c0 1.657 3.582 3 8 3s8-1.343 8-3V7M4 12c0 1.657 3.582 3 8 3s8-1.343 8-3" />
@@ -118,7 +118,7 @@
                             <span>Backups</span>
                         </a>
 
-                        <a href="/admin/audit"
+                        <a asp-page="/Audit/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isAud ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isAud ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
@@ -126,7 +126,7 @@
                             <span>Auditoria</span>
                         </a>
 
-                        <a href="/admin/errors"
+                        <a asp-page="/Errors/Index"
                            class="flex items-center px-3 py-2.5 rounded-xl text-sm transition-all group @(isErr ? "bg-zinc-950 text-white font-semibold shadow-sm" : "text-zinc-600 font-medium hover:text-zinc-950 hover:bg-zinc-100")">
                             <svg class="w-5 h-5 mr-3 shrink-0 @(isErr ? "text-white" : "text-zinc-400 group-hover:text-zinc-950")" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
@@ -138,7 +138,7 @@
                     <!-- Footer User Info & Logout -->
                     <div class="p-4 border-t border-zinc-200 bg-white">
                         <div class="flex items-center justify-between">
-                            <a href="/admin/account" title="A minha conta" class="flex items-center space-x-3 rounded-lg hover:bg-zinc-100 -m-1 p-1 transition">
+                            <a asp-page="/Account/Index" title="A minha conta" class="flex items-center space-x-3 rounded-lg hover:bg-zinc-100 -m-1 p-1 transition">
                                 <div class="w-8 h-8 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-xs font-semibold text-zinc-900">
                                     SA
                                 </div>
@@ -147,7 +147,7 @@
                                     <span class="text-[10px] text-zinc-500">A minha conta</span>
                                 </div>
                             </a>
-                            <form method="post" action="/admin/logout">
+                            <form method="post" action="@Url.Page("/Logout")">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" title="Terminar sessão" class="p-2 rounded-lg text-zinc-400 hover:text-zinc-950 hover:bg-zinc-100 transition flex items-center">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -157,6 +157,7 @@
                             </form>
                         </div>
                     </div>
+                </div>
                 </div>
             </aside>
 

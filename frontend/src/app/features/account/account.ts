@@ -6,12 +6,7 @@ import { errorMessage } from '../../core/errors';
 
 const strong = (control: AbstractControl) => {
   const value = String(control.value ?? '');
-  return /[a-z]/.test(value) &&
-    /[A-Z]/.test(value) &&
-    /\d/.test(value) &&
-    /[^A-Za-z0-9]/.test(value)
-    ? null
-    : { weak: true };
+  return /[A-Z]/.test(value) && (value.match(/\d/g)?.length ?? 0) >= 3 ? null : { weak: true };
 };
 const confirmed = (group: AbstractControl) =>
   group.get('newPassword')?.value === group.get('confirmation')?.value ? null : { mismatch: true };
@@ -34,7 +29,7 @@ export class Account {
       currentPassword: ['', [Validators.required, Validators.maxLength(512)]],
       newPassword: [
         '',
-        [Validators.required, Validators.minLength(12), Validators.maxLength(512), strong],
+        [Validators.required, Validators.minLength(5), Validators.maxLength(512), strong],
       ],
       confirmation: ['', Validators.required],
     },

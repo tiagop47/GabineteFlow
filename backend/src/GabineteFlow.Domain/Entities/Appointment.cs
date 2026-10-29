@@ -57,7 +57,9 @@ public sealed class Appointment : ClinicEntity
         if (PaymentRecorded)
             throw new DomainException("Esta consulta já tem a liquidação registada.");
         if (ExpectedPrice != 0m)
-            throw new DomainException("Apenas consultas com valor previsto de 0,00 € podem ser liquidadas como gratuitas.");
+            throw new DomainException(
+                "Apenas consultas com valor previsto de 0,00 € podem ser liquidadas como gratuitas."
+            );
         if (Status == AppointmentStatus.Cancelled)
             throw new DomainException("Não é possível liquidar uma marcação cancelada.");
         if (PendingApproval)
@@ -65,6 +67,7 @@ public sealed class Appointment : ClinicEntity
         PaymentRecorded = true;
         Version++;
     }
+
     public string Attendance { get; private set; } = "Expected";
 
     /// <summary>"Staff" (created in the app) or "Online" (public booking page).</summary>
@@ -155,6 +158,13 @@ public sealed class Appointment : ClinicEntity
         // A pending online request can only be cancelled (declined); anything else needs acceptance first.
         if (PendingApproval && target != AppointmentStatus.Cancelled)
             throw new DomainException("Aceite primeiro o pedido online.");
+        if (target == AppointmentStatus.Completed)
+        {
+            if (now == StartsAt)
+                throw new DomainException("A consulta tem de ter uma duração positiva.");
+            if (now < EndsAt)
+                EndsAt = now.ToUniversalTime();
+        }
         PendingApproval = false;
         Status = target;
         Version++;

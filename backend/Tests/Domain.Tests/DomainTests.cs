@@ -71,7 +71,6 @@ public sealed class DomainTests
     public void Invalid_duration_rejected(int minutes) =>
         Assert.Throws<DomainException>(() => Appointment().Reschedule(DateTimeOffset.UtcNow, minutes));
 
-
     [Fact]
     public void Free_appointment_can_be_settled()
     {
@@ -143,7 +142,4 @@ public sealed class DomainTests
         appointment.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
         Assert.Throws<DomainException>(() => appointment.SettleFree(DateTimeOffset.UtcNow));
     }
-
-
-
 }

@@ -6,6 +6,26 @@ namespace GabineteFlow.Domain.Tests;
 
 public sealed class EntityTests
 {
+    [Fact]
+    public void Anonymization_is_explicit_and_cannot_be_undone_by_editing_the_patient()
+    {
+        var patient = new Patient(
+            Guid.NewGuid(),
+            "Ana",
+            DateTimeOffset.UtcNow,
+            "ana@example.invalid",
+            "912345678",
+            "123456789"
+        );
+        patient.Anonymize("Paciente anonimizado");
+        Assert.True(patient.IsAnonymized);
+        Assert.False(patient.Active);
+        Assert.Null(patient.Email);
+        Assert.Null(patient.Phone);
+        Assert.Null(patient.TaxNumber);
+        Assert.Throws<DomainException>(() => patient.Update("Ana", null, null, null));
+    }
+
     private readonly Guid clinic = Guid.NewGuid();
     private static readonly DateTimeOffset Now = new(2026, 10, 4, 12, 0, 0, TimeSpan.Zero);
 

@@ -118,7 +118,7 @@ $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet run --project src/GabineteFlow.Api --no-build -- --migrate
 
 $env:Setup__Username = 'administrador'
-$credential = Read-Host 'Password inicial (mínimo 12 caracteres, maiúscula, minúscula, número e símbolo)' -AsSecureString
+$credential = Read-Host 'Password inicial (mínimo 5 caracteres, uma maiúscula e 3 números)' -AsSecureString
 $env:Setup__Password = [System.Net.NetworkCredential]::new('', $credential).Password
 try { dotnet run --project src/GabineteFlow.Api --no-build -- --bootstrap }
 finally { Remove-Item Env:Setup__Password; $credential = $null }

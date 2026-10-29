@@ -11,8 +11,9 @@
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
       <label class="full"
-        >Nome<input formControlName="name" autocomplete="name" maxlength="100" required /></label
-      ><div class="full">
+        >Nome<input formControlName="name" autocomplete="name" maxlength="100" required
+      /></label>
+      <div class="full">
         <label for="patient-phone">Telefone / Telemóvel</label>
         <div class="flex gap-2">
           <select

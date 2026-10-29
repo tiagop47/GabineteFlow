@@ -37,6 +37,7 @@ export interface Workspace {
 }
 export interface Patient {
   version?: number;
+  isAnonymized?: boolean;
   id: string;
   organizationId?: string;
   name: string;

@@ -85,7 +85,7 @@ describe('Comunicações: só dados da base de dados', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain('Ainda não há modelos');
     expect(page.textContent).toContain('Desligado');
-    expect(page.textContent).toContain('Nenhuma mensagem é enviada');
+    expect(page.textContent).toContain('Os envios estão em pausa');
     for (const tab of ['Modelos de mensagem', 'Envios automáticos', 'Histórico de envios'])
       expect(page.textContent).toContain(tab);
     for (const invented of [
@@ -99,7 +99,7 @@ describe('Comunicações: só dados da base de dados', () => {
       expect(page.textContent).not.toContain(invented);
   });
 
-  it('mostra o modo de envio e, por canal, se está pronto ou que definições faltam', async () => {
+  it('mostra a disponibilidade dos canais sem expor detalhes técnicos da plataforma', async () => {
     const { fixture, http } = setup();
     await load(http, [], null, {
       mode: 'Sandbox',
@@ -119,8 +119,10 @@ describe('Comunicações: só dados da base de dados', () => {
     expect(page.textContent).toContain('só os destinatários autorizados');
     expect(page.querySelector('[data-channel="sms"]')!.textContent).toContain('Pronto');
     const email = page.querySelector('[data-channel="email"]')!.textContent!;
-    expect(email).toContain('Por configurar');
-    expect(email).toContain('Mailgun__ApiKey');
+    expect(email).toContain('A aguardar ativação');
+    expect(email).toContain('equipa da plataforma');
+    expect(page.textContent).not.toContain('Mailgun');
+    expect(page.textContent).not.toContain('ApiKey');
   });
 
   it('a pré-visualização usa dados reais e deixa visíveis as variáveis sem valor', async () => {
