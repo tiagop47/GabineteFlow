@@ -75,7 +75,12 @@ public static class AdminDependencyInjection
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IAdminRepository, AdminRepository>();
         builder.Services.AddScoped<SubscriptionAdminService>();
+        builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
+        builder.Services.AddScoped<IntegrationSecretUpgradeService>();
         builder.Services.AddScoped<IntegrationAdminService>();
+        builder
+            .Services.AddHttpClient("USenditCredentials", client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddScoped<ClinicAccountService>();
         builder.Services.AddScoped<AdminApplicationService>();
         builder.Services.AddScoped<BackupAdministrationService>();
@@ -272,6 +277,11 @@ public static class AdminDependencyInjection
                         devPassword
                     );
         }
+
+        await using (var scope = app.Services.CreateAsyncScope())
+            await scope
+                .ServiceProvider.GetRequiredService<IntegrationSecretUpgradeService>()
+                .ProtectLegacyAsync(CancellationToken.None);
 
         return false;
     }

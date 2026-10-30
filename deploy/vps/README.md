@@ -6,12 +6,18 @@ O utilizador abre apenas um endereco HTTPS no navegador, em Windows, macOS ou te
 
 Use uma VPS Ubuntu 24.04 LTS ou Debian 12/13 com acesso root/sudo e systemd. Como ponto de partida para compilar no proprio servidor: 2 vCPU, 4 GB de RAM e 20 GB livres; a necessidade real depende dos dados e da utilizacao. Aponte o registo DNS A do dominio para a VPS e, se existir um AAAA, confirme que o IPv6 tambem chega ao servidor. Permita entrada TCP 80/443 e conserve o acesso SSH; UDP 443 e opcional para HTTP/3. As portas devem estar livres.
 
-Copie o projeto para uma pasta permanente, por exemplo `/opt/gabineteflow`, e execute:
+Aponte o DNS **antes** de instalar: a Let's Encrypt valida o dominio no momento da instalacao. Depois, copie o projeto para uma pasta permanente, por exemplo `/opt/gabineteflow`, e execute:
 
 ```bash
 cd /opt/gabineteflow
 sudo bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
 ```
+
+Antes de instalar o Docker ou criar o `.env`, o instalador verifica o DNS, as portas 80/443, a memoria, o disco e o systemd, e lista tudo o que tiver de ser corrigido. Se o registo DNS nao corresponder a um endereco desta maquina, consulta `api.ipify.org` para saber o IP publico. Com um proxy como a Cloudflare, acrescente `--sem-verificar-dns`.
+
+### Testar numa VM, sem dominio publico
+
+`sudo bash deploy/vps/instalar.sh --teste` instala com o nome `gabineteflow.home.arpa` (ou outro `.home.arpa`, `.internal` ou `.test` indicado a seguir) e um certificado interno do Caddy. Acrescente ao ficheiro `hosts` do seu computador a linha indicada no fim da instalacao e aceite o aviso do navegador. Este modo nao prova a emissao de certificados publicos e nao deve receber dados reais.
 
 Na primeira instalacao o instalador pede a password do utilizador `admin` (5+ caracteres, com uma maiuscula e 3 numeros, sem espacos nem plicas); carregar Enter gera uma aleatoria. Sem terminal interativo (por exemplo, num script), indique-a no comando, sabendo que fica no historico da shell:
 
@@ -72,7 +78,7 @@ Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na In
 
 ## Comunicações (SMS/email)
 
-Os envios ligam-se por configuração (guia completo em `docs/COMUNICACOES.md`, «Ligar SMS e email»): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `USendit__Username`, `USendit__Password`, `USendit__Endpoint` (por omissão o sandbox `https://apitest.usendit.pt/v2/remoteusendit.asmx`), `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres), `USendit__CreditsPerSegmentPortugal` e `USendit__CreditsPerSegmentInternational` (preço confirmado da conta; sem eles nenhum SMS sai) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. Os créditos SMS de cada empresa atribuem-se no painel Admin, em **Créditos SMS**. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
+Os envios ligam-se por configuração (guia completo em `docs/COMUNICACOES.md`, «Ligar SMS e email»): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `USendit__Username`, `USendit__Password`, `USendit__Endpoint` (por omissão o sandbox `https://apitest.usendit.pt/v2/remoteusendit.asmx`), `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres), `USendit__CreditsPerSegmentPortugal` e `USendit__CreditsPerSegmentInternational` (preço confirmado da conta; sem eles nenhum SMS sai) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. Nesta instalação de gabinete único a conta uSendit é a destas variáveis e pertence ao gabinete: o saldo é o da própria conta uSendit, sem carteira interna (em multiempresa cada empresa usa a conta configurada no painel Admin, em **Integrações**). As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
 
 As variáveis já estão ligadas no Compose. Referência: [`comunicacoes.env.example`](comunicacoes.env.example).
 Acrescentar entradas em falta, conservando a RecipientHashKey. Verificação sem envio:

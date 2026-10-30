@@ -30,9 +30,9 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
 
     public DeliveryMode Mode => ReadMode(configuration);
 
-    public bool SendingEnabled => Mode != DeliveryMode.Off && (Sms.Ready || Email.Ready);
+    public bool SendingEnabled => Sms.Ready || Email.Ready;
 
-    public bool ChannelReady(string channel) => Mode != DeliveryMode.Off && For(channel).Ready;
+    public bool ChannelReady(string channel) => For(channel).Ready;
 
     public ChannelReadiness For(string channel) => channel == "sms" ? Sms : Email;
 
@@ -87,6 +87,8 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
     {
         get
         {
+            if (configuration is SmsAccountConfiguration runtime)
+                return new DeliveryConfiguration(runtime.Baseline).Email;
             var missing = new List<string>();
             Require(
                 missing,

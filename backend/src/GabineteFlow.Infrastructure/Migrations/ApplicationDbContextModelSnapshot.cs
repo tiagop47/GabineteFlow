@@ -228,6 +228,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid?>("AppointmentId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("AppointmentStartsAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer");
 
@@ -1232,6 +1235,12 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<string[]>("Permissions")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasDefaultValueSql("'{}'::text[]");
 
                     b.Property<int>("TransferBufferMinutes")
                         .HasColumnType("integer");

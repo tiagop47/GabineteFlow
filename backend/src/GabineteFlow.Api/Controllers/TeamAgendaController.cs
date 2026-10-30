@@ -10,10 +10,14 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/agenda/team")]
 [Authorize(Policy = "Clinic")]
-public sealed class TeamAgendaController(ITeamAgendaReader reader, ClinicContext context) : ControllerBase
+public sealed class TeamAgendaController(
+    ITeamAgendaReader reader,
+    BilledTeamAgendaFilter billed,
+    ClinicContext context
+) : ControllerBase
 {
     [HttpGet]
-    [EmployeeAccess(EmployeeOperation.Read)]
+    [EmployeeAccess(EmployeeOperation.ReadTeamAgenda)]
     public async Task<IActionResult> Read(
         [FromQuery] string from,
         [FromQuery] string to,
@@ -21,13 +25,12 @@ public sealed class TeamAgendaController(ITeamAgendaReader reader, ClinicContext
     )
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(
-            await reader.ReadAsync(
-                context.ClinicId,
-                AppointmentApplication.ParseInstant(from),
-                AppointmentApplication.ParseInstant(to),
-                ct
-            )
+        var agenda = await reader.ReadAsync(
+            context.ClinicId,
+            AppointmentApplication.ParseInstant(from),
+            AppointmentApplication.ParseInstant(to),
+            ct
         );
+        return Ok(await billed.ApplyAsync(context.ClinicId, agenda, ct));
     }
 }

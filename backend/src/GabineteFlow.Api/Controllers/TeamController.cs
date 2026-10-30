@@ -49,6 +49,13 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
     public async Task<IActionResult> Update(Guid id, UpdateTeamMember request, CancellationToken ct) =>
         Ok(await team.UpdateAsync(id, request, ct));
 
+    [HttpPut("{id:guid}/permissions")]
+    public async Task<IActionResult> SetPermissions(
+        Guid id,
+        SetTeamMemberPermissions request,
+        CancellationToken ct
+    ) => Ok(await team.SetPermissionsAsync(id, request, ct));
+
     [HttpPut("{id:guid}/assignments/{establishmentId:guid}")]
     public async Task<IActionResult> Assign(
         Guid id,

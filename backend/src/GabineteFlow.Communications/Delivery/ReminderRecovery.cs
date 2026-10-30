@@ -1,0 +1,153 @@
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace GabineteFlow.Communications;
+
+/// <summary>Plans the reminder of future appointments that have none for their current time: booked while the
+/// channel was not ready yet (gateway configured later), or moved inside the old reminder's window. Goes through
+/// the same planner as a booking, so preferences, licence, readiness and the reminder hour apply; never plans a
+/// confirmation or a reminder whose hour has passed. Idempotent: the unique event key of each reminder and the
+/// existence check below mean one reminder per appointment time, also with several instances.</summary>
+internal sealed class ReminderRecovery(
+    IServiceScopeFactory scopes,
+    IDeliveryGate gate,
+    IConfiguration configuration,
+    TimeProvider clock,
+    ILogger<ReminderRecovery> logger
+) : BackgroundService
+{
+    private const int Batch = 200;
+
+    private TimeSpan Interval =>
+        TimeSpan.FromMinutes(
+            int.TryParse(configuration["Communications:ReminderRecoveryMinutes"], out var minutes)
+            && minutes > 0
+                ? minutes
+                : 15
+        );
+
+    private sealed record Candidate(Guid Id, Guid OrganizationId, DateTimeOffset StartsAt);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    var planned = await RunOnceAsync(stoppingToken);
+                    if (planned > 0)
+                        logger.LogInformation("Lembretes recuperados: {Count}.", planned);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(ex, "Recuperação de lembretes falhou; nova tentativa no próximo ciclo.");
+                }
+                await Task.Delay(Interval, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    /// <summary>One pass over every organization; returns how many appointments got a reminder queued.</summary>
+    public async Task<int> RunOnceAsync(CancellationToken ct)
+    {
+        if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
+            return 0;
+        var planned = 0;
+        DateTimeOffset? after = null;
+        while (true)
+        {
+            var page = await CandidatesAsync(after, ct);
+            foreach (var candidate in page)
+                if (await PlanAsync(candidate, ct))
+                    planned++;
+            if (page.Count < Batch)
+                return planned;
+            // Ties at a page boundary wait for the next pass; never loops on the same page.
+            after = page[^1].StartsAt;
+        }
+    }
+
+    // System scope (no request): reads across organizations, in pages ordered by start.
+    private async Task<IReadOnlyList<Candidate>> CandidatesAsync(DateTimeOffset? after, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>().Context;
+        var now = clock.GetUtcNow();
+        var start = after ?? now;
+        return await db.Set<Appointment>()
+            .AsNoTracking()
+            .Where(appointment =>
+                appointment.StartsAt > now
+                && appointment.StartsAt > start
+                && (
+                    appointment.Status == AppointmentStatus.Scheduled
+                    || appointment.Status == AppointmentStatus.Confirmed
+                )
+                && !appointment.PendingApproval
+                && db.Set<CommunicationSettings>()
+                    .Any(settings =>
+                        settings.ClinicId == appointment.ClinicId
+                        && settings.ReminderTemplateId != null
+                        && (settings.SmsEnabled || settings.EmailEnabled)
+                    )
+                // Patients who allow no transactional message would only be skipped by the planner again.
+                && db.Set<CommunicationPreferences>()
+                    .Any(p =>
+                        p.OrganizationId == appointment.OrganizationId
+                        && p.PatientId == appointment.PatientId
+                        && (p.TransactionalSmsAllowed || p.TransactionalEmailAllowed)
+                    )
+                && !db.Set<OutboxMessage>()
+                    .Any(m =>
+                        m.AppointmentId == appointment.Id
+                        && m.MessageType == AppointmentNotificationPlanner.Reminder
+                        && m.Status != OutboxMessageStatus.Cancelled
+                        && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt)
+                    )
+            )
+            .OrderBy(x => x.StartsAt)
+            .ThenBy(x => x.Id)
+            .Take(Batch)
+            .Select(x => new Candidate(x.Id, x.OrganizationId, x.StartsAt))
+            .ToListAsync(ct);
+    }
+
+    private async Task<bool> PlanAsync(Candidate candidate, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        using var tenant = services
+            .GetRequiredService<ICommunicationsTenantScope>()
+            .BeginOrganization(candidate.OrganizationId);
+        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
+        var appointment = await db.Set<Appointment>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
+        if (appointment is null || appointment.StartsAt != candidate.StartsAt)
+            return false;
+        await services
+            .GetRequiredService<AppointmentNotificationInterceptor>()
+            .PlanAppointmentAsync(db, appointment, AppointmentEvent.ReminderMissing, clock.GetUtcNow(), ct);
+        if (!db.ChangeTracker.Entries<OutboxMessage>().Any(x => x.State == EntityState.Added))
+            return false;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            // Another instance (or a booking) queued this reminder first: the unique event key kept one.
+            return false;
+        }
+    }
+}

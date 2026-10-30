@@ -86,4 +86,16 @@ public interface IXdIntegrationService
         DateOnly date,
         CancellationToken ct
     );
+
+    /// <summary>
+    /// Which of the given customers have a non-cancelled sales invoice (FT, FR or FS) on each XD local day
+    /// from <paramref name="from"/> to <paramref name="to"/> inclusive. XD does not link invoices to
+    /// appointments, so the caller matches by customer and day. Read-only.
+    /// </summary>
+    Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
+        IReadOnlyCollection<string> customerKeys,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct
+    );
 }

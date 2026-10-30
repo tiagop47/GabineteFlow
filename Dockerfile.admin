@@ -1,0 +1,13 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0.401 AS build
+WORKDIR /source/backend
+COPY backend/ ./
+RUN dotnet publish src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj -c Release --no-self-contained -p:UseAppHost=false -o /publish --nologo
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=https://+:8443
+COPY --from=build --chown=app:app /publish/ ./
+RUN mkdir -p /data/keys/integrations && chown -R app:app /data/keys
+USER app
+EXPOSE 8443
+ENTRYPOINT ["dotnet", "GabineteFlow.Admin.Api.dll"]

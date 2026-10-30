@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -69,6 +70,30 @@ public sealed class TestXd : IXdIntegrationService
         DateOnly date,
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
+
+    /// <summary>Invoices the fake XD reports; tests add (customer key, XD local day) pairs.</summary>
+    public HashSet<XdBilledDay> Billed { get; } = [];
+
+    public Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
+        IReadOnlyCollection<string> customerKeys,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct
+    )
+    {
+        if (Unavailable)
+            throw new XdUnavailableException();
+        return Task.FromResult<IReadOnlyList<XdBilledDay>>(
+            Billed
+                // MariaDB's default collation compares customer keys case-insensitively.
+                .Where(x =>
+                    customerKeys.Contains(x.CustomerKey, StringComparer.OrdinalIgnoreCase)
+                    && x.Date >= from
+                    && x.Date <= to
+                )
+                .ToList()
+        );
+    }
 }
 
 public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : WebApplicationFactory<Program>
@@ -83,6 +108,8 @@ public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : Web
         builder.UseSetting("DataProtection:Path", Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys"));
         builder.ConfigureTestServices(services =>
         {
+            // Dispatch is advanced explicitly by integration tests; background polling would race their assertions.
+            services.RemoveAll<IHostedService>();
             services.RemoveAll<IXdIntegrationService>();
             services.AddSingleton<IXdIntegrationService>(xd);
         });

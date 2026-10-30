@@ -14,6 +14,7 @@ import { Auth, Session } from '../../core/auth';
 import {
   AgendaProfile,
   CreatedEstablishment,
+  STAFF_PERMISSIONS,
   TeamApi,
   TeamAssignment,
   TeamMember,
@@ -80,6 +81,7 @@ export class Team {
   });
   /** Agenda profiles of the workspace chosen in the assignment form. */
   protected readonly profiles = signal<AgendaProfile[]>([]);
+  private profileRequest = 0;
   private readonly establishmentChoice = toSignal(
     this.assignmentForm.controls.establishmentId.valueChanges,
     { initialValue: '' },
@@ -105,15 +107,20 @@ export class Team {
     void this.loadEstablishments();
     effect(() => {
       const establishment = this.establishmentChoice();
-      if (establishment && this.mode !== 'establishments') void this.loadProfiles(establishment);
+      this.assignmentForm.controls.practitionerId.setValue('');
+      if (this.mode !== 'establishments') void this.loadProfiles(establishment);
     });
   }
   private async loadProfiles(establishmentId: string): Promise<void> {
+    const request = ++this.profileRequest;
+    this.profiles.set([]);
+    if (!establishmentId) return;
     try {
-      this.profiles.set(await firstValueFrom(this.api.agendaProfiles(establishmentId)));
+      const profiles = await firstValueFrom(this.api.agendaProfiles(establishmentId));
+      if (request === this.profileRequest) this.profiles.set(profiles);
     } catch {
       // Listing is a convenience of the leader; without it the assignment keeps the current profile.
-      this.profiles.set([]);
+      if (request === this.profileRequest) this.profiles.set([]);
     }
   }
   protected profileLabel(profile: AgendaProfile): string {
@@ -230,6 +237,36 @@ export class Team {
       active: member.active,
       transferBufferMinutes: member.transferBufferMinutes,
     });
+  }
+  protected readonly permissionOptions = STAFF_PERMISSIONS;
+  protected isLeaderSelf(member: TeamMember): boolean {
+    return (
+      member.userId === this.session.user()?.id &&
+      this.session.user()?.organizationRole === 'Leader'
+    );
+  }
+  protected hasPermission(member: TeamMember, code: string): boolean {
+    return (member.permissions ?? []).includes(code);
+  }
+  /** Saves at once: the employee gains or loses the access on their next request. */
+  protected async togglePermission(code: string, granted: boolean): Promise<void> {
+    const member = this.selected();
+    if (!member || this.busy()) return;
+    const next = new Set(member.permissions ?? []);
+    if (granted) next.add(code);
+    else next.delete(code);
+    this.busy.set(true);
+    this.error.set('');
+    this.notice.set('');
+    try {
+      this.replace(await firstValueFrom(this.api.setPermissions(member, [...next].sort())));
+      this.notice.set(`Permissões de ${member.name} atualizadas.`);
+    } catch (e) {
+      this.error.set(errorMessage(e));
+      this.select(member);
+    } finally {
+      this.busy.set(false);
+    }
   }
   protected hasAgenda(member: TeamMember): boolean {
     return (

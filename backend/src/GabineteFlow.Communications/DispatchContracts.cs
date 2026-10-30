@@ -28,6 +28,10 @@ internal interface IRecipientCooldown
         string? clientId,
         CancellationToken ct
     );
+
+    /// <summary>Frees the reservation of an event whose message provably never left (no connection to the
+    /// provider), so a later attempt can send it. Never call it after a request that may have arrived.</summary>
+    Task ReleaseAsync(Guid organizationId, string channel, string eventKey, CancellationToken ct);
 }
 
 /// <summary>Switch over every real delivery. Production reads <see cref="DeliveryConfiguration"/>; only tests substitute it.</summary>

@@ -31,6 +31,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(IMessageTemplateService),
         nameof(IMailgunDeliveryReports),
         nameof(IRecipientPreferencesService),
+        nameof(ISmsAccountSource),
         nameof(ISmsCreditAdministration),
         nameof(MessageTemplateView),
         nameof(PatientCommunicationPreferences),
@@ -101,6 +102,10 @@ public sealed class CommunicationsArchitectureTests
             // Migration history keeps its names (TransactionalOutbox, MessageTemplates...): it only describes tables.
             .Where(type =>
                 !typeof(Migration).IsAssignableFrom(type) && !typeof(ModelSnapshot).IsAssignableFrom(type)
+            )
+            // Admin portal configures integration credentials; it does not implement sending, templates, outbox or credits.
+            .Where(type =>
+                !type.Assembly.GetName().Name!.StartsWith("GabineteFlow.Admin", StringComparison.Ordinal)
             )
             .Where(type =>
                 type.Namespace == "GabineteFlow.Communications" || CommunicationsConcepts.IsMatch(type.Name)

@@ -64,7 +64,7 @@ internal sealed class OutboxProcessor(
 
     public async Task<int> ProcessBatchAsync(CancellationToken ct)
     {
-        if (!gate.SendingEnabled)
+        if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
             return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -105,7 +105,7 @@ internal sealed class OutboxProcessor(
 
     public async Task<int> ReconcileAsync(CancellationToken ct)
     {
-        if (!gate.SendingEnabled)
+        if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
             return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -127,8 +127,18 @@ internal sealed class OutboxProcessor(
             using var tenant = services
                 .GetRequiredService<ICommunicationsTenantScope>()
                 .BeginOrganization(item.OrganizationId);
+            var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
+                ? await accountSource.LoadAsync(item.OrganizationId, ct)
+                : null;
+            using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
             db.ChangeTracker.Clear();
             var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
+            if (!gate.ChannelReady("sms"))
+            {
+                message.AwaitReconciliation(clock.GetUtcNow());
+                await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
+                continue;
+            }
             var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
             var credits = services.GetRequiredService<ISmsCredits>();
             switch (result.Outcome)
@@ -164,8 +174,23 @@ internal sealed class OutboxProcessor(
         db.ChangeTracker.Clear();
         var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
         var credits = services.GetRequiredService<ISmsCredits>();
+        var cooldown = services.GetRequiredService<IRecipientCooldown>();
+        // Set right before the provider call: from then on the request may have arrived and is never repeated.
+        var attempted = false;
         try
         {
+            var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
+                ? await accountSource.LoadAsync(item.OrganizationId, ct)
+                : null;
+            using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
+            if (!gate.ChannelReady(message.Channel))
+            {
+                // The channel lost a setting after this message was planned: it waits, nothing is attempted.
+                message.Postpone(clock.GetUtcNow().AddMinutes(15));
+                message.Note("Canal por configurar; ver o estado dos envios em Comunicações.");
+                return;
+            }
+
             var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), ct);
             if (context.Denied == "quiet_hours")
             {
@@ -175,16 +200,12 @@ internal sealed class OutboxProcessor(
             if (context.Denied is { } denied)
             {
                 message.MarkRejected("Não enviado: " + denied);
+                // A retry may hold the reservation of an earlier attempt that never reached the provider.
+                if (message.Channel == "sms")
+                    await TryRefundAsync(credits, message, "SMS não enviado: " + denied);
                 return;
             }
 
-            if (!gate.ChannelReady(message.Channel))
-            {
-                // The channel lost a setting after this message was planned: it waits, nothing is attempted.
-                message.Postpone(clock.GetUtcNow().AddMinutes(15));
-                message.Note("Canal por configurar; ver o estado dos envios em Comunicações.");
-                return;
-            }
             var safeguards = services.GetRequiredService<ISendSafeguards>();
             if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
             {
@@ -232,7 +253,7 @@ internal sealed class OutboxProcessor(
                 message.Note("Limite diário de envios atingido; adiada para amanhã.");
                 return;
             }
-            if (sms)
+            if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
             {
                 if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
                 {
@@ -243,16 +264,14 @@ internal sealed class OutboxProcessor(
             }
 
             if (
-                !await services
-                    .GetRequiredService<IRecipientCooldown>()
-                    .TryReserveAsync(
-                        message.OrganizationId,
-                        message.Channel,
-                        message.Recipient,
-                        message.EventKey,
-                        context.PatientId?.ToString("N"),
-                        ct
-                    )
+                !await cooldown.TryReserveAsync(
+                    message.OrganizationId,
+                    message.Channel,
+                    message.Recipient,
+                    message.EventKey,
+                    context.PatientId?.ToString("N"),
+                    ct
+                )
             )
             {
                 // Nothing left. Either the minimum interval since this recipient's last message has not passed
@@ -273,6 +292,7 @@ internal sealed class OutboxProcessor(
                 return;
             }
 
+            attempted = true;
             var result = sms
                 ? await services
                     .GetRequiredService<ISmsGateway>()
@@ -299,7 +319,7 @@ internal sealed class OutboxProcessor(
             {
                 case DeliveryOutcome.Accepted:
                     message.MarkAccepted(result.MessageId, clock.GetUtcNow());
-                    if (sms)
+                    if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
                         await credits.SettleAsync(
                             message.OrganizationId,
                             message.Id,
@@ -311,6 +331,28 @@ internal sealed class OutboxProcessor(
                     message.MarkUnknown(
                         "Resultado desconhecido (" + result.ErrorCode + "); a confirmar com o fornecedor."
                     );
+                    break;
+                case DeliveryOutcome.NotAttempted:
+                    // Nothing reached the provider (no connection, request blocked before leaving): free this
+                    // message's event reservation and try again with backoff until MaxAttempts. The credits stay
+                    // reserved for the retry and return only when it gives up.
+                    await cooldown.ReleaseAsync(
+                        message.OrganizationId,
+                        message.Channel,
+                        message.EventKey,
+                        ct
+                    );
+                    message.MarkFailed(
+                        "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
+                        clock.GetUtcNow()
+                    );
+                    if (sms && message.Status == OutboxMessageStatus.Failed)
+                        await credits.RefundAsync(
+                            message.OrganizationId,
+                            message.Id,
+                            "SMS não enviado: " + result.ErrorCode,
+                            ct
+                        );
                     break;
                 default:
                     message.MarkRejected("Não enviado (" + result.ErrorCode + ").");
@@ -324,6 +366,36 @@ internal sealed class OutboxProcessor(
                     break;
             }
         }
+        catch (Exception ex) when (!attempted)
+        {
+            // Failed before any provider call (database error, shutdown): nothing left. One message never stops
+            // the batch nor stays stuck in Processing. A shutdown postpones without counting an attempt.
+            if (ex is not OperationCanceledException)
+                logger.LogError(
+                    ex,
+                    "Outbox: mensagem {Id} falhou antes do envio; nova tentativa.",
+                    message.Id
+                );
+            if (message.Status == OutboxMessageStatus.Processing)
+            {
+                if (ct.IsCancellationRequested)
+                    message.Postpone(clock.GetUtcNow());
+                else
+                    message.MarkFailed(
+                        "Erro interno antes do envio; nova tentativa automática.",
+                        clock.GetUtcNow()
+                    );
+            }
+            if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
+                await TryRefundAsync(credits, message, "SMS não enviado: erro interno");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // After the provider call the request may have arrived: never repeated, reconciled instead.
+            logger.LogError(ex, "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor.", message.Id);
+            if (message.Status == OutboxMessageStatus.Processing)
+                message.MarkUnknown("Erro depois do pedido ao fornecedor; resultado por confirmar.");
+        }
         finally
         {
             await PersistAsync(db, message, OutboxMessageStatus.Processing, CancellationToken.None);
@@ -333,6 +405,19 @@ internal sealed class OutboxProcessor(
                 message.Channel,
                 message.Status
             );
+        }
+    }
+
+    private async Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)
+    {
+        try
+        {
+            // Idempotent and a no-op without a reservation; never lets a refund error hide the message state.
+            await credits.RefundAsync(message.OrganizationId, message.Id, reason, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Outbox: devolução de créditos da mensagem {Id} falhou.", message.Id);
         }
     }
 
@@ -396,7 +481,11 @@ internal sealed class OutboxProcessor(
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
-        DispatchContext Deny(string code) => new(code, clinic.Name, settings?.SmsSender);
+        var accountConfiguration = services.GetService<SmsAccountConfiguration>();
+        var sender = accountConfiguration is { StoredAccounts: true }
+            ? accountConfiguration["USendit:Sender"]
+            : settings?.SmsSender;
+        DispatchContext Deny(string code) => new(code, clinic.Name, sender);
         if (settings is null)
             return Deny("comunicações não configuradas");
         if (
@@ -412,7 +501,7 @@ internal sealed class OutboxProcessor(
                 )
         )
             return Deny("modelo removido ou desativado");
-        if (channel == CommunicationChannel.Sms && settings.SmsSender is null)
+        if (channel == CommunicationChannel.Sms && string.IsNullOrWhiteSpace(sender))
             return Deny("remetente SMS não configurado");
 
         var licensed =
@@ -451,6 +540,14 @@ internal sealed class OutboxProcessor(
                 && message.MessageType != AppointmentNotificationPlanner.Cancellation
             )
                 return Deny("consulta cancelada");
+            // Rescheduled after this message was planned (even while it was being processed): its text has the
+            // old time. The new time has its own messages.
+            if (
+                message.AppointmentStartsAt is { } planned
+                && planned != appointment.StartsAt
+                && message.MessageType != AppointmentNotificationPlanner.Cancellation
+            )
+                return Deny("consulta reagendada; mensagem do horário antigo não enviada");
             var patient = await db.Set<Patient>()
                 .AsNoTracking()
                 .Where(x => x.OrganizationId == message.OrganizationId && x.Id == appointment.PatientId)
@@ -514,6 +611,6 @@ internal sealed class OutboxProcessor(
                 message.Purpose == "promotional" ? settings.QuietHours : null
             )
         );
-        return decision.Allowed ? new(null, clinic.Name, settings.SmsSender, patientId) : Deny(decision.Code);
+        return decision.Allowed ? new(null, clinic.Name, sender, patientId) : Deny(decision.Code);
     }
 }

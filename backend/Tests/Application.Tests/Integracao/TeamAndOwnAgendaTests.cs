@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Team;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace GabineteFlow.Application.Tests.Integracao;
@@ -513,6 +515,16 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
         var id = (await booking.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         using var employee = await Login(world, first.Username);
+        using (
+            var withoutGrant = await Send(
+                employee,
+                HttpMethod.Post,
+                $"/api/appointments/{id}/arrival",
+                version: 1
+            )
+        )
+            Assert.Equal(HttpStatusCode.NotFound, withoutGrant.StatusCode);
+        await GrantTeamAgenda(leader, first.Member.Id);
         using var arrived = await Send(
             employee,
             HttpMethod.Post,
@@ -559,10 +571,16 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
-    private sealed class TenantFactory(string connection) : WebApplicationFactory<Program>
+    private sealed class TenantFactory(string connection, TestXd? xd = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            if (xd is not null)
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IXdIntegrationService>();
+                    services.AddSingleton<IXdIntegrationService>(xd);
+                });
             builder.UseEnvironment("Development");
             builder.UseSetting("Setup:InitializeOnStart", "false");
             builder.UseSetting("Tenancy:Enabled", "true");
@@ -1010,7 +1028,7 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         public ValueTask DisposeAsync() => Factory.DisposeAsync();
     }
 
-    private async Task<World> CreateWorld()
+    private async Task<World> CreateWorld(TestXd? xd = null)
     {
         var now = DateTimeOffset.UtcNow;
         var org = new Organization(Guid.NewGuid(), "Team organization", null, null, now);
@@ -1072,7 +1090,7 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
-        return new(new TenantFactory(fixture.Connection), org.Id, clinic, secondClinic, foreignClinic);
+        return new(new TenantFactory(fixture.Connection, xd), org.Id, clinic, secondClinic, foreignClinic);
     }
 
     private static async Task<HttpResponseMessage> Send(
@@ -1139,6 +1157,32 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         return (member, username, Assert.Single(member.Assignments).PractitionerId!.Value);
     }
 
+    private static async Task<TeamMemberView> SetPermissions(
+        HttpClient leader,
+        Guid memberId,
+        params string[] permissions
+    )
+    {
+        var members = await leader.GetFromJsonAsync<JsonElement>("/api/team/members?pageSize=100");
+        var version = members
+            .GetProperty("items")
+            .EnumerateArray()
+            .Single(x => x.GetProperty("id").GetGuid() == memberId)
+            .GetProperty("version")
+            .GetInt32();
+        using var response = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{memberId}/permissions",
+            new SetTeamMemberPermissions(permissions, version)
+        );
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<TeamMemberView>())!;
+    }
+
+    private static Task<TeamMemberView> GrantTeamAgenda(HttpClient leader, Guid memberId) =>
+        SetPermissions(leader, memberId, StaffPermissions.TeamAgenda);
+
     private async Task<(Guid Patient, Guid Service)> Resources(Guid clinic)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -1169,6 +1213,67 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             practitionerId = practitioner,
             startsAt = start,
         };
+
+    private async Task<Guid> SeedExistingAppointment(
+        Guid clinic,
+        (Guid Patient, Guid Service) resources,
+        Guid practitioner
+    )
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var appointment = Appointment.Schedule(
+            clinic,
+            await db.Patients.SingleAsync(x => x.Id == resources.Patient),
+            await db.Services.SingleAsync(x => x.Id == resources.Service),
+            await db.Practitioners.SingleAsync(x => x.Id == practitioner),
+            DateTimeOffset.Parse("2030-01-07T09:00:00Z"),
+            null,
+            null,
+            null
+        );
+        db.Appointments.Add(appointment);
+        await db.SaveChangesAsync();
+        return appointment.Id;
+    }
+
+    [PostgresFact]
+    public async Task New_bookings_require_an_active_team_profile_but_exact_replay_preserves_history()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        var data = await Resources(world.Clinic);
+        var key = Guid.NewGuid().ToString();
+        var body = Booking(data, employee.Practitioner, "2020-01-06T09:00:00Z");
+        using var created = await Send(leader, HttpMethod.Post, "/api/appointments", body, key);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var disabled = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}",
+            new UpdateTeamMember("Employee", false, 0, employee.Member.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, disabled.StatusCode);
+        using var replay = await Send(leader, HttpMethod.Post, "/api/appointments", body, key);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal("true", Assert.Single(replay.Headers.GetValues("Idempotency-Replayed")));
+        Assert.Equal(id, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        using var refused = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(data, employee.Practitioner),
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        using var details = await leader.GetAsync($"/api/appointments/{id}");
+        Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(1, await db.Appointments.CountAsync(x => x.PractitionerId == employee.Practitioner));
+    }
 
     [PostgresFact]
     public async Task Organization_agenda_uses_team_profiles_reuses_assignments_and_preserves_legacy_bookings()
@@ -1263,7 +1368,10 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             Booking(data, legacyId),
             Guid.NewGuid().ToString()
         );
-        Assert.True(booking.StatusCode == HttpStatusCode.Created, await booking.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, booking.StatusCode);
+        var existingId = await SeedExistingAppointment(world.Clinic, data, legacyId);
+        using var details = await leader.GetAsync($"/api/appointments/{existingId}");
+        Assert.Equal(HttpStatusCode.OK, details.StatusCode);
         board = await leader.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
         var historical = Assert.Single(
             board.GetProperty("resources").EnumerateArray(),
@@ -1308,19 +1416,7 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             await db.SaveChangesAsync();
         }
         var data = await Resources(world.Clinic);
-        using (
-            var booked = await Send(
-                leader,
-                HttpMethod.Post,
-                "/api/appointments",
-                Booking(data, legacyId),
-                Guid.NewGuid().ToString()
-            )
-        )
-            Assert.True(
-                booked.StatusCode == HttpStatusCode.Created,
-                await booked.Content.ReadAsStringAsync()
-            );
+        await SeedExistingAppointment(world.Clinic, data, legacyId);
 
         // The leader sees whose each profile is and how much history it holds.
         var profiles = await leader.GetFromJsonAsync<AgendaProfileView[]>(
@@ -1400,6 +1496,203 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
     }
 
     [PostgresFact]
+    public async Task Leader_grants_the_team_agenda_per_person_and_by_default_employees_see_only_their_own()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var first = await Employee(world, leader);
+        var second = await Employee(world, leader);
+        var resources = await Resources(world.Clinic);
+        using (
+            var booking = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/appointments",
+                Booking(resources, second.Practitioner),
+                Guid.NewGuid().ToString()
+            )
+        )
+            Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
+        const string list = "/api/appointments?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
+        using var employee = await Login(world, first.Username);
+        using var colleague = await Login(world, second.Username);
+
+        // Default: own agenda only. No board capability, board refused, colleague's booking invisible.
+        Assert.DoesNotContain("Agenda.ReadBoard", await Capabilities(employee));
+        Assert.Contains("Agenda.ReadOwn", await Capabilities(employee));
+        using (var board = await employee.GetAsync("/api/agenda/team" + range))
+            Assert.Equal(HttpStatusCode.Forbidden, board.StatusCode);
+        Assert.Equal(0, (await employee.GetFromJsonAsync<JsonElement>(list)).GetArrayLength());
+
+        // Employees cannot grant themselves anything; unknown, stale and leader changes are refused.
+        using (
+            var self = await Send(
+                employee,
+                HttpMethod.Put,
+                $"/api/team/members/{first.Member.Id}/permissions",
+                new SetTeamMemberPermissions([StaffPermissions.TeamAgenda], first.Member.Version)
+            )
+        )
+            Assert.Equal(HttpStatusCode.Forbidden, self.StatusCode);
+        using (
+            var unknown = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{first.Member.Id}/permissions",
+                new SetTeamMemberPermissions(["Finance.Everything"], first.Member.Version)
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        using (
+            var stale = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{first.Member.Id}/permissions",
+                new SetTeamMemberPermissions([StaffPermissions.TeamAgenda], first.Member.Version - 1)
+            )
+        )
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var leaderSelf = await Send(leader, HttpMethod.Post, "/api/team/members/self");
+        var leaderMember = (await leaderSelf.Content.ReadFromJsonAsync<TeamMemberView>())!;
+        using (
+            var full = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderMember.Id}/permissions",
+                new SetTeamMemberPermissions([], leaderMember.Version)
+            )
+        )
+            Assert.Equal(HttpStatusCode.Conflict, full.StatusCode);
+
+        // Granted to this person: effective on the next request, without signing in again.
+        var granted = await GrantTeamAgenda(leader, first.Member.Id);
+        Assert.Equal([StaffPermissions.TeamAgenda], granted.Permissions);
+        Assert.Contains("Agenda.ReadBoard", await Capabilities(employee));
+        var shared = await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
+        Assert.Single(shared.GetProperty("appointments").EnumerateArray());
+        // Only the team board opens: the own-agenda endpoints stay personal.
+        Assert.Equal(0, (await employee.GetFromJsonAsync<JsonElement>(list)).GetArrayLength());
+        // Per person: the colleague without the grant is still limited to their own agenda.
+        using (var other = await colleague.GetAsync("/api/agenda/team" + range))
+            Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+
+        // Revoked: the board closes again immediately.
+        var revoked = await SetPermissions(leader, first.Member.Id);
+        Assert.Empty(revoked.Permissions!);
+        using (var closed = await employee.GetAsync("/api/agenda/team" + range))
+            Assert.Equal(HttpStatusCode.Forbidden, closed.StatusCode);
+        Assert.DoesNotContain("Agenda.ReadBoard", await Capabilities(employee));
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(
+            2,
+            await db.AuditEntries.CountAsync(x =>
+                x.Action == "Team.PermissionsChanged" && x.ResourceId == first.Member.Id
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Billed_team_agenda_shows_all_own_appointments_and_only_colleagues_billed_in_xd()
+    {
+        var xd = new TestXd();
+        await using var world = await CreateWorld(xd);
+        using var leader = await Login(world);
+        var viewer = await Employee(world, leader);
+        var colleague = await Employee(world, leader);
+        var own = await Resources(world.Clinic);
+        var billed = await Resources(world.Clinic);
+        var unbilled = await Resources(world.Clinic);
+        var unlinked = await Resources(world.Clinic);
+        async Task<Guid> Book((Guid Patient, Guid Service) resources, Guid practitioner, string startsAt)
+        {
+            using var response = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/appointments",
+                new ScheduleAppointment(resources.Patient, resources.Service, practitioner, startsAt),
+                Guid.NewGuid().ToString()
+            );
+            Assert.True(
+                response.StatusCode == HttpStatusCode.Created,
+                await response.Content.ReadAsStringAsync()
+            );
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+        var ownId = await Book(own, viewer.Practitioner, "2030-01-07T09:00:00Z");
+        var billedId = await Book(billed, colleague.Practitioner, "2030-01-07T10:00:00Z");
+        var unbilledId = await Book(unbilled, colleague.Practitioner, "2030-01-07T11:00:00Z");
+        var unlinkedId = await Book(unlinked, colleague.Practitioner, "2030-01-07T12:00:00Z");
+        await using (var scope = world.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.CustomerReferences.AddRange(
+                new ExternalCustomerReference(
+                    world.Clinic,
+                    billed.Patient,
+                    xd.ConnectionId,
+                    11,
+                    "C-11",
+                    DateTimeOffset.UtcNow
+                ),
+                new ExternalCustomerReference(
+                    world.Clinic,
+                    unbilled.Patient,
+                    xd.ConnectionId,
+                    12,
+                    "C-12",
+                    DateTimeOffset.UtcNow
+                )
+            );
+            await db.SaveChangesAsync();
+        }
+        // Invoiced the same local day (Lisbon is UTC in January); the unbilled patient only on another day.
+        xd.Billed.Add(new("c-11", new DateOnly(2030, 1, 7)));
+        xd.Billed.Add(new("C-12", new DateOnly(2030, 1, 8)));
+
+        await SetPermissions(leader, viewer.Member.Id, StaffPermissions.TeamAgendaBilled);
+        using var employee = await Login(world, viewer.Username);
+        Assert.Contains("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
+        const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
+        async Task<Guid[]> Board() =>
+            (await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
+                .GetProperty("appointments")
+                .EnumerateArray()
+                .Select(x => x.GetProperty("id").GetGuid())
+                .ToArray();
+        var visible = await Board();
+        Assert.Contains(ownId, visible);
+        Assert.Contains(billedId, visible);
+        Assert.DoesNotContain(unbilledId, visible);
+        Assert.DoesNotContain(unlinkedId, visible);
+        Assert.Equal(2, visible.Length);
+
+        // XD down: fail closed, only the employee's own appointments remain.
+        xd.Unavailable = true;
+        Assert.Equal([ownId], await Board());
+        xd.Unavailable = false;
+
+        // Both grants: the full team agenda wins.
+        await SetPermissions(
+            leader,
+            viewer.Member.Id,
+            StaffPermissions.TeamAgenda,
+            StaffPermissions.TeamAgendaBilled
+        );
+        Assert.Equal(4, (await Board()).Length);
+        Assert.DoesNotContain("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
+    }
+
+    private static async Task<string[]> Capabilities(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/auth/me"))
+            .GetProperty("capabilities")
+            .EnumerateArray()
+            .Select(x => x.GetString()!)
+            .ToArray();
+
+    [PostgresFact]
     public async Task Different_staff_can_book_the_exact_same_interval_and_share_a_minimal_board()
     {
         await using var world = await CreateWorld();
@@ -1435,6 +1728,9 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             response.Dispose();
         }
         const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
+        using (var withoutGrant = await employee.GetAsync("/api/agenda/team" + range))
+            Assert.Equal(HttpStatusCode.Forbidden, withoutGrant.StatusCode);
+        await GrantTeamAgenda(leader, first.Member.Id);
         var board = await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
         Assert.Equal(2, board.GetProperty("resources").GetArrayLength());
         var appointments = board.GetProperty("appointments").EnumerateArray().ToArray();

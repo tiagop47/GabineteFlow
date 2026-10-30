@@ -46,7 +46,7 @@ export class Modules {
       .get<Module[]>('/api/modules')
       .subscribe({
         next: (modules) => {
-          this.modules.set(modules);
+          this.modules.set(modules.filter((module) => module.code !== 'SmartScheduling'));
           this.session.user.update(
             (user) =>
               user && {

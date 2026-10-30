@@ -73,6 +73,13 @@ small {
 .check input {
   width: auto;
 }
+.permissions {
+  display: grid;
+  gap: 0.4rem;
+}
+.permissions .subtle {
+  margin: 0 0 0.4rem 1.6rem;
+}
 .notice {
   padding: 1rem;
   background: var(--color-success-soft);

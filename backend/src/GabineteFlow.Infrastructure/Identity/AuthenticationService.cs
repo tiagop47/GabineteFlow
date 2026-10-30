@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -108,13 +109,19 @@ public sealed class AuthenticationService(
             capabilities.Add("Team.Manage");
         var profileRequired = !admin && !reception && roles.Contains("Practitioner") && profile is null;
         if (!admin && !reception && profile is not null)
+        {
             capabilities.AddRange([
                 "Agenda.ReadOwn",
-                "Agenda.ReadBoard",
                 "Appointments.Manage",
                 "Availability.ReadOwn",
                 "Slots.Search",
             ]);
+            // Granted per person by the leader; by default an employee only sees their own agenda.
+            if (profile.Has(StaffPermissions.TeamAgenda))
+                capabilities.Add("Agenda.ReadBoard");
+            else if (profile.Has(StaffPermissions.TeamAgendaBilled))
+                capabilities.AddRange(["Agenda.ReadBoard", "Agenda.ReadBoardBilledOnly"]);
+        }
         return new(
             user.Id,
             user.UserName,

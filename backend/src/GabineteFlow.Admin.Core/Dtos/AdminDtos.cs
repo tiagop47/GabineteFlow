@@ -94,6 +94,19 @@ public sealed record ConfigureXdIntegrationRequest(
     int CustomerEntityType
 );
 
+public sealed record ConfigureUSenditIntegrationRequest(
+    string Name,
+    string Username,
+    string Password,
+    string SenderName,
+    string Mode,
+    decimal PricePerSegmentPortugal,
+    decimal PricePerSegmentInternational,
+    int DailyLimitOrg,
+    int DailyLimitPlatform,
+    string? Endpoint = null
+);
+
 public sealed record IntegrationConnectionView(
     Guid Id,
     Guid OrganizationId,
@@ -114,7 +127,12 @@ public sealed record IntegrationConnectionView(
     string? ProviderDetail = null
 );
 
-public sealed record TestIntegrationResult(bool Success, string Message, string? ServerVersion);
+public sealed record TestIntegrationResult(
+    bool Success,
+    string Message,
+    string? ServerVersion,
+    int? UserCredits = null
+);
 
 public sealed record OrganizationUsageMetricsView(
     Guid OrganizationId,

@@ -6,10 +6,15 @@ using GabineteFlow.Admin.Domain.Exceptions;
 
 namespace GabineteFlow.Admin.Core.Services;
 
-public sealed class IntegrationAdminService(IAdminRepository repository, TimeProvider clock)
+public sealed class IntegrationAdminService(
+    IAdminRepository repository,
+    TimeProvider clock,
+    IHttpClientFactory? httpClients = null,
+    IntegrationSecretProtection? secretProtection = null
+)
 {
     // Integrations
-    private static (
+    private (
         string host,
         int port,
         string database,
@@ -18,9 +23,30 @@ public sealed class IntegrationAdminService(IAdminRepository repository, TimePro
         string providerDetail
     ) ExtractConfigDetails(IntegrationConnection conn)
     {
-        // Former per-organization SMS/email gateways: SMS and email now use the platform's central
-        // provider accounts (communications module). Rows are kept only so they can be archived.
-        if (conn.Provider is IntegrationProvider.USendit or IntegrationProvider.Mailgun)
+        if (conn.Provider == IntegrationProvider.USendit)
+        {
+            var u = IntegrationConfigSerializer.DeserializeUSendit(
+                conn.EncryptedConfiguration,
+                conn.OrganizationId,
+                secretProtection
+            );
+            if (u is not null)
+            {
+                var endpoint = string.IsNullOrWhiteSpace(u.Endpoint)
+                    ? (u.Mode == "Live" ? "https://api.usendit.pt" : "https://apitest.usendit.pt")
+                    : u.Endpoint;
+                return (
+                    endpoint,
+                    0,
+                    "",
+                    u.Username,
+                    0,
+                    $"SMS uSendit · Modo: {u.Mode} · Remetente: {u.SenderName} · Conta: {u.Username}"
+                );
+            }
+        }
+
+        if (conn.Provider == IntegrationProvider.Mailgun)
             return (
                 "",
                 0,
@@ -153,9 +179,7 @@ public sealed class IntegrationAdminService(IAdminRepository repository, TimePro
                 if (integrationId.HasValue && existing is null)
                     throw new AdminNotFoundException("Integração não encontrada.");
                 if (existing?.Status == "Archived")
-                    throw new AdminConflictException(
-                        "A integra\u00e7\u00e3o est\u00e1 arquivada; crie uma nova liga\u00e7\u00e3o."
-                    );
+                    throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
                 if (existing is not null && existing.OrganizationId != organizationId)
                     throw new AdminConflictException("A integração não pertence à organização.");
 
@@ -229,13 +253,138 @@ public sealed class IntegrationAdminService(IAdminRepository repository, TimePro
                     ct
                 );
 
-                var assignedEstablishments = new List<string>();
-                foreach (var estId in estIds)
+                return (await GetIntegrationAsync(connection.Id, ct))!;
+            },
+            ct
+        );
+    }
+
+    public async Task<IntegrationConnectionView> ConfigureUSenditIntegrationAsync(
+        string actorId,
+        Guid organizationId,
+        Guid? integrationId,
+        ConfigureUSenditIntegrationRequest request,
+        CancellationToken ct
+    )
+    {
+        return await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var org =
+                    await repository.GetOrganizationAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Organização não encontrada.");
+
+                var now = clock.GetUtcNow();
+                var id = integrationId ?? Guid.NewGuid();
+                var existing = integrationId.HasValue
+                    ? await repository.GetIntegrationAsync(integrationId.Value, ct)
+                    : null;
+
+                if (integrationId.HasValue && existing is null)
+                    throw new AdminNotFoundException("Integração não encontrada.");
+                if (existing?.Status == "Archived")
+                    throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
+                if (existing is not null && existing.OrganizationId != organizationId)
+                    throw new AdminConflictException("A integração não pertence à organização.");
+
+                var password = request.Password;
+                if (string.IsNullOrEmpty(password) && existing is not null)
                 {
-                    var est = await repository.GetEstablishmentAsync(estId, ct);
-                    if (est is not null)
-                        assignedEstablishments.Add(est.Name);
+                    var prevConfig = IntegrationConfigSerializer.DeserializeUSendit(
+                        existing.EncryptedConfiguration,
+                        existing.OrganizationId,
+                        secretProtection
+                    );
+                    password = prevConfig?.Password ?? "";
                 }
+
+                if (existing is not null && existing.Provider != IntegrationProvider.USendit)
+                    throw new AdminConflictException("A ligação selecionada não é uma conta uSendit.");
+                if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(password))
+                    throw new AdminConflictException(
+                        "Indique o utilizador e a palavra-passe do subutilizador uSendit."
+                    );
+                if (request.Mode is not ("Sandbox" or "Live"))
+                    throw new AdminConflictException("Escolha o modo Sandbox ou Live.");
+                if (string.IsNullOrWhiteSpace(request.SenderName) || request.SenderName.Trim().Length > 16)
+                    throw new AdminConflictException(
+                        "Indique o remetente autorizado para este subutilizador."
+                    );
+                var otherConnections = await repository.ListIntegrationsByOrganizationAsync(
+                    organizationId,
+                    ct
+                );
+                if (
+                    otherConnections.Any(x =>
+                        x.Id != existing?.Id
+                        && x.Provider == IntegrationProvider.USendit
+                        && x.Status != "Archived"
+                    )
+                )
+                    throw new AdminConflictException(
+                        "Esta empresa já tem uma conta uSendit. Edite a ligação existente."
+                    );
+
+                var config = new USenditConnectionConfig(
+                    request.Username.Trim(),
+                    password ?? "",
+                    request.SenderName.Trim(),
+                    request.Mode,
+                    request.PricePerSegmentPortugal > 0 ? request.PricePerSegmentPortugal : 1,
+                    request.PricePerSegmentInternational > 0 ? request.PricePerSegmentInternational : 4,
+                    request.DailyLimitOrg > 0 ? request.DailyLimitOrg : 200,
+                    request.DailyLimitPlatform > 0 ? request.DailyLimitPlatform : 1000,
+                    request.Endpoint
+                );
+
+                var protection =
+                    secretProtection
+                    ?? throw new InvalidOperationException(
+                        "Integration secret protection is not configured."
+                    );
+                var rawConfig = protection.Protect(
+                    organizationId,
+                    IntegrationConfigSerializer.SerializeUSendit(config)
+                );
+
+                IntegrationConnection connection;
+                if (existing is not null)
+                {
+                    connection = new IntegrationConnection(
+                        existing.Id,
+                        existing.OrganizationId,
+                        request.Name.Trim(),
+                        IntegrationProvider.USendit,
+                        rawConfig,
+                        existing.CreatedAt
+                    );
+                    await repository.UpdateIntegrationConnectionAsync(connection, ct);
+                }
+                else
+                {
+                    connection = new IntegrationConnection(
+                        id,
+                        organizationId,
+                        request.Name.Trim(),
+                        IntegrationProvider.USendit,
+                        rawConfig,
+                        now
+                    );
+                    await repository.AddIntegrationConnectionAsync(connection, ct);
+                }
+
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        existing is not null ? "Integration.USenditUpdated" : "Integration.USenditCreated",
+                        "IntegrationConnection",
+                        connection.Id,
+                        $"Name={connection.Name},Mode={request.Mode},Sender={request.SenderName}",
+                        now
+                    ),
+                    ct
+                );
 
                 return (await GetIntegrationAsync(connection.Id, ct))!;
             },
@@ -277,6 +426,116 @@ public sealed class IntegrationAdminService(IAdminRepository repository, TimePro
         }
     }
 
+    public async Task<TestIntegrationResult> TestUSenditIntegrationAsync(
+        ConfigureUSenditIntegrationRequest request,
+        CancellationToken ct
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.Password))
+            return new(
+                false,
+                "Utilizador e palavra-passe são obrigatórios para testar a conta uSendit.",
+                null
+            );
+
+        if (request.Mode is not ("Live" or "Sandbox"))
+            return new(false, "Escolha o modo Sandbox ou Live.", null);
+
+        var host = request.Mode == "Live" ? "api.usendit.pt" : "apitest.usendit.pt";
+        var endpoint = string.IsNullOrWhiteSpace(request.Endpoint)
+            ? $"https://{host}/v2/remoteusendit.asmx"
+            : request.Endpoint.TrimEnd('/');
+        if (
+            !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+            || uri.Scheme != "https"
+            || !uri.IsDefaultPort
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)
+            || uri.AbsolutePath != "/v2/remoteusendit.asmx"
+        )
+            return new(false, "Use o endpoint oficial uSendit correspondente ao modo selecionado.", null);
+        if (httpClients is null)
+            return new(false, "O serviço de teste de credenciais não está configurado.", null);
+
+        try
+        {
+            using var http = httpClients.CreateClient("USenditCredentials");
+            using var content = new FormUrlEncodedContent(
+                new Dictionary<string, string>
+                {
+                    ["username"] = request.Username.Trim(),
+                    ["password"] = request.Password,
+                }
+            );
+            using var response = await http.PostAsync($"{endpoint}/AuthenticateUser", content, ct);
+            if (!response.IsSuccessStatusCode)
+                return new(
+                    false,
+                    $"Não foi possível validar a conta uSendit (HTTP {(int)response.StatusCode}).",
+                    null
+                );
+
+            var body = await response.Content.ReadAsStringAsync(ct);
+            var xml = System.Xml.Linq.XDocument.Parse(body);
+            var states = xml.Descendants()
+                .Where(x => x.Name.LocalName == "AuthenticateResultStatus")
+                .ToArray();
+            var balances = xml.Descendants().Where(x => x.Name.LocalName == "UserCredits").ToArray();
+            if (states.Length != 1)
+                return new(
+                    false,
+                    "Resposta uSendit inválida: não foi possível confirmar a autenticação.",
+                    null
+                );
+            var state = states[0].Value.Trim();
+            if (state is not ("0" or "SUCCESS"))
+                return new(
+                    false,
+                    state switch
+                    {
+                        "1" or "USER_UNKNOWN" =>
+                            "Credenciais recusadas pela uSendit. Verifique o utilizador e a palavra-passe.",
+                        "2" or "PENDING_SMS_CONFIRMATION_CODE" =>
+                            "A conta uSendit aguarda confirmação por SMS no portal do fornecedor.",
+                        _ => "A uSendit não confirmou a autenticação. Tente novamente mais tarde.",
+                    },
+                    null
+                );
+            if (
+                balances.Length != 1
+                || !int.TryParse(
+                    balances[0].Value,
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var credits
+                )
+                || credits < 0
+            )
+                return new(false, "Conta autenticada, mas a uSendit não devolveu um saldo válido.", null);
+            return new(
+                true,
+                $"Credenciais válidas · {credits} créditos disponíveis ({request.Mode}). Não foi enviado nenhum SMS. O teste não valida o remetente nem o tipo de utilizador.",
+                request.Mode,
+                credits
+            );
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Provider bodies and exception messages can contain credentials; never return them to the UI.
+            return new(
+                false,
+                "Não foi possível validar a conta uSendit. Verifique a ligação e tente novamente.",
+                null
+            );
+        }
+    }
+
     public async Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct)
     {
         await repository.ExecuteInTransactionAsync(
@@ -284,7 +543,7 @@ public sealed class IntegrationAdminService(IAdminRepository repository, TimePro
             {
                 var conn =
                     await repository.GetIntegrationAsync(integrationId, ct)
-                    ?? throw new AdminNotFoundException("Integra\u00e7\u00e3o n\u00e3o encontrada.");
+                    ?? throw new AdminNotFoundException("Integração não encontrada.");
                 if (conn.Status == "Archived")
                     return;
                 foreach (

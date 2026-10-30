@@ -4,6 +4,9 @@ public enum EmployeeOperation
 {
     Session,
     Read,
+
+    /// <summary>Read the whole team's agenda; only for employees the leader granted StaffPermissions.TeamAgenda.</summary>
+    ReadTeamAgenda,
     ScheduleOwn,
     ManageOwn,
 

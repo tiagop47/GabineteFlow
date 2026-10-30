@@ -234,6 +234,32 @@
     >
     <button [disabled]="busy()">Guardar funcionário</button>
   </form>
+  @if (!isLeaderSelf(member)) {
+  <h3>O que pode ver</h3>
+  <p class="subtle">
+    Por omissão, cada funcionário vê e gere apenas a própria agenda. O que escolher aqui vale para
+    esta pessoa em todos os gabinetes da empresa e aplica-se de imediato. Receção e Responsável do
+    gabinete já veem a agenda da equipa.
+  </p>
+  <div class="permissions">
+    <label class="check"
+      ><input type="checkbox" checked disabled /> Ver e gerir a própria agenda</label
+    >
+    @for (option of permissionOptions; track option.code) {
+    <label class="check"
+      ><input
+        #box
+        type="checkbox"
+        [checked]="hasPermission(member, option.code)"
+        [disabled]="busy() || !member.active"
+        (change)="togglePermission(option.code, box.checked)"
+      />
+      {{ option.label }}</label
+    >
+    <p class="subtle">{{ option.hint }}</p>
+    }
+  </div>
+  }
   <h3>Acessos aos estabelecimentos</h3>
   @if (member.active && !hasAgenda(member)) {
   <p class="subtle">

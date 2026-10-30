@@ -428,6 +428,14 @@ public sealed class ClinicRepository(
         await AvailabilityRepository.LockAsync(db, context.ClinicId, appointment.PractitionerId, ct);
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, appointment.PatientId, ct);
+        // Recheck after the staff lock: the catalogue may have changed since the initial read.
+        if (
+            SessionOrganization.HasValue
+            && !await TeamPractitioners
+                .Active(db, context.ClinicId)
+                .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
+        )
+            throw new NotFoundException();
         if (staff is not null && !appointment.PendingApproval)
             await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
         if (

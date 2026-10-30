@@ -16,6 +16,7 @@ import { filter } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
 import { Icon } from '../shared/icon';
+import { ScreenLock } from '../core/screen-lock';
 
 @Component({
   selector: 'gf-shell',
@@ -25,6 +26,7 @@ import { Icon } from '../shared/icon';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Shell implements OnInit {
+  private readonly screenLock = inject(ScreenLock);
   protected readonly session = inject(Session);
   protected readonly roleLabel = computed(() => {
     const user = this.session.user();
@@ -149,6 +151,19 @@ export class Shell implements OnInit {
     try {
       await this.auth.logout();
       await this.router.navigate(['/entrar']);
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async lockScreen(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.screenLock.lock();
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

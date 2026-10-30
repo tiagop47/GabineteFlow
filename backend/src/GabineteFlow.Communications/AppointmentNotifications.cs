@@ -9,6 +9,10 @@ internal enum AppointmentEvent
     Booked,
     Rescheduled,
     Cancelled,
+
+    /// <summary>Booked earlier while nothing could be planned (channel not ready yet): only the reminder is still
+    /// due; a confirmation now would be late.</summary>
+    ReminderMissing,
 }
 
 internal sealed record AppointmentFacts(
@@ -108,6 +112,9 @@ internal static class AppointmentNotificationPlanner
                 break;
             case AppointmentEvent.Rescheduled when future:
                 Add(settings.RescheduleTemplateId, Reschedule, context.Now);
+                AddReminder();
+                break;
+            case AppointmentEvent.ReminderMissing when future:
                 AddReminder();
                 break;
             case AppointmentEvent.Cancelled when future:

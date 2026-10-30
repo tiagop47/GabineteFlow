@@ -158,7 +158,7 @@
                         <tr class="border-b border-zinc-200">
                             <td class="py-2 px-3 font-medium text-zinc-900"><a class="underline" href="?org=@o.OrganizationId">@Name(o)</a></td>
                             <td class="py-2 px-3">@o.EstablishmentsCount</td>
-                            <td class="py-2 px-3">@o.ActiveUsersCount / @o.MaxActiveUsers</td>
+                            <td class="py-2 px-3 font-medium">@o.ActiveUsersCount</td>
                             <td class="py-2 px-3">@o.AppointmentsMonthCount.ToString("N0")</td>
                             <td class="py-2 px-3">@((o.SmsSentMonthCount + o.EmailsSentMonthCount).ToString("N0"))</td>
                             <td class="py-2 px-3">@o.ActiveDaysLast30</td>

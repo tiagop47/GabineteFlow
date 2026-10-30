@@ -68,6 +68,34 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
+    public async Task ReleaseAsync(Guid organizationId, string channel, string eventKey, CancellationToken ct)
+    {
+        var secret = configuration["Communications:RecipientHashKey"];
+        if (
+            organizationId == Guid.Empty
+            || string.IsNullOrWhiteSpace(eventKey)
+            || secret is null
+            || secret.Length < 32
+        )
+            throw new ArgumentException("Empresa, evento de negócio ou chave de reserva inválidos.");
+        var hash = Convert.ToHexString(
+            HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes(secret),
+                Encoding.UTF8.GetBytes($"{organizationId:N}:event:{eventKey.Trim()}")
+            )
+        );
+        await using var command = dataSource.CreateCommand(
+            $"""
+            DELETE FROM {CommunicationsSchema.Name}.communication_reservations
+            WHERE "OrganizationId" = $1 AND "Channel" = $2 AND "EventKey" = $3
+            """
+        );
+        command.Parameters.Add(new() { Value = organizationId });
+        command.Parameters.Add(new() { Value = channel.Trim().ToLowerInvariant() });
+        command.Parameters.Add(new() { Value = hash });
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
     public static string NormalizeRecipient(string channel, string recipient)
     {
         var value = recipient?.Trim() ?? "";

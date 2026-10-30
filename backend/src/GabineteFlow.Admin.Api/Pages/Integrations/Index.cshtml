@@ -6,15 +6,15 @@
 }
 
 <div class="space-y-6 max-w-7xl mx-auto">
-    <!-- Aviso de Segurança em Preto e Branco -->
+    <!-- Aviso de Informação do Gateway e Integrações -->
     <div class="p-4 bg-zinc-100 border border-zinc-300 font-mono text-xs text-zinc-900" role="status">
-        SMS e email usam as contas centrais da plataforma (módulo de comunicações; créditos em «Créditos SMS»). Aqui configuram-se apenas as ligações ao XD. Ligações SMS/email antigas por empresa ficam listadas só para arquivar.
+        Configure aqui as ligações de faturação XD (MariaDB) e o Gateway Central de SMS (uSendit). As credenciais do gateway alimentam as automações e envios de lembretes e aniversários da plataforma.
     </div>
 
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-black font-mono">INTEGRAÇÕES & GATEWAYS</h1>
-            <p class="text-xs text-zinc-500 font-sans mt-0.5">Ligações de faturação XD (MariaDB) por empresa e gabinete</p>
+            <p class="text-xs text-zinc-500 font-sans mt-0.5">Ligações de faturação XD (MariaDB) e Gateway Central de SMS (uSendit)</p>
         </div>
     </div>
 
@@ -42,7 +42,7 @@
                     {
                         <tr>
                             <td colspan="7" class="py-12 text-center text-zinc-400 font-sans text-sm">
-                                Nenhuma ligação configurada ainda. Utilize o formulário abaixo para ligar um servidor XD.
+                                Nenhuma ligação configurada ainda. Utilize os formulários abaixo para configurar o XD ou o gateway uSendit.
                             </td>
                         </tr>
                     }
@@ -88,7 +88,7 @@
                                 <div class="flex flex-wrap gap-1">
                                     @if (item.AssignedEstablishmentNames.Count == 0)
                                     {
-                                        <span class="text-[10px] text-zinc-600 bg-zinc-100 px-2 py-0.5 border border-zinc-300 font-mono">TODOS / GERAL</span>
+                                        <span class="text-[10px] text-zinc-600 bg-zinc-100 px-2 py-0.5 border border-zinc-300 font-mono">TODOS / PLATAFORMA</span>
                                     }
                                     @foreach (var est in item.AssignedEstablishmentNames)
                                     {
@@ -102,10 +102,6 @@
                                 @if (item.Status == "Archived")
                                 {
                                     <span class="text-[10px] uppercase text-zinc-400">ARQUIVADA</span>
-                                }
-                                else if (item.Provider is IntegrationProvider.USendit or IntegrationProvider.Mailgun)
-                                {
-                                    <span class="text-[10px] uppercase font-bold text-zinc-600 bg-zinc-100 border border-zinc-300 px-2 py-0.5">DISPAROS BLOQUEADOS</span>
                                 }
                                 else if (item.Status == "Verified")
                                 {
@@ -148,15 +144,18 @@
             <p class="font-sans text-xs text-zinc-500 mb-4">Selecione o provedor para parametrizar a organização ou estabelecimentos:</p>
 
             <div class="flex flex-wrap gap-2" role="tablist">
-                <button type="button" data-tab="xd" id="tab-btn-xd" class="px-4 py-2 text-xs font-mono font-semibold transition border border-black bg-black text-white">
+                <button type="button" data-tab="xd" id="tab-btn-xd" onclick="switchTab('xd')" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "xd" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
                     XD SOFTWARE (FATURAÇÃO)
+                </button>
+                <button type="button" data-tab="usendit" id="tab-btn-usendit" onclick="switchTab('usendit')" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "usendit" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
+                    SMS · USENDIT POR EMPRESA
                 </button>
             </div>
         </div>
 
         <div class="p-6 sm:p-8">
             <!-- XD SOFTWARE ERP FORM -->
-            <div id="tab-content-xd" class="space-y-6">
+            <div id="tab-content-xd" class="space-y-6 @(Model.ActiveTab != "xd" ? "hidden" : "")">
                 <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
                     <div>
                         <h3 class="font-mono text-sm font-bold text-black uppercase">XD Software — Faturação & Conferência de Caixa</h3>
@@ -297,13 +296,121 @@
                     </div>
                 </form>
             </div>
+
+            <!-- USENDIT SMS GATEWAY FORM -->
+            <div id="tab-content-usendit" class="space-y-6 @(Model.ActiveTab != "usendit" ? "hidden" : "")">
+                <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
+                    <div>
+                        <h3 class="font-mono text-sm font-bold text-black uppercase">uSendit — Conta de SMS da empresa</h3>
+                        <p class="text-xs text-zinc-500 mt-1 font-sans">
+                            Selecione a empresa e indique as credenciais do respetivo Utilizador Básico uSendit. Só essa conta paga os envios; o remetente não determina o saldo utilizado.
+                        </p>
+                    </div>
+                    <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">HTTP REST / SOAP</span>
+                </div>
+
+                <form method="post" asp-page-handler="SaveUSendit" class="space-y-6 font-mono text-xs">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" asp-for="USenditIntegrationId" />
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa *</label>
+                            <select required onchange="window.location.href='?tab=usendit&amp;USenditOrganizationId=' + encodeURIComponent(this.value)" asp-for="USenditOrganizationId" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black">
+                                <option value="">Selecionar empresa</option>
+                                @foreach (var org in Model.Organizations)
+                                {
+                                    <option value="@org.Organization.Id">@org.Organization.LegalName</option>
+                                }
+                            </select>
+                            <p class="text-[10px] text-zinc-500 mt-1 font-sans">Escolha primeiro a empresa para carregar a sua configuração guardada.</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome da Ligação *</label>
+                            <input asp-for="USenditName" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: uSendit SMS Gateway" required />
+                        </div>
+                    </div>
+
+                    <!-- Credenciais uSendit -->
+                    <div class="border-t border-zinc-200 pt-5">
+                        <h4 class="text-[10px] font-bold uppercase tracking-wider text-black mb-4">Credenciais do subutilizador da empresa</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Utilizador (Username) *</label>
+                                <input asp-for="USenditUsername" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Utilizador uSendit" required />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Palavra-passe (Password)</label>
+                                <div class="relative">
+                                    <input asp-for="USenditPassword" type="password" id="usendit-password-input" class="w-full px-3 py-2 pr-8 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Palavra-passe uSendit" />
+                                    <button type="button" onclick="togglePasswordVisibility('usendit-password-input')" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
+                                </div>
+                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Ao guardar, deixe vazio para manter a palavra-passe atual. Para testar, introduza-a novamente.</p>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome do Remetente (Sender) *</label>
+                                <input asp-for="USenditSenderName" maxlength="16" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="GabineteFlow" required />
+                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Use o remetente exato autorizado nesta conta: até 11 carateres alfanuméricos ou 16 dígitos.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Modo de Operação e Custos -->
+                    <details class="border-t border-zinc-200 pt-5">
+                        <summary class="cursor-pointer font-semibold">Configuração da empresa — modo, custos e limites</summary>
+                        <h4 class="text-[10px] font-bold uppercase tracking-wider text-black mb-4">Modo de Operação, Custos e Limites de Segurança</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Modo de Envio *</label>
+                                <select asp-for="USenditMode" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black">
+                                    <option value="Sandbox">Sandbox (Simulação de envios)</option>
+                                    <option value="Live">Live (Produção / Disparos Reais)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Custo / Segmento PT (créditos) *</label>
+                                <input asp-for="USenditPricePortugal" type="number" step="0.01" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Custo / Segmento Int. (créditos) *</label>
+                                <input asp-for="USenditPriceInternational" type="number" step="0.01" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Limite Diário / Organização *</label>
+                                <input asp-for="USenditDailyLimitOrg" type="number" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Limite Diário Plataforma *</label>
+                                <input asp-for="USenditDailyLimitPlatform" type="number" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint Personalizado (Opcional)</label>
+                                <input asp-for="USenditEndpoint" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Vazio para usar o endpoint oficial do modo escolhido" />
+                            </div>
+                        </div>
+                    </details>
+
+                    <div class="border-t border-zinc-200 pt-5 flex items-center justify-between flex-wrap gap-3">
+                        <button type="submit" formnovalidate asp-page-handler="TestUSendit" class="px-4 py-2 border border-zinc-300 text-black bg-white hover:bg-zinc-100 font-mono text-xs font-semibold transition">
+                            VALIDAR CREDENCIAIS E CONSULTAR SALDO
+                        </button>
+                        <button type="submit" asp-page-handler="SaveUSendit" class="px-6 py-2.5 bg-black hover:bg-zinc-800 text-white font-mono text-xs font-semibold transition">
+                            GUARDAR GATEWAY USENDIT
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>
 
 <script nonce="@ViewContext.HttpContext.Items["CspNonce"]">
     function switchTab(tab) {
-        const tabs = ['xd'];
+        const tabs = ['xd', 'usendit'];
         tabs.forEach(t => {
             const content = document.getElementById('tab-content-' + t);
             const btn = document.getElementById('tab-btn-' + t);
@@ -448,6 +555,54 @@
         ['xd'].forEach(p => {
             filterEstablishments(p);
             updateEstCount(p);
+        });
+
+        document.querySelectorAll('[data-tab]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                switchTab(btn.getAttribute('data-tab'));
+            });
+        });
+
+        document.querySelectorAll('[data-select-all]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const prefix = btn.getAttribute('data-select-all');
+                const isSelect = btn.getAttribute('data-selected') === 'true';
+                toggleSelectAll(prefix, isSelect);
+            });
+        });
+
+        document.querySelectorAll('[data-filter-establishments]').forEach(input => {
+            input.addEventListener('input', () => {
+                const prefix = input.getAttribute('data-filter-establishments');
+                filterEstablishments(prefix);
+            });
+            input.addEventListener('change', () => {
+                const prefix = input.getAttribute('data-filter-establishments');
+                filterEstablishments(prefix);
+            });
+        });
+
+        document.querySelectorAll('[data-org-change]').forEach(sel => {
+            sel.addEventListener('change', () => {
+                const prefix = sel.getAttribute('data-org-change');
+                onOrgChange(prefix);
+            });
+        });
+
+        document.querySelectorAll('[data-org-group]').forEach(cb => {
+            cb.addEventListener('change', () => {
+                const prefix = cb.getAttribute('data-org-group');
+                const orgId = cb.getAttribute('data-org-id');
+                toggleOrgGroup(prefix, orgId, cb.checked);
+            });
+        });
+
+        document.querySelectorAll('[data-est-count]').forEach(cb => {
+            cb.addEventListener('change', () => {
+                const prefix = cb.getAttribute('data-est-count');
+                updateEstCount(prefix);
+            });
         });
     });
 </script>

@@ -121,8 +121,11 @@ write_state
 stage=verify
 write_state
 verified=false
+# Test installations have an internal certificate and no public DNS.
+curl_tls=()
+if [[ ${INSTALL_MODE:-} == teste ]]; then curl_tls=(--insecure --resolve "$DOMAIN:443:127.0.0.1"); fi
 for attempt in {1..12}; do
-    if response=$(curl --fail --silent --show-error --max-time 5 "https://$DOMAIN/health/live") \
+    if response=$(curl --fail --silent --show-error --max-time 5 "${curl_tls[@]}" "https://$DOMAIN/health/live") \
         && grep -Fq "\"revision\":\"$DEPLOY_REVISION\"" <<< "$response"; then
         verified=true
         break

@@ -2,13 +2,17 @@ using System.ComponentModel.DataAnnotations;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace GabineteFlow.Admin.Api.Pages.Integrations;
 
-public sealed class IndexModel(IAdminRepository repository, AdminApplicationService applicationService)
-    : PageModel
+public sealed class IndexModel(
+    IAdminRepository repository,
+    AdminApplicationService applicationService,
+    IntegrationSecretProtection? secretProtection = null
+) : PageModel
 {
     public sealed record OrgWithEstablishments(
         OrganizationView Organization,
@@ -18,20 +22,21 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
     public IReadOnlyList<IntegrationConnectionView> Integrations { get; private set; } = [];
     public IReadOnlyList<OrgWithEstablishments> Organizations { get; private set; } = [];
 
+    [BindProperty(SupportsGet = true)]
+    public string ActiveTab { get; set; } = "xd";
+
+    // --- XD Properties ---
     [BindProperty]
     public Guid? IntegrationId { get; set; }
 
     [BindProperty]
-    [Required(ErrorMessage = "A organização é obrigatória.")]
     public Guid OrganizationId { get; set; }
 
     [BindProperty]
-    [Required(ErrorMessage = "O nome da ligação é obrigatório.")]
     [StringLength(100)]
     public string Name { get; set; } = "XD Central";
 
     [BindProperty]
-    [Required(ErrorMessage = "O endereço do servidor XD é obrigatório.")]
     [StringLength(100)]
     public string Host { get; set; } = "127.0.0.1";
 
@@ -40,12 +45,10 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
     public int Port { get; set; } = 3308;
 
     [BindProperty]
-    [Required(ErrorMessage = "O nome da base de dados é obrigatório.")]
     [StringLength(50)]
     public string Database { get; set; } = "xd";
 
     [BindProperty]
-    [Required(ErrorMessage = "O utilizador do MariaDB é obrigatório.")]
     [StringLength(50)]
     public string DbUser { get; set; } = "root";
 
@@ -58,17 +61,61 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
     [BindProperty]
     public List<Guid> SelectedEstablishmentIds { get; set; } = [];
 
-    public async Task OnGetAsync(CancellationToken ct)
+    // --- uSendit Properties ---
+    [BindProperty]
+    public Guid? USenditIntegrationId { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public Guid? USenditOrganizationId { get; set; }
+
+    [BindProperty]
+    [StringLength(100)]
+    public string USenditName { get; set; } = "uSendit SMS Gateway";
+
+    [BindProperty]
+    [StringLength(100)]
+    public string USenditUsername { get; set; } = "";
+
+    [BindProperty]
+    public string? USenditPassword { get; set; }
+
+    [BindProperty]
+    [StringLength(16)]
+    public string USenditSenderName { get; set; } = "";
+
+    [BindProperty]
+    public string USenditMode { get; set; } = "Sandbox";
+
+    [BindProperty]
+    public decimal USenditPricePortugal { get; set; } = 1;
+
+    [BindProperty]
+    public decimal USenditPriceInternational { get; set; } = 4;
+
+    [BindProperty]
+    public int USenditDailyLimitOrg { get; set; } = 200;
+
+    [BindProperty]
+    public int USenditDailyLimitPlatform { get; set; } = 1000;
+
+    [BindProperty]
+    public string? USenditEndpoint { get; set; }
+
+    public async Task OnGetAsync([FromQuery] string? tab, CancellationToken ct)
     {
-        await LoadDataAsync(ct);
+        if (!string.IsNullOrWhiteSpace(tab))
+            ActiveTab = tab.ToLowerInvariant();
+        await LoadDataAsync(ct, loadSaved: true);
     }
 
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken ct)
     {
+        ActiveTab = "xd";
         var actorId = User.Identity?.Name ?? "PlatformOwner";
 
-        if (!ModelState.IsValid)
+        if (OrganizationId == Guid.Empty)
         {
+            ModelState.AddModelError(nameof(OrganizationId), "A organização é obrigatória.");
             await LoadDataAsync(ct);
             return Page();
         }
@@ -96,7 +143,7 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
 
             TempData["Success"] =
                 $"Ligação XD '{Name}' guardada com sucesso e associada aos estabelecimentos selecionados!";
-            return RedirectToPage();
+            return RedirectToPage(new { tab = "xd" });
         }
         catch (Exception ex)
         {
@@ -108,6 +155,7 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
 
     public async Task<IActionResult> OnPostTestAsync(CancellationToken ct)
     {
+        ActiveTab = "xd";
         var req = new ConfigureXdIntegrationRequest(
             Name,
             Host,
@@ -120,13 +168,97 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
 
         var result = await applicationService.TestXdIntegrationAsync(req, ct);
         if (result.Success)
-        {
             TempData["Success"] = result.Message;
-        }
         else
-        {
             TempData["Error"] = result.Message;
+
+        await LoadDataAsync(ct);
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostSaveUSenditAsync(CancellationToken ct)
+    {
+        ActiveTab = "usendit";
+        var actorId = User.Identity?.Name ?? "PlatformOwner";
+
+        if (string.IsNullOrWhiteSpace(USenditUsername))
+        {
+            TempData["Error"] = "O utilizador da conta uSendit é obrigatório.";
+            await LoadDataAsync(ct);
+            return Page();
         }
+
+        try
+        {
+            var orgId = USenditOrganizationId ?? Guid.Empty;
+            if (orgId == Guid.Empty)
+            {
+                TempData["Error"] = "Selecione a empresa que vai usar este subutilizador uSendit.";
+                await LoadDataAsync(ct);
+                return Page();
+            }
+
+            var req = new ConfigureUSenditIntegrationRequest(
+                USenditName,
+                USenditUsername,
+                USenditPassword ?? "",
+                USenditSenderName,
+                USenditMode,
+                USenditPricePortugal,
+                USenditPriceInternational,
+                USenditDailyLimitOrg,
+                USenditDailyLimitPlatform,
+                USenditEndpoint
+            );
+
+            await applicationService.ConfigureUSenditIntegrationAsync(
+                actorId,
+                orgId,
+                USenditIntegrationId,
+                req,
+                ct
+            );
+
+            TempData["Success"] =
+                $"Gateway SMS uSendit '{USenditName}' guardado com sucesso no modo {USenditMode}!";
+            return RedirectToPage(new { tab = "usendit" });
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = "Erro ao guardar gateway uSendit: " + ex.Message;
+            await LoadDataAsync(ct);
+            return Page();
+        }
+    }
+
+    public async Task<IActionResult> OnPostTestUSenditAsync(CancellationToken ct)
+    {
+        ActiveTab = "usendit";
+        if (string.IsNullOrWhiteSpace(USenditUsername) || string.IsNullOrWhiteSpace(USenditPassword))
+        {
+            TempData["Error"] = "Indique o utilizador e a palavra-passe para testar as credenciais.";
+            await LoadDataAsync(ct);
+            return Page();
+        }
+
+        var req = new ConfigureUSenditIntegrationRequest(
+            USenditName,
+            USenditUsername,
+            USenditPassword,
+            USenditSenderName,
+            USenditMode,
+            USenditPricePortugal,
+            USenditPriceInternational,
+            USenditDailyLimitOrg,
+            USenditDailyLimitPlatform,
+            USenditEndpoint
+        );
+
+        var result = await applicationService.TestUSenditIntegrationAsync(req, ct);
+        if (result.Success)
+            TempData["Success"] = result.Message;
+        else
+            TempData["Error"] = result.Message;
 
         await LoadDataAsync(ct);
         return Page();
@@ -145,11 +277,13 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
             TempData["Error"] = "Erro ao arquivar ligação: " + ex.Message;
         }
 
-        return RedirectToPage();
+        return RedirectToPage(new { tab = ActiveTab });
     }
 
-    private async Task LoadDataAsync(CancellationToken ct)
+    private async Task LoadDataAsync(CancellationToken ct, bool loadSaved = false)
     {
+        USenditPassword = null;
+        ModelState.Remove(nameof(USenditPassword));
         Integrations = await applicationService.ListIntegrationsAsync(ct);
 
         var orgs = await repository.ListOrganizationsAsync(ct);
@@ -160,5 +294,37 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
             orgList.Add(new OrgWithEstablishments(org, establishments));
         }
         Organizations = orgList;
+
+        var existingUSendit = Integrations.FirstOrDefault(x =>
+            x.Provider == IntegrationProvider.USendit
+            && x.Status != "Archived"
+            && x.OrganizationId == USenditOrganizationId
+        );
+        if (loadSaved && existingUSendit is not null)
+        {
+            USenditIntegrationId = existingUSendit.Id;
+            USenditOrganizationId = existingUSendit.OrganizationId;
+            USenditName = existingUSendit.Name;
+            var raw = await repository.GetIntegrationAsync(existingUSendit.Id, ct);
+            if (raw is not null)
+            {
+                var cfg = IntegrationConfigSerializer.DeserializeUSendit(
+                    raw.EncryptedConfiguration,
+                    raw.OrganizationId,
+                    secretProtection
+                );
+                if (cfg is not null)
+                {
+                    USenditUsername = cfg.Username;
+                    USenditSenderName = cfg.SenderName;
+                    USenditMode = cfg.Mode;
+                    USenditPricePortugal = cfg.PricePerSegmentPortugal;
+                    USenditPriceInternational = cfg.PricePerSegmentInternational;
+                    USenditDailyLimitOrg = cfg.DailyLimitOrg;
+                    USenditDailyLimitPlatform = cfg.DailyLimitPlatform;
+                    USenditEndpoint = cfg.Endpoint;
+                }
+            }
+        }
     }
 }

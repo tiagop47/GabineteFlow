@@ -30,11 +30,12 @@ internal static class ExternalHttpSafety
             builder =>
             {
                 next(builder);
-                builder.AdditionalHandlers.Insert(0, new ProviderOnlyHandler(delivery));
+                builder.AdditionalHandlers.Insert(0, new ProviderOnlyHandler(delivery, builder.Name));
             };
     }
 
-    private sealed class ProviderOnlyHandler(DeliveryConfiguration delivery) : DelegatingHandler
+    private sealed class ProviderOnlyHandler(DeliveryConfiguration delivery, string? clientName)
+        : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -45,11 +46,16 @@ internal static class ExternalHttpSafety
             var uri = request.RequestUri;
             var allowed =
                 uri is { Scheme: "https" }
-                && delivery.Mode != DeliveryMode.Off
                 && new[] { delivery.Sms, delivery.Email }.Any(channel =>
                     channel.Ready
                     && string.Equals(channel.ProviderHost, uri.Host, StringComparison.OrdinalIgnoreCase)
                 );
+            allowed |=
+                clientName == "USenditCredentials"
+                && request.Method == HttpMethod.Post
+                && uri is { Scheme: "https", Port: 443, Query: "", UserInfo: "" }
+                && (uri.Host == "api.usendit.pt" || uri.Host == "apitest.usendit.pt")
+                && uri.AbsolutePath == "/v2/remoteusendit.asmx/AuthenticateUser";
             return allowed
                 ? base.SendAsync(request, ct)
                 : throw new InvalidOperationException(

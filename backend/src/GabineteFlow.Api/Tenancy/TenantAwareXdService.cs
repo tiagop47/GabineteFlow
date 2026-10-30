@@ -120,4 +120,11 @@ public sealed class TenantAwareXdService(
         DateOnly date,
         CancellationToken ct
     ) => GetService().GetDailyTotalsByEmployeeAsync(date, ct);
+
+    public Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
+        IReadOnlyCollection<string> customerKeys,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct
+    ) => GetService().GetBilledDaysAsync(customerKeys, from, to, ct);
 }

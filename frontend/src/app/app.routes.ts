@@ -9,6 +9,11 @@ import {
 } from './core/auth';
 export const routes: Routes = [
   {
+    path: 'bloqueado',
+    title: 'Ecrã bloqueado · GabineteFlow',
+    loadComponent: () => import('./features/screen-lock/screen-lock').then((m) => m.ScreenLockPage),
+  },
+  {
     path: 'estabelecimentos',
     title: 'Escolher estabelecimento · GabineteFlow',
     loadComponent: () =>
@@ -45,11 +50,8 @@ export const routes: Routes = [
       },
       {
         path: 'agenda-inteligente',
-        title: 'Agenda Inteligente · GabineteFlow',
-        canActivate: [permitted('Patients.Manage'), licensed('SmartScheduling')],
-        runGuardsAndResolvers: 'always',
-        loadComponent: () =>
-          import('./features/smart-scheduling/smart-scheduling').then((m) => m.SmartScheduling),
+        redirectTo: '/agenda',
+        pathMatch: 'full',
       },
       {
         path: 'funcionarios',

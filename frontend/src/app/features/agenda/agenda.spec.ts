@@ -92,6 +92,31 @@ describe('Agenda partilhada por funcionário', () => {
     expect(fixture.nativeElement.querySelectorAll('.resource-heading')).toHaveLength(2);
     expect(api.appointments).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    'permite marcar a qualquer hora na própria agenda sem acesso à equipa, com consultas existentes: %s',
+    async (hasAppointments) => {
+      TestBed.inject(Session).user.update((user) => ({
+        ...user!,
+        capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
+      }));
+      api.appointments.mockReturnValue(of(hasAppointments ? [first] : []));
+      api.practitioners.mockReturnValue(of([resources[0]]));
+      const fixture = await mount();
+      const html = fixture.nativeElement as HTMLElement;
+      expect(api.teamAgenda).not.toHaveBeenCalled();
+      expect(api.practitioners).toHaveBeenCalledOnce();
+      expect(html.querySelector('[aria-label="Marcar com Ana às 00:00"]')).not.toBeNull();
+      expect(html.querySelector('[aria-label="Marcar com Ana às 23:45"]')).not.toBeNull();
+      expect(html.textContent).not.toContain('Bruno');
+      html.querySelector<HTMLButtonElement>('[aria-label="Marcar com Ana às 23:45"]')!.click();
+      fixture.detectChanges();
+      const editor = fixture.debugElement.query(By.directive(BookingEditor))
+        .componentInstance as BookingEditor;
+      expect(editor.initialPractitioner()).toBe('ana');
+      expect(editor.local()).toBe('2030-01-07T23:45');
+    },
+  );
   it('pesquisa nome sem acentos ou telemóvel formatado e destaca o recurso correto', async () => {
     const fixture = await mount();
     const input = fixture.nativeElement.querySelector('input[type=search]') as HTMLInputElement;
