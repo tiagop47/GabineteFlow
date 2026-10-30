@@ -4,6 +4,7 @@
 }
 
 {$DOMAIN} {
+    {$CADDY_TLS:}
     encode zstd gzip
     respond /health/internal-ready 404
     reverse_proxy app:8080

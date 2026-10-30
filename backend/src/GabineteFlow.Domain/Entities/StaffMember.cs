@@ -19,6 +19,23 @@ public sealed class StaffMember
     public int TransferBufferMinutes { get; private set; }
     public int Version { get; private set; }
 
+    /// <summary>Extra grants beyond the employee's own agenda, valid in every workspace of the organization.</summary>
+    public string[] Permissions { get; private set; } = [];
+
+    public bool Has(string permission) => Permissions.Contains(permission, StringComparer.Ordinal);
+
+    public void SetPermissions(IEnumerable<string>? permissions)
+    {
+        var requested = (permissions ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (requested.Any(permission => !StaffPermissions.All.Contains(permission)))
+            throw new Exceptions.DomainException("Permissão desconhecida.");
+        Permissions = requested;
+        Version++;
+    }
+
     public void Change(string name, bool active, int transferBufferMinutes)
     {
         if (transferBufferMinutes is < 0 or > 180)
@@ -28,4 +45,21 @@ public sealed class StaffMember
         TransferBufferMinutes = transferBufferMinutes;
         Version++;
     }
+}
+
+/// <summary>What a leader can grant an employee. Without any grant an employee only sees and manages their own agenda.</summary>
+public static class StaffPermissions
+{
+    /// <summary>Read the whole team's agenda (and register a colleague's client arrival), not only their own.</summary>
+    public const string TeamAgenda = "Agenda.Team";
+
+    /// <summary>The team agenda with all of their own appointments but only colleagues' ones billed in XD.
+    /// TeamAgenda, when also granted, wins.</summary>
+    public const string TeamAgendaBilled = "Agenda.TeamBilled";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+    {
+        TeamAgenda,
+        TeamAgendaBilled,
+    };
 }

@@ -1,8 +1,8 @@
 {
-  "name": "gabineteflow",
+  "name": "Pedro Studio",
   "version": "1.0.0",
   "private": true,
-  "description": "GabineteFlow - Sistema de Gestão para Clínicas e Gabinetes",
+  "description": "Pedro Studio",
   "scripts": {
     "test:api": "postman collection run postman/GabineteFlow_API_Tests.postman_collection.json -e postman/local.postman_environment.json --insecure --no-report-events",
     "test:api:bail": "npm run test:api -- --bail",

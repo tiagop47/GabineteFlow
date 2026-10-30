@@ -40,4 +40,11 @@ public sealed class UnavailableTenantXdService : IXdIntegrationService
         DateOnly date,
         CancellationToken ct
     ) => throw new XdNotConfiguredException();
+
+    public Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
+        IReadOnlyCollection<string> customerKeys,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct
+    ) => throw new XdNotConfiguredException();
 }

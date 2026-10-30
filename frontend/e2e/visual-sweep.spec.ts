@@ -18,7 +18,6 @@ const routes = [
   'meu-gabinete',
   'minhas-comunicacoes',
   'modulos',
-  'agenda-inteligente',
 ];
 const widths = [
   { name: 'desktop', width: 1440, height: 900 },

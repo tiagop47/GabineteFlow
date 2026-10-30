@@ -1,0 +1,38 @@
+<main class="login-layout">
+  <section class="intro">
+    <span class="login-brand">+ gabinete<span>flow</span></span>
+    <div>
+      <span class="eyebrow">ECRÃ BLOQUEADO</span>
+      <h1>Até já.</h1>
+      <p>Introduza a sua palavra-passe para voltar ao gabinete.</p>
+    </div>
+  </section>
+  <section class="login-side">
+    @if (account) {
+    <form [formGroup]="form" (ngSubmit)="unlock()">
+      <h2>Ecrã bloqueado</h2>
+      <p>{{ account.username }}</p>
+      <label
+        >Palavra-passe<input
+          type="password"
+          formControlName="password"
+          autocomplete="current-password"
+          required
+          maxlength="512"
+      /></label>
+      @if (error()) {
+      <p class="alert" role="alert">{{ error() }}</p>
+      }
+      <button class="primary" type="submit" [disabled]="busy() || form.invalid">
+        {{ busy() ? 'A desbloquear…' : 'Desbloquear' }}
+      </button>
+      <button class="text-button" type="button" [disabled]="busy()" (click)="switchAccount()">
+        Entrar com outra conta
+      </button>
+    </form>
+    } @else {
+    <h2>Entre no gabinete</h2>
+    <button class="primary" (click)="switchAccount()">Entrar</button>
+    }
+  </section>
+</main>

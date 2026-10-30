@@ -17,6 +17,22 @@ namespace GabineteFlow.Communications;
 /// <see cref="ICommunicationsLicensing"/>.</summary>
 public static class CommunicationsModule
 {
+    /// <summary>Uses only the Admin account for each organization, with no global credential fallback.</summary>
+    public static IServiceCollection UseStoredSmsAccounts(this IServiceCollection services)
+    {
+        services.AddSingleton<StoredSmsAccounts>();
+        services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
+        return services;
+    }
+
+    /// <summary>Single-clinic installation: the clinic owns the account configured in the host (USendit:*) and
+    /// its provider balance is the authority. There is no Admin organization to hold a wallet.</summary>
+    public static IServiceCollection UseSingleSmsAccount(this IServiceCollection services)
+    {
+        services.AddSingleton<SingleSmsAccount>();
+        return services;
+    }
+
     internal const string LedgerConnection = "communications-ledger";
 
     /// <summary>Offline preflight: checks names and configuration only, without contacting a provider.</summary>
@@ -53,7 +69,19 @@ public static class CommunicationsModule
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         services.TryAddSingleton(TimeProvider.System);
         // Every HTTP client of the host refuses before reaching a provider, except the provider of a ready channel.
+        services.AddSingleton(sp => new SmsAccountConfiguration(
+            configuration,
+            sp.GetService<StoredSmsAccounts>() is not null,
+            sp.GetService<SingleSmsAccount>() is not null
+        ));
+        services.AddSingleton(sp => new DeliveryConfiguration(
+            sp.GetRequiredService<SmsAccountConfiguration>()
+        ));
         services.AddExternalHttpSafety();
+        // Bounded provider calls: a hung request ends as Unknown (reconciled, never resent) instead of holding the
+        // batch for the default 100 s. No retry handler may ever be added here: a resend would be charged twice.
+        services.AddHttpClient(UsenditSmsGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHttpClient(MailgunEmailGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
         // Communications:Delivery:Mode and per-channel readiness decide every real delivery (Off by default).
         services.TryAddSingleton<IDeliveryGate>(sp => sp.GetRequiredService<DeliveryConfiguration>());
 
@@ -83,17 +111,29 @@ public static class CommunicationsModule
         ));
         services.AddSingleton<ISendSafeguards>(sp => new SendSafeguards(
             sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
-            configuration,
+            sp.GetRequiredService<SmsAccountConfiguration>(),
             sp.GetRequiredService<TimeProvider>()
         ));
-        services.AddSingleton<ISmsGateway, UsenditSmsGateway>();
+        services.AddSingleton<ISmsGateway>(sp => new UsenditSmsGateway(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<SmsAccountConfiguration>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UsenditSmsGateway>>()
+        ));
         services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
         services.AddScoped<AppointmentNotificationInterceptor>();
-        services.AddSingleton<OutboxProcessor>();
+        services.AddSingleton(sp => new OutboxProcessor(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            sp.GetRequiredService<IDeliveryGate>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<SmsAccountConfiguration>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OutboxProcessor>>()
+        ));
         // The dispatcher runs only when delivery was deliberately configured (Sandbox or Live); it still checks each
         // channel's readiness before every message.
         if (DeliveryConfiguration.ReadMode(configuration) != DeliveryMode.Off)
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
+        services.AddSingleton<ReminderRecovery>();
+        services.AddHostedService(sp => sp.GetRequiredService<ReminderRecovery>());
         services.AddSingleton<OutboxRetention>();
         services.AddHostedService(sp => sp.GetRequiredService<OutboxRetention>());
         return services;

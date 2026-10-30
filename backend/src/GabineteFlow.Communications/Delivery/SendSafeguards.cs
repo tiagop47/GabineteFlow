@@ -72,7 +72,7 @@ internal sealed class SendSafeguards(
     private const string Usage = "communications.send_quota_usage";
     private const string Health = "communications.provider_health";
 
-    private readonly SendLimits limits = SendLimits.From(configuration);
+    private SendLimits limits => SendLimits.From(configuration);
 
     // Restricted unless explicitly opened: a first launch or the sandbox only reaches listed recipients.
     private readonly bool restricted = !string.Equals(

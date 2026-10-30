@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using GabineteFlow.Admin.Core.Hosting;
+using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
@@ -45,7 +46,17 @@ public static class DependencyInjection
             builder.Configuration.GetConnectionString("Clinic")!
         );
         builder.Services.AddScoped<ICommunicationsLicensing, CommunicationsLicensing>();
+        builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
         builder.AddDatabaseAndTenancy(tenancyEnabled);
+        // Multi-tenant: each organization sends only through its own account from the Admin panel. Single clinic:
+        // its organization is not in the Admin, so the account comes from the host configuration (USendit__*).
+        if (tenancyEnabled)
+        {
+            builder.Services.AddScoped<ISmsAccountSource, StoredSmsAccountSource>();
+            builder.Services.UseStoredSmsAccounts();
+        }
+        else
+            builder.Services.UseSingleSmsAccount();
         builder.AddSecurityServices(tenancyEnabled, clinicId);
         builder.AddControllersAndSerialization();
         builder.AddApplicationServices(tenancyEnabled, clinicId);
@@ -287,6 +298,7 @@ public static class DependencyInjection
             GabineteFlow.Application.Services.SlotApplicationService
         >();
         builder.Services.AddScoped<GabineteFlow.Api.Team.TeamAdministrationService>();
+        builder.Services.AddScoped<GabineteFlow.Api.Team.BilledTeamAgendaFilter>();
         builder.Services.AddScoped<ClinicApplication>(sp =>
             (ClinicApplication)sp.GetRequiredService<IClinicApplicationService>()
         );

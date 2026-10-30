@@ -28,6 +28,8 @@ public sealed record CreateTeamMember(
 
 public sealed record UpdateTeamMember(string Name, bool Active, int TransferBufferMinutes, int Version);
 
+public sealed record SetTeamMemberPermissions(IReadOnlyList<string>? Permissions, int Version);
+
 public sealed record AssignTeamMember(string Role, Guid? PractitionerId = null, int Version = 0);
 
 public sealed record CreateOrganizationEstablishment(string Name, string? TimeZone = null);
@@ -70,7 +72,8 @@ public sealed record TeamMemberView(
     int Version,
     IReadOnlyList<TeamAssignmentView> Assignments,
     string? Email = null,
-    bool EmailConfirmed = false
+    bool EmailConfirmed = false,
+    IReadOnlyList<string>? Permissions = null
 );
 
 // Team changes span operational identity and administrative memberships. Both contexts use
@@ -365,7 +368,8 @@ public sealed class TeamAdministrationService(
                     ))
                     .ToArray(),
                 names[member.UserId].Email,
-                names[member.UserId].EmailConfirmed
+                names[member.UserId].EmailConfirmed,
+                member.Permissions
             ))
             .ToArray();
         return new(result, page, pageSize, count);
@@ -420,7 +424,8 @@ public sealed class TeamAdministrationService(
                 ))
                 .ToArray(),
             user.Email,
-            user.EmailConfirmed
+            user.EmailConfirmed,
+            staff.Permissions
         );
     }
 
@@ -843,6 +848,42 @@ public sealed class TeamAdministrationService(
         Audit("Team.AssignmentRevoked", access.Id);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// The leader chooses what an employee may see beyond their own agenda. Applies to the person in every
+    /// workspace of the organization and takes effect on their next request. Leaders always have full access.
+    /// </summary>
+    public async Task<TeamMemberView> SetPermissionsAsync(
+        Guid id,
+        SetTeamMemberPermissions request,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var admin = await AdminAsync(ct);
+        await LockOrganizationAsync(admin, ct);
+        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        var member =
+            await db.StaffMembers.SingleOrDefaultAsync(
+                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                ct
+            ) ?? throw new NotFoundException();
+        if (member.Version != request.Version)
+            throw new StaleVersionException();
+        if (
+            await admin.OrganizationLeaders.AnyAsync(
+                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                ct
+            )
+        )
+            throw new ConflictException("O líder da organização tem sempre acesso total.");
+        member.SetPermissions(request.Permissions);
+        Audit("Team.PermissionsChanged", member.Id);
+        await db.SaveChangesAsync(ct);
+        var view = await ViewAsync(admin, member, ct);
+        await transaction.CommitAsync(ct);
+        return view;
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)

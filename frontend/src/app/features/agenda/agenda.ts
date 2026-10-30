@@ -235,7 +235,7 @@ export class Agenda {
       this.loading.set(false);
       return;
     }
-    if (!this.canReadBoard() && !this.session.ownAgendaOnly())
+    if (!this.canReadBoard())
       this.api
         .practitioners()
         .pipe(takeUntilDestroyed(destroyRef))

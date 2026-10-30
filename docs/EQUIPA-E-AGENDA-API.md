@@ -44,6 +44,15 @@ Exige modo multi-organização e líder da organização selecionada. Não aceit
 
 Membro: `{id,userId,name,username,active,transferBufferMinutes,version,assignments:[{establishmentId,establishmentName,role,active,practitionerId,version}]}`. Um colaborador pode ter um profissional por gabinete. Reatribuições com consultas futuras devem ser resolvidas explicitamente, sem alterar silenciosamente o histórico.
 
+## Permissões por funcionário — 2026-10-29
+
+Por omissão um funcionário (papel `Practitioner`) vê e gere apenas a própria agenda. O líder concede extras **por pessoa**: ficam no registo de colaborador (`StaffMembers.Permissions`) e valem em todos os gabinetes da organização. Receção e Responsável do gabinete não dependem destas permissões.
+
+- `PUT /api/team/members/{id}/permissions`: `{permissions:[...], version}`. Só o líder ativo; substitui a lista inteira (`[]` revoga tudo). Resposta: o membro com `permissions`. 400 permissão desconhecida, 404 fora da organização, 409 para o próprio líder (tem acesso total), 412 versão obsoleta. Auditoria `Team.PermissionsChanged`. Efeito no pedido seguinte do funcionário, sem novo login.
+- Catálogo (`StaffPermissions` no domínio): `Agenda.Team` — ler `GET /api/agenda/team` (agenda de toda a equipa) e registar a chegada de clientes de colegas. Sem ela, `/api/agenda/team` devolve 403, a sessão não anuncia `Agenda.ReadBoard` e a chegada só é aceite nas próprias consultas (404 nas dos colegas). Os restantes endpoints do funcionário continuam limitados à própria agenda.
+- `Agenda.TeamBilled` — `GET /api/agenda/team` com **todas** as consultas do próprio e, dos colegas, só as faturadas no XD: o paciente tem `CustomerReferences` para a ligação XD do gabinete e o XD tem, nesse dia local do gabinete, um documento FT/FR/FS com `Deleted = 0` para essa chave de cliente (sem distinguir maiúsculas). O XD não liga faturas a marcações; duas consultas do mesmo paciente no mesmo dia contam ambas. Se o XD falhar ou não estiver configurado, só aparecem as próprias (falha fechada, registada em log). A sessão anuncia `Agenda.ReadBoard` + `Agenda.ReadBoardBilledOnly`. Com `Agenda.Team` também concedida, vale a agenda completa. Não dá a chegada de clientes de colegas.
+- Novas permissões acrescentam-se ao catálogo e a uma `EmployeeOperation` própria no `EmployeeAccessFilter`; nunca alargar `Read` existente.
+
 ## Vagas
 
 `GET /api/availability/slots?practitionerId=UUID&serviceId=UUID&from=ISO&to=ISO&stepMinutes=15`.

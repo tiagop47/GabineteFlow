@@ -16,6 +16,7 @@ public sealed class StaffMemberConfiguration : IEntityTypeConfiguration<StaffMem
         builder.Property(x => x.UserId).HasMaxLength(450);
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Version).IsConcurrencyToken();
+        builder.Property(x => x.Permissions).HasColumnType("text[]").HasDefaultValueSql("'{}'::text[]");
         builder.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         builder.ToTable(t =>
             t.HasCheckConstraint("staff_transfer_buffer", "\"TransferBufferMinutes\" BETWEEN 0 AND 180")

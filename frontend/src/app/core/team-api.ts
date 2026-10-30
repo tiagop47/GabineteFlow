@@ -21,7 +21,22 @@ export interface TeamMember {
   assignments: TeamAssignment[];
   email?: string | null;
   emailConfirmed?: boolean;
+  /** Grants beyond the employee's own agenda, valid in every workspace of the organization. */
+  permissions?: string[];
 }
+/** What the leader can grant on top of the employee's own agenda (StaffPermissions on the server). */
+export const STAFF_PERMISSIONS = [
+  {
+    code: 'Agenda.Team',
+    label: 'Ver a agenda de toda a equipa',
+    hint: 'Vê as consultas dos colegas e pode registar a chegada dos seus clientes. Sem esta opção vê apenas a própria agenda.',
+  },
+  {
+    code: 'Agenda.TeamBilled',
+    label: 'Ver a agenda da equipa — só consultas faturadas no XD',
+    hint: 'Vê toda a própria agenda e, dos colegas, apenas as consultas de pacientes ligados ao XD com fatura (FT, FR ou FS) não anulada nesse dia. Se também tiver «Ver a agenda de toda a equipa», vê tudo.',
+  },
+] as const;
 /** Agenda profile of a workspace: whose it is in the team and how many appointments it holds. */
 export interface AgendaProfile {
   id: string;
@@ -67,6 +82,12 @@ export class TeamApi {
   ) {
     return this.http.put<TeamMember>(`/api/team/members/${member.id}`, {
       ...value,
+      version: member.version,
+    });
+  }
+  setPermissions(member: TeamMember, permissions: string[]) {
+    return this.http.put<TeamMember>(`/api/team/members/${member.id}/permissions`, {
+      permissions,
       version: member.version,
     });
   }

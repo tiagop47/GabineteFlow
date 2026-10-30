@@ -1,0 +1,117 @@
+using System.Net;
+using System.Text;
+using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Tests.Fakes;
+
+namespace GabineteFlow.Admin.Tests.Services;
+
+public sealed class USenditAuthenticationTests
+{
+    [Theory]
+    [InlineData("0", "0", true, 0)]
+    [InlineData("SUCCESS", "2", true, 2)]
+    [InlineData("1", "2", false, null)]
+    [InlineData("USER_UNKNOWN", "2", false, null)]
+    [InlineData("2", "2", false, null)]
+    [InlineData("3", "2", false, null)]
+    [InlineData("0", "-1", false, null)]
+    [InlineData("0", "not-a-balance", false, null)]
+    public async Task Authentication_requires_success_and_a_valid_balance(
+        string status,
+        string balance,
+        bool expected,
+        int? credits
+    )
+    {
+        var handler = new ProbeHandler(
+            $"""
+            <AuthenticateResult xmlns="https://www.usendit.pt/">
+                <AuthenticateResultStatus>{status}</AuthenticateResultStatus>
+                <UserCredits>{balance}</UserCredits>
+            </AuthenticateResult>
+            """
+        );
+        var service = Service(handler);
+
+        var result = await service.TestUSenditIntegrationAsync(Request(), default);
+
+        Assert.Equal(expected, result.Success);
+        Assert.Equal(credits, result.UserCredits);
+        Assert.Equal(HttpMethod.Post, handler.Method);
+        Assert.Equal("https://apitest.usendit.pt/v2/remoteusendit.asmx/AuthenticateUser", handler.Uri);
+        Assert.Contains("username=subuser&password=test-password", handler.Body);
+        Assert.DoesNotContain("test-password", result.Message);
+    }
+
+    [Theory]
+    [InlineData("<AuthenticateResult><UserCredits>2</UserCredits></AuthenticateResult>")]
+    [InlineData(
+        "<AuthenticateResult><AuthenticateResultStatus>0</AuthenticateResultStatus></AuthenticateResult>"
+    )]
+    [InlineData(
+        "<AuthenticateResult><AuthenticateResultStatus>0</AuthenticateResultStatus><AuthenticateResultStatus>1</AuthenticateResultStatus><UserCredits>2</UserCredits></AuthenticateResult>"
+    )]
+    [InlineData("<html>unrecognized</html>")]
+    [InlineData("broken XML test-password")]
+    public async Task Unexpected_provider_response_does_not_confirm_credentials(string response)
+    {
+        var result = await Service(new ProbeHandler(response))
+            .TestUSenditIntegrationAsync(Request(), default);
+        Assert.False(result.Success);
+        Assert.Null(result.UserCredits);
+        Assert.DoesNotContain("test-password", result.Message);
+    }
+
+    [Theory]
+    [InlineData("http://apitest.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("https://api.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("https://apitest.usendit.pt.evil.test/v2/remoteusendit.asmx")]
+    [InlineData("https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage")]
+    [InlineData("https://apitest.usendit.pt:8443/v2/remoteusendit.asmx")]
+    [InlineData("https://apitest.usendit.pt/v2/remoteusendit.asmx?other=endpoint")]
+    public async Task Test_credentials_never_posts_to_an_unapproved_endpoint(string endpoint)
+    {
+        var handler = new ProbeHandler("unused");
+        var result = await Service(handler)
+            .TestUSenditIntegrationAsync(Request() with { Endpoint = endpoint }, default);
+        Assert.False(result.Success);
+        Assert.Null(handler.Uri);
+    }
+
+    private static ConfigureUSenditIntegrationRequest Request() =>
+        new("Gateway", "subuser", "test-password", "Empresa", "Sandbox", 1, 4, 100, 1000);
+
+    private static IntegrationAdminService Service(ProbeHandler handler) =>
+        new(new InMemoryAdminRepository(), TimeProvider.System, new ProbeFactory(handler));
+
+    private sealed class ProbeFactory(ProbeHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name)
+        {
+            Assert.Equal("USenditCredentials", name);
+            return new(handler, disposeHandler: false);
+        }
+    }
+
+    private sealed class ProbeHandler(string response) : HttpMessageHandler
+    {
+        public string? Uri { get; private set; }
+        public HttpMethod? Method { get; private set; }
+        public string? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken ct
+        )
+        {
+            Uri = request.RequestUri!.AbsoluteUri;
+            Method = request.Method;
+            Body = await request.Content!.ReadAsStringAsync(ct);
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(response, Encoding.UTF8, "text/xml"),
+            };
+        }
+    }
+}

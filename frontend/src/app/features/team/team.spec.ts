@@ -23,6 +23,7 @@ describe('Equipa e Gabinetes da organização', () => {
     delete: vi.fn(),
     resetPassword: vi.fn(),
     agendaProfiles: vi.fn(),
+    setPermissions: vi.fn(),
   };
 
   const mockAuth = {
@@ -445,6 +446,95 @@ describe('Equipa e Gabinetes da organização', () => {
     instance['reset'].set(null);
     fixture.detectChanges();
     expect(compiled.textContent).not.toContain('Gf!TEMP-0001a9');
+  });
+
+  it('por omissão o funcionário só vê a própria agenda e o líder pode dar a agenda da equipa', async () => {
+    const employee = {
+      id: 'emp-1',
+      userId: 'usr-employee',
+      name: 'Marta Lopes',
+      username: 'marta.lopes',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 3,
+      assignments: [],
+      permissions: [],
+    };
+    mockTeamApi.setPermissions.mockReturnValue(
+      of({ ...employee, version: 4, permissions: ['Agenda.Team'] }),
+    );
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([employee]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('O que pode ver');
+    const boxes = Array.from(compiled.querySelectorAll<HTMLInputElement>('.permissions input'));
+    // Own agenda is always included and cannot be removed; the team agenda starts off.
+    expect(boxes[0].checked).toBe(true);
+    expect(boxes[0].disabled).toBe(true);
+    expect(boxes[1].checked).toBe(false);
+
+    boxes[1].checked = true;
+    boxes[1].dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(mockTeamApi.setPermissions).toHaveBeenCalledWith(employee, ['Agenda.Team']);
+    expect(compiled.textContent).toContain('Permissões de Marta Lopes atualizadas.');
+    expect(compiled.querySelectorAll<HTMLInputElement>('.permissions input')[1].checked).toBe(true);
+  });
+
+  it('oferece a agenda da equipa só com consultas faturadas no XD e mantém as outras escolhas', async () => {
+    const employee = {
+      id: 'emp-2',
+      userId: 'usr-employee-2',
+      name: 'Dr. Tiago Ramos',
+      username: 'tiago.ramos',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 5,
+      assignments: [],
+      permissions: ['Agenda.Team'],
+    };
+    mockTeamApi.setPermissions.mockReturnValue(
+      of({ ...employee, version: 6, permissions: ['Agenda.Team', 'Agenda.TeamBilled'] }),
+    );
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.componentInstance['members'].set([employee]);
+    fixture.componentInstance['select'](employee);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('só consultas faturadas no XD');
+    const boxes = Array.from(compiled.querySelectorAll<HTMLInputElement>('.permissions input'));
+    expect(boxes[1].checked).toBe(true);
+    expect(boxes[2].checked).toBe(false);
+    boxes[2].checked = true;
+    boxes[2].dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(mockTeamApi.setPermissions).toHaveBeenCalledWith(employee, [
+      'Agenda.Team',
+      'Agenda.TeamBilled',
+    ]);
+  });
+
+  it('não mostra permissões na ficha do próprio líder, que tem acesso total', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.componentInstance['select']({
+      id: 'lead-1',
+      userId: 'usr-1',
+      name: 'Líder Geral',
+      username: 'lider',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('O que pode ver');
   });
 
   it('não oferece repor a palavra-passe da própria conta do líder', async () => {

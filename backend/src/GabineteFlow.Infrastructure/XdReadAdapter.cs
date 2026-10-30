@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using GabineteFlow.Application.Abstractions;
@@ -314,6 +315,52 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
                 kv.Value.Methods
             ))
             .ToList();
+    }
+
+    // Sales invoices only (not credit notes, receipts, quotes or stock moves); CreationDate is XD local time.
+    private const string BilledDaysSql =
+        @"
+            SELECT d.EntityKeyId AS CustomerKey, DATE(d.CreationDate) AS BilledOn
+            FROM documentsheaders d
+            JOIN xconfigdocumentstypes t ON t.Id = d.DocumentTypeId
+            WHERE d.Deleted = 0
+              AND t.InvoiceType IN ('FT', 'FR', 'FS')
+              AND d.CreationDate >= @from AND d.CreationDate < @until
+              AND d.EntityKeyId IN ({0})
+            GROUP BY d.EntityKeyId, DATE(d.CreationDate)";
+
+    public async Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
+        IReadOnlyCollection<string> customerKeys,
+        DateOnly from,
+        DateOnly to,
+        CancellationToken ct
+    )
+    {
+        var result = new List<XdBilledDay>();
+        // Bounded IN lists, one parameter per key: never interpolate customer keys into SQL.
+        foreach (var chunk in customerKeys.Distinct(StringComparer.OrdinalIgnoreCase).Chunk(200))
+        {
+            var names = chunk.Select((_, index) => $"@k{index}").ToArray();
+            result.AddRange(
+                await QueryReadOnlyAsync(
+                    string.Format(CultureInfo.InvariantCulture, BilledDaysSql, string.Join(", ", names)),
+                    cmd =>
+                    {
+                        cmd.Parameters.AddWithValue("@from", from.ToDateTime(TimeOnly.MinValue));
+                        cmd.Parameters.AddWithValue("@until", to.AddDays(1).ToDateTime(TimeOnly.MinValue));
+                        for (var index = 0; index < chunk.Length; index++)
+                            cmd.Parameters.AddWithValue(names[index], chunk[index]);
+                    },
+                    reader => new XdBilledDay(
+                        reader.GetString(reader.GetOrdinal("CustomerKey")),
+                        DateOnly.FromDateTime(reader.GetDateTime(reader.GetOrdinal("BilledOn")))
+                    ),
+                    "BilledDays",
+                    ct
+                )
+            );
+        }
+        return result;
     }
 
     private async Task<List<T>> QueryReadOnlyAsync<T>(

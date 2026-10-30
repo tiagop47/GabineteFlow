@@ -65,6 +65,35 @@ x-application: &application
       max-size: 10m
       max-file: "3"
 
+x-admin: &admin
+  image: gabineteflow-admin:${DEPLOY_REVISION:-local}
+  build:
+    context: ../..
+    dockerfile: Dockerfile.admin
+  environment: &admin-environment
+    ASPNETCORE_ENVIRONMENT: Production
+    ASPNETCORE_URLS: https://+:8443
+    AllowedHosts: localhost;127.0.0.1;[::1]
+    Setup__InitializeOnStart: "false"
+    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    DataProtection__Path: /data/keys
+    IntegrationSecrets__Path: /data/keys/integrations
+    DataProtection__CertificatePath: /run/secrets/data-protection.pfx
+    DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
+    Kestrel__Certificates__Default__Path: /run/secrets/admin-tls.pfx
+    Kestrel__Certificates__Default__Password: ${ADMIN_TLS_PASSWORD:-}
+    Communications__Delivery__Mode: Off
+  volumes:
+    - app-keys:/data/keys
+    - ./secrets/data-protection.pfx:/run/secrets/data-protection.pfx:ro
+    - ./secrets/admin-tls.pfx:/run/secrets/admin-tls.pfx:ro
+  networks:
+    - private
+  depends_on:
+    postgres:
+      condition: service_healthy
+  logging: *logging
+
 services:
   postgres:
     image: postgres:18
@@ -122,6 +151,27 @@ services:
       Setup__Username: ${ADMIN_USERNAME:-admin}
       Setup__Password: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD}
 
+  # Direct HTTPS, available only through an SSH tunnel; never routed by the public proxy.
+  admin:
+    <<: *admin
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ADMIN_LOCAL_PORT:-7241}:8443"
+
+  admin-migrate:
+    <<: *admin
+    profiles: [setup]
+    command: ["--migrate"]
+
+  admin-provision:
+    <<: *admin
+    profiles: [setup]
+    command: ["--provision-admin"]
+    environment:
+      <<: *admin-environment
+      PlatformOwner__Username: ${PLATFORM_ADMIN_USERNAME:-admin}
+      PlatformOwner__PasswordHash: ${PLATFORM_ADMIN_PASSWORD_HASH:-}
+
   # Scheduled and on-demand backups, configured in the Admin panel (admin.backup_* tables).
   # Owner account: pg_dump and the restore test need it. Only outbound SSH to the configured destinations.
   backup:
@@ -154,6 +204,8 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?Defina DOMAIN}
       ACME_EMAIL: ${ACME_EMAIL:?Defina ACME_EMAIL}
+      # Empty in production; "tls internal" only on --teste installations.
+      CADDY_TLS: ${CADDY_TLS:-}
     ports:
       - "80:80"
       - "443:443"

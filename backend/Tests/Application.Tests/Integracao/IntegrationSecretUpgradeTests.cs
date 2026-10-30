@@ -1,0 +1,211 @@
+using System.Data.Common;
+using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Api.Tenancy;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace GabineteFlow.Application.Tests.Integracao;
+
+public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+{
+    private AdminDbContext Database(params IInterceptor[] interceptors) =>
+        new(
+            new DbContextOptionsBuilder<AdminDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(interceptors)
+                .Options
+        );
+
+    private static IntegrationSecretProtection Protection() => new(new EphemeralDataProtectionProvider());
+
+    [PostgresFact]
+    public async Task Upgrade_encrypts_legacy_once_and_preserves_verification_error_and_archive_metadata()
+    {
+        await using var database = Database();
+        var organization = Organization();
+        var createdAt = new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero);
+        var verifiedAt = createdAt.AddDays(1);
+        var plaintext = Configuration();
+        var configured = Connection(organization.Id, plaintext, createdAt);
+        var verified = Connection(organization.Id, plaintext, createdAt);
+        verified.MarkVerified(verifiedAt);
+        var failed = Connection(organization.Id, plaintext, createdAt);
+        failed.MarkFailed("Ligação recusada", verifiedAt);
+        var archived = Connection(organization.Id, plaintext, createdAt);
+        archived.MarkVerified(verifiedAt);
+        archived.Archive();
+        database.Organizations.Add(organization);
+        database.IntegrationConnections.AddRange(configured, verified, failed, archived);
+        await database.SaveChangesAsync();
+        var protection = Protection();
+        var upgrade = new IntegrationSecretUpgradeService(database, protection);
+
+        Assert.Equal(4, await upgrade.ProtectLegacyAsync(default));
+        var ciphertext = await database
+            .IntegrationConnections.AsNoTracking()
+            .Where(x => x.OrganizationId == organization.Id)
+            .ToDictionaryAsync(x => x.Id);
+        Assert.Equal(0, await upgrade.ProtectLegacyAsync(default));
+        foreach (var original in new[] { configured, verified, failed, archived })
+        {
+            var stored = ciphertext[original.Id];
+            Assert.StartsWith(IntegrationSecretProtection.Prefix, stored.EncryptedConfiguration);
+            Assert.DoesNotContain("sensitive-test-password", stored.EncryptedConfiguration);
+            Assert.DoesNotContain("test-subuser", stored.EncryptedConfiguration);
+            Assert.Equal(plaintext, protection.Read(organization.Id, stored.EncryptedConfiguration));
+            Assert.Equal(original.Status, stored.Status);
+            Assert.Equal(original.CreatedAt, stored.CreatedAt);
+            Assert.Equal(original.LastVerifiedAt, stored.LastVerifiedAt);
+            Assert.Equal(original.LastError, stored.LastError);
+            Assert.Equal(original.Name, stored.Name);
+            Assert.Equal(original.Provider, stored.Provider);
+        }
+        var afterSecondRun = await database
+            .IntegrationConnections.AsNoTracking()
+            .Where(x => x.OrganizationId == organization.Id)
+            .ToDictionaryAsync(x => x.Id);
+        Assert.All(
+            ciphertext.Values,
+            row => Assert.Equal(row.EncryptedConfiguration, afterSecondRun[row.Id].EncryptedConfiguration)
+        );
+    }
+
+    [PostgresFact]
+    public async Task Stored_source_decrypts_only_with_correct_key_and_organization()
+    {
+        await using var database = Database();
+        var organization = Organization();
+        var foreignOrganization = Organization();
+        var protection = Protection();
+        var encrypted = protection.Protect(organization.Id, Configuration());
+        database.Organizations.AddRange(organization, foreignOrganization);
+        database.IntegrationConnections.AddRange(
+            Connection(organization.Id, encrypted, DateTimeOffset.UtcNow),
+            Connection(foreignOrganization.Id, encrypted, DateTimeOffset.UtcNow)
+        );
+        await database.SaveChangesAsync();
+
+        var loaded = await new StoredSmsAccountSource(database, protection).LoadAsync(
+            organization.Id,
+            default
+        );
+
+        Assert.NotNull(loaded);
+        Assert.Equal("test-subuser", loaded["USendit:Username"]);
+        Assert.Equal("sensitive-test-password", loaded["USendit:Password"]);
+        Assert.Equal("TESTE", loaded["USendit:Sender"]);
+        Assert.Null(
+            await new StoredSmsAccountSource(database, protection).LoadAsync(foreignOrganization.Id, default)
+        );
+        Assert.Null(
+            await new StoredSmsAccountSource(database, Protection()).LoadAsync(organization.Id, default)
+        );
+        Assert.Null(await new StoredSmsAccountSource(database).LoadAsync(organization.Id, default));
+    }
+
+    [PostgresFact]
+    public async Task Upgrade_leaves_invalid_legacy_and_unreadable_protected_rows_untouched()
+    {
+        await using var database = Database();
+        var organization = Organization();
+        var invalidLegacy = Connection(organization.Id, "{not-json", DateTimeOffset.UtcNow);
+        var unreadable = Connection(
+            organization.Id,
+            IntegrationSecretProtection.Prefix + "corrupted-payload",
+            DateTimeOffset.UtcNow
+        );
+        var otherProvider = new IntegrationConnection(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD unchanged",
+            IntegrationProvider.Xd,
+            "{}",
+            DateTimeOffset.UtcNow
+        );
+        database.Organizations.Add(organization);
+        database.IntegrationConnections.AddRange(invalidLegacy, unreadable, otherProvider);
+        await database.SaveChangesAsync();
+
+        Assert.Equal(
+            0,
+            await new IntegrationSecretUpgradeService(database, Protection()).ProtectLegacyAsync(default)
+        );
+
+        var rows = await database
+            .IntegrationConnections.AsNoTracking()
+            .Where(x => x.OrganizationId == organization.Id)
+            .ToDictionaryAsync(x => x.Id);
+        Assert.Equal(invalidLegacy.EncryptedConfiguration, rows[invalidLegacy.Id].EncryptedConfiguration);
+        Assert.Equal(unreadable.EncryptedConfiguration, rows[unreadable.Id].EncryptedConfiguration);
+        Assert.Equal(otherProvider.EncryptedConfiguration, rows[otherProvider.Id].EncryptedConfiguration);
+    }
+
+    [PostgresFact]
+    public async Task Upgrade_never_overwrites_a_secret_saved_after_its_candidate_read()
+    {
+        await using var seed = Database();
+        var organization = Organization();
+        var row = Connection(organization.Id, Configuration(), DateTimeOffset.UtcNow);
+        seed.Organizations.Add(organization);
+        seed.IntegrationConnections.Add(row);
+        await seed.SaveChangesAsync();
+        var protection = Protection();
+        var replacement = protection.Protect(organization.Id, Configuration("updated-password"));
+        var concurrentEdit = new BeforeUpgradeWrite(async () =>
+        {
+            await using var editor = Database();
+            await editor
+                .IntegrationConnections.Where(x => x.Id == row.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.EncryptedConfiguration, replacement));
+        });
+        await using var upgrading = Database(concurrentEdit);
+
+        Assert.Equal(
+            0,
+            await new IntegrationSecretUpgradeService(upgrading, protection).ProtectLegacyAsync(default)
+        );
+
+        Assert.True(concurrentEdit.Executed);
+        var stored = await seed.IntegrationConnections.AsNoTracking().SingleAsync(x => x.Id == row.Id);
+        Assert.Equal(replacement, stored.EncryptedConfiguration);
+        Assert.Contains("updated-password", protection.Read(organization.Id, stored.EncryptedConfiguration)!);
+    }
+
+    private sealed class BeforeUpgradeWrite(Func<Task> edit) : DbCommandInterceptor
+    {
+        public bool Executed { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (!Executed && command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal))
+            {
+                Executed = true;
+                await edit();
+            }
+            return result;
+        }
+    }
+
+    private static Organization Organization() =>
+        new(Guid.NewGuid(), "Secret upgrade test", null, null, DateTimeOffset.UtcNow);
+
+    private static string Configuration(string password = "sensitive-test-password") =>
+        IntegrationConfigSerializer.SerializeUSendit(
+            new("test-subuser", password, "TESTE", "Sandbox", 1, 4, 200, 1000)
+        );
+
+    private static IntegrationConnection Connection(
+        Guid organizationId,
+        string configuration,
+        DateTimeOffset now
+    ) => new(Guid.NewGuid(), organizationId, "SMS account", IntegrationProvider.USendit, configuration, now);
+}

@@ -10,7 +10,9 @@ internal sealed class CommunicationsService(
     ICommunicationsDatabase database,
     IDeliveryGate gate,
     ISmsCredits? credits = null,
-    DeliveryConfiguration? delivery = null
+    DeliveryConfiguration? delivery = null,
+    SmsAccountConfiguration? accountConfiguration = null,
+    ISmsAccountSource? accountSource = null
 ) : ICommunicationsService
 {
     private DbContext Db => database.Context;
@@ -79,6 +81,8 @@ internal sealed class CommunicationsService(
             samplePractitioner,
             clinicName
         );
+        var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
+        using var account = accountConfiguration?.Begin(accountSettings);
         var sendingEnabled = gate.SendingEnabled;
 
         return new CommunicationsSummaryDto(
@@ -98,7 +102,9 @@ internal sealed class CommunicationsService(
             smsSentMonth,
             emailsSentMonth,
             // Internal SMS credits of the organization (Admin › Créditos SMS); null without a wallet.
-            SmsCreditsAvailable: credits is null ? null : await credits.BalanceAsync(orgId, ct),
+            SmsCreditsAvailable: credits is null || accountConfiguration is { ProviderBalance: true }
+                ? null
+                : await credits.BalanceAsync(orgId, ct),
             // No verified provider plafond is available; zero would falsely claim a known value.
             SmsCreditsTotal: null,
             preview,

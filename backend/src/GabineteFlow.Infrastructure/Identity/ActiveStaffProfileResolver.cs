@@ -2,7 +2,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure;
 
-public sealed record ActiveStaffProfile(Guid StaffMemberId, Guid PractitionerId);
+public sealed record ActiveStaffProfile(Guid StaffMemberId, Guid PractitionerId, string[] Permissions)
+{
+    public bool Has(string permission) => Permissions.Contains(permission, StringComparer.Ordinal);
+}
 
 // Shared by session capabilities and request authorization so an inactive profile
 // cannot advertise permissions that the same request would subsequently reject.
@@ -34,6 +37,6 @@ public sealed class ActiveStaffProfileResolver(ApplicationDbContext db)
                 && staff.Active
                 && practitioner.Active
                 && (!organizationId.HasValue || link.OrganizationId == organizationId)
-            select new ActiveStaffProfile(staff.Id, link.PractitionerId)
+            select new ActiveStaffProfile(staff.Id, link.PractitionerId, staff.Permissions)
         ).SingleOrDefaultAsync(ct);
 }

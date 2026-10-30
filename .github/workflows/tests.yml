@@ -168,6 +168,13 @@ jobs:
           --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly"
           postgres:18 /source/deploy/vps/tests/atualizar-test.sh
 
+      - name: Verify installer checks in an isolated container
+        run: >-
+          docker run --rm --network none --entrypoint bash
+          -e GF_PUBLISH_TEST_CONTAINER=1
+          --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly"
+          postgres:18 /source/deploy/vps/tests/instalar-test.sh
+
   # ========================================================
   # STAGE 4: QUALITY (Quality Gates & Design Tokens)
   # ========================================================

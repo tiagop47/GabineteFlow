@@ -40,6 +40,10 @@ internal sealed class OutboxMessage : ClinicEntity
     /// <summary>"transactional" or "promotional": consent rules differ.</summary>
     public string Purpose { get; private set; } = "transactional";
     public Guid? AppointmentId { get; private set; }
+
+    /// <summary>Start of the appointment the content was written for; a message of an older time never leaves.
+    /// Null for messages planned before this was recorded.</summary>
+    public DateTimeOffset? AppointmentStartsAt { get; private set; }
     public Guid? TemplateId { get; private set; }
 
     /// <summary>Estimated SMS segments (0 for email or not estimated); the processor estimates again before
@@ -75,7 +79,8 @@ internal sealed class OutboxMessage : ClinicEntity
         string purpose = "transactional",
         Guid? appointmentId = null,
         Guid? templateId = null,
-        int segments = 0
+        int segments = 0,
+        DateTimeOffset? appointmentStartsAt = null
     )
     {
         Rules.Identifier(clinicId, "Gabinete");
@@ -111,6 +116,7 @@ internal sealed class OutboxMessage : ClinicEntity
             MessageType = string.IsNullOrWhiteSpace(messageType) ? "general" : messageType.Trim(),
             Purpose = purpose,
             AppointmentId = appointmentId,
+            AppointmentStartsAt = appointmentStartsAt?.ToUniversalTime(),
             TemplateId = templateId,
             Segments = normalizedChannel == "sms" ? segments : 0,
             Status = OutboxMessageStatus.Pending,
