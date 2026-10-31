@@ -2,11 +2,13 @@
 
 Manter só reservas, decisões e pendências atuais. Histórico concluído: Git. Antes de editar, reservar ficheiros; ao terminar, indicar verificações e libertar a reserva.
 
-### 2026-10-31 — Codex — limpeza documental e integração Git (validação concluída; integração em curso)
+### 2026-10-31 — Codex — limpeza documental e integração Git (concluído)
 
 Pedido do utilizador: apagar documentação inútil, fazer commit/push de tudo e merge em main. Reservados estes documentos e os ajustes mínimos necessários para passar a CI: formatação de frontend/package.json e chamada desnecessária ao catálogo de profissionais na agenda pessoal (agenda.ts; o teste employee-access deteta-a). Main aciona publicação automática. Preservar segredos fora do Git e todo o trabalho dos agentes.
 
-Removidos arquivo de coordenação e contrato multiempresa substituído; coordenação/plano/estado condensados, preservando contratos, reservas e pendências. Histórico anterior recuperável no Git. Os 192 testes Angular passaram após limitar a consulta de profissionais a Appointments.Manage e corrigir a simulação de showModal no teste de pagamento (o hook Angular pode ser guardado em cache). Prettier, ESLint completo, lint:ui e CSharpier completo (434 ficheiros) aprovados. Backend/backup mantêm a evidência abaixo. Sem alteração do deployment nesta limpeza. Reservas de implementação libertadas; Git continua em curso por pedido explícito.
+Removidos arquivo de coordenação e contrato multiempresa substituído; coordenação/plano/estado condensados, preservando contratos, reservas e pendências. Histórico anterior recuperável no Git. Os 192 testes Angular passaram após limitar a consulta de profissionais a Appointments.Manage e corrigir a simulação de showModal no teste de pagamento (o hook Angular pode ser guardado em cache). Prettier, ESLint completo, lint:ui e CSharpier completo (434 ficheiros) aprovados. Backend/backup mantêm a evidência abaixo. Sem alteração do deployment nesta limpeza. Reservas libertadas.
+
+Commit de integração `b86b220`: todas as alterações da árvore partilhada incluídas, merge fast-forward na main e push atómico de main/instalador-multiempresa confirmados. Árvore limpa após o push. CI/publicação acionadas pelo push; resultado remoto não confundido com validação local. Este registo final fica num commit documental posterior.
 
 ## Decisões atuais
 
