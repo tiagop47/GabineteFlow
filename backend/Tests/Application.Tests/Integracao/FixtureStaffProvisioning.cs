@@ -25,7 +25,7 @@ internal static class FixtureStaffProvisioning
             .SingleAsync();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var user = new AppUser { UserName = "fixture-" + Guid.NewGuid().ToString("N"), ClinicId = clinicId };
-        var created = await users.CreateAsync(user, "Fixture123!");
+        var created = await users.CreateAsync(user, fixture.Password);
         Assert.True(created.Succeeded);
         Assert.True((await users.AddToRoleAsync(user, "Practitioner")).Succeeded);
         var staff = new StaffMember(organization, user.Id, name);

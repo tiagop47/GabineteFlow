@@ -1,5 +1,11 @@
 # Validacao da ligacao XD real
 
+Atualização de segurança de 31/10/2026: as configurações XD passam a ser cifradas com as chaves de integração existentes, vinculadas à empresa e ao fornecedor (`gf:xd:v1:`). O Admin converte JSON antigo válido no arranque sem alterar o estado nem sobrescrever edições concorrentes. Atualizar primeiro API e depois Admin; preservar chaves e certificado Data Protection.
+
+Clarificação posterior do utilizador ao Gemini: manter a compatibilidade com MariaDB local/LAN sem certificados. O adaptador e o teste do painel usam `SslMode=Preferred` por omissão; o adaptador preserva a opção explícita da connection string ou `XdOptions.SslMode`. Preferred tenta TLS, mas admite texto limpo e não prova a identidade do servidor: o risco CWE-319 não fica eliminado por esta escolha.
+
+Antes da ligação remota VPS → XD (I10), configurar e validar a política de transporte desse percurso. `Required` exige cifra; `VerifyFull` exige também certificado de confiança e SAN correspondente ao Host. O certificado HTTPS do painel/Caddy não configura o MariaDB. O percurso de configuração pelo painel ainda não expõe uma escolha de SslMode por ligação; essa integração e o teste real continuam pendentes. Não declarar TLS obrigatório com o default atual.
+
 Estado em 2026-10-16: **autenticacao e leitura pelo adaptador real validadas**. Importacao pela API ainda por validar de ponta a ponta.
 
 ## Evidencia recolhida

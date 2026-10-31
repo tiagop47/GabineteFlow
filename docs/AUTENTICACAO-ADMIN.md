@@ -9,7 +9,7 @@ Cada pedido autenticado verifica a conta na base de dados: desativação, altera
 ## Instalação e migração
 
 1. Aplicar a migration `PlatformAdministratorAccounts` com `--migrate`.
-2. Gerar o hash com `--hash-admin-password` (entrada oculta, mínimo 5 caracteres, uma maiúscula e 3 números para novas credenciais).
+2. Gerar o hash com `--hash-admin-password` (entrada oculta, mínimo 15 caracteres, uma maiúscula e 3 números para novas credenciais).
 3. Disponibilizar temporariamente `PlatformOwner__Username` e `PlatformOwner__PasswordHash` por configuração segura e executar `--provision-admin`.
 4. Retirar o hash da configuração após o provisionamento. O login consulta apenas a base de dados.
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GabineteFlow.Admin.Domain.Enums;
 
 namespace GabineteFlow.Admin.Core.Services;
 
@@ -46,6 +47,18 @@ public static class IntegrationConfigSerializer
         {
             return null;
         }
+    }
+
+    public static XdConnectionConfig? DeserializeXd(
+        string raw,
+        Guid organizationId,
+        IntegrationSecretProtection? protection
+    )
+    {
+        var readable =
+            protection?.Read(organizationId, raw, IntegrationProvider.Xd)
+            ?? (raw.TrimStart().StartsWith('{') ? raw : null);
+        return readable is null ? null : Deserialize(readable);
     }
 
     public static string SerializeUSendit(USenditConnectionConfig config) =>

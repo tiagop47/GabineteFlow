@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,21 +11,32 @@ namespace GabineteFlow.Admin.Core.Services;
 public sealed class IntegrationSecretProtection(IDataProtectionProvider provider)
 {
     public const string Prefix = "gf:usendit:v1:";
+    public const string XdPrefix = "gf:xd:v1:";
 
-    public string Protect(Guid organizationId, string configuration)
+    public string Protect(
+        Guid organizationId,
+        string configuration,
+        IntegrationProvider integrationProvider = IntegrationProvider.USendit
+    )
     {
         if (organizationId == Guid.Empty)
             throw new ArgumentException("Organização obrigatória.", nameof(organizationId));
-        return Prefix + Protector(organizationId).Protect(configuration);
+        return EnvelopePrefix(integrationProvider)
+            + Protector(organizationId, integrationProvider).Protect(configuration);
     }
 
-    public string? Read(Guid organizationId, string configuration)
+    public string? Read(
+        Guid organizationId,
+        string configuration,
+        IntegrationProvider integrationProvider = IntegrationProvider.USendit
+    )
     {
-        if (!configuration.StartsWith(Prefix, StringComparison.Ordinal))
+        var prefix = EnvelopePrefix(integrationProvider);
+        if (!configuration.StartsWith(prefix, StringComparison.Ordinal))
             return configuration.TrimStart().StartsWith('{') ? configuration : null;
         try
         {
-            return Protector(organizationId).Unprotect(configuration[Prefix.Length..]);
+            return Protector(organizationId, integrationProvider).Unprotect(configuration[prefix.Length..]);
         }
         catch (CryptographicException)
         {
@@ -32,8 +44,21 @@ public sealed class IntegrationSecretProtection(IDataProtectionProvider provider
         }
     }
 
-    private IDataProtector Protector(Guid organizationId) =>
-        provider.CreateProtector("IntegrationConfiguration", "USendit", "v1", organizationId.ToString("N"));
+    private static string EnvelopePrefix(IntegrationProvider integrationProvider) =>
+        integrationProvider switch
+        {
+            IntegrationProvider.USendit => Prefix,
+            IntegrationProvider.Xd => XdPrefix,
+            _ => throw new ArgumentOutOfRangeException(nameof(integrationProvider)),
+        };
+
+    private IDataProtector Protector(Guid organizationId, IntegrationProvider integrationProvider) =>
+        provider.CreateProtector(
+            "IntegrationConfiguration",
+            integrationProvider.ToString(),
+            "v1",
+            organizationId.ToString("N")
+        );
 }
 
 public static class IntegrationSecretRegistration

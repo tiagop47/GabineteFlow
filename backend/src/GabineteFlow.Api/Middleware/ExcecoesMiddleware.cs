@@ -45,16 +45,15 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
 
             if (status >= 500)
             {
-                var cleanMessage = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
-                    ex.Message
+                var cleanStack = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
+                    ex.StackTrace
                 );
                 logger.LogError(
-                    ex,
-                    "Request failed type={ErrorType} traceId={TraceId} status={StatusCode}: {ErrorMessage}",
+                    "Request failed type={ErrorType} traceId={TraceId} status={StatusCode} stack={StackTrace}",
                     ex.GetType().Name,
                     ctx.TraceIdentifier,
                     status,
-                    cleanMessage
+                    cleanStack
                 );
 
                 try
@@ -98,25 +97,21 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
             }
             else if (status == 400)
                 logger.LogWarning(
-                    ex,
-                    "Request 400 type={ErrorType} traceId={TraceId}: {ErrorMessage}",
+                    "Request 400 type={ErrorType} traceId={TraceId}",
                     ex.GetType().Name,
-                    ctx.TraceIdentifier,
-                    ex.Message
+                    ctx.TraceIdentifier
                 );
             else
                 logger.LogInformation(
-                    "Request {StatusCode} type={ErrorType} traceId={TraceId}: {ErrorMessage}",
+                    "Request {StatusCode} type={ErrorType} traceId={TraceId}",
                     status,
                     ex.GetType().Name,
-                    ctx.TraceIdentifier,
-                    ex.Message
+                    ctx.TraceIdentifier
                 );
 
             if (status == 503 && IsTransient(ex))
             {
                 ctx.Response.Headers.RetryAfter = "1";
-                logger.LogWarning(ex, "Transient database failure traceId={TraceId}", ctx.TraceIdentifier);
             }
 
             var title = status switch

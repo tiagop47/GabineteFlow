@@ -447,8 +447,7 @@ public sealed class TeamAdministrationService(
             throw new DomainException("A deslocação deve estar entre 0 e 180 minutos.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
-        var subscription = await LockOrganizationAsync(admin, ct);
-        var active = await ActiveUsersAsync(admin, ct);
+        await LockOrganizationAsync(admin, ct);
         if (
             request.EstablishmentId.HasValue
             && !await admin.Establishments.AnyAsync(
@@ -492,8 +491,6 @@ public sealed class TeamAdministrationService(
                 throw new DomainException(
                     "Indique o nome de acesso e uma password segura para a nova conta."
                 );
-            if (active.Count >= subscription.MaxActiveUsers)
-                throw new ConflictException("Foi atingido o limite de utilizadores ativos da organização.");
             if (email is not null)
             {
                 var normalized = users.NormalizeEmail(email);
@@ -521,8 +518,6 @@ public sealed class TeamAdministrationService(
                 );
         }
 
-        if (!active.Contains(user.Id) && active.Count >= subscription.MaxActiveUsers)
-            throw new ConflictException("Foi atingido o limite de utilizadores ativos da organização.");
         if (
             await db.StaffMembers.AnyAsync(
                 x => x.OrganizationId == Workspace.OrganizationId && x.UserId == user.Id,
@@ -616,12 +611,6 @@ public sealed class TeamAdministrationService(
             throw new ConflictException(
                 "A liderança tem de ser revogada na administração da plataforma antes de desativar este colaborador."
             );
-        if (!member.Active && request.Active)
-        {
-            var active = await ActiveUsersAsync(admin, ct);
-            if (!active.Contains(member.UserId) && active.Count >= subscription.MaxActiveUsers)
-                throw new ConflictException("Foi atingido o limite de utilizadores ativos da organização.");
-        }
 
         var bookings = await db
             .Appointments.AsNoTracking()
@@ -728,9 +717,6 @@ public sealed class TeamAdministrationService(
         );
         if ((access?.Version ?? 0) != request.Version)
             throw new StaleVersionException();
-        var active = await ActiveUsersAsync(admin, ct);
-        if (!active.Contains(member.UserId) && active.Count >= subscription.MaxActiveUsers)
-            throw new ConflictException("Foi atingido o limite de utilizadores ativos da organização.");
 
         if (role == EstablishmentRole.Practitioner || request.PractitionerId.HasValue)
         {

@@ -44,7 +44,7 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
             ? NoContent()
             : Problem(
                 statusCode: StatusCodes.Status400BadRequest,
-                title: "A palavra-passe atual está errada ou a nova não cumpre os requisitos (mínimo 5 caracteres, com uma maiúscula e 3 números)."
+                title: "A palavra-passe atual está errada ou a nova não cumpre os requisitos (mínimo 15 caracteres, com uma maiúscula e 3 números)."
             );
 
     [HttpGet("me")]

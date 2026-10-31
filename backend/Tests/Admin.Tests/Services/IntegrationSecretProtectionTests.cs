@@ -1,4 +1,5 @@
 using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
@@ -42,8 +43,12 @@ public sealed class IntegrationSecretProtectionTests
         Assert.Null(protection.Read(Guid.NewGuid(), "invalid"));
     }
 
-    [Fact]
-    public void Independent_hosts_share_persisted_keys_without_sharing_session_configuration()
+    [Theory]
+    [InlineData(IntegrationProvider.USendit)]
+    [InlineData(IntegrationProvider.Xd)]
+    public void Independent_hosts_share_persisted_keys_without_sharing_session_configuration(
+        IntegrationProvider integrationProvider
+    )
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
@@ -61,12 +66,19 @@ public sealed class IntegrationSecretProtectionTests
                 new EnvironmentStub("/different/admin")
             );
             var organization = Guid.NewGuid();
-            var encrypted = admin.Protect(organization, "{\"Password\":\"shared-secret\"}");
+            var encrypted = admin.Protect(
+                organization,
+                "{\"Password\":\"shared-secret\"}",
+                integrationProvider
+            );
             var restartedApi = IntegrationSecretRegistration.Create(
                 configuration,
                 new EnvironmentStub("/different/api")
             );
-            Assert.Equal("{\"Password\":\"shared-secret\"}", restartedApi.Read(organization, encrypted));
+            Assert.Equal(
+                "{\"Password\":\"shared-secret\"}",
+                restartedApi.Read(organization, encrypted, integrationProvider)
+            );
             Assert.NotEmpty(Directory.GetFiles(directory, "*.xml"));
         }
         finally

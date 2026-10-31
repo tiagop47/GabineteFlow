@@ -13,7 +13,7 @@ runner=gf-multiempresa-runner
 shared=/var/lib/docker/gf-multiempresa-test
 vps=$shared/deploy/vps
 domain=multiempresa.home.arpa
-panel_password=Painel${RANDOM}123
+panel_password=PainelEnsaio${RANDOM}123
 if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project")$(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]]; then
     echo "Ja existem recursos do projeto $project neste Docker; este teste nao lhes toca." >&2
     exit 1

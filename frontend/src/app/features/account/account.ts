@@ -29,7 +29,7 @@ export class Account {
       currentPassword: ['', [Validators.required, Validators.maxLength(512)]],
       newPassword: [
         '',
-        [Validators.required, Validators.minLength(5), Validators.maxLength(512), strong],
+        [Validators.required, Validators.minLength(15), Validators.maxLength(512), strong],
       ],
       confirmation: ['', Validators.required],
     },

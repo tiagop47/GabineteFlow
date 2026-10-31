@@ -8,7 +8,7 @@ O instalador prepara a API, PostgreSQL, Caddy, painel Admin e backups. O adminis
 
 A conta é autenticada com Identity. O servidor revalida os acessos e papéis no gabinete selecionado, atividade e módulos/subscrição. Ter vários gabinetes continua a exigir selecionar o gabinete de trabalho; isso não permite mudar de empresa. Profissionais e receção mantêm as suas restrições.
 
-As configurações XD e uSendit pertencem à empresa instalada e são geridas no painel. O XD é opcional e só de leitura. As credenciais uSendit e as chaves/certificado partilhados entre API e Admin mantêm a proteção existente, sem fallback para uma conta global. O painel permanece em loopback, acessível por túnel SSH na VPS.
+As configurações XD e uSendit pertencem à empresa instalada e são geridas no painel. O XD é opcional e só de leitura. Ambas as configurações são cifradas, vinculadas à empresa e ao fornecedor, com chaves/certificado partilhados entre API e Admin; sem fallback para uma conta global. O XD mantém TLS Preferred por compatibilidade local; esse default não garante cifra, e o percurso remoto tem de ser protegido e validado em I10. O painel permanece em loopback, acessível por túnel SSH na VPS.
 
 ## Dados existentes
 

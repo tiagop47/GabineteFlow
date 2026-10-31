@@ -12,7 +12,7 @@ x-application: &application
     Deployment__Revision: ${DEPLOY_REVISION:-development}
     # One company per installation, configured once in the Admin panel.
     # Owner account: only migrate uses it. The running API overrides it below.
-    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
@@ -61,7 +61,7 @@ x-admin: &admin
     Kestrel__Endpoints__Https__Url: https://+:8443
     AllowedHosts: localhost;127.0.0.1;[::1]
     Setup__InitializeOnStart: "false"
-    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false
     DataProtection__Path: /data/keys
     IntegrationSecrets__Path: /data/keys/integrations
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
@@ -108,9 +108,9 @@ services:
     environment:
       <<: *environment
       # Runtime login without schema rights, subject to row-level security (permissoes-runtime.sh).
-      ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow_app;Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD}
+      ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow_app;Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD};Include Error Detail=false
       # Read-only login for access decisions; without it every protected route answers 503.
-      ConnectionStrings__Entitlements: Host=postgres;Database=gabineteflow;Username=gabineteflow_entitlements;Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD}
+      ConnectionStrings__Entitlements: Host=postgres;Database=gabineteflow;Username=gabineteflow_entitlements;Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD};Include Error Detail=false
     # Loopback-only readiness: no session, proxy or HTTPS dependency.
     healthcheck:
       test:

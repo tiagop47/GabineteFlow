@@ -8,7 +8,7 @@ public static class PasswordPolicy
     /// <summary>Marks accounts whose password was set by someone else: the owner must choose their own before using the API.</summary>
     public const string MustChangeClaim = "must_change_password";
 
-    public const int MinimumLength = 5;
+    public const int MinimumLength = 15;
     public const int MaximumLength = 512;
     public const int MinimumDigits = 3;
 

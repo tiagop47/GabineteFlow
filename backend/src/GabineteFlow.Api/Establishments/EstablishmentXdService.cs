@@ -46,8 +46,10 @@ public sealed class EstablishmentXdService(
 
                     if (integration is not null)
                     {
-                        var config = IntegrationConfigSerializer.Deserialize(
-                            integration.EncryptedConfiguration
+                        var config = IntegrationConfigSerializer.DeserializeXd(
+                            integration.EncryptedConfiguration,
+                            integration.OrganizationId,
+                            scope.ServiceProvider.GetRequiredService<IntegrationSecretProtection>()
                         );
                         if (
                             config is not null
