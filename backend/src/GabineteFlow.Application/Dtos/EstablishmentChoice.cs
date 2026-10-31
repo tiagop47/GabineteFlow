@@ -1,6 +1,6 @@
 namespace GabineteFlow.Application.Dtos;
 
-public sealed record TenantEstablishmentView(
+public sealed record EstablishmentChoice(
     Guid Id,
     Guid OrganizationId,
     string OrganizationName,

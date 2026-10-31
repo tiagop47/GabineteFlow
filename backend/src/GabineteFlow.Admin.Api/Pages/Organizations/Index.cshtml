@@ -1,41 +1,24 @@
 @page "/admin/organizations"
 @model GabineteFlow.Admin.Api.Pages.Organizations.IndexModel
 @{
-  ViewData["Title"] = "Empresas";
+  ViewData["Title"] = "Empresa";
 }
 
 <div class="space-y-6 max-w-7xl mx-auto">
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
-      <h1 class="text-2xl font-bold tracking-tight text-black font-mono">EMPRESAS & CLIENTES</h1>
-      <p class="text-xs text-zinc-500 font-sans mt-0.5">Cada organização representa uma empresa cliente, com subscrição e licenças próprias. O líder gere os gabinetes e a equipa da empresa.</p>
+      <h1 class="text-2xl font-bold tracking-tight text-black font-mono">EMPRESA</h1>
+      <p class="text-xs text-zinc-500 font-sans mt-0.5">Empresa desta instalação. O líder gere os seus gabinetes e a equipa.</p>
     </div>
+    @if (Model.Items.Count == 0)
+    {
     <div>
       <a href="/admin/organizations/new"
          class="inline-flex items-center px-4 py-2 bg-black hover:bg-zinc-800 text-white font-mono font-semibold text-xs transition">
-        + NOVA EMPRESA
+        CONFIGURAR EMPRESA
       </a>
     </div>
-  </div>
-
-  <!-- Overview Cards -->
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div class="bg-white p-4 border border-zinc-200">
-      <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">TOTAL DE EMPRESAS</span>
-      <p class="font-mono text-2xl font-bold text-black mt-2">@Model.Items.Count</p>
-    </div>
-    <div class="bg-white p-4 border border-zinc-200">
-      <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">SUBSCRIÇÕES ATIVAS</span>
-      <p class="font-mono text-2xl font-bold text-black mt-2">
-        @Model.Items.Count(i => i.Subscription?.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active)
-      </p>
-    </div>
-    <div class="bg-white p-4 border border-zinc-200">
-      <span class="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">SUBSCRIÇÕES SUSPENSAS</span>
-      <p class="font-mono text-2xl font-bold text-zinc-500 mt-2">
-        @Model.Items.Count(i => i.Subscription?.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended)
-      </p>
-    </div>
+    }
   </div>
 
   <!-- Table -->

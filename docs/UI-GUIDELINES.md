@@ -170,7 +170,7 @@ Cada componente é standalone, `OnPush`, com inputs tipados e testes de acessibi
 
 ## 8. Responsivo
 
-Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeiro para 390px e 1440px; verificar 1024px (portátil de receção). Tabelas → cartões abaixo de `md`; agenda semanal → vista de dia abaixo de `md`; ação principal sempre visível sem scroll.
+Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeiro para 390px e 1440px; verificar 1024px (portátil de receção). Tabelas → cartões abaixo de `md`; agenda semanal → vista de dia abaixo de `md`; ação principal sempre visível sem scroll. Tabelas: classe `table-cards` e `data-label` em cada `td` (a célula sem etiqueta é o título da linha). `frontend/e2e/responsive.spec.ts` verifica transbordo e alvos de toque em todas as rotas: acrescentar lá as rotas novas.
 
 ## 9. Regras de código Angular
 

@@ -10,26 +10,14 @@ x-application: &application
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
     Deployment__Revision: ${DEPLOY_REVISION:-development}
-    Clinic__Id: ${CLINIC_ID:?Defina CLINIC_ID}
-    Clinic__Name: ${CLINIC_NAME:-Gabinete}
-    Clinic__TimeZone: Europe/Lisbon
-    # Single-clinic installation: appsettings.json enables multi-tenancy, which needs administrative provisioning.
-    Tenancy__Enabled: "false"
-    # Owner account: only migrate/initialize use it. The running API overrides it below.
+    # One company per installation, configured once in the Admin panel.
+    # Owner account: only migrate uses it. The running API overrides it below.
     ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
     Proxy__KnownProxies__0: 172.30.74.2
-    Xd__ConnectionString: ${XD_CONNECTION_STRING:-}
-    Xd__Host: ${XD_HOST:-}
-    Xd__Port: ${XD_PORT:-3308}
-    Xd__Database: ${XD_DATABASE:-xd}
-    Xd__User: ${XD_USER:-}
-    Xd__Password: ${XD_PASSWORD:-}
-    Xd__CustomerEntityType: ${XD_CUSTOMER_TYPE:-0}
-    Xd__ConnectionId: ${XD_CONNECTION_ID:-}
-    # Provider settings are read from .env; Off remains the default until explicitly configured.
+    # Email settings are read from .env. SMS accounts and XD connections belong to each company, in the Admin panel.
     Communications__Delivery__Mode: ${Communications__Delivery__Mode:-Off}
     Communications__RecipientHashKey: ${Communications__RecipientHashKey:-}
     Communications__RestrictRecipients: ${Communications__RestrictRecipients:-true}
@@ -41,11 +29,6 @@ x-application: &application
     Communications__Limits__SmsCreditsPlatformPerDay: ${Communications__Limits__SmsCreditsPlatformPerDay:-0}
     Communications__Limits__EmailsPerOrganizationPerDay: ${Communications__Limits__EmailsPerOrganizationPerDay:-0}
     Communications__Limits__EmailsPlatformPerDay: ${Communications__Limits__EmailsPlatformPerDay:-0}
-    USendit__Username: ${USendit__Username:-}
-    USendit__Password: ${USendit__Password:-}
-    USendit__Endpoint: ${USendit__Endpoint:-}
-    USendit__CreditsPerSegmentPortugal: ${USendit__CreditsPerSegmentPortugal:-0}
-    USendit__CreditsPerSegmentInternational: ${USendit__CreditsPerSegmentInternational:-0}
     Mailgun__ApiKey: ${Mailgun__ApiKey:-}
     Mailgun__Domain: ${Mailgun__Domain:-}
     Mailgun__FromEmail: ${Mailgun__FromEmail:-}
@@ -73,6 +56,9 @@ x-admin: &admin
   environment: &admin-environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: https://+:8443
+    # Override the development endpoints from appsettings.json; HTTP stays container-local.
+    Kestrel__Endpoints__Http__Url: http://127.0.0.1:8080
+    Kestrel__Endpoints__Https__Url: https://+:8443
     AllowedHosts: localhost;127.0.0.1;[::1]
     Setup__InitializeOnStart: "false"
     ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
@@ -82,7 +68,7 @@ x-admin: &admin
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
     Kestrel__Certificates__Default__Path: /run/secrets/admin-tls.pfx
     Kestrel__Certificates__Default__Password: ${ADMIN_TLS_PASSWORD:-}
-    Communications__Delivery__Mode: Off
+    Communications__Delivery__Mode: "Off"
   volumes:
     - app-keys:/data/keys
     - ./secrets/data-protection.pfx:/run/secrets/data-protection.pfx:ro
@@ -123,6 +109,8 @@ services:
       <<: *environment
       # Runtime login without schema rights, subject to row-level security (permissoes-runtime.sh).
       ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow_app;Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD}
+      # Read-only login for access decisions; without it every protected route answers 503.
+      ConnectionStrings__Entitlements: Host=postgres;Database=gabineteflow;Username=gabineteflow_entitlements;Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD}
     # Loopback-only readiness: no session, proxy or HTTPS dependency.
     healthcheck:
       test:
@@ -142,21 +130,24 @@ services:
     profiles: [setup]
     command: ["--migrate"]
 
-  initialize:
-    <<: *application
-    profiles: [setup]
-    command: ["--initialize"]
-    environment:
-      <<: *environment
-      Setup__Username: ${ADMIN_USERNAME:-admin}
-      Setup__Password: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD}
-
   # Direct HTTPS, available only through an SSH tunnel; never routed by the public proxy.
   admin:
     <<: *admin
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ADMIN_LOCAL_PORT:-7241}:8443"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; head -1 <&3 | grep -Eq " (200|307) "',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   admin-migrate:
     <<: *admin
@@ -190,6 +181,8 @@ services:
       - app-keys:/data/keys:ro
       - ./.env:/config/config.env:ro
       - ./secrets/data-protection.pfx:/config/data-protection.pfx:ro
+      - ./secrets/admin-tls.pfx:/config/admin-tls.pfx:ro
+      - ./secrets/admin-tls.crt:/config/admin-tls.crt:ro
       - backup-state:/state
     networks:
       - private

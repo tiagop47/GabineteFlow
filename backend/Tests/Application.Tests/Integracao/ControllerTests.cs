@@ -348,13 +348,13 @@ public sealed class ControllerTests
 
     private sealed class ControllerFactory(string? trustedProxy = null) : WebApplicationFactory<Program>
     {
+        private readonly HttpContextAccessor _requestContext = new();
         public Guid ClinicId { get; } = Guid.NewGuid();
         public Mock<IClinicRepository> Repository { get; } = new(MockBehavior.Strict);
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
-            builder.UseSetting("Tenancy:Enabled", "false");
             builder.UseSetting("Setup:InitializeOnStart", "false");
             builder.UseSetting("Clinic:Id", ClinicId.ToString());
             builder.UseSetting("ConnectionStrings:Clinic", "Host=localhost;Database=unused;Username=unused");
@@ -366,15 +366,35 @@ public sealed class ControllerTests
             );
             builder.ConfigureTestServices(services =>
             {
+                services.AddSingleton<IHttpContextAccessor>(_requestContext);
                 services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);
-                var ownership = new Mock<GabineteFlow.Api.Tenancy.ILegacyClinicOrganizationResolver>();
-                ownership
-                    .Setup(x => x.ResolveAsync(ClinicId, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(ClinicId);
-                services.RemoveAll<GabineteFlow.Api.Tenancy.ILegacyClinicOrganizationResolver>();
-                services.AddSingleton(ownership.Object);
+                var rights = new Mock<IEstablishmentAccessService>();
+                rights
+                    .Setup(x =>
+                        x.ResolveContextAsync("actor", It.IsAny<Guid?>(), It.IsAny<CancellationToken>())
+                    )
+                    .Returns(
+                        (string user, Guid? id, CancellationToken ct) =>
+                        {
+                            var http = _requestContext.HttpContext;
+                            return Task.FromResult(
+                                new EstablishmentAccessResult(
+                                    EstablishmentAccessStatus.Authorized,
+                                    new(
+                                        ClinicId,
+                                        ClinicId,
+                                        user,
+                                        http?.User.FindFirstValue(ClaimTypes.Role) ?? "Practitioner",
+                                        new HashSet<string> { "Core", "Communications", "SmartScheduling" }
+                                    )
+                                )
+                            );
+                        }
+                    );
+                services.RemoveAll<IEstablishmentAccessService>();
+                services.AddSingleton(rights.Object);
                 services
                     .AddAuthentication(o =>
                     {

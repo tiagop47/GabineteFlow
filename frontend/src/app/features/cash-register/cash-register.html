@@ -123,7 +123,7 @@
   </div>
   } @else {
   <div class="table-responsive">
-    <table class="data-table">
+    <table class="data-table table-cards">
       <thead>
         <tr>
           <th>Hora</th>
@@ -138,20 +138,22 @@
       <tbody>
         @for (m of sum.movements; track m.id) {
         <tr>
-          <td>{{ m.createdAt | date: 'HH:mm' }}</td>
-          <td>
+          <td data-label="Hora">{{ m.createdAt | date: 'HH:mm' }}</td>
+          <td data-label="Tipo">
             <span class="type-tag type-{{ m.type }}">{{ movementTypeLabels[m.type] }}</span>
           </td>
-          <td>{{ paymentMethodLabels[m.method] }}</td>
-          <td>
-            @if (m.patientName) {
-            <strong>{{ m.patientName }}</strong>
-            @if (m.description) {
-            <br /><small class="subtle">{{ m.description }}</small>
-            } } @else { {{ m.description || '—' }} }
+          <td data-label="Método">{{ paymentMethodLabels[m.method] }}</td>
+          <td data-label="Descrição">
+            <div>
+              @if (m.patientName) {
+              <strong>{{ m.patientName }}</strong>
+              @if (m.description) {
+              <br /><small class="subtle">{{ m.description }}</small>
+              } } @else { {{ m.description || '—' }} }
+            </div>
           </td>
-          <td>{{ session.operatorName(m.createdBy) }}</td>
-          <td class="text-right">
+          <td data-label="Registado por">{{ session.operatorName(m.createdBy) }}</td>
+          <td class="text-right" data-label="Valor">
             <span
               [class.amount-income]="m.type === 'Income' || m.type === 'Float'"
               [class.amount-expense]="m.type === 'Expense' || m.type === 'Withdrawal'"
@@ -160,7 +162,7 @@
               number: '1.2-2' }} €
             </span>
           </td>
-          <td class="text-center">
+          <td class="text-center" data-label="Ações">
             @if (m.type === 'Income') {
             <button
               type="button"

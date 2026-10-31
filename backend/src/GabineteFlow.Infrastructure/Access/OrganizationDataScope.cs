@@ -1,15 +1,12 @@
 using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Http;
 
-namespace GabineteFlow.Infrastructure.Tenancy;
-
-/// <summary>Organization resolved for a single-clinic (Tenancy:Enabled=false) request.</summary>
-public sealed record LegacyTenantScope(Guid OrganizationId);
+namespace GabineteFlow.Infrastructure.Access;
 
 /// <summary>Decides which organization's rows an <see cref="ApplicationDbContext"/> may read or write.
 /// Requests are fail-closed: an HTTP request without a resolved tenant sees no tenant rows.
 /// Code outside a request (CLI, startup, tests) runs as system unless it opts into an organization.</summary>
-public sealed class TenantDataScope(IHttpContextAccessor http)
+public sealed class OrganizationDataScope(IHttpContextAccessor http)
     : GabineteFlow.Communications.ICommunicationsTenantScope
 {
     private Override? current;
@@ -24,9 +21,7 @@ public sealed class TenantDataScope(IHttpContextAccessor http)
             var context = http.HttpContext;
             if (context is null)
                 return null;
-            return context.Features.Get<TenantExecutionContext>()?.OrganizationId
-                ?? context.Features.Get<LegacyTenantScope>()?.OrganizationId
-                ?? Guid.Empty;
+            return context.Features.Get<EstablishmentExecutionContext>()?.OrganizationId ?? Guid.Empty;
         }
     }
 
@@ -44,7 +39,7 @@ public sealed class TenantDataScope(IHttpContextAccessor http)
 
     private Override Push(Guid? organizationId) => current = new(this, current, organizationId);
 
-    private sealed class Override(TenantDataScope owner, Override? previous, Guid? organizationId)
+    private sealed class Override(OrganizationDataScope owner, Override? previous, Guid? organizationId)
         : IDisposable
     {
         public Guid? OrganizationId { get; } = organizationId;

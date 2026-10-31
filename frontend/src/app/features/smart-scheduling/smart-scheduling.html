@@ -143,7 +143,7 @@
   <section gfCard class="space-y-4 p-4">
     <h2 class="text-lg font-semibold">Lista e histórico</h2>
     <div class="overflow-x-auto">
-      <table class="w-full text-left text-sm">
+      <table class="table-cards w-full text-left text-sm">
         <thead>
           <tr class="border-b border-line">
             <th class="p-2">Paciente / serviço</th>
@@ -156,9 +156,11 @@
           @for (entry of entries(); track entry.id) {
           <tr class="border-b border-line">
             <td class="p-2">{{ entry.patientName }}<br />{{ entry.serviceName }}</td>
-            <td class="p-2">{{ label(entry.earliestStart) }} — {{ label(entry.latestEnd) }}</td>
-            <td class="p-2"><gf-badge>{{ state(entry) }}</gf-badge></td>
-            <td class="p-2">
+            <td class="p-2" data-label="Disponibilidade">
+              {{ label(entry.earliestStart) }} — {{ label(entry.latestEnd) }}
+            </td>
+            <td class="p-2" data-label="Estado"><gf-badge>{{ state(entry) }}</gf-badge></td>
+            <td class="p-2" data-label="Ações">
               @if (entry.status === 'Waiting') {
               <button gfButton [disabled]="busy()" (click)="cancel(entry)">Retirar da lista</button>
               }

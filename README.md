@@ -88,47 +88,19 @@ docker compose up -d --wait
 dotnet run --project backend/src/GabineteFlow.Api
 ```
 
-O perfil HTTPS usa Development. Sem ligação explicitamente configurada, a API lê o `.env` e usa PostgreSQL local na porta 55432. Aplica migrations, reutiliza o gabinete existente ou cria o primeiro. O identificador fica persistido na base de dados. Se existirem vários gabinetes, exige `Clinic:Id` explícito.
+O perfil HTTPS usa Development. Sem ligação explicitamente configurada, a API lê o `.env` e usa PostgreSQL local na porta 55432. Aplica migrations operacionais e administrativas, mas não cria contas nem gabinetes. Cada instalação tem uma empresa, configurada uma vez no painel Admin, e pode ter vários gabinetes. Não existe modo `Tenancy__Enabled` nem seleção de empresa.
 
-Quando não existem utilizadores, cria `admin` e gera uma password aleatória, disponível em `backend/src/GabineteFlow.Api/.local/initial-admin.json`. Este ficheiro fica fora do Git e não é servido por HTTP. Pode ser eliminado depois de guardar a password. Se `Setup:Username`/`Setup:Password` já estiverem configurados, usa esses valores. Com utilizadores existentes, não cria outra conta nem repõe passwords.
+Abra a aplicação em `https://localhost:7240` e, noutra consola, execute `dotnet run --project backend/src/GabineteFlow.Admin.Api` para abrir o painel em `https://localhost:7241`. O acesso administrativo de desenvolvimento usa `ADMIN_DEV_PASSWORD` do `.env`, quando definido. Configure a empresa e o líder no painel; depois entre na aplicação com a conta do líder e altere a password temporária. O líder gere os funcionários e gabinetes.
 
-Abrir `https://localhost:7240`. Também funciona com F5 no perfil HTTPS do Visual Studio. A inicialização e configuração são automáticas no perfil de desenvolvimento. Se necessário, confiar no certificado com `dotnet dev-certs https --trust`.
+Se necessário, confie no certificado de desenvolvimento com `dotnet dev-certs https --trust`. Para testar a instalação completa em Ubuntu/VirtualBox, siga [o instalador](deploy/vps/README.md) com `--teste`. Não introduza credenciais de produção num painel de desenvolvimento.
 
-Este automatismo é exclusivo de Development e pode ser desativado com `Setup:InitializeOnStart=false`. Production continua a exigir configuração e provisionamento explícitos. Configurações de ligação/ID existentes têm precedência sobre os valores locais automáticos.
+## Configuração manual
 
-## Configuração manual (PowerShell)
+Use a ligação PostgreSQL própria em `ConnectionStrings__Clinic`. As migrations da API e do Admin são explícitas em produção; em Development são aplicadas ao arrancar. Não é necessário configurar `Clinic__Id` nem escolher um modo de instalação.
 
-Pré-requisitos: SDK indicado em `backend/global.json`, Docker Desktop em execução e certificado HTTPS de desenvolvimento confiável. O utilizador da BD de desenvolvimento aplica migrations; em produção separar credenciais de migração e execução.
+Os comandos antigos `--initialize` e `--bootstrap` são recusados. A empresa e o líder são configurados no painel, e os funcionários na aplicação. Não existe autorregisto público. Preserve os controlos de acesso de cada funcionário e gabinete e nunca guarde segredos no Git.
 
-```powershell
-Set-Location C:\projects\GabineteFlow
-Copy-Item .env.example .env
-# Edite .env e preencha POSTGRES_PASSWORD com uma password própria.
-docker compose up -d --wait
-Set-Location backend
-dotnet restore GabineteFlow.slnx
-dotnet build GabineteFlow.slnx -m:1 --no-restore
-dotnet dev-certs https --trust
-
-# Guarde este UUID na configuração do gabinete. Não o gere novamente a cada arranque.
-$env:Clinic__Id = [guid]::NewGuid().ToString()
-$env:Clinic__Name = 'Gabinete de desenvolvimento'
-$env:ConnectionStrings__Clinic = 'Host=localhost;Port=55432;Database=gabineteflow;Username=gabineteflow;Password=SUBSTITUIR'
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet run --project src/GabineteFlow.Api --no-build -- --migrate
-
-$env:Setup__Username = 'administrador'
-$credential = Read-Host 'Password inicial (mínimo 5 caracteres, uma maiúscula e 3 números)' -AsSecureString
-$env:Setup__Password = [System.Net.NetworkCredential]::new('', $credential).Password
-try { dotnet run --project src/GabineteFlow.Api --no-build -- --bootstrap }
-finally { Remove-Item Env:Setup__Password; $credential = $null }
-
-dotnet run --project src/GabineteFlow.Api --no-build -- --urls https://localhost:7240
-```
-
-Não commitar passwords, `.env`, configuração de clientes, chaves ou dados reais. Para arranques posteriores configurar novamente as variáveis (com o **mesmo Clinic__Id**), ou guardar configuração no mecanismo de secrets do ambiente. `--bootstrap` não altera a password de um utilizador existente. Para adicionar outra conta usar username novo e `Setup__Role=Reception` ou `Practitioner`. Não existe autorregisto público.
-
-Na primeira slice, os três papéis podem operar pacientes e marcações do gabinete; apenas Admin configura serviços/profissionais e acede a OpenAPI/readiness. A restrição de um profissional apenas à sua agenda ainda não está implementada.
+Consulte [o modelo de uma empresa por instalação](docs/INSTALACAO-EMPRESA-UNICA.md).
 
 ## Experimentar o fluxo
 

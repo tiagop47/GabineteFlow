@@ -139,7 +139,7 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Rever o meu pedido', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Rever pedido', exact: true })).toBeVisible();
-    await expect(page.getByText('912789456', { exact: true })).toBeVisible();
+    await expect(page.getByText('+351912789456', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Enviar pedido de marcação', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'O seu pedido foi recebido' })).toBeVisible();
     await expect(page.getByText('Aguarda confirmação', { exact: true })).toBeVisible();

@@ -1,8 +1,8 @@
 using System.Reflection;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Configuration;
-using GabineteFlow.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -11,16 +11,16 @@ namespace GabineteFlow.Infrastructure;
 
 public sealed class ApplicationDbContext(
     DbContextOptions<ApplicationDbContext> options,
-    TenantDataScope? tenantScope = null
+    OrganizationDataScope? tenantScope = null
 ) : IdentityDbContext<AppUser>(options)
 {
-    public const string TenantFilter = "Tenant";
+    public const string OrganizationFilter = "Tenant";
 
     /// <summary>Organization whose rows this context may see; null = system (no tenant filter),
     /// Guid.Empty = no tenant. A context created without a scope (CLI, design time) is system.</summary>
-    public Guid? TenantOrganizationId => tenantScope is null ? null : tenantScope.OrganizationId;
+    public Guid? ScopedOrganizationId => tenantScope is null ? null : tenantScope.OrganizationId;
 
-    internal string? AppliedTenantSession { get; set; }
+    internal string? AppliedOrganizationSession { get; set; }
 
     public DbSet<CatalogType> CatalogTypes => Set<CatalogType>();
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
@@ -111,7 +111,7 @@ public sealed class ApplicationDbContext(
     }
 
     protected override void OnConfiguring(DbContextOptionsBuilder options) =>
-        options.AddInterceptors(TenantSessionInterceptor.Instance);
+        options.AddInterceptors(OrganizationSessionInterceptor.Instance);
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -140,7 +140,7 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
 
-        ApplyTenantFilters(model);
+        ApplyOrganizationFilters(model);
         // Communications module: its tables live in schema "communications"; the tenant filters stay the host's.
         model.ApplyCommunications(
             type => Filter(nameof(OrganizationOwned), type, model),
@@ -150,19 +150,19 @@ public sealed class ApplicationDbContext(
 
     // Every tenant-owned entity must be listed here; ModelTests fails when one is missing.
     // The same scope is enforced by PostgreSQL row-level security (migration TenantRowLevelSecurity).
-    private void ApplyTenantFilters(ModelBuilder model)
+    private void ApplyOrganizationFilters(ModelBuilder model)
     {
         model
             .Entity<ClinicOrganization>()
             .HasQueryFilter(
-                TenantFilter,
-                x => TenantOrganizationId == null || x.OrganizationId == TenantOrganizationId
+                OrganizationFilter,
+                x => ScopedOrganizationId == null || x.OrganizationId == ScopedOrganizationId
             );
         model
             .Entity<Clinic>()
             .HasQueryFilter(
-                TenantFilter,
-                x => TenantOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == x.Id)
+                OrganizationFilter,
+                x => ScopedOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == x.Id)
             );
 
         OrganizationOwned<Patient>(model);
@@ -195,10 +195,10 @@ public sealed class ApplicationDbContext(
         model
             .Entity<T>()
             .HasQueryFilter(
-                TenantFilter,
+                OrganizationFilter,
                 x =>
-                    TenantOrganizationId == null
-                    || EF.Property<Guid>(x, "OrganizationId") == TenantOrganizationId
+                    ScopedOrganizationId == null
+                    || EF.Property<Guid>(x, "OrganizationId") == ScopedOrganizationId
             );
 
     // ClinicOrganizations is itself filtered, so this only matches clinics of the current organization.
@@ -207,9 +207,9 @@ public sealed class ApplicationDbContext(
         model
             .Entity<T>()
             .HasQueryFilter(
-                TenantFilter,
+                OrganizationFilter,
                 x =>
-                    TenantOrganizationId == null
+                    ScopedOrganizationId == null
                     || ClinicOrganizations.Any(o => o.ClinicId == EF.Property<Guid>(x, "ClinicId"))
             );
 }

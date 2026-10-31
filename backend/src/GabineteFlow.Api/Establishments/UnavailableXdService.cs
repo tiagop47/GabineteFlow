@@ -2,10 +2,10 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Exceptions;
 
-namespace GabineteFlow.Api.Tenancy;
+namespace GabineteFlow.Api.Establishments;
 
 // Never reuse the process-wide XD credentials across tenants, including implicit customer sync.
-public sealed class UnavailableTenantXdService : IXdIntegrationService
+public sealed class UnavailableXdService : IXdIntegrationService
 {
     public Guid ConnectionId => Guid.Empty;
     public XdCapabilities Capabilities => new(false, false);

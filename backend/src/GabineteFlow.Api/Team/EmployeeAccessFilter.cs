@@ -27,7 +27,7 @@ public sealed class EmployeeAccessFilter(
 
         scope.OwnAgendaOnly = true;
         var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-        var organizationId = action.HttpContext.Features.Get<TenantExecutionContext>()?.OrganizationId;
+        var organizationId = action.HttpContext.Features.Get<EstablishmentExecutionContext>()?.OrganizationId;
         var descriptor = (ControllerActionDescriptor)action.ActionDescriptor;
         var permission = descriptor
             .MethodInfo.GetCustomAttributes(typeof(EmployeeAccessAttribute), false)

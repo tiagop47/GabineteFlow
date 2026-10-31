@@ -8,8 +8,8 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Repositories;
-using GabineteFlow.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -83,11 +83,12 @@ public sealed class TeamAdministrationService(
     UserManager<AppUser> users,
     IHttpContextAccessor http,
     TimeProvider clock,
-    TenantDataScope dataScope
+    OrganizationDataScope dataScope
 )
 {
-    private TenantExecutionContext Tenant =>
-        http.HttpContext?.Features.Get<TenantExecutionContext>() is { OrganizationRole: "Leader" } tenant
+    private EstablishmentExecutionContext Workspace =>
+        http.HttpContext?.Features.Get<EstablishmentExecutionContext>()
+            is { OrganizationRole: "Leader" } tenant
             ? tenant
             : throw new UnauthorizedAccessException("Só o líder da organização pode gerir a equipa.");
 
@@ -100,7 +101,7 @@ public sealed class TeamAdministrationService(
         {
             if (db.Database.CurrentTransaction is { } transaction)
                 await admin.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
-            var tenant = Tenant;
+            var tenant = Workspace;
             if (
                 !await admin.OrganizationLeaders.AnyAsync(
                     x => x.OrganizationId == tenant.OrganizationId && x.UserId == tenant.UserId && x.Active,
@@ -123,7 +124,7 @@ public sealed class TeamAdministrationService(
 
     private async Task<Subscription> LockOrganizationAsync(AdminDbContext admin, CancellationToken ct)
     {
-        var organizationId = Tenant.OrganizationId;
+        var organizationId = Workspace.OrganizationId;
         var sub =
             await admin
                 .Subscriptions.FromSqlInterpolated(
@@ -138,7 +139,7 @@ public sealed class TeamAdministrationService(
 
     private async Task<HashSet<string>> ActiveUsersAsync(AdminDbContext admin, CancellationToken ct)
     {
-        var org = Tenant.OrganizationId;
+        var org = Workspace.OrganizationId;
         var members = await admin
             .EstablishmentAccesses.Where(x => x.OrganizationId == org && x.Active)
             .Select(x => x.UserId)
@@ -163,7 +164,7 @@ public sealed class TeamAdministrationService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
         await LockOrganizationAsync(admin, ct);
-        var tenant = Tenant;
+        var tenant = Workspace;
         var now = clock.GetUtcNow();
         var establishment = new Establishment(
             Guid.NewGuid(),
@@ -210,7 +211,7 @@ public sealed class TeamAdministrationService(
         await using var admin = await AdminAsync(ct);
         return await admin
             .Establishments.AsNoTracking()
-            .Where(x => x.OrganizationId == Tenant.OrganizationId)
+            .Where(x => x.OrganizationId == Workspace.OrganizationId)
             .OrderBy(x => x.Name)
             .Select(x => new GabineteFlow.Admin.Core.Dtos.EstablishmentView(
                 x.Id,
@@ -235,7 +236,7 @@ public sealed class TeamAdministrationService(
         var establishment =
             await admin
                 .Establishments.FromSqlInterpolated(
-                    $"SELECT * FROM admin.establishments WHERE \"Id\" = {id} AND \"OrganizationId\" = {Tenant.OrganizationId} FOR UPDATE"
+                    $"SELECT * FROM admin.establishments WHERE \"Id\" = {id} AND \"OrganizationId\" = {Workspace.OrganizationId} FOR UPDATE"
                 )
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
@@ -245,13 +246,13 @@ public sealed class TeamAdministrationService(
             || establishment.Active != request.PreviousActive
         )
             throw new StaleVersionException();
-        if (!request.Active && id == Tenant.EstablishmentId)
+        if (!request.Active && id == Workspace.EstablishmentId)
             throw new ConflictException(
                 "Selecione outro gabinete ativo antes de suspender o gabinete em uso. Deve manter um gabinete ativo para gerir a organização."
             );
         if (
             !await db.ClinicOrganizations.AnyAsync(
-                x => x.ClinicId == id && x.OrganizationId == Tenant.OrganizationId,
+                x => x.ClinicId == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             )
         )
@@ -267,7 +268,7 @@ public sealed class TeamAdministrationService(
         admin.CommercialAuditEntries.Add(
             new(
                 Guid.NewGuid(),
-                Tenant.UserId,
+                Workspace.UserId,
                 "Establishment.Updated",
                 "Establishment",
                 id,
@@ -300,7 +301,7 @@ public sealed class TeamAdministrationService(
         if (query?.Length > 100 || page is < 1 or > 10000 || pageSize is < 1 or > 100)
             throw new DomainException("Pesquisa ou paginação inválida.");
         await using var admin = await AdminAsync(ct);
-        var org = Tenant.OrganizationId;
+        var org = Workspace.OrganizationId;
         var term = query?.Trim() ?? "";
         var filtered = db
             .StaffMembers.AsNoTracking()
@@ -451,7 +452,10 @@ public sealed class TeamAdministrationService(
         if (
             request.EstablishmentId.HasValue
             && !await admin.Establishments.AnyAsync(
-                x => x.Id == request.EstablishmentId && x.OrganizationId == Tenant.OrganizationId && x.Active,
+                x =>
+                    x.Id == request.EstablishmentId
+                    && x.OrganizationId == Workspace.OrganizationId
+                    && x.Active,
                 ct
             )
         )
@@ -466,14 +470,14 @@ public sealed class TeamAdministrationService(
             var authorized =
                 await admin.EstablishmentAccesses.AnyAsync(
                     x =>
-                        x.OrganizationId == Tenant.OrganizationId
+                        x.OrganizationId == Workspace.OrganizationId
                         && x.UserId == request.ExistingUserId
                         && x.Active,
                     ct
                 )
                 || await admin.OrganizationLeaders.AnyAsync(
                     x =>
-                        x.OrganizationId == Tenant.OrganizationId
+                        x.OrganizationId == Workspace.OrganizationId
                         && x.UserId == request.ExistingUserId
                         && x.Active,
                     ct
@@ -504,7 +508,7 @@ public sealed class TeamAdministrationService(
 
             user = new AppUser
             {
-                ClinicId = Tenant.EstablishmentId,
+                ClinicId = Workspace.EstablishmentId,
                 UserName = Rules.Text(request.Username, 100, "Nome de acesso"),
                 Email = email,
                 EmailConfirmed = false,
@@ -521,18 +525,18 @@ public sealed class TeamAdministrationService(
             throw new ConflictException("Foi atingido o limite de utilizadores ativos da organização.");
         if (
             await db.StaffMembers.AnyAsync(
-                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == user.Id,
+                x => x.OrganizationId == Workspace.OrganizationId && x.UserId == user.Id,
                 ct
             )
         )
             throw new ConflictException("A conta já está associada a um colaborador desta organização.");
-        var member = new StaffMember(Tenant.OrganizationId, user.Id, name, request.TransferBufferMinutes);
+        var member = new StaffMember(Workspace.OrganizationId, user.Id, name, request.TransferBufferMinutes);
         db.StaffMembers.Add(member);
         if (request.EstablishmentId is { } establishmentId)
         {
             if (
                 !await db.ClinicOrganizations.AnyAsync(
-                    x => x.ClinicId == establishmentId && x.OrganizationId == Tenant.OrganizationId,
+                    x => x.ClinicId == establishmentId && x.OrganizationId == Workspace.OrganizationId,
                     ct
                 )
             )
@@ -568,14 +572,14 @@ public sealed class TeamAdministrationService(
         await using var admin = await AdminAsync(ct);
         await LockOrganizationAsync(admin, ct);
         var member = await db.StaffMembers.SingleOrDefaultAsync(
-            x => x.OrganizationId == Tenant.OrganizationId && x.UserId == Tenant.UserId,
+            x => x.OrganizationId == Workspace.OrganizationId && x.UserId == Workspace.UserId,
             ct
         );
         if (member is null)
         {
-            var user = await users.FindByIdAsync(Tenant.UserId) ?? throw new NotFoundException();
+            var user = await users.FindByIdAsync(Workspace.UserId) ?? throw new NotFoundException();
             member = new StaffMember(
-                Tenant.OrganizationId,
+                Workspace.OrganizationId,
                 user.Id,
                 Rules.Text(user.UserName, 100, "Nome do líder")
             );
@@ -594,10 +598,10 @@ public sealed class TeamAdministrationService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
         var subscription = await LockOrganizationAsync(admin, ct);
-        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        await StaffConcurrency.LockAsync(db, Workspace.OrganizationId, id, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
         if (member.Version != request.Version)
@@ -605,7 +609,7 @@ public sealed class TeamAdministrationService(
         if (
             !request.Active
             && await admin.OrganizationLeaders.AnyAsync(
-                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                x => x.OrganizationId == Workspace.OrganizationId && x.UserId == member.UserId && x.Active,
                 ct
             )
         )
@@ -622,7 +626,7 @@ public sealed class TeamAdministrationService(
         var bookings = await db
             .Appointments.AsNoTracking()
             .Where(x =>
-                x.StaffOrganizationId == Tenant.OrganizationId
+                x.StaffOrganizationId == Workspace.OrganizationId
                 && x.StaffMemberId == id
                 && x.EndsAt > clock.GetUtcNow()
                 && x.StartsAt > clock.GetUtcNow().AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
@@ -645,7 +649,7 @@ public sealed class TeamAdministrationService(
         member.Change(request.Name, request.Active, request.TransferBufferMinutes);
         var linkedIds = await db
             .PractitionerStaffLinks.Where(x =>
-                x.OrganizationId == Tenant.OrganizationId && x.StaffMemberId == id
+                x.OrganizationId == Workspace.OrganizationId && x.StaffMemberId == id
             )
             .Select(x => x.PractitionerId)
             .ToListAsync(ct);
@@ -659,7 +663,7 @@ public sealed class TeamAdministrationService(
             foreach (
                 var access in await admin
                     .EstablishmentAccesses.Where(x =>
-                        x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active
+                        x.OrganizationId == Workspace.OrganizationId && x.UserId == member.UserId && x.Active
                     )
                     .ToListAsync(ct)
             )
@@ -697,12 +701,12 @@ public sealed class TeamAdministrationService(
         var subscription = await LockOrganizationAsync(admin, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId && x.Active,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId && x.Active,
                 ct
             ) ?? throw new NotFoundException();
         if (
             !await admin.Establishments.AnyAsync(
-                x => x.Id == establishmentId && x.OrganizationId == Tenant.OrganizationId && x.Active,
+                x => x.Id == establishmentId && x.OrganizationId == Workspace.OrganizationId && x.Active,
                 ct
             )
         )
@@ -711,15 +715,15 @@ public sealed class TeamAdministrationService(
             x => x.ClinicId == establishmentId,
             ct
         );
-        if (ownership is not null && ownership.OrganizationId != Tenant.OrganizationId)
+        if (ownership is not null && ownership.OrganizationId != Workspace.OrganizationId)
             throw new ConflictException("O gabinete já pertence a outra organização operacional.");
         if (ownership is null)
-            db.ClinicOrganizations.Add(new(establishmentId, Tenant.OrganizationId));
+            db.ClinicOrganizations.Add(new(establishmentId, Workspace.OrganizationId));
         var access = await admin.EstablishmentAccesses.SingleOrDefaultAsync(
             x =>
                 x.EstablishmentId == establishmentId
                 && x.UserId == member.UserId
-                && x.OrganizationId == Tenant.OrganizationId,
+                && x.OrganizationId == Workspace.OrganizationId,
             ct
         );
         if ((access?.Version ?? 0) != request.Version)
@@ -830,7 +834,7 @@ public sealed class TeamAdministrationService(
         await LockOrganizationAsync(admin, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
         var access =
@@ -863,17 +867,17 @@ public sealed class TeamAdministrationService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
         await LockOrganizationAsync(admin, ct);
-        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        await StaffConcurrency.LockAsync(db, Workspace.OrganizationId, id, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
         if (member.Version != request.Version)
             throw new StaleVersionException();
         if (
             await admin.OrganizationLeaders.AnyAsync(
-                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                x => x.OrganizationId == Workspace.OrganizationId && x.UserId == member.UserId && x.Active,
                 ct
             )
         )
@@ -891,17 +895,17 @@ public sealed class TeamAdministrationService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
         await LockOrganizationAsync(admin, ct);
-        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        await StaffConcurrency.LockAsync(db, Workspace.OrganizationId, id, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
 
         if (
-            member.UserId == Tenant.UserId
+            member.UserId == Workspace.UserId
             || await admin.OrganizationLeaders.AnyAsync(
-                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                x => x.OrganizationId == Workspace.OrganizationId && x.UserId == member.UserId && x.Active,
                 ct
             )
         )
@@ -909,7 +913,7 @@ public sealed class TeamAdministrationService(
 
         var hasFutureBookings = await db.Appointments.AnyAsync(
             x =>
-                x.StaffOrganizationId == Tenant.OrganizationId
+                x.StaffOrganizationId == Workspace.OrganizationId
                 && x.StaffMemberId == id
                 && x.EndsAt > clock.GetUtcNow()
                 && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed),
@@ -924,7 +928,7 @@ public sealed class TeamAdministrationService(
 
         var accesses = await admin
             .EstablishmentAccesses.Where(x =>
-                x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active
+                x.OrganizationId == Workspace.OrganizationId && x.UserId == member.UserId && x.Active
             )
             .ToListAsync(ct);
         foreach (var access in accesses)
@@ -936,7 +940,7 @@ public sealed class TeamAdministrationService(
 
         var linkedIds = await db
             .PractitionerStaffLinks.Where(x =>
-                x.OrganizationId == Tenant.OrganizationId && x.StaffMemberId == id
+                x.OrganizationId == Workspace.OrganizationId && x.StaffMemberId == id
             )
             .Select(x => x.PractitionerId)
             .ToListAsync(ct);
@@ -947,7 +951,7 @@ public sealed class TeamAdministrationService(
         }
 
         var user = await users.FindByIdAsync(member.UserId);
-        if (user is not null && !await HasOtherOrganizationAsync(admin, user, ct))
+        if (user is not null && !await IsOutsideInstallationAsync(user, ct))
         {
             await users.SetLockoutEnabledAsync(user, true);
             await users.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
@@ -967,16 +971,16 @@ public sealed class TeamAdministrationService(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
-        await StaffConcurrency.LockAsync(db, Tenant.OrganizationId, id, ct);
+        await StaffConcurrency.LockAsync(db, Workspace.OrganizationId, id, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Tenant.OrganizationId,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
         if (
-            member.UserId == Tenant.UserId
+            member.UserId == Workspace.UserId
             || await admin.OrganizationLeaders.AnyAsync(
-                x => x.OrganizationId == Tenant.OrganizationId && x.UserId == member.UserId && x.Active,
+                x => x.OrganizationId == Workspace.OrganizationId && x.UserId == member.UserId && x.Active,
                 ct
             )
         )
@@ -986,9 +990,9 @@ public sealed class TeamAdministrationService(
         if (!member.Active)
             throw new ConflictException("O colaborador está inativo.");
         var user = await users.FindByIdAsync(member.UserId) ?? throw new NotFoundException();
-        if (await HasOtherOrganizationAsync(admin, user, ct))
+        if (await IsOutsideInstallationAsync(user, ct))
             throw new ConflictException(
-                "Esta conta é partilhada ou pertence a outra organização. A recuperação da password deve ser feita pelo titular ou pelo suporte da plataforma."
+                "Esta conta não pertence à empresa desta instalação. Contacte o suporte da plataforma."
             );
         var password = PasswordPolicy.GenerateTemporary();
         var reset = await users.ResetPasswordAsync(
@@ -1008,37 +1012,13 @@ public sealed class TeamAdministrationService(
         return password;
     }
 
-    // Identity credentials are global. Include inactive associations: a local leader must not gain
-    // control of a foreign identity merely because its other workspace was temporarily suspended.
-    private async Task<bool> HasOtherOrganizationAsync(
-        AdminDbContext admin,
-        AppUser user,
-        CancellationToken ct
-    )
+    private async Task<bool> IsOutsideInstallationAsync(AppUser user, CancellationToken ct)
     {
-        var organization = Tenant.OrganizationId;
-        if (
-            await admin.OrganizationLeaders.AnyAsync(
-                x => x.UserId == user.Id && x.OrganizationId != organization,
-                ct
-            )
-            || await admin.EstablishmentAccesses.AnyAsync(
-                x => x.UserId == user.Id && x.OrganizationId != organization,
-                ct
-            )
-        )
-            return true;
-        // The operational context normally cannot see foreign staff/ownership rows. Broaden only
-        // these boolean identity checks; no foreign data is returned or modified.
-        using (dataScope.BeginSystem())
-            return await db.StaffMembers.AnyAsync(
-                    x => x.UserId == user.Id && x.OrganizationId != organization,
-                    ct
-                )
-                || await db.ClinicOrganizations.AnyAsync(
-                    x => x.ClinicId == user.ClinicId && x.OrganizationId != organization,
-                    ct
-                );
+        using var system = dataScope.BeginSystem();
+        return !await db.ClinicOrganizations.AnyAsync(
+            x => x.ClinicId == user.ClinicId && x.OrganizationId == Workspace.OrganizationId,
+            ct
+        );
     }
 
     /// <summary>Agenda profiles of one workspace with their owner in the team and how much history they hold,
@@ -1048,7 +1028,7 @@ public sealed class TeamAdministrationService(
         CancellationToken ct
     )
     {
-        var organization = Tenant.OrganizationId;
+        var organization = Workspace.OrganizationId;
         if (
             !await db.ClinicOrganizations.AnyAsync(
                 x => x.ClinicId == establishmentId && x.OrganizationId == organization,
@@ -1113,5 +1093,5 @@ public sealed class TeamAdministrationService(
         );
 
     private void Audit(string action, Guid id) =>
-        db.AuditEntries.Add(new(Tenant.EstablishmentId, Tenant.UserId, action, id, clock.GetUtcNow()));
+        db.AuditEntries.Add(new(Workspace.EstablishmentId, Workspace.UserId, action, id, clock.GetUtcNow()));
 }

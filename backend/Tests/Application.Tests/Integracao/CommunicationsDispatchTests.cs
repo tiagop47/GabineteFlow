@@ -182,13 +182,9 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
                 }
             )
         );
-        var practitioner = await CreatedAsync(
-            await SendAsync(
-                client,
-                HttpMethod.Post,
-                "/api/practitioners",
-                new { name = "Profissional " + marker }
-            )
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(
+            fixture,
+            "Profissional " + marker
         );
         var patient = await CreatedAsync(
             await SendAsync(
@@ -780,7 +776,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
     private Task DueAsync(Guid appointment) =>
         SqlAsync(
             $"""
-            UPDATE communications.outbox_messages SET "NextAttemptAt" = now()
+            UPDATE communications.outbox_messages SET "NextAttemptAt" = now() - interval '1 minute'
             WHERE "AppointmentId" = '{appointment}' AND "MessageType" = 'appointment.confirmation' AND "Status" = 0
             """
         );
@@ -878,13 +874,9 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
                 }
             )
         );
-        var practitioner = await CreatedAsync(
-            await SendAsync(
-                client,
-                HttpMethod.Post,
-                "/api/practitioners",
-                new { name = "Profissional " + marker }
-            )
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(
+            fixture,
+            "Profissional " + marker
         );
         var patient = await CreatedAsync(
             await SendAsync(

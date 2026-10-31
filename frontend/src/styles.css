@@ -568,6 +568,21 @@
     .toolbar input {
       max-width: 100%;
     }
+    .search-box {
+      width: 100%;
+    }
+    .list-row {
+      flex-wrap: wrap;
+    }
+    .icon-button {
+      width: 40px;
+      height: 40px;
+    }
+    .text-button {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     *,

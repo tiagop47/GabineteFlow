@@ -6,8 +6,8 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Api.Establishments;
 using GabineteFlow.Api.Middleware;
-using GabineteFlow.Api.Tenancy;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
@@ -30,11 +30,6 @@ public static class DependencyInjection
 {
     public static WebApplicationBuilder AddApiDependencies(this WebApplicationBuilder builder)
     {
-        var tenancyEnabled = builder.Configuration.GetValue<bool>("Tenancy:Enabled");
-        Guid.TryParse(builder.Configuration["Clinic:Id"], out var clinicId);
-        if (!tenancyEnabled && clinicId == Guid.Empty)
-            throw new InvalidOperationException("Configure Clinic__Id com um UUID estável do gabinete.");
-
         builder.ConfigureForwardedHeaders();
         builder.ConfigureLogging();
         builder.Services.AddInfrastructureServices(builder.Configuration);
@@ -47,19 +42,12 @@ public static class DependencyInjection
         );
         builder.Services.AddScoped<ICommunicationsLicensing, CommunicationsLicensing>();
         builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
-        builder.AddDatabaseAndTenancy(tenancyEnabled);
-        // Multi-tenant: each organization sends only through its own account from the Admin panel. Single clinic:
-        // its organization is not in the Admin, so the account comes from the host configuration (USendit__*).
-        if (tenancyEnabled)
-        {
-            builder.Services.AddScoped<ISmsAccountSource, StoredSmsAccountSource>();
-            builder.Services.UseStoredSmsAccounts();
-        }
-        else
-            builder.Services.UseSingleSmsAccount();
-        builder.AddSecurityServices(tenancyEnabled, clinicId);
+        builder.AddInstallationDatabase();
+        builder.Services.AddScoped<ISmsAccountSource, StoredSmsAccountSource>();
+        builder.Services.UseStoredSmsAccounts();
+        builder.AddSecurityServices();
         builder.AddControllersAndSerialization();
-        builder.AddApplicationServices(tenancyEnabled, clinicId);
+        builder.AddApplicationServices();
 
         return builder;
     }
@@ -77,7 +65,7 @@ public static class DependencyInjection
         );
     }
 
-    public static void AddDatabaseAndTenancy(this WebApplicationBuilder builder, bool tenancyEnabled)
+    public static void AddInstallationDatabase(this WebApplicationBuilder builder)
     {
         var adminDbConn =
             builder.Configuration.GetConnectionString("Admin")
@@ -96,44 +84,29 @@ public static class DependencyInjection
             >();
         }
 
-        if (tenancyEnabled)
-        {
-            var entitlementsConnection = builder.Configuration.GetConnectionString("Entitlements");
-            if (string.IsNullOrWhiteSpace(entitlementsConnection))
-            {
-                builder.Services.AddScoped<ITenantEntitlementService, UnavailableTenantEntitlementService>();
-                builder.Services.AddScoped<IOrganizationModules, UnavailableOrganizationModules>();
-            }
-            else
-            {
-                builder.Services.AddScoped<IOrganizationModules>(sp => new DatabaseOrganizationModules(
-                    entitlementsConnection,
-                    sp.GetRequiredService<TimeProvider>()
-                ));
-                builder.Services.AddScoped<DatabaseTenantEntitlementService>(
-                    sp => new DatabaseTenantEntitlementService(
-                        entitlementsConnection,
-                        sp.GetRequiredService<TimeProvider>()
-                    )
-                );
-                builder.Services.AddScoped<ITenantEntitlementService>(sp =>
-                    sp.GetRequiredService<DatabaseTenantEntitlementService>()
-                );
-                builder.Services.AddScoped<ITenantEstablishmentDirectory>(sp =>
-                    sp.GetRequiredService<DatabaseTenantEntitlementService>()
-                );
-            }
-            builder.Services.AddScoped<IXdIntegrationService, TenantAwareXdService>();
-        }
-        else
-            builder.Services.AddScoped<IOrganizationModules, StandaloneOrganizationModules>();
+        var accessConnection = builder.Configuration.GetConnectionString("Entitlements") ?? adminDbConn;
+        if (string.IsNullOrWhiteSpace(accessConnection))
+            throw new InvalidOperationException("Configure ConnectionStrings__Clinic.");
+        builder.Services.AddScoped<IOrganizationModules>(sp => new DatabaseOrganizationModules(
+            accessConnection,
+            sp.GetRequiredService<TimeProvider>()
+        ));
+        builder.Services.AddScoped<DatabaseEstablishmentAccessService>(
+            sp => new DatabaseEstablishmentAccessService(
+                accessConnection,
+                sp.GetRequiredService<TimeProvider>()
+            )
+        );
+        builder.Services.AddScoped<IEstablishmentAccessService>(sp =>
+            sp.GetRequiredService<DatabaseEstablishmentAccessService>()
+        );
+        builder.Services.AddScoped<IEstablishmentDirectory>(sp =>
+            sp.GetRequiredService<DatabaseEstablishmentAccessService>()
+        );
+        builder.Services.AddScoped<IXdIntegrationService, EstablishmentXdService>();
     }
 
-    public static void AddSecurityServices(
-        this WebApplicationBuilder builder,
-        bool tenancyEnabled,
-        Guid clinicId
-    )
+    public static void AddSecurityServices(this WebApplicationBuilder builder)
     {
         builder
             .Services.AddIdentity<AppUser, IdentityRole>(o =>
@@ -206,10 +179,8 @@ public static class DependencyInjection
                 p =>
                     p.RequireAuthenticatedUser()
                         .RequireAssertion(c =>
-                            tenancyEnabled
-                                ? c.Resource is HttpContext h
-                                    && h.Features.Get<TenantExecutionContext>() is not null
-                                : c.User.HasClaim("clinic_id", clinicId.ToString())
+                            c.Resource is HttpContext h
+                            && h.Features.Get<EstablishmentExecutionContext>() is not null
                         )
                         .RequireRole("Admin", "Reception", "Practitioner")
             );
@@ -218,10 +189,8 @@ public static class DependencyInjection
                 p =>
                     p.RequireAuthenticatedUser()
                         .RequireAssertion(c =>
-                            tenancyEnabled
-                                ? c.Resource is HttpContext h
-                                    && h.Features.Get<TenantExecutionContext>() is not null
-                                : c.User.HasClaim("clinic_id", clinicId.ToString())
+                            c.Resource is HttpContext h
+                            && h.Features.Get<EstablishmentExecutionContext>() is not null
                         )
                         .RequireRole("Admin")
             );
@@ -271,15 +240,14 @@ public static class DependencyInjection
             .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
     }
 
-    public static void AddApplicationServices(
-        this WebApplicationBuilder builder,
-        bool tenancyEnabled,
-        Guid clinicId
-    )
+    public static void AddApplicationServices(this WebApplicationBuilder builder)
     {
         builder.Services.AddScoped<IClinicApplicationService, ClinicApplication>();
         builder.Services.AddScoped<OnlineBookingService>();
-        builder.Services.AddHostedService<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
+        builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
+        builder.Services.AddHostedService(sp =>
+            sp.GetRequiredService<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>()
+        );
         builder.Services.AddScoped<PatientPrivacyService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();
@@ -288,7 +256,6 @@ public static class DependencyInjection
         );
         builder.Services.AddScoped<GabineteFlow.Scheduling.SmartScheduling.Matching.WaitlistMatcher>();
         builder.Services.AddScoped<GabineteFlow.Infrastructure.Repositories.SmartSchedulingService>();
-        builder.Services.AddScoped<ILegacyClinicOrganizationResolver, LegacyClinicOrganizationResolver>();
         builder.Services.AddScoped<
             IAvailabilityApplicationService,
             GabineteFlow.Application.Services.AvailabilityApplicationService
@@ -306,9 +273,9 @@ public static class DependencyInjection
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
             var principal = http?.User;
-            var tenant = http?.Features.Get<TenantExecutionContext>();
+            var tenant = http?.Features.Get<EstablishmentExecutionContext>();
             return new ClinicContext(
-                tenancyEnabled ? tenant?.EstablishmentId ?? Guid.Empty : clinicId,
+                tenant?.EstablishmentId ?? Guid.Empty,
                 principal?.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty
             );
         });
@@ -321,11 +288,8 @@ public static class DependencyInjection
             throw new InvalidOperationException(
                 "O comando --seed-demo foi removido. Não foram criados dados nem contas."
             );
-        var tenancyEnabled = app.Configuration.GetValue<bool>("Tenancy:Enabled");
-        Guid.TryParse(app.Configuration["Clinic:Id"], out var clinicId);
-
-        if (tenancyEnabled && (args.Contains("--bootstrap") || args.Contains("--initialize")))
-            throw new InvalidOperationException("Use administrative provisioning in tenant mode.");
+        if (args.Contains("--bootstrap") || args.Contains("--initialize"))
+            throw new InvalidOperationException("Configure a empresa e o lider no painel Admin.");
 
         if (args.Contains("--check-migrations"))
         {
@@ -333,13 +297,13 @@ public static class DependencyInjection
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var known = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
             // The admin host shares __EFMigrationsHistory when both contexts use the same database.
-            known.UnionWith(
-                typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
-                    .Assembly.GetTypes()
-                    .Select(type => type.GetCustomAttribute<MigrationAttribute>()?.Id)
-                    .OfType<string>()
-            );
-            var applied = await db.Database.GetAppliedMigrationsAsync();
+            var adminMigrations = typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
+                .Assembly.GetTypes()
+                .Select(type => type.GetCustomAttribute<MigrationAttribute>()?.Id)
+                .OfType<string>()
+                .ToArray();
+            known.UnionWith(adminMigrations);
+            var applied = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
             if (applied.Any(migration => !known.Contains(migration)))
             {
                 Console.WriteLine(
@@ -348,11 +312,12 @@ public static class DependencyInjection
                 Environment.ExitCode = 3;
                 return true;
             }
-            var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
+            var pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
+            pending.AddRange(adminMigrations.Except(applied));
             Console.WriteLine(
-                pending.Length == 0 ? "Database schema is current." : $"Pending migrations: {pending.Length}."
+                pending.Count == 0 ? "Database schema is current." : $"Pending migrations: {pending.Count}."
             );
-            Environment.ExitCode = pending.Length == 0 ? 0 : 2;
+            Environment.ExitCode = pending.Count == 0 ? 0 : 2;
             return true;
         }
 
@@ -363,46 +328,11 @@ public static class DependencyInjection
             return true;
         }
 
-        if (args.Contains("--bootstrap"))
-        {
-            await Setup.BootstrapAsync(app.Services, app.Configuration, clinicId);
-            return true;
-        }
-
-        if (args.Contains("--initialize"))
-        {
-            await Setup.BootstrapAsync(app.Services, app.Configuration, clinicId, onlyWhenEmpty: true);
-            return true;
-        }
-
-        if (DevelopmentStartup.Enabled(app.Environment, app.Configuration))
-        {
-            await Setup.BootstrapAsync(
-                app.Services,
-                app.Configuration,
-                clinicId,
-                onlyWhenEmpty: true,
-                initialPassword: () =>
-                {
-                    var password = DevelopmentStartup.SaveInitialPassword(
-                        app.Environment.ContentRootPath,
-                        app.Configuration["Setup:Username"] ?? "admin"
-                    );
-                    app.Logger.LogInformation(
-                        "Credenciais iniciais locais em .local/initial-admin.json na pasta da API."
-                    );
-                    return password;
-                }
-            );
-        }
-
         return false;
     }
 
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
-        var tenancyEnabled = app.Configuration.GetValue<bool>("Tenancy:Enabled");
-
         app.UseInternalReadiness();
         app.UseForwardedHeaders();
         app.UseMiddleware<ExcecoesMiddleware>();
@@ -414,10 +344,7 @@ public static class DependencyInjection
         app.UseStaticFiles();
         app.UseRouting();
         app.UseAuthentication();
-        if (tenancyEnabled)
-            app.UseMiddleware<EstablishmentResolutionMiddleware>();
-        else
-            app.UseMiddleware<LegacyTenantScopeMiddleware>();
+        app.UseMiddleware<EstablishmentResolutionMiddleware>();
         app.UseMiddleware<PasswordChangeRequiredMiddleware>();
         app.UseAuthorization();
         app.UseRateLimiter();

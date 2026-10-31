@@ -1,19 +1,19 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace GabineteFlow.Infrastructure.Tenancy;
+namespace GabineteFlow.Infrastructure.Access;
 
 /// <summary>Publishes the context's tenant to PostgreSQL (app.organization_id / app.tenant_bypass)
 /// so row-level security policies apply the same scope as the EF query filters.
 /// Re-applied before a command whenever the scope changed on an already open connection.</summary>
-public sealed class TenantSessionInterceptor
+public sealed class OrganizationSessionInterceptor
     : DbConnectionInterceptor,
         IDbCommandInterceptor,
         IDbTransactionInterceptor
 {
-    public static TenantSessionInterceptor Instance { get; } = new();
+    public static OrganizationSessionInterceptor Instance { get; } = new();
 
-    private TenantSessionInterceptor() { }
+    private OrganizationSessionInterceptor() { }
 
     public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
     {
@@ -38,7 +38,7 @@ public sealed class TenantSessionInterceptor
     )
     {
         if (eventData.Context is ApplicationDbContext db)
-            db.AppliedTenantSession = null;
+            db.AppliedOrganizationSession = null;
         return result;
     }
 
@@ -49,7 +49,7 @@ public sealed class TenantSessionInterceptor
     )
     {
         if (eventData.Context is ApplicationDbContext db)
-            db.AppliedTenantSession = null;
+            db.AppliedOrganizationSession = null;
         return ValueTask.FromResult(result);
     }
 
@@ -146,7 +146,7 @@ public sealed class TenantSessionInterceptor
     private static void Forget(DbContextEventData eventData)
     {
         if (eventData.Context is ApplicationDbContext db)
-            db.AppliedTenantSession = null;
+            db.AppliedOrganizationSession = null;
     }
 
     private static void Refresh(DbCommand command, CommandEventData eventData)
@@ -154,7 +154,7 @@ public sealed class TenantSessionInterceptor
         if (
             eventData.Context is ApplicationDbContext db
             && command.Connection is { } connection
-            && db.AppliedTenantSession != Session(db)
+            && db.AppliedOrganizationSession != Session(db)
         )
             Apply(connection, db, command.Transaction);
     }
@@ -168,20 +168,20 @@ public sealed class TenantSessionInterceptor
         if (
             eventData.Context is ApplicationDbContext db
             && command.Connection is { } connection
-            && db.AppliedTenantSession != Session(db)
+            && db.AppliedOrganizationSession != Session(db)
         )
             await ApplyAsync(connection, db, command.Transaction, ct);
     }
 
     private static string Session(ApplicationDbContext db) =>
-        db.TenantOrganizationId is { } organization ? organization.ToString() : "system";
+        db.ScopedOrganizationId is { } organization ? organization.ToString() : "system";
 
     private static void Apply(DbConnection connection, ApplicationDbContext db, DbTransaction? transaction)
     {
         var session = Session(db);
         using var command = Create(connection, transaction, session);
         command.ExecuteNonQuery();
-        db.AppliedTenantSession = session;
+        db.AppliedOrganizationSession = session;
     }
 
     private static async Task ApplyAsync(
@@ -194,7 +194,7 @@ public sealed class TenantSessionInterceptor
         var session = Session(db);
         await using var command = Create(connection, transaction, session);
         await command.ExecuteNonQueryAsync(ct);
-        db.AppliedTenantSession = session;
+        db.AppliedOrganizationSession = session;
     }
 
     private static DbCommand Create(DbConnection connection, DbTransaction? transaction, string session)

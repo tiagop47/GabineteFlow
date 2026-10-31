@@ -1,6 +1,6 @@
 namespace GabineteFlow.Application.Dtos;
 
-public sealed record TenantExecutionContext(
+public sealed record EstablishmentExecutionContext(
     Guid OrganizationId,
     Guid EstablishmentId,
     string UserId,
@@ -9,7 +9,7 @@ public sealed record TenantExecutionContext(
     string OrganizationRole = "Member"
 );
 
-public enum TenantResolutionStatus
+public enum EstablishmentAccessStatus
 {
     Authorized,
     SelectionRequired,
@@ -17,8 +17,8 @@ public enum TenantResolutionStatus
     SubscriptionRestricted,
 }
 
-public sealed record TenantResolution(
-    TenantResolutionStatus Status,
-    TenantExecutionContext? Context = null,
+public sealed record EstablishmentAccessResult(
+    EstablishmentAccessStatus Status,
+    EstablishmentExecutionContext? Context = null,
     string? Reason = null
 );

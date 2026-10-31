@@ -109,8 +109,8 @@ import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
 
               <label class="flex flex-col gap-1 text-sm font-medium">
                 Endereço da página
-                <span class="flex items-center gap-2">
-                  <span class="font-mono text-xs text-muted">{{ origin }}/marcar/</span>
+                <span class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                  <span class="font-mono text-xs break-all text-muted">{{ origin }}/marcar/</span>
                   <input
                     gfField
                     class="min-w-0"
@@ -208,7 +208,7 @@ import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
                 <gf-badge tone="neutral">{{ selected().size }} de {{ services().length }}</gf-badge>
               </div>
 
-              <fieldset class="m-0 flex flex-col gap-2.5 border-0 p-0">
+              <fieldset class="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
                 @for (service of services(); track service.id) {
                   <label
                     class="flex cursor-pointer flex-row items-center justify-between gap-3 rounded-md border bg-surface px-4 py-3 hover:bg-subtle"

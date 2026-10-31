@@ -1,5 +1,5 @@
 -- Apply explicitly after administrative schema migrations, as a PostgreSQL administrator.
--- This creates a permission group only. Provision the LOGIN user/password through your secret manager.
+-- This creates a permission group only; permissoes-runtime.sh creates the LOGIN and adds it to the group.
 -- Never use the migration owner/superuser for ConnectionStrings:Entitlements.
 DO $$
 BEGIN
@@ -14,7 +14,4 @@ GRANT SELECT ON admin.organizations, admin.establishments,
     admin.establishment_accesses, admin.organization_leaders, admin.subscriptions, admin.subscription_modules
     TO gabineteflow_entitlements_reader;
 
--- Assign the group to a dedicated, non-owner LOGIN role:
--- GRANT gabineteflow_entitlements_reader TO <your_dedicated_login_role>;
--- That role also needs CONNECT on the chosen database.
 -- Do not grant access to integration credentials, audit details or operational tables.

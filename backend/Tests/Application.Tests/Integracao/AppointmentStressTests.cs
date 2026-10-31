@@ -353,6 +353,15 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
             }
             var shared = Staff("Colaborador partilhado");
             var local = Staff("Colaborador local");
+            var reassigned = new[]
+            {
+                first.Practitioners[0],
+                second.Practitioners[0],
+                first.Practitioners[1],
+            };
+            await db
+                .PractitionerStaffLinks.Where(x => reassigned.Contains(x.PractitionerId))
+                .ExecuteDeleteAsync();
             db.AddRange(
                 new PractitionerStaffLink(first.Id, first.Practitioners[0], organization, shared.Id),
                 new PractitionerStaffLink(second.Id, second.Practitioners[0], organization, shared.Id),
@@ -374,9 +383,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
-            people[i] = await Created(
-                await Send(client, HttpMethod.Post, "/api/practitioners", new { name = $"Profissional {i}" })
-            );
+            people[i] = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Profissional {i}", id);
         var services = new[]
         {
             await Created(

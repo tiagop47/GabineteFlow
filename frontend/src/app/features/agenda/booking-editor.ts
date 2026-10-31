@@ -36,7 +36,7 @@ import { PatientEditor } from '../patients/patient-editor';
   imports: [ReactiveFormsModule, Dialog, Icon, RouterLink, PatientEditor],
   templateUrl: './booking-editor.html',
   styles:
-    '.patient-create{display:flex;justify-content:flex-end;margin:6px 0 12px}.patient-create .text-button{font-size:.8125rem;padding:4px 0}.form-actions{position:sticky;bottom:0;z-index:1;background:var(--color-surface);padding-block:16px}',
+    '.patient-create{display:flex;justify-content:flex-end;margin:6px 0 12px}.patient-create .text-button{font-size:.8125rem;padding:4px 0}.form-actions{position:sticky;bottom:calc(var(--dialog-padding) * -1);z-index:1;margin-bottom:calc(var(--dialog-padding) * -1);background:var(--color-surface);padding-block:16px var(--dialog-padding)}',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BookingEditor implements OnInit {

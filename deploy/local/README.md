@@ -6,9 +6,13 @@ Com Docker Desktop aberto, na raiz do projeto:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Local-Prod.ps1
 ```
 
-Compila o mesmo Dockerfile da VPS, corre ASP.NET em `Production`, aplica migrations e inicializa o primeiro administrador apenas se a base estiver vazia. Angular compilado, API, PostgreSQL e proxy HTTPS ficam em containers. Não exige Node.js ou SDK .NET no Windows. O primeiro build requer Internet.
+Compila as imagens da API e do Admin, corre ASP.NET em `Production`, aplica as migrations de ambos e provisiona o administrador do painel uma vez. Angular compilado, API, Admin, PostgreSQL e proxy HTTPS ficam em contentores. Não exige Node.js ou SDK .NET no Windows. O primeiro build requer Internet. O modelo é o mesmo da VPS: uma empresa por instalação, com vários gabinetes.
 
-Abra **https://localhost:8443**. Utilizador inicial `admin`, password gerada em `.local/local-prod/.env`. Não é a conta da base de desenvolvimento. Dados e chaves persistem em volumes do projeto `gabineteflow-local-prod`; a base de desenvolvimento não é alterada. O PostgreSQL desta stack está em `127.0.0.1:55433`. Aplicação e base só são publicadas em loopback.
+Abra **https://localhost:7242** para configurar a empresa e o líder no painel. A conta inicial do painel é `admin`, com a password `ADMIN_PASSWORD` de `.local/local-prod/.env`; repetições não repõem passwords alteradas. Depois entre com o líder na aplicação em **https://localhost:8443**, altere a password temporária e gira os funcionários e gabinetes. Não são as contas da base de desenvolvimento. Dados e chaves persistem nos volumes `gabineteflow-local-prod`; a base de desenvolvimento não é alterada. PostgreSQL está em `127.0.0.1:55433` e Admin em loopback na porta `7242`.
+
+Para confiar no HTTPS próprio do painel, instale apenas o certificado público desta stack: `certutil -user -addstore Root .local/local-prod/admin-tls.crt`. API e Admin partilham as chaves de integração, mas têm certificados HTTPS distintos.
+
+Uma stack antiga identificada por `CLINIC_ID` é recusada e exige migração explícita. Não elimine `.env`, certificados ou volumes para contornar a recusa: preserve os dados e prepare a conversão/restauro numa instalação isolada.
 
 O HTTPS usa uma autoridade local do Caddy. Para confiar nela neste utilizador Windows, depois do arranque:
 
@@ -30,8 +34,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Local-Prod.ps1 -Acti
 
 Conserve `.local/local-prod` e os volumes entre arranques. Não use `down -v` para parar. Este ambiente isolado serve testes; não substitui backups e operação da VPS.
 
-## XD no computador Windows
+## XD opcional
 
-Opcionalmente, passe `-XdProfile caminho/privado.json`, com `ConnectionId` estável, `CustomerEntityType: 0` e `ConnectionString` de uma conta de leitura. Dentro do container, o Windows é **host.docker.internal**, não `localhost`. A conta MariaDB e a escuta do servidor têm de permitir a ligação pela rede Docker. O script não altera o XD nem abre portas no Windows. As credenciais ficam apenas no `.env` privado; o acesso pela rede Docker ainda precisa de ser validado.
+Configure a ligação no painel, para os gabinetes da empresa, com uma conta XD só de leitura. O parâmetro antigo `-XdProfile` é recusado. Dentro do contentor, o Windows é `host.docker.internal`, não `localhost`; a conta MariaDB e a escuta do servidor têm de permitir essa ligação privada. O script não altera o XD nem abre portas no Windows. A conectividade tem de ser validada no ambiente de destino.
 
 Para desenvolver com recarregamento rápido, use o PostgreSQL do `compose.yaml` da raiz e os scripts locais existentes. Para validar uma entrega, use esta stack completa. São bases independentes.

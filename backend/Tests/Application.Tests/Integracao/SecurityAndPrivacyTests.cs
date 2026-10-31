@@ -366,8 +366,9 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 }
             )
         );
-        var practitioner = await Created(
-            await Send(client, HttpMethod.Post, "/api/practitioners", new { name = $"Profissional {marker}" })
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(
+            fixture,
+            $"Profissional {marker}"
         );
         return (client, service, practitioner);
     }

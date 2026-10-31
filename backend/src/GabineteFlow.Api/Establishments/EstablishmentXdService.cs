@@ -6,13 +6,13 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Infrastructure;
 using Microsoft.Extensions.Options;
 
-namespace GabineteFlow.Api.Tenancy;
+namespace GabineteFlow.Api.Establishments;
 
-public sealed class TenantAwareXdService(
+public sealed class EstablishmentXdService(
     ClinicContext context,
     IServiceScopeFactory scopeFactory,
     ILoggerFactory loggerFactory,
-    ILogger<TenantAwareXdService> logger
+    ILogger<EstablishmentXdService> logger
 ) : IXdIntegrationService
 {
     private IXdIntegrationService? resolvedService;
@@ -83,7 +83,7 @@ public sealed class TenantAwareXdService(
             }
         }
 
-        return resolvedService = new UnavailableTenantXdService();
+        return resolvedService = new UnavailableXdService();
     }
 
     public Guid ConnectionId => GetService().ConnectionId;

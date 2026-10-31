@@ -43,9 +43,7 @@ public sealed class AppointmentScaleTests(PostgresFixture fixture, ITestOutputHe
                 }
             )
         );
-        var practitioner = await Created(
-            await Send(client, HttpMethod.Post, "/api/practitioners", new { name = "Profissional escala" })
-        );
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional escala");
         var patient = await Created(
             await Send(client, HttpMethod.Post, "/api/patients", new { name = "Paciente escala" })
         );

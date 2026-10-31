@@ -165,9 +165,14 @@
   align-items: center;
   gap: 13px;
 }
+.patient-name {
+  min-width: 0;
+}
 .patient-name strong {
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .pagination {
   display: flex;
@@ -264,7 +269,7 @@
 }
 .settings-layout {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -281,7 +286,7 @@
     display: none;
   }
   .settings-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 720px) {

@@ -165,3 +165,9 @@
   border-color: var(--color-ink);
   color: var(--color-ink);
 }
+
+@media (max-width: 720px) {
+  .chip-preset {
+    min-height: 40px;
+  }
+}

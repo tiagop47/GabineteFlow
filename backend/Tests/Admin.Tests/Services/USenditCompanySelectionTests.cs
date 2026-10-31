@@ -46,20 +46,16 @@ public sealed class USenditCompanySelectionTests
     }
 
     [Fact]
-    public async Task Selecting_a_company_loads_only_its_settings_without_returning_its_password()
+    public async Task Opening_the_form_automatically_loads_the_installed_company_without_its_password()
     {
         var repository = new InMemoryAdminRepository();
-        var first = AddCompany(repository, "A", "user-a", "SenderA", "Sandbox");
         var second = AddCompany(repository, "B", "user-b", "SenderB", "Live");
-        var page = new IndexModel(repository, new AdminApplicationService(repository, TimeProvider.System))
-        {
-            USenditOrganizationId = second.OrganizationId,
-        };
+        var page = new IndexModel(repository, new AdminApplicationService(repository, TimeProvider.System));
 
         await page.OnGetAsync("usendit", default);
 
         Assert.Equal(second.Id, page.USenditIntegrationId);
-        Assert.NotEqual(first.Id, page.USenditIntegrationId);
+        Assert.Equal(second.OrganizationId, page.USenditOrganizationId);
         Assert.Equal("user-b", page.USenditUsername);
         Assert.Equal("SenderB", page.USenditSenderName);
         Assert.Equal("Live", page.USenditMode);
@@ -71,7 +67,6 @@ public sealed class USenditCompanySelectionTests
     public async Task Opening_the_form_without_a_company_does_not_choose_someone_elses_account()
     {
         var repository = new InMemoryAdminRepository();
-        AddCompany(repository, "A", "user-a", "SenderA", "Live");
         var page = new IndexModel(repository, new AdminApplicationService(repository, TimeProvider.System));
 
         await page.OnGetAsync("usendit", default);

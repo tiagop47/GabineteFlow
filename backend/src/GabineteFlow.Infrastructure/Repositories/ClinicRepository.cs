@@ -14,8 +14,8 @@ public sealed class ClinicRepository(
     TimeProvider clock,
     GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null,
     Microsoft.AspNetCore.Http.IHttpContextAccessor? http = null,
-    ITenantEstablishmentDirectory? directory = null,
-    ITenantEntitlementService? entitlements = null
+    IEstablishmentDirectory? directory = null,
+    IEstablishmentAccessService? entitlements = null
 ) : IClinicRepository
 {
     public async Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
@@ -27,7 +27,7 @@ public sealed class ClinicRepository(
         || http?.HttpContext?.User.IsInRole("Reception") == true;
 
     private Guid? SessionOrganization =>
-        http?.HttpContext?.Features.Get<TenantExecutionContext>()?.OrganizationId;
+        http?.HttpContext?.Features.Get<EstablishmentExecutionContext>()?.OrganizationId;
 
     private IQueryable<Guid> OrganizationScope(Guid clinic)
     {
@@ -52,7 +52,7 @@ public sealed class ClinicRepository(
         bool clinical = false
     )
     {
-        var tenant = http?.HttpContext?.Features.Get<TenantExecutionContext>();
+        var tenant = http?.HttpContext?.Features.Get<EstablishmentExecutionContext>();
         if (tenant is null)
             return [clinic];
         // A practitioner's clinical access (already limited to own patients by PatientPrivacyService) covers this clinic only.
@@ -69,7 +69,7 @@ public sealed class ClinicRepository(
         {
             var permission = await entitlements.ResolveContextAsync(tenant.UserId, item.Id, ct);
             if (
-                permission.Status == TenantResolutionStatus.Authorized
+                permission.Status == EstablishmentAccessStatus.Authorized
                 && permission.Context is { UserRole: "Admin" or "Reception" } allowed
                 && allowed.OrganizationId == tenant.OrganizationId
                 && (!clinical || allowed.UserRole == "Admin")

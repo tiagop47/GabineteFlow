@@ -86,7 +86,7 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<BackupAdministrationService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
-        builder.Services.AddScoped<ITenantEntitlementService, TenantEntitlementService>();
+        builder.Services.AddScoped<IEstablishmentAccessService, EstablishmentAccessService>();
     }
 
     public static void AddAdminSecurity(this WebApplicationBuilder builder)

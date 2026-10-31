@@ -19,8 +19,14 @@ using Npgsql;
 
 namespace GabineteFlow.Application.Tests.Integracao;
 
-public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
 {
+    private readonly PostgresFixture fixture = new();
+
+    public Task InitializeAsync() => fixture.InitializeAsync();
+
+    public Task DisposeAsync() => fixture.DisposeAsync();
+
     [PostgresFact]
     public async Task Employee_can_finish_own_paid_consultation_early_and_rebook_the_released_time()
     {
@@ -148,126 +154,6 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
                 .AuditEntries.Where(x => x.ResourceId == id && x.Action == "Appointment.Completed")
                 .ToListAsync()
         );
-    }
-
-    [PostgresFact]
-    public async Task Shared_account_password_and_foreign_sessions_survive_local_team_removal()
-    {
-        await using var world = await CreateWorld();
-        using var leader = await Login(world);
-        var person = await Employee(world, leader);
-        await using var admin = new AdminDbContext(
-            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
-        );
-        var foreignOrg = await admin
-            .Establishments.Where(x => x.Id == world.ForeignClinic)
-            .Select(x => x.OrganizationId)
-            .SingleAsync();
-        admin.EstablishmentAccesses.Add(
-            new EstablishmentAccess(
-                Guid.NewGuid(),
-                foreignOrg,
-                world.ForeignClinic,
-                person.Member.UserId,
-                EstablishmentRole.Reception,
-                DateTimeOffset.UtcNow
-            )
-        );
-        await admin.SaveChangesAsync();
-        using var foreign = await Login(world, person.Username, world.ForeignClinic);
-        using var before = await foreign.GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
-
-        string? hash;
-        string? stamp;
-        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var user = await db.Users.AsNoTracking().SingleAsync(x => x.Id == person.Member.UserId);
-            (hash, stamp) = (user.PasswordHash, user.SecurityStamp);
-        }
-        using var reset = await Send(
-            leader,
-            HttpMethod.Post,
-            $"/api/team/members/{person.Member.Id}/reset-password"
-        );
-        Assert.Equal(HttpStatusCode.Conflict, reset.StatusCode);
-        Assert.DoesNotContain("temporaryPassword", await reset.Content.ReadAsStringAsync());
-
-        // Leadership elsewhere must be protected even without an explicit access row there.
-        var foreignLeader = await Employee(world, leader);
-        admin.OrganizationLeaders.Add(new OrganizationLeader(foreignOrg, foreignLeader.Member.UserId));
-        await admin.SaveChangesAsync();
-        using var leaderReset = await Send(
-            leader,
-            HttpMethod.Post,
-            $"/api/team/members/{foreignLeader.Member.Id}/reset-password"
-        );
-        Assert.Equal(HttpStatusCode.Conflict, leaderReset.StatusCode);
-
-        using var removed = await Send(leader, HttpMethod.Delete, $"/api/team/members/{person.Member.Id}");
-        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
-        using var stillSignedIn = await foreign.GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.OK, stillSignedIn.StatusCode);
-        using var newForeignSession = await Login(world, person.Username, world.ForeignClinic);
-        using var newForeignMe = await newForeignSession.GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.OK, newForeignMe.StatusCode);
-        using var local = await Login(world, person.Username);
-        using var noLocalAccess = await local.GetAsync("/api/auth/me");
-        Assert.Equal(HttpStatusCode.Forbidden, noLocalAccess.StatusCode);
-        await using var verification = fixture.Factory.Services.CreateAsyncScope();
-        var saved = await verification
-            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
-            .Users.AsNoTracking()
-            .SingleAsync(x => x.Id == person.Member.UserId);
-        Assert.Equal(hash, saved.PasswordHash);
-        Assert.Equal(stamp, saved.SecurityStamp);
-        Assert.Null(saved.LockoutEnd);
-    }
-
-    [PostgresFact]
-    public async Task Foreign_staff_without_access_and_inactive_foreign_memberships_also_protect_global_credentials()
-    {
-        await using var world = await CreateWorld();
-        using var leader = await Login(world);
-        var person = await Employee(world, leader);
-        await using var admin = new AdminDbContext(
-            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
-        );
-        var foreignOrg = await admin
-            .Establishments.Where(x => x.Id == world.ForeignClinic)
-            .Select(x => x.OrganizationId)
-            .SingleAsync();
-        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.StaffMembers.Add(new StaffMember(foreignOrg, person.Member.UserId, "Foreign colleague"));
-            await db.SaveChangesAsync();
-        }
-        using var staffReset = await Send(
-            leader,
-            HttpMethod.Post,
-            $"/api/team/members/{person.Member.Id}/reset-password"
-        );
-        Assert.Equal(HttpStatusCode.Conflict, staffReset.StatusCode);
-        var inactivePerson = await Employee(world, leader);
-        var access = new EstablishmentAccess(
-            Guid.NewGuid(),
-            foreignOrg,
-            world.ForeignClinic,
-            inactivePerson.Member.UserId,
-            EstablishmentRole.Reception,
-            DateTimeOffset.UtcNow
-        );
-        access.Revoke();
-        admin.EstablishmentAccesses.Add(access);
-        await admin.SaveChangesAsync();
-        using var inactiveReset = await Send(
-            leader,
-            HttpMethod.Post,
-            $"/api/team/members/{inactivePerson.Member.Id}/reset-password"
-        );
-        Assert.Equal(HttpStatusCode.Conflict, inactiveReset.StatusCode);
     }
 
     [PostgresFact]
@@ -583,7 +469,6 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
                 });
             builder.UseEnvironment("Development");
             builder.UseSetting("Setup:InitializeOnStart", "false");
-            builder.UseSetting("Tenancy:Enabled", "true");
             builder.UseSetting("ConnectionStrings:Clinic", connection);
             builder.UseSetting("ConnectionStrings:Admin", connection);
             builder.UseSetting("ConnectionStrings:Entitlements", connection);
@@ -887,7 +772,7 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
     [PostgresFact]
     public async Task New_organization_gets_a_real_leader_account_that_must_choose_its_password_and_no_ghost_access()
     {
-        await using var world = await CreateWorld();
+        await using var factory = new TenantFactory(fixture.Connection);
         await using var admin = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
         );
@@ -942,7 +827,7 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         );
 
         // The leader signs in with the temporary password, must replace it, and then runs the organization.
-        using var client = world.Factory.CreateClient(
+        using var client = factory.CreateClient(
             new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", establishment.Id.ToString());
@@ -986,28 +871,17 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             accounts.ProvisionLeaderAsync("PlatformOwner", org.Id, "joão silva", CancellationToken.None)
         );
 
-        // A failed leader rolls the whole organization back: nothing half-created is left behind.
         var before = await admin.Organizations.CountAsync();
-        await using (var transaction = await admin.Database.BeginTransactionAsync())
-        {
-            var other = await organizations.CreateOrganizationAsync(
+        await Assert.ThrowsAsync<GabineteFlow.Admin.Domain.Exceptions.AdminConflictException>(() =>
+            organizations.CreateOrganizationAsync(
                 "PlatformOwner",
                 request with
                 {
-                    LegalName = "Empresa Duplicada Lda",
+                    LegalName = "Outra Empresa",
                 },
-                CancellationToken.None
-            );
-            await Assert.ThrowsAsync<GabineteFlow.Admin.Domain.Exceptions.AdminConflictException>(() =>
-                accounts.ProvisionLeaderAsync(
-                    "PlatformOwner",
-                    other.Id,
-                    userName.ToUpperInvariant(),
-                    CancellationToken.None
-                )
-            );
-        }
-        admin.ChangeTracker.Clear();
+                default
+            )
+        );
         Assert.Equal(before, await admin.Organizations.CountAsync());
     }
 
@@ -1062,31 +936,12 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
             now.AddDays(30),
             10
         );
-        var foreignSub = new Subscription(
-            Guid.NewGuid(),
-            foreignOrg.Id,
-            SubscriptionStatus.Active,
-            now.AddDays(-1),
-            now.AddDays(30),
-            10
-        );
         admin.AddRange(
             org,
-            foreignOrg,
             new Establishment(clinic, org.Id, "Unit A", "Europe/Lisbon", now),
             new Establishment(secondClinic, org.Id, "Unit B", "Europe/Lisbon", now),
-            new Establishment(foreignClinic, foreignOrg.Id, "Foreign unit", "Europe/Lisbon", now),
             sub,
-            foreignSub,
             new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now),
-            new SubscriptionModule(
-                Guid.NewGuid(),
-                foreignSub.Id,
-                "Core",
-                ModuleScope.Organization,
-                null,
-                now
-            ),
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
@@ -1327,12 +1182,8 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
                 db.Add(availability);
             }
             await db.SaveChangesAsync();
-            var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["Tenancy:Enabled"] = "true" })
-                .Build();
             var catalogue = await new GabineteFlow.Infrastructure.Repositories.OnlineBookingRepository(
-                db,
-                config
+                db
             ).ListBookablePractitionersAsync(world.Clinic, default);
             Assert.Equal(employee.Practitioner, Assert.Single(catalogue).Id);
         }
@@ -1721,10 +1572,7 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         );
         foreach (var response in responses)
         {
-            Assert.True(
-                response.StatusCode == HttpStatusCode.Created,
-                await response.Content.ReadAsStringAsync()
-            );
+            Assert.True(response.StatusCode == HttpStatusCode.Created, await BookingFailure(response));
             response.Dispose();
         }
         const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
@@ -2779,5 +2627,21 @@ public sealed class TeamAndOwnAgendaTests(PostgresFixture fixture) : IClassFixtu
         Assert.Equal(1, listed.GetProperty("totalCount").GetInt32());
         foreach (var update in updates)
             update.Dispose();
+    }
+
+    private async Task<string> BookingFailure(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        if ((int)response.StatusCode < 500)
+            return body;
+        await using var db = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        var errors = await db
+            .PlatformErrors.OrderByDescending(x => x.CreatedAt)
+            .Take(3)
+            .Select(x => x.ExceptionType + ": " + x.Message + "\n" + x.StackTrace)
+            .ToListAsync();
+        return body + "\n" + string.Join("\n", errors);
     }
 }

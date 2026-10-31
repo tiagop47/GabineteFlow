@@ -1,3 +1,4 @@
+using System.Reflection;
 using GabineteFlow.Api;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Builder;
@@ -69,7 +70,46 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
         }
     }
 
-    private static async Task Check(string connection, int expectedCode)
+    [PostgresFact]
+    public async Task Check_in_tenant_mode_reports_a_pending_admin_migration()
+    {
+        await Check(fixture.Connection, 0, tenancy: true);
+        await using var connection = new NpgsqlConnection(fixture.Connection);
+        await connection.OpenAsync();
+        var adminMigration = typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
+            .Assembly.GetTypes()
+            .Select(type =>
+                type.GetCustomAttribute<Microsoft.EntityFrameworkCore.Migrations.MigrationAttribute>()?.Id
+            )
+            .OfType<string>()
+            .Order()
+            .Last();
+        await using (
+            var remove = new NpgsqlCommand(
+                "DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = @id",
+                connection
+            )
+        )
+        {
+            remove.Parameters.AddWithValue("id", adminMigration);
+            Assert.Equal(1, await remove.ExecuteNonQueryAsync());
+        }
+        try
+        {
+            await Check(fixture.Connection, 2, tenancy: true);
+        }
+        finally
+        {
+            await using var restore = new NpgsqlCommand(
+                "INSERT INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES (@id, '10.0.9')",
+                connection
+            );
+            restore.Parameters.AddWithValue("id", adminMigration);
+            await restore.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static async Task Check(string connection, int expectedCode, bool tenancy = false)
     {
         var builder = WebApplication.CreateBuilder(
             new WebApplicationOptions { EnvironmentName = "Production" }
@@ -77,7 +117,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
         builder.Configuration.AddInMemoryCollection(
             new Dictionary<string, string?>
             {
-                ["Tenancy:Enabled"] = "false",
+                ["Tenancy:Enabled"] = tenancy ? "true" : "false",
                 ["Clinic:Id"] = Guid.NewGuid().ToString(),
             }
         );
@@ -92,7 +132,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             Assert.True(await app.ExecuteCliCommandsAsync(["--check-migrations"]));
             Assert.Equal(expectedCode, Environment.ExitCode);
             Assert.Equal(before, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
-            if (expectedCode == 2)
+            if (expectedCode == 2 && !tenancy)
                 Assert.Empty(
                     await db
                         .Database.SqlQueryRaw<string>(

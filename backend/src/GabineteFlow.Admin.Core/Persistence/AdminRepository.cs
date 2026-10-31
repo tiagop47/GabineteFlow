@@ -1,5 +1,6 @@
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -23,7 +24,7 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     // Organizations
     public async Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
     {
-        return await db
+        var companies = await db
             .Organizations.AsNoTracking()
             .OrderBy(o => o.LegalName)
             .Select(o => new OrganizationView(
@@ -35,15 +36,28 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 o.CreatedAt
             ))
             .ToListAsync(ct);
+        InstallationCompany.Resolve(companies);
+        return companies;
     }
 
     public async Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct)
     {
+        var company = InstallationCompany.Resolve(await ListOrganizationsAsync(ct));
+        if (company?.Id != id)
+            return null;
         return await db.Organizations.FirstOrDefaultAsync(o => o.Id == id, ct);
     }
 
     public async Task AddOrganizationAsync(Organization org, CancellationToken ct)
     {
+        // Serialize initial provisioning, including concurrent requests in separate Admin processes.
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Company provisioning requires a transaction.");
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(714290032)", ct);
+        if (await db.Organizations.AnyAsync(ct))
+            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
+                "A empresa desta instalação já está configurada."
+            );
         db.Organizations.Add(org);
         await db.SaveChangesAsync(ct);
     }
@@ -335,7 +349,12 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
     public async Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
     {
-        db.IntegrationConnections.Update(connection);
+        // Reconfiguration can return a replacement while the original is still tracked in this request.
+        var tracked = db.IntegrationConnections.Local.FirstOrDefault(x => x.Id == connection.Id);
+        if (tracked is null)
+            db.IntegrationConnections.Update(connection);
+        else
+            db.Entry(tracked).CurrentValues.SetValues(connection);
         await db.SaveChangesAsync(ct);
     }
 

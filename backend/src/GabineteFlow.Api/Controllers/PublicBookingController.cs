@@ -3,7 +3,7 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure.Tenancy;
+using GabineteFlow.Infrastructure.Access;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -21,7 +21,7 @@ public sealed class PublicBookingController(
     IOnlineBookingRepository repository,
     IOrganizationModules modules,
     OnlineBookingService booking,
-    TenantDataScope scope
+    OrganizationDataScope scope
 ) : ControllerBase
 {
     [HttpGet]

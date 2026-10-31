@@ -255,10 +255,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
             version: pending.GetProperty("version").GetInt32()
         );
         Assert.Equal(HttpStatusCode.Conflict, expired.StatusCode);
-        var expiry = fixture
-            .Factory.Services.GetServices<IHostedService>()
-            .OfType<OnlineRequestExpiryService>()
-            .Single();
+        var expiry = fixture.Factory.Services.GetRequiredService<OnlineRequestExpiryService>();
         await expiry.RunOnceAsync(default);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
@@ -518,14 +515,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
         {
-            people[i] = await Created(
-                await Send(
-                    staff,
-                    HttpMethod.Post,
-                    "/api/practitioners",
-                    new { name = $"Online {i} {marker}" }
-                )
-            );
+            people[i] = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Online {i} {marker}");
             using var hours = await Send(
                 staff,
                 HttpMethod.Put,

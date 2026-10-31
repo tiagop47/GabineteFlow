@@ -6,8 +6,7 @@
       "launchBrowser": false,
       "applicationUrl": "https://localhost:7240",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "Tenancy__Enabled": "true"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     }
   }

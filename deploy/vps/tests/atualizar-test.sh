@@ -32,26 +32,31 @@ case "$action" in
             echo check >> "$TEST_LOG"
             exit "${SCHEMA_STATUS:-0}"
         fi
+        if [[ ${@: -1} == admin-migrate ]]; then
+            echo admin-migrate >> "$TEST_LOG"
+            [[ ${FAIL_ADMIN_MIGRATION:-0} != 1 ]]
+            exit 0
+        fi
         [[ ${@: -1} == migrate ]] || exit 91
         echo migrate >> "$TEST_LOG"
         printf 'new-schema\n' > "$TEST_DIRECTORY/schema"
         [[ ${FAIL_MIGRATION:-0} != 1 ]]
         ;;
     stop)
-        [[ $* == '--timeout 45 app backup' ]] || exit 92
+        [[ $* == '--timeout 45 app admin backup' ]] || exit 92
         echo stop-app >> "$TEST_LOG"
         ;;
     start)
         if [[ $* == backup ]]; then
             echo start-backup >> "$TEST_LOG"
-        elif [[ $* == 'app backup' ]]; then
+        elif [[ $* == 'app admin backup' ]]; then
             echo start-existing >> "$TEST_LOG"
         else
             exit 93
         fi
         ;;
     up)
-        if [[ ${@: -1} == app ]]; then
+        if [[ ${*: -2} == 'app admin' ]]; then
             if [[ $rollback == true ]]; then
                 echo rollback >> "$TEST_LOG"
                 printf old > "$TEST_DIRECTORY/active"
@@ -91,6 +96,7 @@ run_case() {
     cp /source/deploy/vps/compose.yaml "$TEST_DIRECTORY/deploy/vps/"
     printf 'DOMAIN=review.invalid\n' > "$TEST_DIRECTORY/deploy/vps/.env"
     printf certificate > "$TEST_DIRECTORY/deploy/vps/secrets/data-protection.pfx"
+    printf certificate > "$TEST_DIRECTORY/deploy/vps/secrets/admin-tls.pfx"
     printf 'patient=kept;appointments=kept;payments=kept\n' > "$TEST_DIRECTORY/data"
     cat > "$TEST_DIRECTORY/deploy/vps/backup.sh" <<'BACKUP'
 #!/usr/bin/env bash
@@ -131,7 +137,7 @@ run_case migration success SCHEMA_STATUS=2
 grep -q '^stop-app$' "$TEST_LOG"
 grep -q '^migrate$' "$TEST_LOG"
 grep -q '^permissions$' "$TEST_LOG"
-[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,stop-app,backup,migrate,permissions,up-app,up-backup ]]
+[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,stop-app,backup,migrate,admin-migrate,permissions,up-app,up-backup ]]
 
 for case_name in build backup schema refuse-migrations; do
     case "$case_name" in
@@ -152,12 +158,18 @@ grep -q '^migrate$' "$TEST_LOG"
 ! grep -Eq '^(up-app|rollback)$' "$TEST_LOG"
 [[ $(cat "$TEST_DIRECTORY/schema") == new-schema ]]
 
+run_case failed-admin-migration failure SCHEMA_STATUS=2 FAIL_ADMIN_MIGRATION=1
+grep -q '^admin-migrate$' "$TEST_LOG"
+! grep -Eq '^(permissions|up-app|rollback)$' "$TEST_LOG"
+
 run_case rollout failure FAIL_ROLLOUT=1
 grep -q '^rollback$' "$TEST_LOG"
+# The panel returns to its previous image together with the API.
+grep -q '^  admin:$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.rollback.yaml
 run_case verify failure FAIL_VERIFY=1
 grep -q '^rollback$' "$TEST_LOG"
 run_case rollout-after-migration failure SCHEMA_STATUS=2 FAIL_ROLLOUT=1
 ! grep -q '^rollback$' "$TEST_LOG"
 run_case locked failure
 [[ ! -s $TEST_LOG ]]
-echo 'Atualizador: 12 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+echo 'Atualizador: 13 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'

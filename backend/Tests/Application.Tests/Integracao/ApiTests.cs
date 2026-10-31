@@ -311,9 +311,7 @@ public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFi
                 }
             )
         );
-        var practitioner = await Created(
-            await Send(client, "/api/practitioners", new { name = "Profissional teste" })
-        );
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional teste");
         return (client, patient, service, practitioner);
     }
 
@@ -595,9 +593,7 @@ public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFi
     {
         var s = await Seed();
         using var client = s.Client;
-        var other = await Created(
-            await Send(client, "/api/practitioners", new { name = "Outro profissional" })
-        );
+        var other = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Outro profissional");
         await Created(
             await Send(
                 client,
@@ -625,8 +621,9 @@ public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFi
         var s = await Seed();
         using var client = s.Client;
         using var otherClient = await Login();
-        var other = await Created(
-            await Send(client, "/api/practitioners", new { name = "Other concurrent professional" })
+        var other = await FixtureStaffProvisioning.PractitionerAsync(
+            fixture,
+            "Other concurrent professional"
         );
         var results = await Task.WhenAll(
             Enumerable

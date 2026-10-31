@@ -101,13 +101,31 @@ public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : Web
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
-        builder.UseSetting("Tenancy:Enabled", "false");
         builder.UseSetting("Setup:InitializeOnStart", "false");
         builder.UseSetting("Clinic:Id", clinic.ToString());
         builder.UseSetting("ConnectionStrings:Clinic", connection);
         builder.UseSetting("DataProtection:Path", Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys"));
         builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<IEstablishmentAccessService>();
+            services.RemoveAll<IEstablishmentDirectory>();
+            services.RemoveAll<IOrganizationModules>();
+            services.AddScoped<FixtureEstablishmentAccess>(sp =>
+                new(
+                    sp.GetRequiredService<ApplicationDbContext>(),
+                    sp.GetRequiredService<UserManager<AppUser>>(),
+                    clinic
+                )
+            );
+            services.AddScoped<IEstablishmentAccessService>(sp =>
+                sp.GetRequiredService<FixtureEstablishmentAccess>()
+            );
+            services.AddScoped<IEstablishmentDirectory>(sp =>
+                sp.GetRequiredService<FixtureEstablishmentAccess>()
+            );
+            services.AddScoped<IOrganizationModules>(sp =>
+                sp.GetRequiredService<FixtureEstablishmentAccess>()
+            );
             // Dispatch is advanced explicitly by integration tests; background polling would race their assertions.
             services.RemoveAll<IHostedService>();
             services.RemoveAll<IXdIntegrationService>();

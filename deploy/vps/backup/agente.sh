@@ -163,7 +163,8 @@ verify_restore() { # dump -> 0 when the dump restores into a scratch database
     local dump=$1 scratch="gabineteflow_restore_check_$(date -u +%Y%m%d%H%M%S)" ok=1
     createdb "$scratch" || return 1
     if pg_restore --no-owner --no-privileges --exit-on-error -d "$scratch" "$dump" >/dev/null 2>&1 \
-        && [[ $(psql -X -tA -d "$scratch" -c "SELECT count(*) >= 0 FROM \"Patients\"" 2>/dev/null) == t ]]; then
+        && [[ $(psql -X -tA -d "$scratch" -c "SELECT count(*) >= 0 FROM \"Patients\"" 2>/dev/null) == t ]] \
+        && { ! $schema || [[ $(psql -X -tA -d "$scratch" -c "SELECT count(*) >= 0 FROM admin.organizations" 2>/dev/null) == t ]]; }; then
         ok=0
     fi
     dropdb --if-exists "$scratch" || log "Nao foi possivel remover $scratch."
@@ -176,12 +177,23 @@ run_backup() { # run_id
     name="gabineteflow-$stamp.tar.gz"
     work=$(mktemp -d "$backups/.work.XXXXXX")
     log "Backup $run iniciado."
+    local extra_files=() certificate
+    for certificate in admin-tls.pfx admin-tls.crt; do
+        if [[ -f $config_dir/$certificate ]]; then
+            if ! cp -- "$config_dir/$certificate" "$work/$certificate"; then
+                finish "$run" Failed "Nao foi possivel copiar o certificado TLS do painel." "" "" "" false ""
+                rm -rf -- "$work"
+                return
+            fi
+            extra_files+=("$certificate")
+        fi
+    done
     if ! pg_dump --format=custom --no-owner > "$work/database.dump" 2> "$work/error" \
         || ! pg_restore --list "$work/database.dump" > /dev/null 2>> "$work/error" \
         || ! tar -C "$keys_dir" -czf "$work/data-protection-keys.tar.gz" . 2>> "$work/error" \
         || ! cp -- "$config_dir/config.env" "$work/config.env" 2>> "$work/error" \
         || ! cp -- "$config_dir/data-protection.pfx" "$work/data-protection.pfx" 2>> "$work/error" \
-        || ! tar -C "$work" -czf "$work/$name" database.dump data-protection-keys.tar.gz config.env data-protection.pfx 2>> "$work/error"; then
+        || ! tar -C "$work" -czf "$work/$name" database.dump data-protection-keys.tar.gz config.env data-protection.pfx "${extra_files[@]}" 2>> "$work/error"; then
         finish "$run" Failed "Copia local falhou: $(clip "$(cat "$work/error")")" "" "" "" false ""
         rm -rf -- "$work"
         return

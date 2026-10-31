@@ -64,7 +64,7 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccess
         if (items.Count > 5000)
             throw new DomainException("Demasiadas marcações. Consulte um intervalo mais curto.");
         var booked = items.Select(x => x.PractitionerId).Distinct().ToArray();
-        var organizationMode = http?.HttpContext?.Features.Get<TenantExecutionContext>() is not null;
+        var organizationMode = http?.HttpContext?.Features.Get<EstablishmentExecutionContext>() is not null;
         var activeTeam = TeamPractitioners.Active(db, clinic).Select(x => x.Id);
         var resources = await db
             .Practitioners.AsNoTracking()

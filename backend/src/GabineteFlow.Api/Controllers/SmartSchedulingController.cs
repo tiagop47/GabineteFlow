@@ -1,4 +1,4 @@
-using GabineteFlow.Api.Tenancy;
+using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.SmartScheduling;

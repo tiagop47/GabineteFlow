@@ -18,8 +18,15 @@ compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.
 "${compose[@]}" run --rm --no-deps --no-build --entrypoint tar app -C /data/keys -czf - . > "$work/data-protection-keys.tar.gz"
 cp -- .env "$work/config.env"
 cp -- secrets/data-protection.pfx "$work/data-protection.pfx"
+extra_files=()
+for certificate in admin-tls.pfx admin-tls.crt; do
+    if [[ -f secrets/$certificate ]]; then
+        cp -- "secrets/$certificate" "$work/$certificate"
+        extra_files+=("$certificate")
+    fi
+done
 archive="$backups/gabineteflow-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
-tar -czf "$archive.partial" -C "$work" database.dump data-protection-keys.tar.gz config.env data-protection.pfx
+tar -czf "$archive.partial" -C "$work" database.dump data-protection-keys.tar.gz config.env data-protection.pfx "${extra_files[@]}"
 mv -- "$archive.partial" "$archive"
 find "$backups" -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz' -mtime +30 -delete
 printf 'Backup criado: %s\n' "$archive"

@@ -6,8 +6,8 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Migrations;
-using GabineteFlow.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -87,8 +87,8 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
         foreach (var type in tenantTypes)
         {
             Assert.True(
-                type.GetDeclaredQueryFilters().Any(f => f.Key == ApplicationDbContext.TenantFilter),
-                $"{type.ClrType.Name} não tem o filtro {ApplicationDbContext.TenantFilter}."
+                type.GetDeclaredQueryFilters().Any(f => f.Key == ApplicationDbContext.OrganizationFilter),
+                $"{type.ClrType.Name} não tem o filtro {ApplicationDbContext.OrganizationFilter}."
             );
             var table = type.GetTableName()!;
             Assert.True(
@@ -128,7 +128,7 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
         var (a, b) = await Tenants();
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var tenantScope = scope.ServiceProvider.GetRequiredService<TenantDataScope>();
+        var tenantScope = scope.ServiceProvider.GetRequiredService<OrganizationDataScope>();
         var types = db.Model.GetEntityTypes().Where(IsTenantOwned).Select(t => t.ClrType).ToArray();
 
         // Sanity: without a tenant the foreign rows exist, so the assertions below can fail.
@@ -513,8 +513,10 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
                 }
             )
         );
-        var practitioner = await Created(
-            await Send(client, HttpMethod.Post, "/api/practitioners", new { name = marker + " profissional" })
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(
+            fixture,
+            marker + " profissional",
+            clinic
         );
         var type = await Created(
             await Send(

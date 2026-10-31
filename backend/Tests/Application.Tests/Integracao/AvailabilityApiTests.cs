@@ -47,12 +47,15 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var practitioner = new Practitioner(fixture.ClinicId, "Availability professional");
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(
+            fixture,
+            "Availability professional"
+        );
         var patient = new Patient(fixture.ClinicId, "Availability patient", DateTimeOffset.UtcNow);
         var service = new Service(fixture.ClinicId, "Consultation", 45, 30);
-        db.AddRange(practitioner, patient, service);
+        db.AddRange(patient, service);
         await db.SaveChangesAsync();
-        return (practitioner.Id, patient.Id, service.Id);
+        return (practitioner, patient.Id, service.Id);
     }
 
     private static object Booking((Guid Practitioner, Guid Patient, Guid Service) seed, string time) =>

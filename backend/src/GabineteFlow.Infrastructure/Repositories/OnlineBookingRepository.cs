@@ -10,8 +10,7 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfiguration? configuration = null)
-    : IOnlineBookingRepository
+public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBookingRepository
 {
     public async Task<OnlineBookingReceipt> ExecuteRequestAsync(
         Guid clinic,
@@ -147,11 +146,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db, IConfigurat
         CancellationToken ct
     ) =>
         await (
-            from practitioner in (
-                configuration?.GetValue<bool>("Tenancy:Enabled") == true
-                    ? TeamPractitioners.Active(db, clinic)
-                    : db.Practitioners
-            ).AsNoTracking()
+            from practitioner in TeamPractitioners.Active(db, clinic).AsNoTracking()
             where
                 practitioner.ClinicId == clinic
                 && practitioner.Active

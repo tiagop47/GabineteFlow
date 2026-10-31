@@ -5,7 +5,7 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Communications;
 using Microsoft.EntityFrameworkCore;
 
-namespace GabineteFlow.Api.Tenancy;
+namespace GabineteFlow.Api.Establishments;
 
 public sealed class StoredSmsAccountSource(
     AdminDbContext database,

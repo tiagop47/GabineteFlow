@@ -14,7 +14,7 @@ public sealed class AuthenticationService(
     SignInManager<AppUser> signIn,
     UserManager<AppUser> users,
     ApplicationDbContext db,
-    IConfiguration configuration,
+    IEstablishmentDirectory directory,
     IHttpContextAccessor httpContextAccessor,
     ActiveStaffProfileResolver profiles
 ) : IAuthenticationService
@@ -29,7 +29,7 @@ public sealed class AuthenticationService(
         )
             return false;
         var user = await users.FindByNameAsync(request.Username);
-        if (user is null || (!configuration.GetValue<bool>("Tenancy:Enabled") && user.ClinicId != clinicId))
+        if (user is null || (await directory.ListAsync(user.Id, CancellationToken.None)).Count == 0)
             return false;
         var result = await signIn.PasswordSignInAsync(user, request.Password, false, lockoutOnFailure: true);
         return result.Succeeded;
@@ -70,27 +70,16 @@ public sealed class AuthenticationService(
     public async Task<SessionView> GetSessionAsync(ClinicContext context, CancellationToken ct)
     {
         var user = await users.FindByIdAsync(context.ActorId) ?? throw new NotFoundException();
-        var tenantMode = configuration.GetValue<bool>("Tenancy:Enabled");
-        var tenant = httpContextAccessor.HttpContext?.Features.Get<TenantExecutionContext>();
-        if (
-            tenantMode
-                ? tenant is null || tenant.UserId != user.Id || tenant.EstablishmentId != context.ClinicId
-                : user.ClinicId != context.ClinicId
-        )
+        var tenant = httpContextAccessor.HttpContext?.Features.Get<EstablishmentExecutionContext>();
+        if (tenant is null || tenant.UserId != user.Id || tenant.EstablishmentId != context.ClinicId)
             throw new NotFoundException();
         var clinic = await db.Clinics.AsNoTracking().SingleAsync(c => c.Id == context.ClinicId, ct);
-        var activeModules =
-            tenantMode && tenant?.ActiveModules is not null
-                ? tenant
-                    .ActiveModules.Where(code =>
-                        GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, code)
-                    )
-                    .ToList()
-                : GabineteFlow.Domain.Commercial.ModuleCatalog.All.Select(m => m.Code).ToList();
-
-        var roles = tenantMode
-            ? new List<string> { tenant!.UserRole }
-            : (await users.GetRolesAsync(user)).ToList();
+        var activeModules = tenant
+            .ActiveModules.Where(code =>
+                GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, code)
+            )
+            .ToList();
+        var roles = new List<string> { tenant.UserRole };
         var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant?.OrganizationId, ct);
         var capabilities = new List<string>();
         var admin = roles.Contains("Admin");
