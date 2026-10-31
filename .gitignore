@@ -22,7 +22,8 @@ clinic-data/
 !.env.example
 .test-db-password
 **/appsettings.Local.json
-**/keys/
+**/keys/*
+!scripts/keys/README.md
 **/key-*.xml
 **/initial-admin.json
 cookie.txt
@@ -32,6 +33,8 @@ cookies.txt
 *.pem
 *.key
 *.crt
+id_ed25519*
+id_rsa*
 
 # ==========================================
 # Frontend (Node.js & Angular)

@@ -2,6 +2,10 @@
 
 Manter só reservas, decisões e pendências atuais. Histórico concluído: Git. Antes de editar, reservar ficheiros; ao terminar, indicar verificações e libertar a reserva.
 
+### 2026-10-31 — Codex — guardar alterações finais antes da troca de máquina (implementado; validado pelo hook no push)
+
+Main remota confirmada em 6da8da2, mas surgiram alterações posteriores em .gitignore, Painel-Admin-VPS.ps1 e scripts/keys/README.md. Por continuidade do pedido de push, guardar também a deteção/seleção de chave SSH e a documentação, sem chaves privadas. Script analisado sintaticamente; regras Git verificadas com nomes fictícios. Não abrir túneis nem importar certificados durante testes. O hook executa novamente a suite obrigatória antes de enviar. Credenciais/.env/chaves locais não acompanham o clone e exigem transferência segura separada. Reservas libertadas; resultado da execução no log local `.local/push-machine-transfer.log` e revisão remota no Git.
+
 ### 2026-10-31 — Codex — retirar GitHub Actions e validar localmente antes de push (implementado; execução final no push)
 
 Pedido explícito: remover a pipeline para não consumir minutos, mantendo sempre testes e formatação, e fazer push do trabalho pendente. Reservados .github/workflows/tests.yml, scripts/Validar.ps1, scripts/Testes.ps1, .githooks/pre-push e documentação de execução. Reproduzir localmente os controlos da antiga CI (backend Release com PostgreSQL descartável, Angular, builds, formatação/lint e regressões VPS), bloquear push se falharem e desativar a publicação automática associada ao workflow. Preservar trabalho concorrente e segredos fora do Git. Commit/push autorizados.

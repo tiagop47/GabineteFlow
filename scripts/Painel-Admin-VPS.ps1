@@ -4,9 +4,14 @@ Abre por túnel SSH o painel Admin que corre na VPS em Production de qualquer cl
 .DESCRIPTION
 Requer OpenSSH e autenticação por chave (ou ssh-agent). O painel e as chaves
 ficam na VPS do respetivo cliente. Não encaminha PostgreSQL nem o socket Docker.
+
+Pode colocar a chave SSH na pasta 'scripts/keys/' com o nome do host (ex.: scripts/keys/cliente.exemplo.pt.key)
+ou uma chave genérica para todas as VPS (ex.: scripts/keys/vps.key ou scripts/vps.key). O script deteta-a
+automaticamente.
 .EXAMPLE
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Painel-Admin-VPS.ps1 gabinete.exemplo.pt
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Painel-Admin-VPS.ps1 root@203.0.113.10 -ConfiarCertificado
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Painel-Admin-VPS.ps1 cliente.pt -ChaveSsh scripts/keys/minha.key
 #>
 [CmdletBinding()]
 param(
@@ -14,6 +19,7 @@ param(
     [ValidateRange(1, 65535)][int]$PortaSsh = 22,
     [ValidateRange(1, 65535)][int]$PortaLocal = 0,
     [ValidateRange(1, 65535)][int]$PortaRemota = 7241,
+    [string]$ChaveSsh = "",
     [switch]$ConfiarCertificado
 )
 
@@ -29,6 +35,48 @@ if ($Servidor -notmatch '^[A-Za-z0-9._-]+@[A-Za-z0-9.:\[\]-]+$') {
 }
 if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) {
     throw 'OpenSSH (ssh) não está instalado neste computador.'
+}
+
+# Extrai o hostname puro do servidor
+$hostName = ($Servidor -split '@')[-1]
+
+# Deteção automática da chave SSH caso não tenha sido explicitada
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $ChaveSsh) {
+    $candidatos = @(
+        # 1. Chave específica para este host/cliente
+        (Join-Path $scriptDir "keys\$hostName.key"),
+        (Join-Path $scriptDir "keys\$hostName.pem"),
+        (Join-Path $scriptDir "keys\$hostName"),
+        (Join-Path $scriptDir "$hostName.key"),
+        (Join-Path $scriptDir "$hostName.pem"),
+        (Join-Path $scriptDir "$hostName"),
+        # 2. Chave genérica de gestão de VPS
+        (Join-Path $scriptDir "keys\vps.key"),
+        (Join-Path $scriptDir "keys\vps.pem"),
+        (Join-Path $scriptDir "keys\id_ed25519"),
+        (Join-Path $scriptDir "keys\id_rsa"),
+        (Join-Path $scriptDir "vps.key"),
+        (Join-Path $scriptDir "vps.pem"),
+        (Join-Path $scriptDir "id_ed25519"),
+        (Join-Path $scriptDir "id_rsa")
+    )
+
+    foreach ($c in $candidatos) {
+        if (Test-Path -LiteralPath $c -PathType Leaf) {
+            $ChaveSsh = $c
+            break
+        }
+    }
+}
+
+$sshKeyArgs = @()
+if ($ChaveSsh) {
+    if (-not (Test-Path -LiteralPath $ChaveSsh -PathType Leaf)) {
+        throw "A chave SSH indicada não foi encontrada: $ChaveSsh"
+    }
+    $sshKeyArgs = @('-i', $ChaveSsh)
+    Write-Host "A utilizar chave SSH: $ChaveSsh" -ForegroundColor DarkCyan
 }
 
 # Escolha da porta local: se não foi indicada ou estiver ocupada, procura a próxima livre (7241, 7242, ...)
@@ -60,7 +108,7 @@ if ($ConfiarCertificado) {
     else {
         $tempCert = [System.IO.Path]::GetTempFileName() + ".crt"
         Write-Host "A descarregar certificado público admin-tls.crt de $Servidor..."
-        & scp -P $PortaSsh "${Servidor}:/opt/gabineteflow/deploy/vps/secrets/admin-tls.crt" $tempCert
+        & scp -P $PortaSsh @sshKeyArgs "${Servidor}:/opt/gabineteflow/deploy/vps/secrets/admin-tls.crt" $tempCert
         if ($LASTEXITCODE -eq 0 -and (Test-Path $tempCert)) {
             Write-Host "A instalar certificado público no repositório de utilizador..."
             & certutil -user -addstore Root $tempCert | Out-Null
@@ -77,14 +125,20 @@ $tunnel = $null
 $sshError = [System.IO.Path]::GetTempFileName()
 try {
     Write-Host "A verificar ligação SSH a $Servidor..."
-    & ssh -T -p $PortaSsh $Servidor true
+    & ssh -T -p $PortaSsh @sshKeyArgs $Servidor true
     if ($LASTEXITCODE -ne 0) { throw "Não foi possível autenticar no servidor SSH ($Servidor)." }
 
     Write-Host "A iniciar túnel seguro para a porta $PortaLocal (remota: $PortaRemota)..."
-    $tunnel = Start-Process ssh -PassThru -WindowStyle Hidden -RedirectStandardError $sshError -ArgumentList @(
+    $tunnelArgs = @(
         '-N', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
         '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3',
-        '-p', $PortaSsh, '-L', "127.0.0.1:${PortaLocal}:127.0.0.1:${PortaRemota}", $Servidor)
+        '-p', $PortaSsh
+    ) + $sshKeyArgs + @(
+        '-L', "127.0.0.1:${PortaLocal}:127.0.0.1:${PortaRemota}",
+        $Servidor
+    )
+
+    $tunnel = Start-Process ssh -PassThru -WindowStyle Hidden -RedirectStandardError $sshError -ArgumentList $tunnelArgs
 
     $deadline = (Get-Date).AddSeconds(30)
     while ($true) {
