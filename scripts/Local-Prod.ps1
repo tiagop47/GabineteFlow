@@ -68,7 +68,7 @@ try {
     if ($settings.ContainsKey('CLINIC_ID')) { throw 'Esta stack antiga de gabinete unico exige migracao explicita. Conserve a configuracao, certificado e volumes; nao recrie nem apague dados para continuar.' }
     if (-not $settings['ADMIN_TLS_PASSWORD']) {
         $settings['ADMIN_TLS_PASSWORD'] = New-Secret
-        [IO.File]::AppendAllLines($envFile, @("ADMIN_TLS_PASSWORD=$($settings['ADMIN_TLS_PASSWORD'])"), [Text.UTF8Encoding]::new($false))
+        [IO.File]::AppendAllLines($envFile, [string[]]@("ADMIN_TLS_PASSWORD=$($settings['ADMIN_TLS_PASSWORD'])"), [Text.UTF8Encoding]::new($false))
     }
     $adminPfx = Join-Path $directory 'admin-tls.pfx'
     if (-not (Test-Path $adminPfx)) {
@@ -94,7 +94,7 @@ try {
     Compose run --rm --no-deps admin-migrate
     $savedHash = $env:PLATFORM_ADMIN_PASSWORD_HASH
     try {
-        $hash = $settings['ADMIN_PASSWORD'] | Compose run --rm -T --no-deps admin-migrate --hash-admin-password
+        $adminImage = (Compose config --images admin | Where-Object { $_ -like '*admin*' } | Select-Object -First 1); $hash = $settings['ADMIN_PASSWORD'] | docker run --rm -i --network none $adminImage --hash-admin-password
         $env:PLATFORM_ADMIN_PASSWORD_HASH = ($hash | Select-Object -Last 1).Trim()
         Compose run --rm --no-deps admin-provision
     } finally { $env:PLATFORM_ADMIN_PASSWORD_HASH = $savedHash }
