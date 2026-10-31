@@ -8,11 +8,13 @@ set -Eeuo pipefail
 base=/opt/gabineteflow
 mkdir -p "$base/deploy/vps/secrets" "$base/deploy/vps/.local" "$base/.releases" /tmp/mock-bin /tmp/release/deploy/vps
 printf 'DOMAIN=review.invalid\n' > "$base/deploy/vps/.env"
+printf preserved > "$base/deploy/vps/secrets/admin-tls.pfx"
 cat > /tmp/release/deploy/vps/atualizar.sh <<'INSTALL'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 [[ -L $directory/.env && -L $directory/secrets && -L $directory/.local ]]
+[[ $(cat "$directory/secrets/admin-tls.pfx") == preserved ]]
 [[ $DEPLOY_REVISION =~ ^[0-9a-f]{40}$ ]]
 printf '%s\n' "$DEPLOY_REVISION" > "$directory/installed-revision"
 INSTALL

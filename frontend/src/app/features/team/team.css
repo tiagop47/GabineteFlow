@@ -42,6 +42,7 @@ small {
   text-align: left;
   gap: 0.3rem;
   margin-top: 0.75rem;
+  justify-content: stretch;
 }
 .member[aria-pressed='true'] {
   outline: 2px solid var(--color-brand-700);
@@ -148,6 +149,16 @@ small {
   .actions,
   .assignment {
     flex-wrap: wrap;
+  }
+  .panel {
+    padding: 1rem;
+  }
+  .check {
+    min-height: 40px;
+  }
+  .establishment-chip {
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
 }
 .team-filter-bar {

@@ -54,37 +54,14 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
         Ok(await service.GetSessionAsync(context, ct));
 
     [HttpGet("establishments")]
-    [GabineteFlow.Api.Tenancy.RequireLegacyTenantScope]
     [Authorize]
     [EmployeeAccess(EmployeeOperation.Session)]
-    public async Task<IActionResult> Establishments(
-        [FromServices] IConfiguration configuration,
-        CancellationToken ct
-    )
+    public async Task<IActionResult> Establishments(CancellationToken ct)
     {
-        if (!configuration.GetValue<bool>("Tenancy:Enabled"))
-        {
-            // Keep the existing clinic policy for legacy sessions, even on this discovery route.
-            var authorization = HttpContext.RequestServices.GetRequiredService<IAuthorizationService>();
-            if (!(await authorization.AuthorizeAsync(User, HttpContext, "Clinic")).Succeeded)
-                return Forbid();
-            var session = await service.GetSessionAsync(context, ct);
-            return Ok(
-                new[]
-                {
-                    new TenantEstablishmentView(
-                        session.ClinicId,
-                        Guid.Empty,
-                        session.ClinicName,
-                        session.ClinicName
-                    ),
-                }
-            );
-        }
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId))
             return Forbid();
-        var directory = HttpContext.RequestServices.GetService<ITenantEstablishmentDirectory>();
+        var directory = HttpContext.RequestServices.GetService<IEstablishmentDirectory>();
         if (directory is null)
             return StatusCode(503);
         try

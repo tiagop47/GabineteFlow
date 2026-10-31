@@ -21,9 +21,7 @@
   <section aria-labelledby="selection-heading">
     <span class="eyebrow">GABINETEFLOW</span>
     <h1 id="selection-heading">Escolher gabinete</h1>
-    <p>
-      Selecione o gabinete em que vai trabalhar. Cada opção identifica a organização a que pertence.
-    </p>
+    <p>Selecione o gabinete em que vai trabalhar.</p>
     @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
     <button type="button" (click)="load()" [disabled]="busy()">Atualizar estabelecimentos</button>
@@ -39,7 +37,6 @@
           [disabled]="busy() || choice.operational === false"
         >
           <strong>{{ choice.name }}</strong>
-          <span>{{ choice.organizationName }}</span>
           @if (choice.operational === false) {
           <small>A subscrição da empresa não permite acesso neste momento.</small> }
         </button>

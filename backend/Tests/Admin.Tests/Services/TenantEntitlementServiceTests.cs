@@ -7,12 +7,12 @@ using Moq;
 
 namespace GabineteFlow.Admin.Tests.Services;
 
-public sealed class TenantEntitlementServiceTests
+public sealed class EstablishmentAccessServiceTests
 {
     private readonly DateTimeOffset _now = new(2026, 10, 17, 14, 0, 0, TimeSpan.Zero);
     private readonly TimeProvider _clock;
 
-    public TenantEntitlementServiceTests()
+    public EstablishmentAccessServiceTests()
     {
         var mockClock = new Mock<TimeProvider>();
         mockClock.Setup(c => c.GetUtcNow()).Returns(_now);
@@ -23,7 +23,7 @@ public sealed class TenantEntitlementServiceTests
     public async Task ResolveContext_WithSingleActiveMembership_AutomaticallyAuthorizes()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Central Lda", "Central", "PT123456789", _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Lisboa", "Europe/Lisbon", _now);
@@ -60,7 +60,7 @@ public sealed class TenantEntitlementServiceTests
 
         var resolution = await service.ResolveContextAsync("user-dr-silva", null, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.Authorized, resolution.Status);
+        Assert.Equal(EstablishmentAccessStatus.Authorized, resolution.Status);
         Assert.NotNull(resolution.Context);
         Assert.Equal(org.Id, resolution.Context.OrganizationId);
         Assert.Equal(est.Id, resolution.Context.EstablishmentId);
@@ -101,12 +101,12 @@ public sealed class TenantEntitlementServiceTests
         );
         if (scenario != "missing")
             repo.Subscriptions.Add(sub);
-        var result = await new TenantEntitlementService(repo, _clock).ResolveContextAsync(
+        var result = await new EstablishmentAccessService(repo, _clock).ResolveContextAsync(
             "user",
             est.Id,
             default
         );
-        Assert.Equal(TenantResolutionStatus.SubscriptionRestricted, result.Status);
+        Assert.Equal(EstablishmentAccessStatus.SubscriptionRestricted, result.Status);
         Assert.Equal(reason, result.Reason);
         Assert.True(est.Active);
     }
@@ -115,7 +115,7 @@ public sealed class TenantEntitlementServiceTests
     public async Task ResolveContext_WithMultipleActiveMemberships_AndNoExplicitEstablishment_ReturnsSelectionRequired()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Central Lda", null, null, _now);
         var est1 = new Establishment(Guid.NewGuid(), org.Id, "Sede Lisboa", "Europe/Lisbon", _now);
@@ -153,15 +153,15 @@ public sealed class TenantEntitlementServiceTests
 
         var resolution = await service.ResolveContextAsync("user-multiest", null, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.SelectionRequired, resolution.Status);
+        Assert.Equal(EstablishmentAccessStatus.SelectionRequired, resolution.Status);
         Assert.Null(resolution.Context);
     }
 
     [Fact]
-    public async Task ResolveContext_CrossTenantAccessAttempt_ReturnsForbidden()
+    public async Task ResolveContext_MultipleInstalledCompanies_RequiresExplicitSeparation()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         // Org A
         var orgA = new Organization(Guid.NewGuid(), "Org A Lda", null, null, _now);
@@ -201,17 +201,16 @@ public sealed class TenantEntitlementServiceTests
         repo.EstablishmentAccesses.Add(accessA);
 
         // User A attempts to access Est B in Org B
-        var resolution = await service.ResolveContextAsync("user-org-a", estB.Id, CancellationToken.None);
-
-        Assert.Equal(TenantResolutionStatus.Forbidden, resolution.Status);
-        Assert.Null(resolution.Context);
+        await Assert.ThrowsAsync<GabineteFlow.Admin.Domain.Exceptions.AdminConflictException>(() =>
+            service.ResolveContextAsync("user-org-a", estB.Id, CancellationToken.None)
+        );
     }
 
     [Fact]
     public async Task ResolveContext_WhenSubscriptionIsSuspended_ReturnsSubscriptionRestricted()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Central Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Lisboa", "Europe/Lisbon", _now);
@@ -240,7 +239,7 @@ public sealed class TenantEntitlementServiceTests
 
         var resolution = await service.ResolveContextAsync("user-silva", est.Id, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.SubscriptionRestricted, resolution.Status);
+        Assert.Equal(EstablishmentAccessStatus.SubscriptionRestricted, resolution.Status);
         Assert.Null(resolution.Context);
     }
 
@@ -250,7 +249,7 @@ public sealed class TenantEntitlementServiceTests
     public async Task ResolveContext_OrganizationModulesApplyToAllItsWorkspaces(string moduleCode)
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Norte Lda", null, null, _now);
         var est1 = new Establishment(Guid.NewGuid(), org.Id, "Clinica Porto", "Europe/Lisbon", _now);
@@ -309,11 +308,11 @@ public sealed class TenantEntitlementServiceTests
         var resPorto = await service.ResolveContextAsync("user-porto", est1.Id, CancellationToken.None);
         var resBraga = await service.ResolveContextAsync("user-braga", est2.Id, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.Authorized, resPorto.Status);
+        Assert.Equal(EstablishmentAccessStatus.Authorized, resPorto.Status);
         Assert.Contains("Core", resPorto.Context!.ActiveModules);
         Assert.Contains(moduleCode, resPorto.Context!.ActiveModules);
 
-        Assert.Equal(TenantResolutionStatus.Authorized, resBraga.Status);
+        Assert.Equal(EstablishmentAccessStatus.Authorized, resBraga.Status);
         Assert.Contains("Core", resBraga.Context!.ActiveModules);
         Assert.Contains(moduleCode, resBraga.Context!.ActiveModules);
 
@@ -327,7 +326,7 @@ public sealed class TenantEntitlementServiceTests
         foreach (var (user, workspace) in new[] { ("user-porto", est1.Id), ("user-braga", est2.Id) })
         {
             var revoked = await service.ResolveContextAsync(user, workspace, default);
-            Assert.Equal(TenantResolutionStatus.Authorized, revoked.Status);
+            Assert.Equal(EstablishmentAccessStatus.Authorized, revoked.Status);
             Assert.Contains("Core", revoked.Context!.ActiveModules);
             Assert.DoesNotContain(moduleCode, revoked.Context.ActiveModules);
         }
@@ -338,7 +337,7 @@ public sealed class TenantEntitlementServiceTests
     public async Task ResolveContext_WhenOrganizationIsSuspended_ReturnsForbidden()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Suspensa Lda", null, null, _now);
         org.Suspend(); // Org status becomes Suspended
@@ -367,7 +366,7 @@ public sealed class TenantEntitlementServiceTests
 
         var resolution = await service.ResolveContextAsync("user-test", est.Id, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.Forbidden, resolution.Status);
+        Assert.Equal(EstablishmentAccessStatus.Forbidden, resolution.Status);
         Assert.Null(resolution.Context);
     }
 
@@ -375,7 +374,7 @@ public sealed class TenantEntitlementServiceTests
     public async Task ResolveContext_WhenEstablishmentIsInactive_ReturnsForbidden()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Ativa Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Filial Encerrada", "Europe/Lisbon", _now);
@@ -404,7 +403,7 @@ public sealed class TenantEntitlementServiceTests
 
         var resolution = await service.ResolveContextAsync("user-test", est.Id, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.Forbidden, resolution.Status);
+        Assert.Equal(EstablishmentAccessStatus.Forbidden, resolution.Status);
         Assert.Null(resolution.Context);
     }
 
@@ -412,7 +411,7 @@ public sealed class TenantEntitlementServiceTests
     public async Task ResolveContext_WhenUserAccessIsRevoked_ReturnsForbidden()
     {
         var repo = new InMemoryAdminRepository();
-        var service = new TenantEntitlementService(repo, _clock);
+        var service = new EstablishmentAccessService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Ativa Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede", "Europe/Lisbon", _now);
@@ -441,7 +440,7 @@ public sealed class TenantEntitlementServiceTests
 
         var resolution = await service.ResolveContextAsync("user-demitido", est.Id, CancellationToken.None);
 
-        Assert.Equal(TenantResolutionStatus.Forbidden, resolution.Status);
+        Assert.Equal(EstablishmentAccessStatus.Forbidden, resolution.Status);
         Assert.Null(resolution.Context);
     }
 }

@@ -17,15 +17,20 @@ using Npgsql;
 namespace GabineteFlow.Application.Tests.Integracao;
 
 // A practitioner reads and writes clinical records only of patients they treat; others' confidential notes stay hidden.
-public sealed class PractitionerClinicalAccessTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
 {
+    private readonly PostgresFixture fixture = new();
+
+    public Task InitializeAsync() => fixture.InitializeAsync();
+
+    public Task DisposeAsync() => fixture.DisposeAsync();
+
     private sealed class TenantFactory(string connection) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Setup:InitializeOnStart", "false");
-            builder.UseSetting("Tenancy:Enabled", "true");
             builder.UseSetting("ConnectionStrings:Clinic", connection);
             builder.UseSetting("ConnectionStrings:Admin", connection);
             builder.UseSetting("ConnectionStrings:Entitlements", connection);
@@ -87,31 +92,12 @@ public sealed class PractitionerClinicalAccessTests(PostgresFixture fixture) : I
             now.AddDays(30),
             10
         );
-        var foreignSub = new Subscription(
-            Guid.NewGuid(),
-            foreignOrg.Id,
-            SubscriptionStatus.Active,
-            now.AddDays(-1),
-            now.AddDays(30),
-            10
-        );
         admin.AddRange(
             org,
-            foreignOrg,
             new Establishment(clinic, org.Id, "Unit A", "Europe/Lisbon", now),
             new Establishment(secondClinic, org.Id, "Unit B", "Europe/Lisbon", now),
-            new Establishment(foreignClinic, foreignOrg.Id, "Foreign unit", "Europe/Lisbon", now),
             sub,
-            foreignSub,
             new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now),
-            new SubscriptionModule(
-                Guid.NewGuid(),
-                foreignSub.Id,
-                "Core",
-                ModuleScope.Organization,
-                null,
-                now
-            ),
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();

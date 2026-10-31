@@ -2,7 +2,7 @@ using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
-namespace GabineteFlow.Api.Tenancy;
+namespace GabineteFlow.Api.Establishments;
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = true, AllowMultiple = false)]
 public sealed class RequireModuleAttribute(string module) : Attribute, IAsyncActionFilter
@@ -11,7 +11,7 @@ public sealed class RequireModuleAttribute(string module) : Attribute, IAsyncAct
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        var tenant = context.HttpContext.Features.Get<TenantExecutionContext>();
+        var tenant = context.HttpContext.Features.Get<EstablishmentExecutionContext>();
         if (
             tenant is not null
             && !GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, module)

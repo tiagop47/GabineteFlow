@@ -4,10 +4,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
-import { Dialog } from '../../shared/dialog';
 import { AppointmentDetail } from './appointment-detail';
 
 describe('Recebimento da consulta', () => {
+  const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
   const appointment = {
     id: 'appointment',
     patientId: 'patient',
@@ -44,7 +44,10 @@ describe('Recebimento da consulta', () => {
       of({ id: 'clinic', name: 'Principal', timeZone: 'Europe/Lisbon', ticketWidthMm: 80 }),
   };
   beforeEach(() => {
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value: vi.fn(),
+    });
     api.appointment.mockReset().mockReturnValue(of(details));
     api.addCashMovement.mockReset().mockReturnValue(of(payment));
     TestBed.configureTestingModule({
@@ -61,7 +64,11 @@ describe('Recebimento da consulta', () => {
       capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Finance.Read'],
     });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  });
   function mount() {
     const fixture = TestBed.createComponent(AppointmentDetail);
     fixture.componentRef.setInput('id', 'appointment');

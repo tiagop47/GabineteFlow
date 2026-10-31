@@ -144,10 +144,10 @@
             <p class="font-sans text-xs text-zinc-500 mb-4">Selecione o provedor para parametrizar a organização ou estabelecimentos:</p>
 
             <div class="flex flex-wrap gap-2" role="tablist">
-                <button type="button" data-tab="xd" id="tab-btn-xd" onclick="switchTab('xd')" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "xd" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
+                <button type="button" data-tab="xd" id="tab-btn-xd" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "xd" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
                     XD SOFTWARE (FATURAÇÃO)
                 </button>
-                <button type="button" data-tab="usendit" id="tab-btn-usendit" onclick="switchTab('usendit')" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "usendit" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
+                <button type="button" data-tab="usendit" id="tab-btn-usendit" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "usendit" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
                     SMS · USENDIT POR EMPRESA
                 </button>
             </div>
@@ -170,13 +170,8 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                             <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Organização *</label>
-                            <select asp-for="OrganizationId" id="xd-org-select" data-org-change="xd" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required>
-                                <option value="">-- SELECIONE A ORGANIZAÇÃO --</option>
-                                @foreach (var org in Model.Organizations)
-                                {
-                                    <option value="@org.Organization.Id">@org.Organization.LegalName</option>
-                                }
-                            </select>
+                            <input type="hidden" asp-for="OrganizationId" id="xd-org-select" />
+                            <p class="py-2">@(Model.Organizations.SingleOrDefault()?.Organization.LegalName ?? "Configure primeiro a empresa desta instalação.")</p>
                         </div>
 
                         <div>
@@ -316,13 +311,8 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                             <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa *</label>
-                            <select required onchange="window.location.href='?tab=usendit&amp;USenditOrganizationId=' + encodeURIComponent(this.value)" asp-for="USenditOrganizationId" class="w-full px-3 py-2 border border-zinc-300 text-xs bg-white text-black focus:outline-none focus:border-black focus:ring-1 focus:ring-black">
-                                <option value="">Selecionar empresa</option>
-                                @foreach (var org in Model.Organizations)
-                                {
-                                    <option value="@org.Organization.Id">@org.Organization.LegalName</option>
-                                }
-                            </select>
+                            <input type="hidden" asp-for="USenditOrganizationId" />
+                            <p class="py-2">@(Model.Organizations.SingleOrDefault()?.Organization.LegalName ?? "Configure primeiro a empresa desta instalação.")</p>
                             <p class="text-[10px] text-zinc-500 mt-1 font-sans">Escolha primeiro a empresa para carregar a sua configuração guardada.</p>
                         </div>
 
@@ -344,7 +334,7 @@
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Palavra-passe (Password)</label>
                                 <div class="relative">
                                     <input asp-for="USenditPassword" type="password" id="usendit-password-input" class="w-full px-3 py-2 pr-8 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Palavra-passe uSendit" />
-                                    <button type="button" onclick="togglePasswordVisibility('usendit-password-input')" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
+                                    <button type="button" data-toggle-password="usendit-password-input" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
                                 </div>
                                 <p class="text-[10px] text-zinc-500 mt-1 font-sans">Ao guardar, deixe vazio para manter a palavra-passe atual. Para testar, introduza-a novamente.</p>
                             </div>
@@ -552,6 +542,9 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('[data-toggle-password]').forEach(button => {
+            button.addEventListener('click', () => togglePasswordVisibility(button.dataset.togglePassword));
+        });
         ['xd'].forEach(p => {
             filterEstablishments(p);
             updateEstCount(p);

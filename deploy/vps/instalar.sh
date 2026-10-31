@@ -2,9 +2,10 @@
 set -Eeuo pipefail
 umask 077
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+panel_credentials=$directory/secrets/painel-admin-inicial.txt
 credentials_hint() {
-    [[ -f $directory/.env ]] || return 0
-    printf 'Para consultar a conta inicial: sudo sed -n %s %s\n' "'/^ADMIN_USERNAME=/p; /^ADMIN_PASSWORD=/p'" "$directory/.env" >&2
+    [[ -f $panel_credentials ]] || return 0
+    printf 'Para consultar a conta inicial do painel Admin: sudo cat %s\n' "$panel_credentials" >&2
 }
 trap 'printf "A instalacao falhou na linha %s. Corrija o erro e execute novamente; os dados foram conservados.\n" "$LINENO" >&2; credentials_hint' ERR
 
@@ -15,7 +16,7 @@ for argument in "$@"; do
     case $argument in
         --help)
             echo 'Uso: sudo bash deploy/vps/instalar.sh [gabinete.exemplo.pt] [email@exemplo.pt]'
-            echo 'Na primeira instalacao pede a password do admin (Enter gera uma); sem terminal, use ADMIN_PASSWORD=... e ADMIN_USERNAME=...'
+            echo 'Na primeira instalacao pede a password do painel Admin (Enter gera uma); sem terminal, use ADMIN_PASSWORD=... e ADMIN_USERNAME=...'
             echo 'Ubuntu/Debian, dominio ja apontado a esta VPS, portas 80 e 443 disponiveis.'
             echo '--sem-verificar-dns: para dominios atras de um proxy como a Cloudflare.'
             echo '--teste [gabineteflow.home.arpa]: VM de teste com certificado interno, sem DNS publico.'
@@ -76,11 +77,11 @@ else
         echo 'Este nome nao recebe certificado publico. Para uma VM de teste, use --teste.' >&2
         exit 1
     fi
-    # Initial admin: ADMIN_USERNAME/ADMIN_PASSWORD from the environment, else asked on a terminal, else generated.
+    # Initial Admin panel account: ADMIN_USERNAME/ADMIN_PASSWORD from the environment, else asked on a terminal, else generated.
     admin_username=${ADMIN_USERNAME:-admin}
     admin_password=${ADMIN_PASSWORD:-}
     if [[ -z $admin_password && -t 0 ]]; then
-        read -r -s -p 'Password do admin inicial (Enter para gerar uma): ' admin_password
+        read -r -s -p 'Password inicial do painel Admin (Enter para gerar uma): ' admin_password
         echo
         if [[ -n $admin_password ]]; then
             read -r -s -p 'Repita a password: ' confirmation
@@ -88,13 +89,13 @@ else
             [[ $confirmation == "$admin_password" ]] || { echo 'As passwords nao coincidem.' >&2; exit 1; }
         fi
     fi
-    [[ $admin_username =~ ^[a-zA-Z0-9._@-]{3,64}$ ]] || { echo 'Utilizador admin invalido (letras, numeros, . _ @ -).' >&2; exit 1; }
+    [[ $admin_username =~ ^[a-zA-Z0-9._@-]{3,64}$ ]] || { echo 'Utilizador do painel invalido (letras, numeros, . _ @ -).' >&2; exit 1; }
     # Validated before .env exists: a rerun keeps the file, so a rejected password could not be corrected later.
     if [[ -n $admin_password ]]; then
         digits=${admin_password//[^0-9]/}
         [[ ${#admin_password} -ge 5 && $admin_password =~ [A-Z] && ${#digits} -ge 3 ]] \
-            || { echo 'A password do admin precisa de 5+ caracteres, com uma maiuscula e 3 numeros.' >&2; exit 1; }
-        [[ $admin_password =~ ^[[:graph:]]+$ && $admin_password != *"'"* ]] || { echo 'A password do admin nao pode ter espacos nem plicas.' >&2; exit 1; }
+            || { echo 'A password do painel precisa de 5+ caracteres, com uma maiuscula e 3 numeros.' >&2; exit 1; }
+        [[ $admin_password =~ ^[[:graph:]]+$ && $admin_password != *"'"* ]] || { echo 'A password do painel nao pode ter espacos nem plicas.' >&2; exit 1; }
     fi
 fi
 
@@ -131,32 +132,37 @@ systemctl enable --now docker
 systemctl enable --now cron
 
 if [[ ! -f .env ]]; then
-    [[ -n $admin_password ]] || admin_password="Gf!$(openssl rand -hex 20)A9"
     cat > .env <<EOF
 DOMAIN=$domain
 ACME_EMAIL=$email
-CLINIC_ID=$(cat /proc/sys/kernel/random/uuid)
-CLINIC_NAME=Gabinete
 POSTGRES_PASSWORD=$(openssl rand -hex 32)
-ADMIN_USERNAME=$admin_username
-ADMIN_PASSWORD='$admin_password'
+PLATFORM_ADMIN_USERNAME=$admin_username
 DATA_PROTECTION_PASSWORD=$(openssl rand -hex 32)
+ADMIN_TLS_PASSWORD=$(openssl rand -hex 32)
 APP_DB_PASSWORD=$(openssl rand -hex 32)
+ENTITLEMENTS_DB_PASSWORD=$(openssl rand -hex 32)
 EOF
     if $test_mode; then
         printf "INSTALL_MODE=teste\nCADDY_TLS='tls internal'\n" >> .env
     fi
 fi
 chmod 600 .env
-# Installations created before the runtime role existed get its password once; existing values are kept.
-grep -q '^APP_DB_PASSWORD=' .env || printf 'APP_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
-grep -q '^Communications__RecipientHashKey=' .env || printf 'Communications__RecipientHashKey=%s\n' "$(openssl rand -hex 32)" >> .env
+# An interrupted installation may predate some values: each is generated once and existing ones are kept.
+grep -q '^PLATFORM_ADMIN_USERNAME=' .env || printf 'PLATFORM_ADMIN_USERNAME=admin\n' >> .env
+for secret in ADMIN_TLS_PASSWORD APP_DB_PASSWORD ENTITLEMENTS_DB_PASSWORD Communications__RecipientHashKey; do
+    grep -q "^$secret=" .env || printf '%s=%s\n' "$secret" "$(openssl rand -hex 32)" >> .env
+done
 set -a
 . ./.env
 set +a
 
 mkdir -p secrets .local/backups
 chmod 700 secrets .local .local/backups
+# The .env, which goes into backups, only ever holds the hash. This file keeps the password findable after a failure.
+if [[ -z ${PLATFORM_ADMIN_PASSWORD_HASH:-} && ! -f $panel_credentials ]]; then
+    [[ -n ${admin_password:-} ]] || admin_password="Gf!$(openssl rand -hex 20)A9"
+    printf 'Utilizador: %s\nPassword: %s\n' "$PLATFORM_ADMIN_USERNAME" "$admin_password" > "$panel_credentials"
+fi
 if [[ ! -f secrets/data-protection.pfx ]]; then
     temporary=$(mktemp -d "$directory/secrets/cert.XXXXXX")
     openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj '/CN=GabineteFlow Data Protection' -keyout "$temporary/key.pem" -out "$temporary/cert.pem" 2>/dev/null
@@ -168,19 +174,44 @@ if [[ ! -f secrets/data-protection.pfx ]]; then
 fi
 chown 0:1654 secrets/data-protection.pfx
 chmod 640 secrets/data-protection.pfx
+# Separate from the Data Protection certificate: it can be renewed without touching the integration keys.
+if [[ ! -f secrets/admin-tls.pfx || ! -f secrets/admin-tls.crt ]]; then
+    temporary=$(mktemp -d "$directory/secrets/cert.XXXXXX")
+    openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj '/CN=GabineteFlow Admin' \
+        -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1' -addext 'extendedKeyUsage=serverAuth' \
+        -keyout "$temporary/key.pem" -out "$temporary/cert.pem" 2>/dev/null
+    export KEY_PASSWORD=$ADMIN_TLS_PASSWORD
+    openssl pkcs12 -export -out secrets/admin-tls.pfx -inkey "$temporary/key.pem" -in "$temporary/cert.pem" -passout env:KEY_PASSWORD
+    unset KEY_PASSWORD
+    mv -- "$temporary/cert.pem" secrets/admin-tls.crt
+    rm -f -- "$temporary/key.pem"
+    rmdir -- "$temporary"
+fi
+chown 0:1654 secrets/admin-tls.pfx
+chmod 640 secrets/admin-tls.pfx
+chmod 644 secrets/admin-tls.crt
 
 compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
 "${compose[@]}" config --quiet
-"${compose[@]}" build app backup
+"${compose[@]}" build app admin backup
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres
 if [[ $first_install != true ]]; then
     bash "$directory/backup.sh"
 fi
-"${compose[@]}" stop proxy app backup
+"${compose[@]}" stop proxy app admin backup
 "${compose[@]}" run --rm --no-deps --no-build migrate
+"${compose[@]}" run --rm --no-deps --no-build admin-migrate
 bash "$directory/permissoes-runtime.sh"
-"${compose[@]}" run --rm --no-deps --no-build initialize
-"${compose[@]}" up -d app proxy backup
+if [[ -z ${PLATFORM_ADMIN_PASSWORD_HASH:-} ]]; then
+    # Through stdin: neither the password nor the hash appear in a process list.
+    panel_hash=$(sed -n 's/^Password: //p' "$panel_credentials" \
+        | "${compose[@]}" run --rm -T --no-deps --no-build admin-migrate --hash-admin-password)
+    [[ -n $panel_hash ]] || { echo 'Nao foi possivel gerar o hash da password do painel.' >&2; false; }
+    printf "PLATFORM_ADMIN_PASSWORD_HASH='%s'\n" "$panel_hash" >> .env
+fi
+# Idempotent: an existing account and its current password are left unchanged.
+"${compose[@]}" run --rm --no-deps --no-build admin-provision
+"${compose[@]}" up -d --wait --wait-timeout 180 app admin proxy backup
 
 # Scheduled backups run in the backup service, configured in the Admin panel; remove the former cron entry.
 rm -f /etc/cron.d/gabineteflow /usr/local/sbin/gabineteflow-backup
@@ -199,7 +230,7 @@ for attempt in {1..24}; do
 done
 if [[ $ready != true ]]; then
     echo 'Os contentores foram iniciados, mas HTTPS ainda nao respondeu. Verifique DNS, portas 80/443 e os logs do proxy:' >&2
-    echo 'cd deploy/vps && sudo docker compose logs --tail 100 proxy app' >&2
+    echo 'cd deploy/vps && sudo docker compose logs --tail 100 proxy app admin' >&2
     credentials_hint
     exit 1
 fi
@@ -209,11 +240,16 @@ if $test_mode; then
     printf 'No seu computador, acrescente ao ficheiro hosts: %s %s\n' "$(hostname -I | awk '{ print $1 }')" "$DOMAIN"
 fi
 if [[ $first_install == true ]]; then
-    printf 'Utilizador inicial: %s\nPassword inicial: %s\n' "$ADMIN_USERNAME" "$ADMIN_PASSWORD"
+    printf '\nPainel Admin, so por tunel SSH (ver deploy/vps/README.md):\n'
+    cat "$panel_credentials"
 else
     echo 'As contas e passwords existentes foram conservadas.'
     credentials_hint
 fi
-echo 'Credenciais de instalacao guardadas em deploy/vps/.env (acesso root).'
+printf '\nA aplicacao ainda nao tem contas. No painel, crie a empresa do cliente: ficam criados a Sede e o lider, que entra em https://%s e cria a equipa.\n' "$DOMAIN"
+if [[ -f $panel_credentials ]]; then
+    printf 'Depois de mudar a password no painel, apague %s.\n' "$panel_credentials"
+fi
+echo 'Configuracao guardada em deploy/vps/.env (acesso root).'
 echo 'Backup diario pelo servico backup (03:00 Europe/Lisbon por omissao): a primeira copia local e feita ao arrancar.'
 echo 'Para copias cifradas fora da VPS, configure destinos SFTP e a chave age no painel Admin, em Backups.'

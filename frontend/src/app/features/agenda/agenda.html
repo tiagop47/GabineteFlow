@@ -23,9 +23,16 @@ session.user()?.roles?.includes('Reception'))) {
       <button gfButton aria-label="Período seguinte" (click)="move(1)">
         <gf-icon name="chevron" />
       </button>
+      <button gfButton variant="quiet" (click)="goToday()">Hoje</button>
     </div>
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="flex gap-1" role="group" aria-label="Vista da agenda">
+    <div class="flex flex-wrap items-center gap-3 max-md:w-full">
+      <!-- Below md the agenda is the day view (UI-GUIDELINES §8); the switch only returns from a week left open. -->
+      <div
+        class="flex gap-1"
+        [class.max-md:hidden]="mode() === 'day'"
+        role="group"
+        aria-label="Vista da agenda"
+      >
         <button
           gfButton
           [variant]="mode() === 'day' ? 'primary' : 'secondary'"
@@ -44,14 +51,14 @@ session.user()?.roles?.includes('Reception'))) {
         </button>
       </div>
       @if (session.can('Appointments.Manage')) {
-      <button gfButton variant="primary" (click)="openSlot(date(), 9)">
+      <button gfButton variant="primary" class="max-md:w-full" (click)="openSlot(date(), 9)">
         <gf-icon name="plus" />Nova marcação
       </button>
       }
     </div>
   </div>
   <div class="flex flex-wrap items-end gap-3 px-4 pb-4 text-sm">
-    <label
+    <label [class.max-md:hidden]="!filtersOpen()"
       ><span class="sr-only">Data da agenda</span
       ><input
         gfField
@@ -62,9 +69,8 @@ session.user()?.roles?.includes('Reception'))) {
         min="2000-01-01"
         max="2100-12-31"
     /></label>
-    <button gfButton variant="quiet" (click)="goToday()">Hoje</button>
     @if (canReadBoard()) {
-    <label
+    <label class="max-md:min-w-0 max-md:flex-1" [class.max-md:hidden]="!filtersOpen()"
       ><span class="sr-only">Filtrar por profissional</span>
       <select
         gfField
@@ -82,8 +88,8 @@ session.user()?.roles?.includes('Reception'))) {
       </select>
     </label>
     }
-    <label class="flex w-full min-w-48 flex-col gap-1 md:w-auto md:flex-1"
-      ><span>Procurar cliente na agenda</span>
+    <label class="flex min-w-40 flex-1 flex-col gap-1 max-md:order-first md:min-w-48"
+      ><span class="max-md:sr-only">Procurar cliente na agenda</span>
       <input
         gfField
         #clientSearch
@@ -93,7 +99,15 @@ session.user()?.roles?.includes('Reception'))) {
         (input)="search.set(clientSearch.value)"
       />
     </label>
-    <span class="text-xs text-muted">{{ session.timeZone() }} · 00:00–24:00</span>
+    <button
+      gfButton
+      class="max-md:order-first md:hidden"
+      [attr.aria-expanded]="filtersOpen()"
+      (click)="filtersOpen.set(!filtersOpen())"
+    >
+      Filtros@if (practitioner()) { · 1 }
+    </button>
+    <span class="text-xs text-muted max-md:hidden">{{ session.timeZone() }} · 00:00–24:00</span>
   </div>
   @if (search().trim()) {
   <p class="m-0 px-4 pb-3 text-sm" role="status">{{ matching().length }} marcações encontradas</p>
@@ -318,7 +332,7 @@ session.user()?.roles?.includes('Reception'))) {
     Receção · {{ mode() === 'day' ? 'Dia' : 'Semana' }}
   </h2>
   <div class="overflow-x-auto">
-    <table gfTable>
+    <table gfTable class="table-cards">
       <caption class="sr-only">
         Clientes esperados, serviços e funcionários
       </caption>
@@ -334,7 +348,7 @@ session.user()?.roles?.includes('Reception'))) {
       <tbody>
         @for (appointment of matching(); track appointment.id) {
         <tr>
-          <td class="whitespace-nowrap">
+          <td class="whitespace-nowrap" data-label="Hora">
             {{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{
             timeLabel(appointment.endsAt, session.timeZone()) }}
           </td>
@@ -343,13 +357,15 @@ session.user()?.roles?.includes('Reception'))) {
               {{ appointment.patientName }}
             </button>
           </td>
-          <td>{{ appointment.serviceName }}</td>
-          <td>{{ appointment.practitionerName }}</td>
-          <td>
-            <gf-status [status]="appointment.status" /> @if (appointment.status === 'Scheduled' ||
-            appointment.status === 'Confirmed') { @if (appointment.attendance === 'Arrived')
-            {<gf-badge tone="info">Na receção · Chegou</gf-badge>} @if (appointment.attendance ===
-            'InService') {<gf-badge tone="success">Em atendimento</gf-badge>} }
+          <td data-label="Serviço">{{ appointment.serviceName }}</td>
+          <td data-label="Funcionário">{{ appointment.practitionerName }}</td>
+          <td data-label="Estado">
+            <div>
+              <gf-status [status]="appointment.status" /> @if (appointment.status === 'Scheduled' ||
+              appointment.status === 'Confirmed') { @if (appointment.attendance === 'Arrived')
+              {<gf-badge tone="info">Na receção · Chegou</gf-badge>} @if (appointment.attendance ===
+              'InService') {<gf-badge tone="success">Em atendimento</gf-badge>} }
+            </div>
           </td>
         </tr>
         }

@@ -1,7 +1,7 @@
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Tenancy;
+using GabineteFlow.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -67,7 +67,9 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         await db.SaveChangesAsync();
         Assert.True(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == foreign.Id));
         db.ChangeTracker.Clear();
-        using (scope.ServiceProvider.GetRequiredService<TenantDataScope>().BeginOrganization(organization))
+        using (
+            scope.ServiceProvider.GetRequiredService<OrganizationDataScope>().BeginOrganization(organization)
+        )
         {
             var visible = await db.Set<OutboxMessage>().AsNoTracking().ToListAsync();
             Assert.Contains(visible, row => row.Id == own.Id);

@@ -9,24 +9,11 @@ x-application: &application
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: localhost
-    Clinic__Id: ${CLINIC_ID:?Execute scripts/Local-Prod.ps1}
-    Clinic__Name: Gabinete de testes
-    Clinic__TimeZone: Europe/Lisbon
-    # Single-clinic stack: appsettings.json enables multi-tenancy, which needs administrative provisioning.
-    Tenancy__Enabled: 'false'
     ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
     Proxy__KnownProxies__0: 172.30.75.2
-    Xd__ConnectionId: ${XD_CONNECTION_ID:-}
-    Xd__CustomerEntityType: ${XD_CUSTOMER_TYPE:-0}
-    Xd__ConnectionString: ${XD_CONNECTION_STRING:-}
-    Xd__Host: ${XD_HOST:-}
-    Xd__Port: ${XD_PORT:-3308}
-    Xd__Database: ${XD_DATABASE:-xd}
-    Xd__User: ${XD_USER:-}
-    Xd__Password: ${XD_PASSWORD:-}
   volumes:
     - app-keys:/data/keys
     - ../../.local/local-prod/data-protection.pfx:/run/secrets/data-protection.pfx:ro
@@ -41,6 +28,35 @@ x-application: &application
     options:
       max-size: 10m
       max-file: '3'
+
+x-admin: &admin
+  image: gabineteflow-admin:local-test
+  build:
+    context: ../..
+    dockerfile: Dockerfile.admin
+  environment: &admin-environment
+    ASPNETCORE_ENVIRONMENT: Production
+    ASPNETCORE_URLS: https://+:8443
+    AllowedHosts: localhost;127.0.0.1
+    Setup__InitializeOnStart: 'false'
+    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    DataProtection__Path: /data/keys
+    IntegrationSecrets__Path: /data/keys/integrations
+    DataProtection__CertificatePath: /run/secrets/data-protection.pfx
+    DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
+    Kestrel__Endpoints__Http__Url: http://127.0.0.1:8080
+    Kestrel__Endpoints__Https__Url: https://+:8443
+    Kestrel__Certificates__Default__Path: /run/secrets/admin-tls.pfx
+    Kestrel__Certificates__Default__Password: ${ADMIN_TLS_PASSWORD:?Execute scripts/Local-Prod.ps1}
+  volumes:
+    - app-keys:/data/keys
+    - ../../.local/local-prod/data-protection.pfx:/run/secrets/data-protection.pfx:ro
+    - ../../.local/local-prod/admin-tls.pfx:/run/secrets/admin-tls.pfx:ro
+  networks: [private]
+  depends_on:
+    postgres:
+      condition: service_healthy
+  logging: *logging
 
 services:
   postgres:
@@ -69,14 +85,24 @@ services:
     profiles: [setup]
     command: ['--migrate']
 
-  initialize:
-    <<: *application
+  admin:
+    <<: *admin
+    restart: unless-stopped
+    ports: ['127.0.0.1:7242:8443']
+
+  admin-migrate:
+    <<: *admin
     profiles: [setup]
-    command: ['--initialize']
+    command: ['--migrate']
+
+  admin-provision:
+    <<: *admin
+    profiles: [setup]
+    command: ['--provision-admin']
     environment:
-      <<: *environment
-      Setup__Username: admin
-      Setup__Password: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD}
+      <<: *admin-environment
+      PlatformOwner__Username: ${PLATFORM_ADMIN_USERNAME:-admin}
+      PlatformOwner__PasswordHash: ${PLATFORM_ADMIN_PASSWORD_HASH:-}
 
   proxy:
     image: caddy:2

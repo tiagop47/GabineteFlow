@@ -55,6 +55,7 @@ export class Agenda {
   protected readonly session = inject(Session);
   protected readonly date = signal(today(this.session.timeZone()));
   protected readonly mode = signal<'day' | 'week'>('day');
+  protected readonly filtersOpen = signal(false);
   protected readonly practitioner = signal('');
   protected readonly search = signal('');
   protected readonly editorPractitioner = signal('');
@@ -235,7 +236,7 @@ export class Agenda {
       this.loading.set(false);
       return;
     }
-    if (!this.canReadBoard())
+    if (!this.canReadBoard() && this.session.can('Appointments.Manage'))
       this.api
         .practitioners()
         .pipe(takeUntilDestroyed(destroyRef))

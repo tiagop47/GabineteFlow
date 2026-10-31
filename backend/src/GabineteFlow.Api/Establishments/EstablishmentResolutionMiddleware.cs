@@ -3,7 +3,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Authorization;
 
-namespace GabineteFlow.Api.Tenancy;
+namespace GabineteFlow.Api.Establishments;
 
 public sealed class EstablishmentResolutionMiddleware(
     RequestDelegate next,
@@ -12,7 +12,7 @@ public sealed class EstablishmentResolutionMiddleware(
 {
     public const string HeaderName = "X-Establishment-Id";
 
-    public async Task InvokeAsync(HttpContext http, ITenantEntitlementService entitlements)
+    public async Task InvokeAsync(HttpContext http, IEstablishmentAccessService entitlements)
     {
         // Resolve only tenant-authorized endpoints, including readiness and OpenAPI.
         var tenantEndpoint =
@@ -44,7 +44,7 @@ public sealed class EstablishmentResolutionMiddleware(
             requested = id;
         }
 
-        TenantResolution resolution;
+        EstablishmentAccessResult resolution;
         try
         {
             resolution = await entitlements.ResolveContextAsync(userId, requested, http.RequestAborted);
@@ -61,19 +61,21 @@ public sealed class EstablishmentResolutionMiddleware(
             return;
         }
 
-        if (resolution.Status != TenantResolutionStatus.Authorized)
+        if (resolution.Status != EstablishmentAccessStatus.Authorized)
         {
             var (status, code) = resolution.Status switch
             {
-                TenantResolutionStatus.SelectionRequired => (400, "EstablishmentSelectionRequired"),
-                TenantResolutionStatus.SubscriptionRestricted => (403, "SubscriptionRestricted"),
+                EstablishmentAccessStatus.SelectionRequired => (400, "EstablishmentSelectionRequired"),
+                EstablishmentAccessStatus.SubscriptionRestricted => (403, "SubscriptionRestricted"),
                 _ => (403, "EstablishmentAccessDenied"),
             };
             await Reject(
                 http,
                 status,
                 code,
-                resolution.Status == TenantResolutionStatus.SubscriptionRestricted ? resolution.Reason : null
+                resolution.Status == EstablishmentAccessStatus.SubscriptionRestricted
+                    ? resolution.Reason
+                    : null
             );
             return;
         }

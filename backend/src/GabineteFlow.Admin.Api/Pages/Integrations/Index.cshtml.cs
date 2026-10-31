@@ -287,6 +287,10 @@ public sealed class IndexModel(
         Integrations = await applicationService.ListIntegrationsAsync(ct);
 
         var orgs = await repository.ListOrganizationsAsync(ct);
+        var company = InstallationCompany.Resolve(orgs);
+        USenditOrganizationId ??= company?.Id;
+        if (OrganizationId == Guid.Empty)
+            OrganizationId = company?.Id ?? Guid.Empty;
         var orgList = new List<OrgWithEstablishments>();
         foreach (var org in orgs)
         {

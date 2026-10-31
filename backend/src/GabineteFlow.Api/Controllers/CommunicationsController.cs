@@ -1,4 +1,4 @@
-using GabineteFlow.Api.Tenancy;
+using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Authorization;

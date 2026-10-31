@@ -200,7 +200,7 @@
         <button gfButton variant="secondary" (click)="insert(tag.key)">{{ tag.label }}</button>
         }
       </div>
-      <label class="flex flex-row items-center gap-2 text-sm">
+      <label class="flex min-h-10 flex-row items-center gap-2 text-sm">
         <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" />
         Modelo ativo
       </label>
@@ -250,10 +250,10 @@
     }
     <fieldset class="m-0 flex flex-wrap gap-6 border-0 p-0">
       <legend class="mb-2 text-sm font-medium">Canais</legend>
-      <label class="flex flex-row items-center gap-2 text-sm">
+      <label class="flex min-h-10 flex-row items-center gap-2 text-sm">
         <input type="checkbox" formControlName="smsEnabled" class="size-5 accent-brand-700" /> SMS
       </label>
-      <label class="flex flex-row items-center gap-2 text-sm">
+      <label class="flex min-h-10 flex-row items-center gap-2 text-sm">
         <input type="checkbox" formControlName="emailEnabled" class="size-5 accent-brand-700" />
         Email
       </label>
@@ -321,7 +321,7 @@
   } @case ('logs') {
   <div gfCard class="overflow-x-auto">
     @if (logs().length) {
-    <table gfTable>
+    <table gfTable class="table-cards">
       <thead>
         <tr>
           <th>Data</th>
@@ -335,12 +335,12 @@
       <tbody>
         @for (log of logs(); track log.id) {
         <tr>
-          <td class="whitespace-nowrap">{{ log.sentAt | date: 'short' }}</td>
-          <td>{{ log.recipientName }}</td>
-          <td class="font-mono text-xs">{{ log.recipientContact }}</td>
-          <td>{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
-          <td>{{ log.type ?? '—' }}</td>
-          <td>
+          <td class="whitespace-nowrap" data-label="Data">{{ log.sentAt | date: 'short' }}</td>
+          <td data-label="Destinatário">{{ log.recipientName }}</td>
+          <td class="font-mono text-xs" data-label="Contacto">{{ log.recipientContact }}</td>
+          <td data-label="Canal">{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
+          <td data-label="Tipo">{{ log.type ?? '—' }}</td>
+          <td data-label="Estado">
             <gf-badge [tone]="status[log.status].tone">{{ status[log.status].label }}</gf-badge>
           </td>
         </tr>

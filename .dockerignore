@@ -4,6 +4,8 @@
 **/.angular
 **/dist
 **/wwwroot
+!backend/src/GabineteFlow.Admin.Api/wwwroot
+!backend/src/GabineteFlow.Admin.Api/wwwroot/**
 **/.local
 **/.releases
 **/keys

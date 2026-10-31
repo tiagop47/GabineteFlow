@@ -434,6 +434,8 @@ main {
   .menu-button {
     display: inline-grid;
     flex-shrink: 0;
+    width: 40px;
+    height: 40px;
   }
   .topbar {
     padding: 8px 16px;

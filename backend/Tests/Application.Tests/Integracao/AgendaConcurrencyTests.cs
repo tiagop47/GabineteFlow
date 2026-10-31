@@ -101,8 +101,9 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
         );
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
-            people[i] = await Created(
-                await Send(client, "/api/practitioners", new { name = $"Profissional {i} {marker}" })
+            people[i] = await FixtureStaffProvisioning.PractitionerAsync(
+                fixture,
+                $"Profissional {i} {marker}"
             );
         var clients = new Guid[patients];
         for (var i = 0; i < patients; i++)
@@ -121,6 +122,9 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
             .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
             .Select(x => x.OrganizationId)
             .SingleAsync();
+        await db
+            .PractitionerStaffLinks.Where(x => practitioners.Contains(x.PractitionerId))
+            .ExecuteDeleteAsync();
         foreach (var practitioner in practitioners)
         {
             var user = new AppUser

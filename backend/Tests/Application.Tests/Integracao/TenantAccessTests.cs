@@ -29,7 +29,7 @@ public sealed class TenantAccessTests
     public async Task Subscription_denial_preserves_distinct_reason_in_http_response()
     {
         using var host = new TenantFactory();
-        host.Resolve(new(TenantResolutionStatus.SubscriptionRestricted, Reason: "SubscriptionExpired"));
+        host.Resolve(new(EstablishmentAccessStatus.SubscriptionRestricted, Reason: "SubscriptionExpired"));
         using var client = host.Client();
         using var response = await client.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -54,11 +54,11 @@ public sealed class TenantAccessTests
     }
 
     [Theory]
-    [InlineData(TenantResolutionStatus.SelectionRequired, 400)]
-    [InlineData(TenantResolutionStatus.Forbidden, 403)]
-    [InlineData(TenantResolutionStatus.SubscriptionRestricted, 403)]
+    [InlineData(EstablishmentAccessStatus.SelectionRequired, 400)]
+    [InlineData(EstablishmentAccessStatus.Forbidden, 403)]
+    [InlineData(EstablishmentAccessStatus.SubscriptionRestricted, 403)]
     public async Task Non_authorized_resolution_never_reaches_business_logic(
-        TenantResolutionStatus status,
+        EstablishmentAccessStatus status,
         int code
     )
     {
@@ -111,7 +111,7 @@ public sealed class TenantAccessTests
         using var client = host.Client(host.EstablishmentId.ToString());
         using var allowed = await client.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
-        host.Resolve(new(TenantResolutionStatus.Forbidden));
+        host.Resolve(new(EstablishmentAccessStatus.Forbidden));
         using var revoked = await client.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
         host.Application.Verify(
@@ -138,7 +138,7 @@ public sealed class TenantAccessTests
     {
         using var host = new TenantFactory();
         host.Resolve(
-            suspended ? new(TenantResolutionStatus.SubscriptionRestricted) : host.Authorized(modules: [])
+            suspended ? new(EstablishmentAccessStatus.SubscriptionRestricted) : host.Authorized(modules: [])
         );
         using var client = host.Client();
         using var response = await client.PostAsJsonAsync("/api/appointments", new { });
@@ -182,7 +182,7 @@ public sealed class TenantAccessTests
     {
         using var host = new TenantFactory();
         using var client = host.Client(host.EstablishmentId.ToString());
-        host.Resolve(new(TenantResolutionStatus.SubscriptionRestricted));
+        host.Resolve(new(EstablishmentAccessStatus.SubscriptionRestricted));
         using var suspended = await client.PostAsJsonAsync("/api/appointments", new { });
         Assert.Equal(HttpStatusCode.Forbidden, suspended.StatusCode);
 
@@ -244,8 +244,8 @@ public sealed class TenantAccessTests
             .ReturnsAsync(host.Authorized());
         host.Entitlements.Setup(x => x.ResolveContextAsync("actor", second, It.IsAny<CancellationToken>()))
             .ReturnsAsync(
-                new TenantResolution(
-                    TenantResolutionStatus.Authorized,
+                new EstablishmentAccessResult(
+                    EstablishmentAccessStatus.Authorized,
                     new(Guid.NewGuid(), second, "actor", "Reception", new HashSet<string> { "Core" })
                 )
             );
@@ -286,17 +286,14 @@ public sealed class TenantAccessTests
         using var host = new TenantFactory();
         host.Directory.Setup(x => x.ListAsync("actor", It.IsAny<CancellationToken>()))
             .ReturnsAsync(
-                new[]
-                {
-                    new TenantEstablishmentView(host.EstablishmentId, Guid.NewGuid(), "Org A", "Unidade A"),
-                }
+                new[] { new EstablishmentChoice(host.EstablishmentId, Guid.NewGuid(), "Org A", "Unidade A") }
             );
         using var client = host.Client(Guid.NewGuid().ToString());
         using var response = await client.GetAsync("/api/auth/establishments");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(
             host.EstablishmentId,
-            Assert.Single((await response.Content.ReadFromJsonAsync<TenantEstablishmentView[]>())!).Id
+            Assert.Single((await response.Content.ReadFromJsonAsync<EstablishmentChoice[]>())!).Id
         );
         host.Entitlements.VerifyNoOtherCalls();
         host.Application.VerifyNoOtherCalls();
@@ -341,6 +338,24 @@ public sealed class TenantAccessTests
         );
         var repository = new Mock<IAdminRepository>(MockBehavior.Strict);
         repository
+            .Setup(x => x.ListOrganizationsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new[]
+                {
+                    new GabineteFlow.Admin.Core.Dtos.OrganizationView(
+                        org.Id,
+                        org.LegalName,
+                        org.TradeName,
+                        org.VatNumber,
+                        org.Status,
+                        org.CreatedAt
+                    ),
+                }
+            );
+        repository
+            .Setup(x => x.ListActiveUserAccessesAsync("actor", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { access });
+        repository
             .Setup(x => x.ListLeaderEstablishmentsAsync("actor", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<Establishment>());
         repository
@@ -365,8 +380,8 @@ public sealed class TenantAccessTests
         using var configured = host.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<ITenantEntitlementService>();
-                services.AddScoped<ITenantEntitlementService>(_ => new TenantEntitlementService(
+                services.RemoveAll<IEstablishmentAccessService>();
+                services.AddScoped<IEstablishmentAccessService>(_ => new EstablishmentAccessService(
                     repository.Object,
                     TimeProvider.System
                 ));
@@ -398,17 +413,17 @@ public sealed class TenantAccessTests
     private sealed class TenantFactory(bool registerProvider = true) : WebApplicationFactory<Program>
     {
         public Guid EstablishmentId { get; } = Guid.NewGuid();
-        public Mock<ITenantEntitlementService> Entitlements { get; } = new(MockBehavior.Strict);
+        public Mock<IEstablishmentAccessService> Entitlements { get; } = new(MockBehavior.Strict);
         public Mock<IClinicApplicationService> Application { get; } = new(MockBehavior.Strict);
-        public Mock<ITenantEstablishmentDirectory> Directory { get; } = new(MockBehavior.Strict);
+        public Mock<IEstablishmentDirectory> Directory { get; } = new(MockBehavior.Strict);
 
-        public TenantResolution Authorized(string role = "Admin", string[]? modules = null) =>
+        public EstablishmentAccessResult Authorized(string role = "Admin", string[]? modules = null) =>
             new(
-                TenantResolutionStatus.Authorized,
+                EstablishmentAccessStatus.Authorized,
                 new(Guid.NewGuid(), EstablishmentId, "actor", role, new HashSet<string>(modules ?? ["Core"]))
             );
 
-        public void Resolve(TenantResolution result) =>
+        public void Resolve(EstablishmentAccessResult result) =>
             Entitlements
                 .Setup(x => x.ResolveContextAsync("actor", It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(result);
@@ -416,7 +431,6 @@ public sealed class TenantAccessTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
-            builder.UseSetting("Tenancy:Enabled", "true");
             builder.UseSetting("Clinic:Id", "");
             builder.UseSetting("ConnectionStrings:Clinic", "Host=localhost;Database=unused;Username=unused");
             builder.UseSetting(
@@ -427,12 +441,12 @@ public sealed class TenantAccessTests
             {
                 if (registerProvider)
                 {
-                    services.RemoveAll<ITenantEntitlementService>();
+                    services.RemoveAll<IEstablishmentAccessService>();
                     services.AddSingleton(Entitlements.Object);
                 }
                 services.RemoveAll<IClinicApplicationService>();
                 services.AddSingleton(Application.Object);
-                services.RemoveAll<ITenantEstablishmentDirectory>();
+                services.RemoveAll<IEstablishmentDirectory>();
                 services.AddSingleton(Directory.Object);
                 services
                     .AddAuthentication(o =>

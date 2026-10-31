@@ -59,7 +59,10 @@
         @if (establishmentForm.touched && establishmentForm.invalid) {
         <p class="error" role="alert">Indique o nome do gabinete (até 100 caracteres).</p>
         }
-        <button [disabled]="busy() || creatingEstablishment() || establishmentForm.invalid">
+        <button
+          class="primary"
+          [disabled]="busy() || creatingEstablishment() || establishmentForm.invalid"
+        >
           {{ creatingEstablishment() ? 'A criar gabinete…' : 'Criar gabinete' }}
         </button>
       </form>
@@ -82,7 +85,9 @@
         <option [ngValue]="false" [disabled]="est.id === session.user()?.clinicId">Suspenso</option>
       </select></label
     >
-    <button [disabled]="busy() || establishmentEditForm.invalid">Guardar gabinete</button>
+    <button class="primary" [disabled]="busy() || establishmentEditForm.invalid">
+      Guardar gabinete
+    </button>
     <button
       type="button"
       class="secondary"
@@ -108,7 +113,7 @@
     </p>
     <form (submit)="$event.preventDefault(); load()">
       <label>Pesquisar por nome<input [formControl]="query" maxlength="100" /></label
-      ><button [disabled]="loading()">Pesquisar</button>
+      ><button class="secondary" [disabled]="loading()">Pesquisar</button>
     </form>
     <div class="team-filter-bar">
       <label class="check">
@@ -207,7 +212,9 @@
         Preencha os campos obrigatórios e confirme o tamanho da palavra-passe.
       </p>
       }
-      <button [disabled]="busy()">{{ busy() ? 'A guardar…' : 'Criar funcionário' }}</button>
+      <button class="primary" [disabled]="busy()">
+        {{ busy() ? 'A guardar…' : 'Criar funcionário' }}
+      </button>
     </form>
   </section>
 </div>
@@ -232,7 +239,7 @@
     <label class="check"
       ><input type="checkbox" formControlName="active" /> Funcionário ativo</label
     >
-    <button [disabled]="busy()">Guardar funcionário</button>
+    <button class="primary" [disabled]="busy()">Guardar funcionário</button>
   </form>
   @if (!isLeaderSelf(member)) {
   <h3>O que pode ver</h3>
@@ -315,7 +322,9 @@
       </select></label
     >
     }
-    <button [disabled]="busy() || !member.active || assignmentForm.invalid">Guardar acesso</button>
+    <button class="primary" [disabled]="busy() || !member.active || assignmentForm.invalid">
+      Guardar acesso
+    </button>
   </form>
   @if (roleChoice() === 'Practitioner' && availableProfiles().length) {
   <p class="subtle">

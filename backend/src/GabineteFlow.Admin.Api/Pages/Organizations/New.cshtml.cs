@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Api.Pages.Organizations;
 
@@ -51,7 +52,12 @@ public sealed class NewModel(
     /// <summary>Shown once, in the response of the creation; never stored or redirected through TempData.</summary>
     public string? TemporaryPassword { get; private set; }
 
-    public void OnGet() { }
+    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
+    {
+        if (await db.Organizations.AnyAsync(ct))
+            return RedirectToPage("Index");
+        return Page();
+    }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {

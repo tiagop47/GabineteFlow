@@ -23,7 +23,10 @@ mock_command() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$mock/$1"; chmod +x 
 mock_command apt-get 'echo "$*" >> /tmp/apt.log'
 mock_command systemctl 'exit 0'
 mock_command cron 'exit 0'
-mock_command docker 'if [[ ${1:-} == ps ]]; then cat /tmp/docker-ps 2>/dev/null; fi; exit 0'
+mock_command docker 'if [[ ${1:-} == ps ]]; then cat /tmp/docker-ps 2>/dev/null; fi
+if [[ ${1:-} == compose ]]; then echo "$*" >> /tmp/docker.log; fi
+if [[ $* == *--hash-admin-password* ]]; then cat > /tmp/hashed-password; [[ ${MOCK_NO_HASH:-} == 1 ]] || echo fake-hash+/=; fi
+exit 0'
 mock_command dig 'case " $* " in *" A "*) cat /tmp/dig-a 2>/dev/null ;; *" AAAA "*) cat /tmp/dig-aaaa 2>/dev/null ;; esac; exit 0'
 mock_command ip 'case " $* " in *" -4 "*) echo "2: eth0    inet 203.0.113.10/24 brd 203.0.113.255 scope global eth0" ;; esac; exit 0'
 mock_command ss 'cat /tmp/ss-output 2>/dev/null; exit 0'
@@ -34,7 +37,7 @@ printf 'MemTotal: 4194304 kB\nSwapTotal: 0 kB\n' > /tmp/meminfo
 export PATH="$mock:$PATH" GF_MEMINFO=/tmp/meminfo GF_SYSTEMD_DIR=/tmp/fake-systemd
 
 reset() {
-    rm -rf /tmp/vps /tmp/apt.log /tmp/curl.log /tmp/dig-a /tmp/dig-aaaa /tmp/ss-output /tmp/public-ip /tmp/docker-ps
+    rm -rf /tmp/vps /tmp/apt.log /tmp/curl.log /tmp/dig-a /tmp/dig-aaaa /tmp/ss-output /tmp/public-ip /tmp/docker-ps /tmp/docker.log /tmp/hashed-password
     mkdir -p /tmp/vps
     cp -r /source/deploy/vps/. /tmp/vps/
     rm -rf /tmp/vps/.env /tmp/vps/secrets /tmp/vps/.local
@@ -120,14 +123,45 @@ check 'recusa nao mostra erro de linha' lacks "$output" 'falhou na linha'
 reset
 install gabinete.example admin@example.com
 check 'instalacao normal conclui' test "$status" = 0
-check 'primeira instalacao mostra a password' contains "$output" 'Password inicial: Admin123'
+check 'primeira instalacao mostra a password' contains "$output" 'Password: Admin123'
+check 'multiempresa: indica o proximo passo no painel' contains "$output" 'crie a empresa do cliente'
+environment=$(cat /tmp/vps/.env)
+check 'multiempresa: .env sem a password do painel' lacks "$environment" 'Admin123'
+check 'multiempresa: .env com o hash' contains "$environment" "PLATFORM_ADMIN_PASSWORD_HASH='fake-hash+/='"
+check 'multiempresa: hash por stdin' grep -Fxq 'Admin123' /tmp/hashed-password
+check 'multiempresa: .env sem identificador de gabinete unico' lacks "$environment" 'CLINIC_ID'
+check 'multiempresa: login de entitlements gerado' grep -Eq '^ENTITLEMENTS_DB_PASSWORD=[0-9a-f]{64}$' /tmp/vps/.env
+check 'multiempresa: password TLS gerada' grep -Eq '^ADMIN_TLS_PASSWORD=[0-9a-f]{64}$' /tmp/vps/.env
+check 'multiempresa: credenciais do painel so para root' test "$(stat -c %a /tmp/vps/secrets/painel-admin-inicial.txt)" = 600
+check 'TLS do painel: PFX root:1654 modo 640' test "$(stat -c '%u:%g %a' /tmp/vps/secrets/admin-tls.pfx)" = '0:1654 640'
+check 'TLS do painel: certificado publico' test "$(stat -c %a /tmp/vps/secrets/admin-tls.crt)" = 644
+san=$(openssl x509 -in /tmp/vps/secrets/admin-tls.crt -noout -ext subjectAltName,extendedKeyUsage)
+check 'TLS do painel: SAN localhost' contains "$san" 'DNS:localhost'
+check 'TLS do painel: SAN loopback' contains "$san" 'IP Address:127.0.0.1'
+check 'TLS do painel: serverAuth' contains "$san" 'TLS Web Server Authentication'
+check 'TLS do painel: separado da protecao de dados' test "$(openssl x509 -in /tmp/vps/secrets/admin-tls.crt -noout -subject)" != 'subject=CN=GabineteFlow Data Protection'
+steps=$(grep -Eo ' (build app admin backup|run .* migrate$|run .* admin-migrate$|run .* admin-provision$|up -d --wait --wait-timeout 180 app admin proxy backup)' /tmp/docker.log | awk '{ print $NF }' | paste -sd, -)
+check 'ordem: compilar, migrations, painel, provisionar, arrancar' test "$steps" = 'backup,migrate,admin-migrate,admin-provision,backup'
+check 'permissoes entre as migrations do painel e o provisionamento' test "$(grep -c 'exec -T postgres psql' /tmp/docker.log)" = 3
+check 'nao usa o initialize de gabinete unico' lacks "$(cat /tmp/docker.log)" 'initialize'
+check 'painel nao recebe hash por argumento' lacks "$(cat /tmp/docker.log)" 'fake-hash'
+tls_before=$(sha256sum /tmp/vps/secrets/admin-tls.pfx /tmp/vps/secrets/admin-tls.crt)
+: > /tmp/hashed-password
 check 'instalacao normal valida o certificado' lacks "$(cat /tmp/curl.log)" '--insecure'
 check 'instalacao normal sem certificado interno' lacks "$(cat /tmp/vps/.env)" 'CADDY_TLS'
 
 install gabinete.example
 check 'repeticao conclui' test "$status" = 0
 check 'repeticao nao imprime a password' lacks "$output" 'Admin123'
-check 'repeticao indica onde a consultar' contains "$output" 'sudo sed -n'
+check 'repeticao indica onde a consultar' contains "$output" 'sudo cat /tmp/vps/secrets/painel-admin-inicial.txt'
+check 'repeticao preserva o TLS do painel' test "$(sha256sum /tmp/vps/secrets/admin-tls.pfx /tmp/vps/secrets/admin-tls.crt)" = "$tls_before"
+check 'repeticao nao volta a gerar o hash' test ! -s /tmp/hashed-password
+check 'repeticao mantem um so hash' test "$(grep -c '^PLATFORM_ADMIN_PASSWORD_HASH=' /tmp/vps/.env)" = 1
+rm /tmp/vps/secrets/painel-admin-inicial.txt
+install gabinete.example
+check 'repeticao sem o ficheiro apagado conclui' test "$status" = 0
+check 'repeticao nao recria a password apagada' absent /tmp/vps/secrets/painel-admin-inicial.txt
+check 'repeticao sem o ficheiro nao aponta para ele' lacks "$output" 'painel-admin-inicial.txt'
 install outro.example
 check 'repeticao com outro dominio recusa' test "$status" = 1
 install --teste
@@ -160,9 +194,21 @@ output=$(sed 's/{1\.\.24}/{1..1}/; s/sleep 5/true/' /tmp/vps/instalar.sh > /tmp/
 status=$?
 unset MOCK_HTTPS_EXIT
 check 'HTTPS sem resposta falha' test "$status" = 1
-check 'HTTPS sem resposta indica onde esta a password' contains "$output" 'sudo sed -n'
+check 'HTTPS sem resposta indica onde esta a password' contains "$output" 'sudo cat /tmp/vps/secrets/painel-admin-inicial.txt'
 check 'HTTPS sem resposta nao imprime a password' lacks "$output" 'Admin123'
 check 'HTTPS sem resposta conserva o .env' present /tmp/vps/.env
 
+reset
+output=$(MOCK_NO_HASH=1 ADMIN_PASSWORD=Admin123 bash /tmp/vps/instalar.sh gabinete.example admin@example.com </dev/null 2>&1)
+status=$?
+check 'sem hash a instalacao falha' test "$status" = 1
+check 'sem hash nao provisiona' lacks "$(cat /tmp/docker.log)" 'admin-provision'
+check 'sem hash indica onde esta a password' contains "$output" 'painel-admin-inicial.txt'
+check 'sem hash nao imprime a password' lacks "$output" 'Admin123'
+install gabinete.example
+check 'corrigido o erro, a repeticao completa' test "$status" = 0
+check 'a repeticao usa a password original' grep -Fxq 'Admin123' /tmp/hashed-password
+check 'a repeticao provisiona' contains "$(cat /tmp/docker.log)" 'admin-provision'
+
 (( failures == 0 )) || { echo "$failures verificacao(oes) falharam." >&2; exit 1; }
-echo 'Instalador: requisitos, modo de teste e credenciais verificados.'
+echo 'Instalador: requisitos, modo de teste, credenciais e multiempresa verificados.'

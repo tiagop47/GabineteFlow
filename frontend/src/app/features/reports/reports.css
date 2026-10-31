@@ -514,3 +514,20 @@
   margin: 0;
   line-height: 1.5;
 }
+
+@media screen and (max-width: 720px) {
+  .tab-nav {
+    gap: 0;
+    margin-bottom: 1rem;
+  }
+  .tab-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0.75rem 0.5rem;
+    font-size: 0.875rem;
+  }
+  .panel,
+  .blind-box {
+    padding: 1rem;
+  }
+}

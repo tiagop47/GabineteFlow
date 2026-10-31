@@ -15,7 +15,7 @@ public sealed class ModulesController : ControllerBase
     [EmployeeAccess(EmployeeOperation.Session)]
     public IActionResult List()
     {
-        var tenant = HttpContext.Features.Get<TenantExecutionContext>();
+        var tenant = HttpContext.Features.Get<EstablishmentExecutionContext>();
         Response.Headers.CacheControl = "no-store";
         return Ok(
             ModuleCatalog.All.Select(m => new

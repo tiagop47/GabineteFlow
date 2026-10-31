@@ -246,7 +246,7 @@
   </div>
 
   <!-- Tabela Oficial de Reconciliação de Fecho -->
-  <table class="report-table">
+  <table class="report-table table-cards">
     <thead>
       <tr>
         <th>Método de Pagamento</th>
@@ -259,10 +259,16 @@
     <tbody>
       <tr>
         <td><strong>Numerário / Dinheiro na Gaveta</strong></td>
-        <td class="num"><strong>{{ res.countedCash | number: '1.2-2' }} €</strong></td>
-        <td class="num">{{ res.expectedCash | number: '1.2-2' }} €</td>
-        <td class="num">{{ getXdMethodAmount('Dinheiro') | number: '1.2-2' }} €</td>
-        <td class="num">
+        <td class="num" data-label="Contagem Física">
+          <strong>{{ res.countedCash | number: '1.2-2' }} €</strong>
+        </td>
+        <td class="num" data-label="GabineteFlow (Esperado)">
+          {{ res.expectedCash | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="XD Faturação (Emitido)">
+          {{ getXdMethodAmount('Dinheiro') | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="Diferença de Caixa">
           <strong
             >{{ res.cashDifference >= 0 ? '+' : '' }}{{ res.cashDifference | number: '1.2-2' }}
             €</strong
@@ -271,20 +277,32 @@
       </tr>
       <tr>
         <td><strong>Terminal Multibanco / TPA</strong></td>
-        <td class="num"><strong>{{ res.countedCard | number: '1.2-2' }} €</strong></td>
-        <td class="num">{{ res.expectedCard | number: '1.2-2' }} €</td>
-        <td class="num">{{ getXdMethodAmount('Multibanco') | number: '1.2-2' }} €</td>
-        <td class="num">
+        <td class="num" data-label="Contagem Física">
+          <strong>{{ res.countedCard | number: '1.2-2' }} €</strong>
+        </td>
+        <td class="num" data-label="GabineteFlow (Esperado)">
+          {{ res.expectedCard | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="XD Faturação (Emitido)">
+          {{ getXdMethodAmount('Multibanco') | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="Diferença de Caixa">
           {{ (res.countedCard - res.expectedCard) >= 0 ? '+' : '' }}{{ (res.countedCard -
           res.expectedCard) | number: '1.2-2' }} €
         </td>
       </tr>
       <tr>
         <td><strong>MBWay</strong></td>
-        <td class="num"><strong>{{ res.countedMbWay | number: '1.2-2' }} €</strong></td>
-        <td class="num">{{ res.expectedMbWay | number: '1.2-2' }} €</td>
-        <td class="num">{{ getXdMethodAmount('MBWay') | number: '1.2-2' }} €</td>
-        <td class="num">
+        <td class="num" data-label="Contagem Física">
+          <strong>{{ res.countedMbWay | number: '1.2-2' }} €</strong>
+        </td>
+        <td class="num" data-label="GabineteFlow (Esperado)">
+          {{ res.expectedMbWay | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="XD Faturação (Emitido)">
+          {{ getXdMethodAmount('MBWay') | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="Diferença de Caixa">
           {{ (res.countedMbWay - res.expectedMbWay) >= 0 ? '+' : '' }}{{ (res.countedMbWay -
           res.expectedMbWay) | number: '1.2-2' }} €
         </td>
@@ -400,7 +418,7 @@
 
   <!-- Tabela por Profissional -->
   <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por Profissional de Saúde</h3>
-  <table class="report-table">
+  <table class="report-table table-cards">
     <thead>
       <tr>
         <th>Profissional</th>
@@ -416,14 +434,22 @@
       @for (p of act.byPractitioner; track p.practitionerId) {
       <tr>
         <td><strong>{{ p.practitionerName }}</strong></td>
-        <td class="num">{{ p.totalAppointments }}</td>
-        <td class="num">{{ p.completedAppointments }}</td>
-        <td class="num" [style.fontWeight]="p.noShowAppointments > 0 ? '700' : 'normal'">
+        <td class="num" data-label="Total Consultas">{{ p.totalAppointments }}</td>
+        <td class="num" data-label="Concluídas">{{ p.completedAppointments }}</td>
+        <td
+          class="num"
+          data-label="Faltas (No-Show)"
+          [style.fontWeight]="p.noShowAppointments > 0 ? '700' : 'normal'"
+        >
           {{ p.noShowAppointments }}
         </td>
-        <td class="num font-semibold">{{ p.completedRevenue | number: '1.2-2' }} €</td>
-        <td class="num">{{ p.expectedRevenue | number: '1.2-2' }} €</td>
-        <td class="num">
+        <td class="num font-semibold" data-label="Faturação Concluída">
+          {{ p.completedRevenue | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="Faturação Prevista">
+          {{ p.expectedRevenue | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="% da Clínica">
           {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) * 100
           | number: '1.1-1') : '0.0' }}%
         </td>
@@ -440,7 +466,7 @@
 
   <!-- Tabela por Serviço -->
   <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por Tipo de Serviço</h3>
-  <table class="report-table">
+  <table class="report-table table-cards">
     <thead>
       <tr>
         <th>Serviço / Procedimento</th>
@@ -454,10 +480,12 @@
       @for (s of act.byService; track s.serviceId) {
       <tr>
         <td><strong>{{ s.serviceName }}</strong></td>
-        <td class="num">{{ s.totalAppointments }}</td>
-        <td class="num">{{ s.completedAppointments }}</td>
-        <td class="num font-semibold">{{ s.completedRevenue | number: '1.2-2' }} €</td>
-        <td class="num">
+        <td class="num" data-label="Total Consultas">{{ s.totalAppointments }}</td>
+        <td class="num" data-label="Concluídas">{{ s.completedAppointments }}</td>
+        <td class="num font-semibold" data-label="Faturação Concluída">
+          {{ s.completedRevenue | number: '1.2-2' }} €
+        </td>
+        <td class="num" data-label="Preço Médio Praticado">
           {{ s.completedAppointments > 0 ? (s.completedRevenue / s.completedAppointments | number:
           '1.2-2') : '0.00' }} €
         </td>

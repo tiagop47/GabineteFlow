@@ -2,6 +2,10 @@
 set -Eeuo pipefail
 umask 077
 
+# Each company's XD connection lives in the Admin panel (I10); the Compose no longer reads XD_* from .env.
+echo 'Em multiempresa a ligacao ao XD configura-se no painel Admin, em Integracoes. Nada foi alterado.' >&2
+exit 1
+
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$directory"
 
@@ -47,7 +51,7 @@ if [[ ${1:-} == "--desativar" ]]; then
     remove_env_var "XD_DATABASE"
     remove_env_var "XD_CONNECTION_STRING"
     echo "A reiniciar a aplicacao..."
-    docker compose --project-name gabineteflow-vps --env-file .env -f compose.yaml restart app
+    docker compose --project-name gabineteflow-vps --env-file .env -f compose.yaml up -d --no-deps --no-build app
     echo "Integracao com o XD desativada com sucesso. A aplicacao opera 100% autonoma."
     exit 0
 fi
@@ -96,10 +100,12 @@ set_env_var "XD_PORT" "$port"
 set_env_var "XD_USER" "$user"
 set_env_var "XD_PASSWORD" "$password"
 set_env_var "XD_DATABASE" "$database"
+# Without a fixed id it derives from the connection string, so a new host or password would orphan patient links.
+grep -q '^XD_CONNECTION_ID=.' .env || set_env_var "XD_CONNECTION_ID" "$(cat /proc/sys/kernel/random/uuid)"
 chmod 600 .env
 
 echo "A aplicar configuracao e a reiniciar o servico..."
-docker compose --project-name gabineteflow-vps --env-file .env -f compose.yaml restart app
+docker compose --project-name gabineteflow-vps --env-file .env -f compose.yaml up -d --no-deps --no-build app
 
 echo ""
 echo "=== Ligacao ao XD atualizada com sucesso! ==="

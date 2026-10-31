@@ -39,7 +39,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.getByRole('link', { name: 'Pacientes', exact: true }).click();
   await page.getByRole('button', { name: 'Novo paciente', exact: true }).click();
   await page.getByLabel('Nome', { exact: true }).fill(`Paciente ${suffix}`);
-  await page.getByLabel('Telefone', { exact: true }).fill('+351910000000');
+  await page.getByLabel('Telefone / Telemóvel', { exact: true }).fill('+351910000000');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Criar paciente', exact: true })

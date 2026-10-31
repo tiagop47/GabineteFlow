@@ -27,3 +27,60 @@
     display: inline-grid !important;
   }
 }
+
+/* Tables become one block per row below md (UI-GUIDELINES §8). Screen only: printed reports keep the table.
+   The file sits in a cascade layer, so what component styles also set needs !important to win. */
+@media screen and (max-width: 767px) {
+  .table-cards,
+  .table-cards tbody,
+  .table-cards tr {
+    display: block !important;
+  }
+  .table-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table-cards tr {
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .table-cards tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .table-cards td {
+    display: grid !important;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0 !important;
+    border: 0 !important;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .table-cards td::before {
+    content: attr(data-label);
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  /* A cell without a label is the row's title. */
+  .table-cards td:not([data-label]) {
+    display: block !important;
+    font-weight: 600;
+  }
+  .table-cards td:not([data-label])::before {
+    content: none;
+  }
+  .table-cards td:not([data-label]) button {
+    width: 100%;
+    justify-content: flex-start !important;
+    padding-inline: 0 !important;
+    text-align: left !important;
+  }
+  .table-cards td:empty {
+    display: none !important;
+  }
+}

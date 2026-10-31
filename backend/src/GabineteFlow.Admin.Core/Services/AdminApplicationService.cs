@@ -34,6 +34,8 @@ public sealed class AdminApplicationService(
         return await repository.ExecuteInTransactionAsync(
             async () =>
             {
+                if (InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct)) is not null)
+                    throw new AdminConflictException("A empresa desta instalação já está configurada.");
                 var now = clock.GetUtcNow();
                 var orgId = Guid.NewGuid();
                 var org = new Organization(
@@ -368,14 +370,7 @@ public sealed class AdminApplicationService(
         Guid? integrationId,
         ConfigureUSenditIntegrationRequest request,
         CancellationToken ct
-    ) =>
-        integrations.ConfigureUSenditIntegrationAsync(
-            actorId,
-            organizationId,
-            integrationId,
-            request,
-            ct
-        );
+    ) => integrations.ConfigureUSenditIntegrationAsync(actorId, organizationId, integrationId, request, ct);
 
     public Task<TestIntegrationResult> TestUSenditIntegrationAsync(
         ConfigureUSenditIntegrationRequest request,

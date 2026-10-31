@@ -36,7 +36,7 @@ public sealed class PractitionersController(IClinicApplicationService service, C
     [Authorize(Policy = "Admin")]
     public async Task<IActionResult> Create(CreatePractitioner request, CancellationToken ct)
     {
-        if (HttpContext.Features.Get<TenantExecutionContext>() is not null)
+        if (HttpContext.Features.Get<EstablishmentExecutionContext>() is not null)
             throw new GabineteFlow.Domain.Exceptions.DomainException(
                 "Crie a conta em Funcionários e atribua o gabinete para criar a agenda dessa pessoa."
             );
