@@ -86,7 +86,7 @@ async function login(page, username, password) {
       );
       console.log("OK    painel nao responde pelo dominio publico");
       expectStatus(
-        await login(page, "admin", "Admin123"),
+        await login(page, "admin", "DisposableAdmin123!"),
         401,
         "nao existe conta admin de gabinete unico",
       );
@@ -111,7 +111,7 @@ async function login(page, username, password) {
       assert.equal(blocked.json?.code, "password_change_required");
       console.log("OK    lider obrigado a mudar a password");
 
-      const leaderPassword = "LiderNovo123";
+      const leaderPassword = "LiderNovoPassword123";
       expectStatus(
         await api(page, "POST", "/api/auth/change-password", {
           currentPassword: temporary,
@@ -152,7 +152,7 @@ async function login(page, username, password) {
           {
             name: "Funcionaria Ensaio",
             username: "funcionaria.ensaio",
-            password: "Funcionaria123",
+            password: "FuncionariaInicial123",
             establishmentId: sede,
             transferBufferMinutes: 0,
           },
@@ -219,7 +219,7 @@ async function login(page, username, password) {
 
       const staff = await session();
       expectStatus(
-        await login(staff.page, "funcionaria.ensaio", "Funcionaria123"),
+        await login(staff.page, "funcionaria.ensaio", "FuncionariaInicial123"),
         204,
         "funcionario entra",
       );
@@ -228,14 +228,14 @@ async function login(page, username, password) {
         "POST",
         "/api/auth/change-password",
         {
-          currentPassword: "Funcionaria123",
-          newPassword: "Funcionaria456",
+          currentPassword: "FuncionariaInicial123",
+          newPassword: "FuncionariaAlterada456",
         },
       );
       expectStatus(changed, 204, "funcionario muda a password");
       await api(staff.page, "POST", "/api/auth/logout");
       expectStatus(
-        await login(staff.page, "funcionaria.ensaio", "Funcionaria456"),
+        await login(staff.page, "funcionaria.ensaio", "FuncionariaAlterada456"),
         204,
         "funcionario entra com a nova password",
       );

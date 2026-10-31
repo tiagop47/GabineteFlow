@@ -1,7 +1,9 @@
 using GabineteFlow.Api.Middleware;
+using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -11,6 +13,65 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 // write error must stay visible as a server error instead of hiding behind 409.
 public sealed class ExcecoesMiddlewareTests
 {
+    [Theory]
+    [InlineData(400)]
+    [InlineData(403)]
+    [InlineData(409)]
+    [InlineData(500)]
+    [InlineData(503)]
+    public async Task Logs_never_include_exception_objects_messages_inner_exceptions_or_data(int status)
+    {
+        const string secret =
+            "email=patient@example.invalid phone=+351912345678 NIF=123456789 Password=private-secret";
+        Exception failure = status switch
+        {
+            400 => new DomainException(secret),
+            403 => new UnauthorizedAccessException(secret),
+            409 => new ConflictException(secret),
+            503 => new PostgresException(secret, "ERROR", "ERROR", "40P01"),
+            _ => new InvalidOperationException(secret, new Exception(secret)),
+        };
+        failure.Data["payload"] = secret;
+        var logger = new CapturingLogger();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
+        context.Response.Body = new MemoryStream();
+        await new ExcecoesMiddleware(_ => throw failure, logger).InvokeAsync(context);
+        Assert.Equal(status, context.Response.StatusCode);
+        Assert.NotEmpty(logger.Entries);
+        Assert.All(
+            logger.Entries,
+            entry =>
+            {
+                Assert.Null(entry.Exception);
+                Assert.DoesNotContain("patient@example.invalid", entry.Message);
+                Assert.DoesNotContain("912345678", entry.Message);
+                Assert.DoesNotContain("123456789", entry.Message);
+                Assert.DoesNotContain("private-secret", entry.Message);
+            }
+        );
+    }
+
+    private sealed class CapturingLogger : ILogger<ExcecoesMiddleware>
+    {
+        public List<(Exception? Exception, string Message)> Entries { get; } = [];
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        ) => Entries.Add((exception, formatter(state, exception)));
+    }
+
     [Theory]
     [InlineData("40P01", 503)] // deadlock detected
     [InlineData("40001", 503)] // serialization failure

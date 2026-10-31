@@ -21,7 +21,7 @@ Antes de instalar o Docker ou criar o `.env`, o instalador verifica o DNS, as po
 
 `sudo bash deploy/vps/instalar.sh --teste` instala com o nome `gabineteflow.home.arpa` (ou outro `.home.arpa`, `.internal` ou `.test` indicado a seguir) e um certificado interno do Caddy. Acrescente ao ficheiro `hosts` do seu computador a linha indicada no fim da instalacao e aceite o aviso do navegador. Este modo nao prova a emissao de certificados publicos e nao deve receber dados reais.
 
-Na primeira instalacao o instalador pede a password inicial do **painel Admin** (5+ caracteres, com uma maiuscula e 3 numeros, sem espacos nem plicas); carregar Enter gera uma aleatoria. Sem terminal interativo (por exemplo, num script), indique-a no comando, sabendo que fica no historico da shell:
+Na primeira instalacao o instalador pede a password inicial do **painel Admin** (15+ caracteres, com uma maiuscula e 3 numeros, sem espacos nem plicas); carregar Enter gera uma aleatoria. Sem terminal interativo (por exemplo, num script), indique-a no comando, sabendo que fica no historico da shell:
 
 ```bash
 sudo ADMIN_USERNAME=dono ADMIN_PASSWORD='Admin123' bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
@@ -56,7 +56,7 @@ O instalador gera as passwords no `.env` e executa `permissoes-runtime.sh` depoi
 
 ## Atualizar e operar
 
-O pipeline também pode publicar uma revisão Git exata, com verificação estrita da chave SSH e confirmação da versão HTTP. Requer o secret `VPS_KNOWN_HOSTS`, além das credenciais de publicação existentes. Consulte [contratos e operação da revisão](../../docs/CONTRATOS-REVISAO-2026-10-19.md) para os requisitos, a migration e o procedimento.
+O GitHub Actions foi retirado em 31/10/2026; push já não publica na VPS. Executar a validação local (`scripts/Validar.ps1`) antes de enviar código e atualizar a instalação explicitamente pelo procedimento abaixo. O publicador de revisões exatas continua disponível para operação manual; consulte [contratos e operação da revisão](../../docs/CONTRATOS-REVISAO-2026-10-19.md).
 
 Para aplicar patches numa instalação existente com checkout Git, obtenha a nova revisão e execute o atualizador dedicado:
 
@@ -74,7 +74,7 @@ Uma VPS com uma só instância não garante interrupção zero: o tempo depende 
 
 Se falhar antes de iniciar migrations, o script mantém ou repõe as imagens anteriores da aplicação e do painel, sem restaurar a base de dados, preservando as gravações recentes. Depois de iniciar migrations, não tenta um downgrade automático que possa ser incompatível: conserva os dados e backups para diagnóstico. O resultado e a etapa ficam em `deploy/vps/.local/updates/`. Uma falha de migração pode exigir intervenção para retomar a aplicação.
 
-Para publicações pelo pipeline, `publicar.sh` usa o mesmo atualizador sobre uma release isolada. Nas releases, `.release-revision` identifica a versão sem depender de um checkout Git. Os ficheiros de configuração e backups são os mesmos da instalação original. Mudanças ao proxy, PostgreSQL ou infraestrutura exigem um procedimento próprio; este comando atualiza os serviços da aplicação.
+Para publicações manuais de uma revisão exata, `publicar.sh` usa o mesmo atualizador sobre uma release isolada. Nas releases, `.release-revision` identifica a versão sem depender de um checkout Git. Os ficheiros de configuração e backups são os mesmos da instalação original. Mudanças ao proxy, PostgreSQL ou infraestrutura exigem um procedimento próprio; este comando atualiza os serviços da aplicação.
 
 ```bash
 cd deploy/vps

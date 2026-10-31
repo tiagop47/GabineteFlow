@@ -4,9 +4,12 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Establishments;
+using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GabineteFlow.Application.Tests.Integracao;
 
@@ -21,6 +24,69 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         );
 
     private static IntegrationSecretProtection Protection() => new(new EphemeralDataProtectionProvider());
+
+    [PostgresFact]
+    public async Task Xd_legacy_upgrade_preserves_state_and_runtime_reads_only_with_the_right_key()
+    {
+        await using var database = Database();
+        var organization = Organization();
+        var establishment = new Establishment(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD test",
+            "Europe/Lisbon",
+            DateTimeOffset.UtcNow
+        );
+        var raw = IntegrationConfigSerializer.Serialize(
+            new("xd.internal", 3308, "xd", "reader", "xd-test-secret", 1)
+        );
+        var connection = new IntegrationConnection(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD test",
+            IntegrationProvider.Xd,
+            raw,
+            DateTimeOffset.UtcNow
+        );
+        connection.MarkVerified(new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero));
+        database.Organizations.Add(organization);
+        database.Establishments.Add(establishment);
+        database.IntegrationConnections.Add(connection);
+        database.EstablishmentIntegrations.Add(new(establishment.Id, connection.Id));
+        await database.SaveChangesAsync();
+        var protection = Protection();
+        var upgrade = new IntegrationSecretUpgradeService(database, protection);
+        Assert.Equal(1, await upgrade.ProtectLegacyAsync(default));
+        Assert.Equal(0, await upgrade.ProtectLegacyAsync(default));
+        var stored = await database
+            .IntegrationConnections.AsNoTracking()
+            .SingleAsync(x => x.Id == connection.Id);
+        Assert.StartsWith(IntegrationSecretProtection.XdPrefix, stored.EncryptedConfiguration);
+        Assert.DoesNotContain("xd-test-secret", stored.EncryptedConfiguration);
+        Assert.Equal(connection.Status, stored.Status);
+        Assert.Equal(connection.LastVerifiedAt, stored.LastVerifiedAt);
+        Assert.Equal(
+            raw,
+            protection.Read(organization.Id, stored.EncryptedConfiguration, IntegrationProvider.Xd)
+        );
+
+        bool Configured(IntegrationSecretProtection keys)
+        {
+            using var provider = new ServiceCollection()
+                .AddScoped(_ => Database())
+                .AddSingleton(keys)
+                .BuildServiceProvider();
+            var reader = new EstablishmentXdService(
+                new ClinicContext(establishment.Id, "test"),
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                NullLoggerFactory.Instance,
+                NullLogger<EstablishmentXdService>.Instance
+            );
+            return reader.Capabilities.Configured;
+        }
+        Assert.True(Configured(protection));
+        Assert.False(Configured(Protection()));
+    }
 
     [PostgresFact]
     public async Task Upgrade_encrypts_legacy_once_and_preserves_verification_error_and_archive_metadata()
@@ -147,14 +213,33 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Upgrade_never_overwrites_a_secret_saved_after_its_candidate_read()
     {
+        await AssertConcurrentUpgrade(IntegrationProvider.USendit);
+        await AssertConcurrentUpgrade(IntegrationProvider.Xd);
+    }
+
+    private async Task AssertConcurrentUpgrade(IntegrationProvider provider)
+    {
         await using var seed = Database();
         var organization = Organization();
-        var row = Connection(organization.Id, Configuration(), DateTimeOffset.UtcNow);
+        string Config(string password) =>
+            provider == IntegrationProvider.USendit
+                ? Configuration(password)
+                : IntegrationConfigSerializer.Serialize(
+                    new("xd.internal", 3308, "xd", "reader", password, 1)
+                );
+        var row = new IntegrationConnection(
+            Guid.NewGuid(),
+            organization.Id,
+            "Test",
+            provider,
+            Config("old-password"),
+            DateTimeOffset.UtcNow
+        );
         seed.Organizations.Add(organization);
         seed.IntegrationConnections.Add(row);
         await seed.SaveChangesAsync();
         var protection = Protection();
-        var replacement = protection.Protect(organization.Id, Configuration("updated-password"));
+        var replacement = protection.Protect(organization.Id, Config("updated-password"), provider);
         var concurrentEdit = new BeforeUpgradeWrite(async () =>
         {
             await using var editor = Database();
@@ -172,7 +257,10 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         Assert.True(concurrentEdit.Executed);
         var stored = await seed.IntegrationConnections.AsNoTracking().SingleAsync(x => x.Id == row.Id);
         Assert.Equal(replacement, stored.EncryptedConfiguration);
-        Assert.Contains("updated-password", protection.Read(organization.Id, stored.EncryptedConfiguration)!);
+        Assert.Contains(
+            "updated-password",
+            protection.Read(organization.Id, stored.EncryptedConfiguration, provider)!
+        );
     }
 
     private sealed class BeforeUpgradeWrite(Func<Task> edit) : DbCommandInterceptor

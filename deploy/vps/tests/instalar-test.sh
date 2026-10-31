@@ -43,7 +43,7 @@ reset() {
     rm -rf /tmp/vps/.env /tmp/vps/secrets /tmp/vps/.local
     echo 203.0.113.10 > /tmp/dig-a
 }
-install() { output=$(ADMIN_PASSWORD=Admin123 bash /tmp/vps/instalar.sh "$@" </dev/null 2>&1); status=$?; }
+install() { output=$(ADMIN_PASSWORD=DisposableAdmin123! bash /tmp/vps/instalar.sh "$@" </dev/null 2>&1); status=$?; }
 verify() { output=$(bash /tmp/vps/verificar-requisitos.sh "$@" 2>&1); status=$?; }
 
 reset
@@ -123,12 +123,12 @@ check 'recusa nao mostra erro de linha' lacks "$output" 'falhou na linha'
 reset
 install gabinete.example admin@example.com
 check 'instalacao normal conclui' test "$status" = 0
-check 'primeira instalacao mostra a password' contains "$output" 'Password: Admin123'
+check 'primeira instalacao mostra a password' contains "$output" 'Password: DisposableAdmin123!'
 check 'multiempresa: indica o proximo passo no painel' contains "$output" 'crie a empresa do cliente'
 environment=$(cat /tmp/vps/.env)
-check 'multiempresa: .env sem a password do painel' lacks "$environment" 'Admin123'
+check 'multiempresa: .env sem a password do painel' lacks "$environment" 'DisposableAdmin123!'
 check 'multiempresa: .env com o hash' contains "$environment" "PLATFORM_ADMIN_PASSWORD_HASH='fake-hash+/='"
-check 'multiempresa: hash por stdin' grep -Fxq 'Admin123' /tmp/hashed-password
+check 'multiempresa: hash por stdin' grep -Fxq 'DisposableAdmin123!' /tmp/hashed-password
 check 'multiempresa: .env sem identificador de gabinete unico' lacks "$environment" 'CLINIC_ID'
 check 'multiempresa: login de entitlements gerado' grep -Eq '^ENTITLEMENTS_DB_PASSWORD=[0-9a-f]{64}$' /tmp/vps/.env
 check 'multiempresa: password TLS gerada' grep -Eq '^ADMIN_TLS_PASSWORD=[0-9a-f]{64}$' /tmp/vps/.env
@@ -152,7 +152,7 @@ check 'instalacao normal sem certificado interno' lacks "$(cat /tmp/vps/.env)" '
 
 install gabinete.example
 check 'repeticao conclui' test "$status" = 0
-check 'repeticao nao imprime a password' lacks "$output" 'Admin123'
+check 'repeticao nao imprime a password' lacks "$output" 'DisposableAdmin123!'
 check 'repeticao indica onde a consultar' contains "$output" 'sudo cat /tmp/vps/secrets/painel-admin-inicial.txt'
 check 'repeticao preserva o TLS do painel' test "$(sha256sum /tmp/vps/secrets/admin-tls.pfx /tmp/vps/secrets/admin-tls.crt)" = "$tls_before"
 check 'repeticao nao volta a gerar o hash' test ! -s /tmp/hashed-password
@@ -190,24 +190,24 @@ check 'repeticao continua a contactar o proxy local' contains "$(tail -n 1 /tmp/
 
 reset
 export MOCK_HTTPS_EXIT=22
-output=$(sed 's/{1\.\.24}/{1..1}/; s/sleep 5/true/' /tmp/vps/instalar.sh > /tmp/vps/instalar-rapido.sh; ADMIN_PASSWORD=Admin123 bash /tmp/vps/instalar-rapido.sh gabinete.example admin@example.com </dev/null 2>&1)
+output=$(sed 's/{1\.\.24}/{1..1}/; s/sleep 5/true/' /tmp/vps/instalar.sh > /tmp/vps/instalar-rapido.sh; ADMIN_PASSWORD=DisposableAdmin123! bash /tmp/vps/instalar-rapido.sh gabinete.example admin@example.com </dev/null 2>&1)
 status=$?
 unset MOCK_HTTPS_EXIT
 check 'HTTPS sem resposta falha' test "$status" = 1
 check 'HTTPS sem resposta indica onde esta a password' contains "$output" 'sudo cat /tmp/vps/secrets/painel-admin-inicial.txt'
-check 'HTTPS sem resposta nao imprime a password' lacks "$output" 'Admin123'
+check 'HTTPS sem resposta nao imprime a password' lacks "$output" 'DisposableAdmin123!'
 check 'HTTPS sem resposta conserva o .env' present /tmp/vps/.env
 
 reset
-output=$(MOCK_NO_HASH=1 ADMIN_PASSWORD=Admin123 bash /tmp/vps/instalar.sh gabinete.example admin@example.com </dev/null 2>&1)
+output=$(MOCK_NO_HASH=1 ADMIN_PASSWORD=DisposableAdmin123! bash /tmp/vps/instalar.sh gabinete.example admin@example.com </dev/null 2>&1)
 status=$?
 check 'sem hash a instalacao falha' test "$status" = 1
 check 'sem hash nao provisiona' lacks "$(cat /tmp/docker.log)" 'admin-provision'
 check 'sem hash indica onde esta a password' contains "$output" 'painel-admin-inicial.txt'
-check 'sem hash nao imprime a password' lacks "$output" 'Admin123'
+check 'sem hash nao imprime a password' lacks "$output" 'DisposableAdmin123!'
 install gabinete.example
 check 'corrigido o erro, a repeticao completa' test "$status" = 0
-check 'a repeticao usa a password original' grep -Fxq 'Admin123' /tmp/hashed-password
+check 'a repeticao usa a password original' grep -Fxq 'DisposableAdmin123!' /tmp/hashed-password
 check 'a repeticao provisiona' contains "$(cat /tmp/docker.log)" 'admin-provision'
 
 (( failures == 0 )) || { echo "$failures verificacao(oes) falharam." >&2; exit 1; }

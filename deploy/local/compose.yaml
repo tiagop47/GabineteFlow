@@ -9,7 +9,7 @@ x-application: &application
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: localhost
-    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
@@ -39,7 +39,7 @@ x-admin: &admin
     ASPNETCORE_URLS: https://+:8443
     AllowedHosts: localhost;127.0.0.1
     Setup__InitializeOnStart: 'false'
-    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false
     DataProtection__Path: /data/keys
     IntegrationSecrets__Path: /data/keys/integrations
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx

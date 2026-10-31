@@ -5,8 +5,12 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 public sealed class PasswordPolicyTests
 {
     [Theory]
-    [InlineData("A1234", true)]
-    [InlineData("Ana123", true)]
+    [InlineData("LongPassword123", true)]
+    [InlineData("A1234", false)]
+    [InlineData("Ana123", false)]
+    [InlineData("Abcdefghijk123", false)]
+    [InlineData("abcdefghijk1234", false)]
+    [InlineData("Abcdefghijklm12", false)]
     [InlineData("A123", false)]
     [InlineData("a1234", false)]
     [InlineData("Abc12", false)]

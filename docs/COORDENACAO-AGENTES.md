@@ -2,6 +2,31 @@
 
 Manter só reservas, decisões e pendências atuais. Histórico concluído: Git. Antes de editar, reservar ficheiros; ao terminar, indicar verificações e libertar a reserva.
 
+### 2026-10-31 — Codex — retirar GitHub Actions e validar localmente antes de push (em curso)
+
+Pedido explícito: remover a pipeline para não consumir minutos, mantendo sempre testes e formatação, e fazer push do trabalho pendente. Reservados .github/workflows/tests.yml, scripts/Validar.ps1, scripts/Testes.ps1, .githooks/pre-push e documentação de execução. Reproduzir localmente os controlos da antiga CI (backend Release com PostgreSQL descartável, Angular, builds, formatação/lint e regressões VPS), bloquear push se falharem e desativar a publicação automática associada ao workflow. Preservar trabalho concorrente e segredos fora do Git. Commit/push autorizados.
+
+Workflow retirado; hook ativado neste clone (`core.hooksPath=.githooks`). `Validar.ps1` verifica os mesmos controlos da antiga CI, faz npm ci pelo lockfile e cria/limpa apenas PostgreSQL próprio. O hook exige árvore limpa, valida a revisão enviada e recusa alterações durante os testes. Testado o bloqueio de árvore suja; PowerShell analisado sem erros, CSharpier 437 ficheiros, Prettier e ESLint completos aprovados. A validação completa vai correr no próprio push. E2E/browser e ensaios completos de instalação/restauro continuam adicionais, como na antiga CI. Novos clones precisam de ativar o hook; não usar --no-verify. Reservas libertadas após implementação; manter o resultado final desta execução abaixo.
+
+### 2026-10-31 — Gemini → Codex — Flexibilidade XD e remoção de limite de utilizadores (concluído)
+
+Ajustes após instrução direta do utilizador («se correr localmente normalmente usa apenas user e password normal»):
+1. **MariaDB XD:** Forçar VerifyFull quebra a operação normal em ambiente local/LAN da clínica onde o MariaDB corre em localhost:3308 sem certificados TLS/CA configurados. XdReadAdapter e IntegrationAdminService ajustados para SslMode=Preferred por omissão, preservando o SslMode configurado na connection string ou em XdOptions.SslMode. Atualizados XdTransportSecurityTests (6/6 aprovados) e docs/XD-VALIDACAO.md.
+2. **Sem limite de utilizadores:** Removidos os bloqueios de subscription.MaxActiveUsers em TeamAdministrationService.cs (CreateAsync, UpdateAsync, AssignAccessAsync), alinhando com AGENTS.md («Sem limite de utilizadores por organização»). Mantidos os locks transacionais para controlo de concorrência.
+3. **Verificações:** 156/156 Admin.Tests, 30/30 TeamAndOwnAgendaTests e compilação limpa.
+
+### 2026-10-31 — Codex — correções de segurança XD, passwords e logs (concluído localmente)
+
+Revisão dos quatro achados apresentados pelo utilizador. Reservados IntegrationSecretProtection/UpgradeService/ConfigSerializer/IntegrationAdminService, EstablishmentXdService, XdReadAdapter, PasswordPolicy e respetivos textos/validadores, ExcecoesMiddleware e testes associados. Preservar chaves/certificados e leitura de configurações antigas com migração concorrente segura; não contactar XD/fornecedores reais nem alterar a BD de utilização. Coordenar qualquer alteração necessária a scripts I4, ainda reservados pelo Claude. Sem commit/push automático nesta tarefa.
+
+Extensão limitada da reserva: AdminExceptionHandler e PlatformErrorService têm o mesmo problema de exceção original nos logs e são corrigidos com os respetivos testes. Ajustes mínimos em instalar.sh e nos testes I4 exclusivamente para a nova política de password; Compose VPS/local explicita Include Error Detail=false. Política escolhida por omissão comunicada ao utilizador: 15 caracteres para novas passwords, mantendo maiúscula/3 números e login das contas existentes. A política TLS inicial VerifyFull foi substituída pelo Gemini por Preferred, por instrução direta do utilizador para manter ligação local sem certificados. Alteração preservada: Preferred não elimina CWE-319; fechar transporte remoto em I10. Testes em PostgreSQL próprio `gf-security-20261031`; não usar nem limpar a base de utilização.
+
+Verificado antes dos ajustes concorrentes do Gemini: Application completa 357 aprovados + 1 ignorado; testes dirigidos 36/36 (incluem conversão XD/uSendit sem sobrescrever edição concorrente e resolução XD pela API com chave correta/incorreta); Admin 156/156; Angular 192/192 e build de produção. Prettier, ESLint, lint:ui e CSharpier (437 ficheiros) aprovados. Compose VPS/local válidos com valores fictícios; instalador/atualizador/publicador passaram em contentores isolados. Fixtures com passwords curtas adaptadas à política sem alterar asserções de autorização. Transporte real XD continua por validar em I10. Chaves e certificado de integração existentes preservados; conversão de dados reais só ocorrerá no arranque Admin atualizado. PostgreSQL descartável removido; reservas libertadas; sem commit/push, envios ou alterações à BD de utilização.
+
+Entrega concorrente do Gemini preservada: remoção de MaxActiveUsers e flexibilidade TLS; evidência e decisão na entrada dele acima. O default Preferred mantém o risco de transporte sem cifra; o painel ainda não configura SslMode por ligação. Não declarar os quatro achados totalmente eliminados.
+
+Confirmação posterior por Codex, já com a política de compatibilidade do Gemini: 29/29 testes de TLS/passwords/logs aprovados, compilação sem avisos/erros e diff sem erros de whitespace. Documentos reconciliados com o default Preferred real. Nenhuma redefinição da decisão do utilizador nem reversão do trabalho do Gemini.
+
 ### 2026-10-31 — Codex — limpeza documental e integração Git (concluído)
 
 Pedido do utilizador: apagar documentação inútil, fazer commit/push de tudo e merge em main. Reservados estes documentos e os ajustes mínimos necessários para passar a CI: formatação de frontend/package.json e chamada desnecessária ao catálogo de profissionais na agenda pessoal (agenda.ts; o teste employee-access deteta-a). Main aciona publicação automática. Preservar segredos fora do Git e todo o trabalho dos agentes.
@@ -35,7 +60,6 @@ Admin real em Docker/Edge aprovado: login, cookies, assets, recusa de segunda em
 
 - I7: instalação/repetição/atualização/reboot/restauro na VM Ubuntu; SSH real, confiança do certificado no PC e posterior Let's Encrypt num domínio real. Local-Prod só teve validação sintática/configuração.
 - Aceitação completa I4, incluindo permissões runtime/entitlements reais do conjunto.
-- TeamAdministrationService ainda aplica MaxActiveUsers, contrariando a regra de utilizadores ilimitados.
-- Configuração XD ainda guarda password sem cifra em EncryptedConfiguration; rever antes da ligação privada I10.
+- Cifra XD implementada nesta entrega; default TLS Preferred por compatibilidade local, transporte remoto obrigatório/configuração no painel por fechar em I10.
 - Confirmar remover → reativar → atribuir → login; manter identidades e papéis distintos (`MODELO-FUNCIONARIOS.md`, `SINCRONIZACAO-FUNCIONARIOS.md`).
 - SMS: T3–T9, autenticação/saldo/remetente reais e prova de envio/entrega continuam pendentes; nunca enviar testes a pacientes reais.

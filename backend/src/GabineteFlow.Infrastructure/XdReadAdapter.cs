@@ -21,12 +21,14 @@ public sealed class XdOptions
     public string? User { get; init; }
     public string? Password { get; init; }
     public string? CustomerEntityType { get; init; }
+    public string? SslMode { get; init; }
 
     public string BuildConnectionString()
     {
         if (!string.IsNullOrWhiteSpace(ConnectionString))
         {
-            return ConnectionString.Trim();
+            var configured = new MySqlConnectionStringBuilder(ConnectionString.Trim());
+            return configured.ConnectionString;
         }
 
         if (string.IsNullOrWhiteSpace(Host) || string.IsNullOrWhiteSpace(User))
@@ -43,8 +45,21 @@ public sealed class XdOptions
             Password = Password ?? "",
             ConnectionTimeout = 3,
             DefaultCommandTimeout = 3,
+            SslMode = ResolveSslMode(SslMode),
         };
         return builder.ConnectionString;
+    }
+
+    private static MySqlSslMode ResolveSslMode(string? sslMode)
+    {
+        if (!string.IsNullOrWhiteSpace(sslMode) && Enum.TryParse<MySqlSslMode>(sslMode, true, out var parsed))
+        {
+            return parsed;
+        }
+
+        // Por omissão usa Preferred: tenta TLS se o servidor MariaDB suportar; se correr
+        // localmente na clínica ou sem certificados CA, autentica com user e password normal.
+        return MySqlSslMode.Preferred;
     }
 }
 
@@ -68,7 +83,9 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
 
     public XdCapabilities Capabilities => new(Configured, Configured, false, Configured, false);
 
-    private bool Configured => !string.IsNullOrWhiteSpace(EffectiveConnectionString);
+    private bool Configured =>
+        !string.IsNullOrWhiteSpace(settings.ConnectionString)
+        || (!string.IsNullOrWhiteSpace(settings.Host) && !string.IsNullOrWhiteSpace(settings.User));
 
     private static Guid DeterministicGuid(string input)
     {

@@ -68,13 +68,14 @@ npm run lint:ui     # tokens/guidelines de UI (strict)
 npm run format:check
 npm run build
 
-# Formatação C# (exigida pela CI)
+# Formatação C#
 dotnet tool restore; dotnet csharpier check .
 ```
 
 - Os testes de integração precisam de PostgreSQL com permissão `CREATE DATABASE`: defina `GABINETEFLOW_TEST_POSTGRES` (`Host=localhost;Port=55432;Database=postgres;Username=gabineteflow;Password=...`). Sem ela, os `[PostgresFact]` são ignorados e os testes do Admin falham no fixture.
 - O utilizador costuma ter a API a correr, o que **bloqueia `backend/src/GabineteFlow.Api/bin`**. Compile/teste para outra pasta: `dotnet test <projeto> --artifacts-path <pasta-temporária>`. Não mate o processo dele.
-- A CI (`.github/workflows/tests.yml`) corre build Release, todos os testes, csharpier, prettier, ESLint, `lint:ui` e os testes dos scripts da VPS; em `main` publica na VPS.
+- **Sem GitHub Actions por decisão do utilizador (31/10/2026).** Antes de entregar alterações ou fazer push, executar `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1`: CSharpier, Prettier, ESLint, lint:ui, builds de produção/Release, toda a suite backend/Angular e regressões dos scripts VPS. Não dispensar a suite por a mudança parecer pequena. O script usa PostgreSQL descartável próprio; não ignorar integrações por falta de BD.
+- Ativar neste clone `git config core.hooksPath .githooks`. O hook pre-push executa a validação completa, exige árvore limpa e recusa revisões diferentes de HEAD. Não usar `--no-verify` nem desativar o hook para ultrapassar falhas. Novos clones precisam de ativar o hook. Push já não publica automaticamente na VPS; atualização é explícita por `deploy/vps/atualizar.sh`.
 
 ## Regras que já causaram problemas
 

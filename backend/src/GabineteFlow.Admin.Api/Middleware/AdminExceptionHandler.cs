@@ -43,15 +43,14 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
 
         if (statusCode == StatusCodes.Status500InternalServerError)
         {
-            var cleanMessage = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
-                exception.Message
+            var cleanStack = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
+                exception.StackTrace
             );
             logger.LogError(
-                exception,
-                "Admin request 500 errorType={ErrorType} traceId={TraceId}: {ErrorMessage}",
+                "Admin request 500 errorType={ErrorType} traceId={TraceId} stack={StackTrace}",
                 exception.GetType().Name,
                 traceId,
-                cleanMessage
+                cleanStack
             );
 
             var errorService = httpContext.RequestServices.GetRequiredService<IPlatformErrorService>();
@@ -77,21 +76,18 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
         else if (statusCode == StatusCodes.Status400BadRequest)
         {
             logger.LogWarning(
-                exception,
-                "Admin request 400 errorType={ErrorType} traceId={TraceId}: {ErrorMessage}",
+                "Admin request 400 errorType={ErrorType} traceId={TraceId}",
                 exception.GetType().Name,
-                traceId,
-                exception.Message
+                traceId
             );
         }
         else
         {
             logger.LogInformation(
-                "Admin request {StatusCode} errorType={ErrorType} traceId={TraceId}: {ErrorMessage}",
+                "Admin request {StatusCode} errorType={ErrorType} traceId={TraceId}",
                 statusCode,
                 exception.GetType().Name,
-                traceId,
-                exception.Message
+                traceId
             );
         }
 

@@ -14,7 +14,7 @@ Atualizado em 31/10/2026. Uma empresa por VPS/domínio, com vários gabinetes; s
 | I6 | Backup e restauro com chaves/certificados | Codex | testes locais aprovados |
 | I7 | Ensaio em VM Ubuntu limpa | conjunta + utilizador | pendente |
 | I8 | Obter código com um comando e checksum | por atribuir | depois de I7 |
-| I9 | Imagens compiladas na CI | por atribuir | opcional |
+| I9 | Imagens compiladas fora da VPS | por atribuir | opcional; Actions retirado por decisão do utilizador |
 | I10 | Ligação privada ao XD | por atribuir | proposta, por implementar |
 | I11 | Publicação/avisos para várias VPS | por atribuir | antes do segundo cliente |
 | I12 | Retirar suporte multiempresa | Codex | implementada; testes locais aprovados |
@@ -35,9 +35,9 @@ Ordem: build app/admin/backup → migrations operacionais → admin-migrate → 
 
 **I7:** VM Ubuntu limpa em bridge no PC, --teste; instalar, repetir, configurar empresa/equipa/vários gabinetes, atualizar, reiniciar, backup e restauro. Testar túnel SSH real e confiança TLS no PC. DNS público, portas 80/443 e Let's Encrypt só com domínio real. Não existe ainda aceitação completa numa VM/VPS.
 
-**I10:** XD fica privado e só de leitura; proposta Tailscale com ACL só da VPS do cliente para a porta XD, WireGuard como alternativa. Configurar no painel; nunca abrir MariaDB ao público. Provar leitura de clientes/nascimento e ausência de acesso por outros dispositivos. Validar rede dos contentores e resolver cifra XD antes desta entrega.
+**I10:** XD fica privado e só de leitura; proposta Tailscale com ACL só da VPS do cliente para a porta XD, WireGuard como alternativa. Configurar no painel; nunca abrir MariaDB ao público. Provar leitura de clientes/nascimento e ausência de acesso por outros dispositivos. Cifra XD implementada; validar rede dos contentores e configurar transporte seguro antes da ligação remota: o default Preferred, mantido por compatibilidade local, não garante cifra nem autentica o servidor.
 
-**I11:** CI atual publica só numa VPS. Para várias, piloto primeiro e falhas por cliente visíveis; registo de domínio/versão/último backup e alertas sem abrir painéis. Cada VPS tem chaves/destino próprios por decisão explícita. Aceitação com duas VPS de teste e deteção de indisponibilidade/backup atrasado.
+**I11:** Publicação atualmente manual; GitHub Actions retirado para poupar minutos. Para várias VPS, piloto primeiro e falhas por cliente visíveis; registo de domínio/versão/último backup e alertas sem abrir painéis. Cada VPS tem chaves/destino próprios por decisão explícita. Aceitação com duas VPS de teste e deteção de indisponibilidade/backup atrasado.
 
 ## Evidência local de 31/10
 
@@ -46,4 +46,4 @@ Ordem: build app/admin/backup → migrations operacionais → admin-migrate → 
 - Backup: 15 verificações aprovadas, restauro real com empresa/gabinete, hashes do líder, login Admin, chaves/certificados e grants de entitlements. Teste configura 00:00 UTC via serviço Admin e espera SSH pronto, evitando depender da hora/emulação; comportamento do produto preservado.
 - Scripts em contentores isolados sem rede: instalador 79 verificações, atualizador 13 cenários, publicador 3 percursos. Compose e sintaxe PowerShell/Bash verificados. Local-Prod completo e aceitação I4/I7 não executados. Ensaio multiempresa-test.sh anterior parou por limitações do próprio ambiente.
 
-Não houve alteração da base de desenvolvimento, autenticação/envio real uSendit nem prova de Let's Encrypt. Limite MaxActiveUsers e cifra XD continuam pendentes. Contagens posteriores de CI ficam na coordenação e no GitHub.
+Não houve alteração da base de desenvolvimento, autenticação/envio real uSendit nem prova de Let's Encrypt. Confirmar a entrega de remoção MaxActiveUsers e revalidar TLS XD real. A correção posterior de cifra/passwords/logs está registada na coordenação. Verificações posteriores correm localmente por scripts/Validar.ps1 e hook pre-push; GitHub Actions retirado em 31/10/2026.

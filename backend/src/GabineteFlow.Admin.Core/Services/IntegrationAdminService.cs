@@ -56,7 +56,11 @@ public sealed class IntegrationAdminService(
                 "Configuração antiga por empresa, sem efeito: os envios usam a conta central da plataforma."
             );
 
-        var xd = IntegrationConfigSerializer.Deserialize(conn.EncryptedConfiguration);
+        var xd = IntegrationConfigSerializer.DeserializeXd(
+            conn.EncryptedConfiguration,
+            conn.OrganizationId,
+            secretProtection
+        );
         return (
             xd?.Host ?? "",
             xd?.Port ?? 3308,
@@ -182,6 +186,8 @@ public sealed class IntegrationAdminService(
                     throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
                 if (existing is not null && existing.OrganizationId != organizationId)
                     throw new AdminConflictException("A integração não pertence à organização.");
+                if (existing is not null && existing.Provider != IntegrationProvider.Xd)
+                    throw new AdminConflictException("A integração não é uma ligação XD.");
 
                 var estIds = assignedEstablishmentIds.Distinct().ToList();
                 foreach (var estId in estIds)
@@ -196,8 +202,16 @@ public sealed class IntegrationAdminService(
                 var password = request.Password;
                 if (string.IsNullOrEmpty(password) && existing is not null)
                 {
-                    var prevConfig = IntegrationConfigSerializer.Deserialize(existing.EncryptedConfiguration);
-                    password = prevConfig?.Password ?? "";
+                    var prevConfig =
+                        IntegrationConfigSerializer.DeserializeXd(
+                            existing.EncryptedConfiguration,
+                            organizationId,
+                            secretProtection
+                        )
+                        ?? throw new AdminConflictException(
+                            "Não foi possível ler a configuração XD existente. Verifique as chaves antes de guardar."
+                        );
+                    password = prevConfig.Password ?? "";
                 }
 
                 var config = new XdConnectionConfig(
@@ -209,7 +223,20 @@ public sealed class IntegrationAdminService(
                     request.CustomerEntityType
                 );
 
-                var rawConfig = IntegrationConfigSerializer.Serialize(config);
+                var protection =
+                    secretProtection
+                    ?? throw new InvalidOperationException(
+                        "Integration secret protection is not configured."
+                    );
+                var rawConfig = protection.Protect(
+                    organizationId,
+                    IntegrationConfigSerializer.Serialize(config),
+                    IntegrationProvider.Xd
+                );
+                if (rawConfig.Length > 4000)
+                    throw new AdminDomainException(
+                        "A configuração XD excede o tamanho permitido após cifragem."
+                    );
 
                 IntegrationConnection connection;
                 if (existing is not null)
@@ -406,6 +433,7 @@ public sealed class IntegrationAdminService(
             Password = request.Password ?? "",
             ConnectionTimeout = 3,
             DefaultCommandTimeout = 3,
+            SslMode = MySqlConnector.MySqlSslMode.Preferred,
         };
 
         try

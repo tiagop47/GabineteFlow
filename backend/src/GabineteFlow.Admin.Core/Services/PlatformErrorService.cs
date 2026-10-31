@@ -65,11 +65,10 @@ public sealed class PlatformErrorService : IPlatformErrorService
         catch (Exception ex)
         {
             // Fail-safe: recording platform error must never throw or break the calling pipeline
-            var safeOriginalMessage = Safety.PlatformErrorSanitizer.SanitizeText(message);
             _logger.LogError(
-                ex,
-                "Falha ao registar PlatformError na base de dados. Erro original: {OriginalMessage}",
-                safeOriginalMessage
+                "Failed to record platform error type={ErrorType} traceId={TraceId}",
+                ex.GetType().Name,
+                traceId
             );
         }
     }

@@ -32,7 +32,7 @@
           formControlName="newPassword"
           autocomplete="new-password"
           required
-          minlength="5"
+          minlength="15"
           maxlength="512"
       /></label>
       <label
@@ -43,7 +43,7 @@
           required
           maxlength="512"
       /></label>
-      <p class="subtle">Mínimo 5 caracteres, com uma maiúscula e 3 números.</p>
+      <p class="subtle">Mínimo 15 caracteres, com uma maiúscula e 3 números.</p>
       @if (error()) {
       <p class="alert" role="alert">{{ error() }}</p>
       } @if (form.touched && form.invalid) {

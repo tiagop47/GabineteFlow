@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([switch]$Todos)
+param(
+    [switch]$Todos,
+    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
+)
 
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
@@ -16,14 +19,14 @@ try {
     # Separate API/test binaries from the running applications; never stop their processes.
     $artifacts = Join-Path (Join-Path $taskRoot '.local\tests') ([Guid]::NewGuid().ToString('N'))
     $solution = Join-Path $taskRoot 'GabineteFlow.slnx'
-    & dotnet build $solution --no-incremental --artifacts-path $artifacts --disable-build-servers -m:1
+    & dotnet build $solution --configuration $Configuration --no-incremental --artifacts-path $artifacts --disable-build-servers -m:1
     if ($LASTEXITCODE -ne 0) { throw "A compilacao dos testes falhou (exit code $LASTEXITCODE)." }
     # Windows PowerShell treats native stderr as an ErrorRecord. xUnit writes failures
     # there before its useful stack/summary, so let the runner finish and inspect its exit code.
     $previousErrorPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        & dotnet test $solution --no-build --artifacts-path $artifacts --disable-build-servers -m:1
+        & dotnet test $solution --configuration $Configuration --no-build --no-restore --artifacts-path $artifacts --disable-build-servers -m:1
         $testExitCode = $LASTEXITCODE
     }
     finally { $ErrorActionPreference = $previousErrorPreference }

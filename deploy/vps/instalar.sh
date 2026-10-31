@@ -93,8 +93,8 @@ else
     # Validated before .env exists: a rerun keeps the file, so a rejected password could not be corrected later.
     if [[ -n $admin_password ]]; then
         digits=${admin_password//[^0-9]/}
-        [[ ${#admin_password} -ge 5 && $admin_password =~ [A-Z] && ${#digits} -ge 3 ]] \
-            || { echo 'A password do painel precisa de 5+ caracteres, com uma maiuscula e 3 numeros.' >&2; exit 1; }
+        [[ ${#admin_password} -ge 15 && $admin_password =~ [A-Z] && ${#digits} -ge 3 ]] \
+            || { echo 'A password do painel precisa de 15+ caracteres, com uma maiuscula e 3 numeros.' >&2; exit 1; }
         [[ $admin_password =~ ^[[:graph:]]+$ && $admin_password != *"'"* ]] || { echo 'A password do painel nao pode ter espacos nem plicas.' >&2; exit 1; }
     fi
 fi
