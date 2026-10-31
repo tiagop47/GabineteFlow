@@ -2,11 +2,13 @@
 
 Manter só reservas, decisões e pendências atuais. Histórico concluído: Git. Antes de editar, reservar ficheiros; ao terminar, indicar verificações e libertar a reserva.
 
-### 2026-10-31 — Codex — retirar GitHub Actions e validar localmente antes de push (em curso)
+### 2026-10-31 — Codex — retirar GitHub Actions e validar localmente antes de push (implementado; execução final no push)
 
 Pedido explícito: remover a pipeline para não consumir minutos, mantendo sempre testes e formatação, e fazer push do trabalho pendente. Reservados .github/workflows/tests.yml, scripts/Validar.ps1, scripts/Testes.ps1, .githooks/pre-push e documentação de execução. Reproduzir localmente os controlos da antiga CI (backend Release com PostgreSQL descartável, Angular, builds, formatação/lint e regressões VPS), bloquear push se falharem e desativar a publicação automática associada ao workflow. Preservar trabalho concorrente e segredos fora do Git. Commit/push autorizados.
 
 Workflow retirado; hook ativado neste clone (`core.hooksPath=.githooks`). `Validar.ps1` verifica os mesmos controlos da antiga CI, faz npm ci pelo lockfile e cria/limpa apenas PostgreSQL próprio. O hook exige árvore limpa, valida a revisão enviada e recusa alterações durante os testes. Testado o bloqueio de árvore suja; PowerShell analisado sem erros, CSharpier 437 ficheiros, Prettier e ESLint completos aprovados. A validação completa vai correr no próprio push. E2E/browser e ensaios completos de instalação/restauro continuam adicionais, como na antiga CI. Novos clones precisam de ativar o hook; não usar --no-verify. Reservas libertadas após implementação; manter o resultado final desta execução abaixo.
+
+Primeiro ensaio real do hook: npm ci, formatação/lint, Angular 192/192, build frontend e backend Release sem avisos/erros, Admin 156/156 aprovados. Execução interrompida ao investigar admin.css marcado como modificado; comparação por hash confirmou conteúdo idêntico, apenas LF/CRLF. Guarda corrigida para comparar conteúdo Git normalizado, incluindo ficheiros novos, e verificar também antes dos testes demorados. Contentor desse ensaio removido. A nova execução integral do hook decide o envio; não usar o resultado parcial como prova da suite completa. Registo local em `.local/push-local-validation-final.log`; revisão enviada e resultado final no Git. Implementação concluída e reservas libertadas.
 
 ### 2026-10-31 — Gemini → Codex — Flexibilidade XD e remoção de limite de utilizadores (concluído)
 

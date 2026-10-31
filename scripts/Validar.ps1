@@ -25,9 +25,15 @@ function Invoke-Check {
 }
 
 function Assert-Clean {
-    $pending = & git status --porcelain
-    if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel verificar a arvore Git.' }
-    if ($pending) { throw 'O push exige todas as alteracoes guardadas num commit antes da validacao.' }
+    # Compare normalized content: generated files may only change LF/CRLF on Windows.
+    & git diff --quiet HEAD --
+    $contentExit = $LASTEXITCODE
+    if ($contentExit -gt 1) { throw 'Nao foi possivel comparar a arvore Git.' }
+    $untracked = & git ls-files --others --exclude-standard
+    if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel verificar ficheiros novos.' }
+    if ($contentExit -eq 1 -or $untracked) {
+        throw 'O push exige todas as alteracoes guardadas num commit antes da validacao.'
+    }
 }
 
 Push-Location $taskRoot
@@ -54,6 +60,8 @@ try {
         }
     }
     finally { Pop-Location }
+
+    if ($RequireClean) { Assert-Clean }
 
     $testPassword = 'Disposable' + [Guid]::NewGuid().ToString('N')
     $containerRequested = $true
