@@ -37,20 +37,18 @@ public sealed class CommercialCatalogTests
         );
         Assert.Single(repo.SubscriptionModules);
         await service.AssignModuleAsync("actor", org, new("communications"), default);
-        await service.AssignModuleAsync("actor", org, new("sms"), default);
         Assert.True(
             ModuleCatalog.IsLicensed(
                 repo.SubscriptionModules.Where(m => m.Active).Select(m => m.ModuleCode),
-                "SMS"
+                "Communications"
             )
         );
         await Assert.ThrowsAsync<AdminDomainException>(() =>
-            service.RevokeModuleAsync("actor", org, "Communications", null, default)
+            service.RevokeModuleAsync("actor", org, "Core", null, default)
         );
-        await service.RevokeModuleAsync("actor", org, "Sms", null, default);
         await service.RevokeModuleAsync("actor", org, "Communications", null, default);
         Assert.All(repo.SubscriptionModules.Where(m => m.ModuleCode != "Core"), m => Assert.False(m.Active));
-        Assert.Equal(3, repo.SubscriptionModules.Count); // License history is retained.
+        Assert.Equal(2, repo.SubscriptionModules.Count); // License history is retained.
     }
 
     [Fact]
@@ -60,6 +58,8 @@ public sealed class CommercialCatalogTests
         Assert.False(ModuleCatalog.IsLicensed(["Communications"], "Sms"));
         Assert.False(ModuleCatalog.IsLicensed(["Invented"], "Invented"));
         Assert.False(ModuleCatalog.IsLicensed(["Communications", "Sms"], "Sms"));
-        Assert.True(ModuleCatalog.IsLicensed(["Core", "Communications", "Sms"], "Sms"));
+        Assert.False(ModuleCatalog.IsLicensed(["Core", "Communications", "Sms"], "Sms"));
+        Assert.True(ModuleCatalog.IsLicensed(["Core", "Communications"], "Communications"));
+        Assert.DoesNotContain(ModuleCatalog.All, m => m.Code is "Sms" or "Email");
     }
 }

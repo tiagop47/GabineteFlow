@@ -7,8 +7,6 @@ public static class ModuleCatalog
 {
     public const string Core = "Core";
     public const string Communications = "Communications";
-    public const string Sms = "Sms";
-    public const string Email = "Email";
     public const string Reports = "Reports";
     public const string XdSync = "XdSync";
     public const string OnlineBooking = "OnlineBooking";
@@ -20,8 +18,6 @@ public static class ModuleCatalog
             {
                 new CommercialModule(Core, "Base", Array.Empty<string>()),
                 new CommercialModule(Communications, "Comunicações", Array.AsReadOnly(new[] { Core })),
-                new CommercialModule(Sms, "SMS", Array.AsReadOnly(new[] { Core, Communications })),
-                new CommercialModule(Email, "Email", Array.AsReadOnly(new[] { Core, Communications })),
                 new CommercialModule(Reports, "Relatórios", Array.AsReadOnly(new[] { Core })),
                 new CommercialModule(XdSync, "Integração XD", Array.AsReadOnly(new[] { Core })),
                 new CommercialModule(OnlineBooking, "Marcação online", Array.AsReadOnly(new[] { Core })),
