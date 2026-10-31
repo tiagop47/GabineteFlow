@@ -1,5 +1,13 @@
 # Coordenação dos agentes
 
+### 2026-10-31 — Codex — validar e publicar licença única (implementado; validação no hook)
+
+Pedido explícito de commit/push condicionado à validação. SDK 10.0.401 instalado apenas em .local/dotnet; CSharpier dos quatro ficheiros alterados aprovado. Normalizados os terminadores do frontend para LF, sem mudanças adicionais no conteúdo Git. Dois ajustes pendentes de Local-Prod.ps1 revistos e preservados em commit separado: sobrecarga de AppendAllLines no PowerShell e entrada da password por stdin no contentor de hash sem rede. Sintaxe PowerShell aprovada; provisionamento local real não executado. A suite completa corre no hook pre-push e bloqueia o envio se falhar; log local .local/push-communications-validation.log. Reservas libertadas após implementação; sem envios reais nem alterações à BD de utilização.
+
+### 2026-10-31 — Codex — licença única de Comunicações (concluído; validação backend pendente)
+
+SMS/Email retirados do catálogo comercial; ambos os canais usam a licença Comunicações. Ecrã esclarece inclusão e requisitos de configuração/saldo. Mantidos gateways, créditos, consentimentos e registos históricos. Testes de catálogo ajustados e cinco cenários de licenciamento adicionados. Angular 192/192, build produção, ESLint, lint:ui, Prettier do ficheiro alterado e git diff --check aprovados. scripts/Validar.ps1 tentou executar, mas parou porque o clone exige SDK .NET 10.0.401 e o PC só tem 10.0.301; backend/CSharpier/integrações/regressões VPS não executados. Prettier global assinala 157 ficheiros no clone (terminadores CRLF); não reformatados em massa. Hook ativado; reservas libertadas. Sem envios reais, alterações à BD, commit/push. Preservada alteração alheia em scripts/Local-Prod.ps1; admin.css gerado pelo build reposto com terminadores originais, conteúdo inalterado.
+
 Manter só reservas, decisões e pendências atuais. Histórico concluído: Git. Antes de editar, reservar ficheiros; ao terminar, indicar verificações e libertar a reserva.
 
 ### 2026-10-31 — Codex — guardar alterações finais antes da troca de máquina (implementado; validado pelo hook no push)

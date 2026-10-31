@@ -409,8 +409,7 @@ internal sealed class CommunicationsLicensing(IOrganizationModules modules) : IC
     public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
         channel switch
         {
-            "sms" => modules.HasModuleAsync(organizationId, "Sms", ct),
-            "email" => modules.HasModuleAsync(organizationId, "Email", ct),
+            "sms" or "email" => IsLicensedAsync(organizationId, ct),
             _ => Task.FromResult(false),
         };
 }

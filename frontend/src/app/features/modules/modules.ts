@@ -26,6 +26,12 @@ interface Module {
       <section gfCard class="flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <h2 class="font-semibold">{{ module.name }}</h2>
+          @if (module.code === 'Communications') {
+            <p class="text-sm text-muted">
+              Inclui SMS e email. Os envios dependem da configuração de cada canal e, no caso de
+              SMS, de saldo disponível.
+            </p>
+          }
           @if (module.dependencies.length) {
             <p class="text-sm text-muted">Requer: {{ module.dependencies.join(', ') }}</p>
           }
