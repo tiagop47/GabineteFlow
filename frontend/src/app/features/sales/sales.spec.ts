@@ -89,6 +89,12 @@ describe('Sales', () => {
     cart(): { article: Article; quantity: number }[];
     total(): number;
     search: { set(value: string): void };
+    pageTiles(): { families: ArticleFamily[]; articles: Article[] };
+    page(): number;
+    pageSize(): number;
+    tileCount(): number;
+    goToPage(page: number): void;
+    changeSearch(text: string): void;
     finish(): Promise<void>;
     error(): string;
     ticket(): Sale | null;
@@ -126,6 +132,90 @@ describe('Sales', () => {
     expect(page.total()).toBe(20);
     page.setQuantity(page.cart()[0], 0);
     expect(page.cart()).toEqual([]);
+  });
+
+  describe('pages of tiles', () => {
+    const screen = (matches: boolean) =>
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn(() => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+      );
+    const many = (count: number, familyId: string | null = null) =>
+      Array.from({ length: count }, (_, i) => article(`a${i}`, 1, familyId));
+    const shown = (page: Page) => [
+      ...page.pageTiles().families.map((x) => x.id),
+      ...page.pageTiles().articles.map((x) => x.id),
+    ];
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('shows few tiles on a phone and more on a large screen', async () => {
+      api.articles.mockReturnValue(of(many(30)));
+      screen(true);
+      const phone = (await start()).page;
+      expect(phone.pageSize()).toBe(8);
+      expect(phone.pageTiles().articles.length).toBeLessThanOrEqual(8);
+
+      screen(false);
+      const desktop = (await start()).page;
+      expect(desktop.pageSize()).toBe(24);
+    });
+
+    it('goes through every tile once, families first, across pages', async () => {
+      api.articles.mockReturnValue(
+        of([article('solto', 1), ...many(10), article('dentro', 1, 'a')]),
+      );
+      api.articleFamilies.mockReturnValue(of([family('a')]));
+      screen(true);
+      const { page } = await start();
+      const seen: string[] = [];
+      for (let number = 1; number <= 2; number++) {
+        page.goToPage(number);
+        seen.push(...shown(page));
+      }
+      expect(seen[0]).toBe('a');
+      expect(seen).toHaveLength(page.tileCount());
+      expect(new Set(seen).size).toBe(page.tileCount());
+    });
+
+    it('keeps room for the back tile and returns to the page that was left', async () => {
+      api.articleFamilies.mockReturnValue(
+        of(Array.from({ length: 10 }, (_, i) => family(`f${i}`))),
+      );
+      api.articles.mockReturnValue(
+        of([...Array.from({ length: 10 }, (_, i) => article(`x${i}`, 1, `f${i}`))]),
+      );
+      screen(true);
+      const { page } = await start();
+      page.goToPage(2);
+      page.open(page.pageTiles().families[0]);
+      expect(page.page()).toBe(1);
+      expect(page.pageSize()).toBe(7);
+      page.back();
+      expect(page.page()).toBe(2);
+      expect(page.pageSize()).toBe(8);
+    });
+
+    it('stays on the page when adding to the basket and restarts on a new search', async () => {
+      api.articles.mockReturnValue(of(many(30)));
+      screen(true);
+      const { page } = await start();
+      page.goToPage(3);
+      page.add(page.pageTiles().articles[0]);
+      expect(page.page()).toBe(3);
+      page.changeSearch('artigo');
+      expect(page.page()).toBe(1);
+    });
+
+    it('never stays on a page that no longer exists', async () => {
+      api.articles.mockReturnValue(of(many(30)));
+      screen(true);
+      const { page } = await start();
+      page.goToPage(4);
+      page.search.set('a1');
+      expect(page.page()).toBeLessThanOrEqual(Math.ceil(page.tileCount() / page.pageSize()));
+      expect(page.pageTiles().articles.length).toBeGreaterThan(0);
+    });
   });
 
   it('never sends prices and clears the basket after the sale', async () => {

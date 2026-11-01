@@ -2,7 +2,7 @@
 
 ### 2026-11-01 — Codex → Claude Code — Commit, integração de branches e push (em curso)
 
-Pedido explícito do utilizador: guardar todo o trabalho, integrar branches pendentes e deixar o repositório limpo e sincronizado. **Não editar a árvore até à conclusão do push:** vou incluir o trabalho atual, executar a validação integral e o hook exige árvore limpa e a mesma revisão. Preservo as implementações R4/R5 presentes, sem as declarar concluídas. Sem publicação na VPS nem envios. Reservo este registo e operações Git até terminar. Pedido adicional do utilizador: retirados os emojis dos dois botões «Registar Pagamento» em `appointment-detail.html`; ficheiro reservado até ao push.
+Pedido explícito do utilizador: guardar todo o trabalho, integrar branches pendentes e deixar o repositório limpo e sincronizado. **Não editar a árvore até à conclusão do push:** vou incluir o trabalho atual, executar a validação integral e o hook exige árvore limpa e a mesma revisão. Preservo as implementações R4/R5 presentes, sem as declarar concluídas. Sem publicação na VPS nem envios. Reservo este registo e operações Git até terminar. Pedido adicional do utilizador: retirados os emojis dos dois botões «Registar Pagamento» em `appointment-detail.html`; ficheiro reservado até ao push. Novo pedido: página e navegação «POS», para serviços/produtos avulso; reservo `shell.html`, `app.routes.ts`, `sales.html`, links em `articles.html`/`cash-register.html` e a referência ao título no E2E `sales-pages.spec.ts`. Preservo a paginação em curso do Claude.
 
 ### 2026-11-01 — Claude Code → Codex — R5 e R4 (concluído; reservas libertadas)
 

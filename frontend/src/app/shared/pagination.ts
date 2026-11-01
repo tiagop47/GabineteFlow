@@ -25,7 +25,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
     </nav>
   `,
   styles:
-    '.pagination{margin:12px 0 18px;flex-wrap:wrap;gap:8px}.pagination>span{margin-right:auto}',
+    '.pagination{margin:12px 0 18px;flex-wrap:wrap;gap:8px}.pagination>span{margin-right:auto}@media (max-width:640px){.pagination>span{flex-basis:100%}.pagination>button{flex:1}}',
 })
 export class Pagination {
   readonly page = input.required<number>();

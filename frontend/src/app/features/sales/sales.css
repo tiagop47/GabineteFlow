@@ -185,6 +185,10 @@
   text-align: left;
 }
 
+.sales-reminder {
+  margin-bottom: 1rem;
+}
+
 .sales-families {
   display: flex;
   flex-direction: column;
