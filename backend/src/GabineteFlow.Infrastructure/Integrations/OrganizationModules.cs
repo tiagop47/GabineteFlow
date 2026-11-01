@@ -5,7 +5,7 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
-namespace GabineteFlow.Api.Establishments;
+namespace GabineteFlow.Infrastructure.Integrations;
 
 public sealed class DatabaseOrganizationModules(string connectionString, TimeProvider clock)
     : IOrganizationModules

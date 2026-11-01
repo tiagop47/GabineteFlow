@@ -13,6 +13,10 @@ Na agenda, respostas completas e respostas pessoais têm DTOs distintos. A seria
 
 ## Leituras da base de dados
 
+Os controllers tratam HTTP e chamam serviços ou contratos de Application; não recebem repositórios, contextos EF ou implementações de Infrastructure. Filtros de empresa/gabinete e projeções para DTO são executados no repositório, antes da materialização. A montagem das implementações fica na composição de arranque (`DependencyInjection.cs` e `DevelopmentStartup.cs`); a referência do executável a Infrastructure serve essa composição. Os adaptadores XD/SMS, resolução administrativa, Equipa e classificação de falhas de persistência estão em Infrastructure. Readiness e autorização de funcionários usam portos de Application. Os testes de arquitetura verificam estas fronteiras.
+
+**Regra para código novo (utilizador, 01/11/2026):** as entidades declaram propriedades de navegação para as tabelas relacionadas, e as leituras usam essas navegações num `Select` com só os campos que a API devolve, em vez de `join` manuais. Exemplo: `SalesRepository` (`x.Patient.Name`, `x.Lines`). O código existente muda quando for tocado, sem migração em massa. Não se aplica às tabelas do XD, que continuam isoladas no adaptador.
+
 Não há lazy loading configurado. `Include`/eager loading só deve ser usado quando são necessárias entidades relacionadas completas; numa leitura para apresentação, preferir `Select` com os campos necessários, `AsNoTracking`, limites/paginação e execução assíncrona com cancelamento. Um DTO criado depois de carregar entidades não reduz, por si só, o SQL executado.
 
 A autorização projeta empresa, acessos ativos, estado operacional da subscrição e módulos ativos. Usa quatro SELECTs, independentemente de haver um ou dez gabinetes. O histórico pede todos os contextos autorizados em lote. A decisão usa uma ligação de leitura com snapshot consistente e não tem cache entre pedidos: suspensões e revogações são reavaliadas.

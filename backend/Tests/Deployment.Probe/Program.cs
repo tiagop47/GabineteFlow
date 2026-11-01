@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;

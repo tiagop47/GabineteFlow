@@ -67,7 +67,7 @@ public sealed class XdOptions
 /// Adaptador de integração com MariaDB/XD.
 /// Todas as consultas operam estritamente em transações READ ONLY com colunas nomeadas e mapeamento tipado.
 /// </summary>
-public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAdapter> logger)
+public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAdapter> logger)
     : IXdIntegrationService
 {
     private readonly XdOptions settings = options.Value;

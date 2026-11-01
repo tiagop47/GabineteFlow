@@ -2,6 +2,13 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import {
   CatalogType,
+  CashOpeningStatus,
+  Article,
+  ArticleFamily,
+  CreateSale,
+  Sale,
+  SaveArticle,
+  XdArticleImportResult,
   Appointment,
   AppointmentDetails,
   Booking,
@@ -199,6 +206,39 @@ export class ClinicApi {
   }
   syncXdCustomers() {
     return this.http.post<XdSyncResult>('/api/integrations/xd/sync', {});
+  }
+  articles() {
+    return this.http.get<Article[]>('/api/articles');
+  }
+  articleFamilies() {
+    return this.http.get<ArticleFamily[]>('/api/articles/families');
+  }
+  createArticle(article: SaveArticle) {
+    return this.http.post<Article>('/api/articles', article);
+  }
+  updateArticle(id: string, article: SaveArticle & { version: number }) {
+    return this.http.put<Article>(`/api/articles/${id}`, article);
+  }
+  setArticleActive(id: string, active: boolean, version: number) {
+    return this.http.put<Article>(`/api/articles/${id}/active`, { active, version });
+  }
+  createArticleFamily(family: { name: string; parentId: string | null }) {
+    return this.http.post<ArticleFamily>('/api/articles/families', family);
+  }
+  deactivateArticleFamily(id: string) {
+    return this.http.delete<void>(`/api/articles/families/${id}`);
+  }
+  importXdArticles() {
+    return this.http.post<XdArticleImportResult>('/api/articles/import-xd', {});
+  }
+  sell(sale: CreateSale, key: string) {
+    return this.http.post<Sale>('/api/sales', sale, { headers: { 'Idempotency-Key': key } });
+  }
+  cashOpening() {
+    return this.http.get<CashOpeningStatus>('/api/cash-register/opening');
+  }
+  openCashRegister(amount: number) {
+    return this.http.post<CashOpeningStatus>('/api/cash-register/opening', { amount });
   }
   addCashMovement(data: CreateCashMovement) {
     return this.http.post<CashMovement>('/api/cash-register/movements', data);

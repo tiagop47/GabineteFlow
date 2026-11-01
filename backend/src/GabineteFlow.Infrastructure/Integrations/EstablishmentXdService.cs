@@ -4,9 +4,11 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace GabineteFlow.Api.Establishments;
+namespace GabineteFlow.Infrastructure.Integrations;
 
 public sealed class EstablishmentXdService(
     ClinicContext context,
@@ -91,6 +93,9 @@ public sealed class EstablishmentXdService(
     public Guid ConnectionId => GetService().ConnectionId;
 
     public XdCapabilities Capabilities => GetService().Capabilities;
+
+    public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
+        GetService().GetArticleCatalogAsync(ct);
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,

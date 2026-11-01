@@ -1,12 +1,9 @@
 using System.Security.Claims;
 using GabineteFlow.Application.Security;
-using GabineteFlow.Domain.Entities;
-using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
-namespace GabineteFlow.Api;
+namespace GabineteFlow.Infrastructure;
 
 public sealed class ClinicClaimsFactory(
     UserManager<AppUser> users,

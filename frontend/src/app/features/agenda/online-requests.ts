@@ -57,6 +57,39 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                     · {{ r.patientEmail }}
                   }
                 </p>
+                @if (r.possibleDuplicates?.length) {
+                  <fieldset class="m-0 mt-2 border-0 p-0">
+                    <legend class="p-0 text-sm font-medium">
+                      Este contacto já existe. Que ficha usar?
+                    </legend>
+                    <label class="mt-1 flex items-center gap-2 text-sm">
+                      <input
+                        type="radio"
+                        [name]="'ficha-' + r.id"
+                        [checked]="!chosen()[r.id]"
+                        (change)="choose(r.id, null)"
+                      />
+                      Criar ficha nova
+                    </label>
+                    @for (d of r.possibleDuplicates; track d.id) {
+                      <label class="mt-1 flex items-center gap-2 text-sm">
+                        <input
+                          type="radio"
+                          [name]="'ficha-' + r.id"
+                          [checked]="chosen()[r.id] === d.id"
+                          (change)="choose(r.id, d.id)"
+                        />
+                        {{ d.name }}
+                        @if (d.phone) {
+                          · {{ d.phone }}
+                        }
+                        @if (d.email) {
+                          · {{ d.email }}
+                        }
+                      </label>
+                    }
+                  </fieldset>
+                }
               </div>
               <div class="flex gap-2">
                 <button
@@ -91,6 +124,7 @@ export class OnlineRequests implements OnInit {
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
   protected readonly busy = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly chosen = signal<Record<string, string | null>>({});
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -108,8 +142,13 @@ export class OnlineRequests implements OnInit {
     }).format(new Date(instant));
   }
 
+  protected choose(request: string, patient: string | null): void {
+    this.chosen.update((current) => ({ ...current, [request]: patient }));
+  }
+
   protected approve(request: PendingOnlineRequest): Promise<void> {
-    return this.act(request, () => this.api.approve(request));
+    const existing = this.chosen()[request.id] ?? undefined;
+    return this.act(request, () => this.api.approve(request, existing));
   }
   protected decline(request: PendingOnlineRequest): Promise<void> {
     return this.act(request, () => this.api.decline(request));

@@ -1,4 +1,5 @@
 using GabineteFlow.Api.Team;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +9,7 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/team/members")]
 [Authorize(Policy = "Clinic")]
-public sealed class TeamController(TeamAdministrationService team) : ControllerBase
+public sealed class TeamController(ITeamAdministrationService team) : ControllerBase
 {
     [HttpPost("self")]
     public async Task<ActionResult<TeamMemberView>> EnsureLeader(CancellationToken ct) =>

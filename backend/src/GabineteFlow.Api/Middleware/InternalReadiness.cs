@@ -1,5 +1,5 @@
 using System.Net;
-using GabineteFlow.Infrastructure;
+using GabineteFlow.Application.Abstractions;
 
 namespace GabineteFlow.Api.Middleware;
 
@@ -32,8 +32,8 @@ public static class InternalReadiness
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
                     timeout.CancelAfter(TimeSpan.FromSeconds(3));
-                    var db = http.RequestServices.GetRequiredService<ApplicationDbContext>();
-                    http.Response.StatusCode = await db.Database.CanConnectAsync(timeout.Token) ? 200 : 503;
+                    var database = http.RequestServices.GetRequiredService<IDatabaseReadiness>();
+                    http.Response.StatusCode = await database.CanConnectAsync(timeout.Token) ? 200 : 503;
                 }
                 catch (Exception) when (!http.RequestAborted.IsCancellationRequested)
                 {

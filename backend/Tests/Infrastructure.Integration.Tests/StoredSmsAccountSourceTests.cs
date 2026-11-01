@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Establishments;
+using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;

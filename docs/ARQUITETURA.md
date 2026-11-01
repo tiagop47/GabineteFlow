@@ -50,6 +50,8 @@ backend/
 - **Infrastructure** referencia Application e Domain. `ClinicRepository` mantém transações, auditoria, idempotência, isolamento por gabinete e controlo de concorrência. Cada entidade tem uma classe `IEntityTypeConfiguration`; o contexto aplica-as pelo assembly. `AddInfrastructureServices` regista o contexto, repositório, adaptador XD, autenticação e relógio. Identity e MySqlConnector ficam nesta camada.
 - **Api** contém controllers que delegam nos serviços. A interpretação de cabeçalhos HTTP, ETags, localização de recursos e políticas de autorização fica nos controllers. `ExcecoesMiddleware` converte exceções em Problem Details: 400, 404, 409, 412, 503 ou 500, sem expor detalhes internos em falhas inesperadas. `Program.cs` configura DI, segurança, arranque, health checks e pipeline.
 
+Controllers e middleware consomem contratos/DTOs de Application, sem contextos, repositórios ou implementações de Infrastructure. A referência do executável a Infrastructure fica limitada à composição (`DependencyInjection.cs`, `DevelopmentStartup.cs`). Gestão de equipa, adaptadores administrativos/XD/SMS e classificação de falhas do fornecedor residem em Infrastructure. O Admin usa serviços de aplicação em Admin.Core; filtros de empresa/gabinete e projeções são aplicados no repositório. Os testes de arquitetura impedem regressões destas fronteiras.
+
 O repositório agrega operações do gabinete para conservar a atomicidade entre marcações, referências externas, idempotência e auditoria. Os contratos HTTP mantêm os caminhos e nomes de campos existentes. As migrações conservam os identificadores e as operações SQL; os metadados CLR acompanham os namespaces e o novo nome do contexto.
 
 ## Validação

@@ -6,7 +6,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using Microsoft.EntityFrameworkCore;
 
-namespace GabineteFlow.Api.Establishments;
+namespace GabineteFlow.Infrastructure.Integrations;
 
 /// <summary>Composes the administrative decision using a separate read-only connection.
 /// A fresh context and one snapshot prevent tracked entities or inter-query changes from

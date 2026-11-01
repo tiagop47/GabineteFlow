@@ -21,6 +21,9 @@ public interface IXdIntegrationService
     /// </summary>
     XdCapabilities Capabilities { get; }
 
+    /// <summary>Complete read-only article catalog, including inactive families and discontinued items.</summary>
+    Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct);
+
     /// <summary>
     /// Pesquisa clientes ativos no XD filtrando por nome ou número de identificação fiscal (NIF/VAT).
     /// Suporta paginação eficiente baseada em cursor (<paramref name="afterId"/>).

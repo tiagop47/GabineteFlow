@@ -83,6 +83,8 @@ public static class AdminDependencyInjection
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddScoped<ClinicAccountService>();
         builder.Services.AddScoped<AdminApplicationService>();
+        builder.Services.AddScoped<AdminReadService>();
+        builder.Services.AddScoped<OrganizationLeaderAdministrationService>();
         builder.Services.AddScoped<BackupAdministrationService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();

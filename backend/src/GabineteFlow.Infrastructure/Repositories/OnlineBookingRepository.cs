@@ -169,7 +169,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
             select new PublicPractitioner(practitioner.Id, practitioner.Name)
         ).ToListAsync(ct);
 
-    public async Task<(Guid Id, bool Created)> FindOrCreatePatientAsync(
+    public async Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,
         string name,
         string phone,
@@ -194,7 +194,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
             )
         );
         await db.SaveChangesAsync(ct);
-        return (patient.Id, true);
+        return patient.Id;
     }
 
     public async Task DeactivatePatientAsync(Guid patient, CancellationToken ct)
@@ -207,12 +207,54 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         await db.SaveChangesAsync(ct);
     }
 
+    public Task<Guid?> GetPendingPatientAsync(
+        Guid clinic,
+        Guid appointment,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) =>
+        db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.Id == appointment
+                && x.PendingApproval
+                && x.Status == AppointmentStatus.Scheduled
+            )
+            .Select(x => (Guid?)x.PatientId)
+            .SingleOrDefaultAsync(ct);
+
+    public async Task RetireUnverifiedPatientAsync(
+        ClinicContext context,
+        Guid patient,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        var entity = await db.Patients.SingleOrDefaultAsync(x => x.Id == patient, ct);
+        if (
+            entity is null
+            || !entity.Active
+            || await db.Appointments.AnyAsync(
+                x => x.PatientId == patient && x.Status != AppointmentStatus.Cancelled,
+                ct
+            )
+        )
+            return;
+        entity.Deactivate();
+        db.AuditEntries.Add(
+            new(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", patient, now)
+        );
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(
         Guid clinic,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        var pending = await (
             from appointment in db.Appointments.AsNoTracking()
             join patient in db.Patients.AsNoTracking()
                 on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
@@ -249,6 +291,75 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         )
             .Take(200)
             .ToListAsync(ct);
+        return await WithPossibleDuplicatesAsync(clinic, pending, ct);
+    }
+
+    // Only suggestions for the reception: the request stays on its own record until a person chooses.
+    private async Task<IReadOnlyList<PendingOnlineRequest>> WithPossibleDuplicatesAsync(
+        Guid clinic,
+        List<PendingOnlineRequest> pending,
+        CancellationToken ct
+    )
+    {
+        if (pending.Count == 0)
+            return pending;
+        var organization = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
+            .Select(x => x.OrganizationId)
+            .SingleAsync(ct);
+        var own = pending.Select(x => x.PatientId).ToList();
+        var phones = pending.SelectMany(x => PhoneForms(x.PatientPhone)).Distinct().ToList();
+        var emails = pending
+            .Where(x => x.PatientEmail is not null)
+            .Select(x => x.PatientEmail!.ToLowerInvariant())
+            .Distinct()
+            .ToList();
+        var candidates = await db
+            .Patients.AsNoTracking()
+            .Where(p =>
+                p.OrganizationId == organization
+                && p.Active
+                && !own.Contains(p.Id)
+                && (
+                    (p.Phone != null && phones.Contains(p.Phone))
+                    || (p.Email != null && emails.Contains(p.Email.ToLower()))
+                )
+            )
+            .OrderBy(p => p.Name)
+            .Take(200)
+            .Select(p => new PossibleDuplicate(p.Id, p.Name, p.Phone, p.Email))
+            .ToListAsync(ct);
+        return pending
+            .Select(request =>
+                request with
+                {
+                    PossibleDuplicates = candidates
+                        .Where(c =>
+                            PhoneForms(request.PatientPhone).Contains(c.Phone)
+                            || (
+                                request.PatientEmail is not null
+                                && string.Equals(
+                                    request.PatientEmail,
+                                    c.Email,
+                                    StringComparison.OrdinalIgnoreCase
+                                )
+                            )
+                        )
+                        .Take(5)
+                        .ToList(),
+                }
+            )
+            .ToList();
+    }
+
+    private static string[] PhoneForms(string? phone)
+    {
+        var digits = string.Concat((phone ?? "").Where(char.IsAsciiDigit));
+        if (digits.Length < 9)
+            return [];
+        var local = digits[^9..];
+        return [local, "+351" + local, "351" + local, "00351" + local];
+    }
 
     public Task<int> CountPendingByPhoneAsync(
         Guid clinic,

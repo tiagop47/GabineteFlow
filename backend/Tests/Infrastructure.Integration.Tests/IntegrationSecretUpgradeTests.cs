@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;

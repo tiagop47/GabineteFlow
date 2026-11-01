@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Api.Integration.Tests;

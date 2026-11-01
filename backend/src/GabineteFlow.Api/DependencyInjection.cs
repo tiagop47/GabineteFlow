@@ -17,6 +17,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -271,11 +272,19 @@ public static class DependencyInjection
     {
         builder.Services.AddScoped<IClinicApplicationService, ClinicApplication>();
         builder.Services.AddScoped<OnlineBookingService>();
+        builder.Services.AddScoped<PublicBookingApplicationService>();
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
         builder.Services.AddHostedService(sp =>
             sp.GetRequiredService<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>()
         );
+        builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.XdCustomerImportService>();
+        builder.Services.AddHostedService(sp =>
+            sp.GetRequiredService<GabineteFlow.Infrastructure.Services.XdCustomerImportService>()
+        );
         builder.Services.AddScoped<PatientPrivacyService>();
+        builder.Services.AddScoped<SalesService>();
+        builder.Services.AddScoped<CashOpeningService>();
+        builder.Services.AddScoped<XdArticleImportService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();
         builder.Services.AddHostedService(sp =>
@@ -291,8 +300,6 @@ public static class DependencyInjection
             ISlotApplicationService,
             GabineteFlow.Application.Services.SlotApplicationService
         >();
-        builder.Services.AddScoped<GabineteFlow.Api.Team.TeamAdministrationService>();
-        builder.Services.AddScoped<GabineteFlow.Api.Team.BilledTeamAgendaFilter>();
         builder.Services.AddScoped<ClinicApplication>(sp =>
             (ClinicApplication)sp.GetRequiredService<IClinicApplicationService>()
         );
@@ -407,8 +414,8 @@ public static class DependencyInjection
 
         app.MapGet(
                 "/health/ready",
-                async (ApplicationDbContext db, CancellationToken ct) =>
-                    await db.Database.CanConnectAsync(ct)
+                async (IDatabaseReadiness database, CancellationToken ct) =>
+                    await database.CanConnectAsync(ct)
                         ? Results.Ok(new { status = "ready" })
                         : Results.StatusCode(503)
             )

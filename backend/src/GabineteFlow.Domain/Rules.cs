@@ -49,6 +49,12 @@ public static class Rules
             throw new DomainException($"A duração deve estar entre 5 e {MaxDurationMinutes} minutos.");
     }
 
+    public static void TaxRate(decimal rate)
+    {
+        if (rate < 0 || rate > 100 || decimal.Round(rate, 2) != rate)
+            throw new DomainException("Indique uma taxa de IVA entre 0 e 100, com até duas casas decimais.");
+    }
+
     public static void Price(decimal price)
     {
         if (price < 0 || price > 999999.99m || decimal.Round(price, 2) != price)

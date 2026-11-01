@@ -554,6 +554,107 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
             : (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt32();
     }
 
+    [PostgresFact]
+    public async Task The_reception_chooses_the_existing_record_and_nothing_merges_by_itself()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        var existing = await NewPatient(s.Staff, "Cliente Habitual", "+351917000001");
+        var slot = (await Slots(visitor, s, null))[0];
+
+        using (var created = await Request(visitor, s, slot, null, "917000001"))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var request = Assert.Single(await PendingFrom(s, "917000001"));
+        var unverified = request.GetProperty("patientId").GetGuid();
+        Assert.NotEqual(existing, unverified);
+        var suggestion = Assert.Single(request.GetProperty("possibleDuplicates").EnumerateArray());
+        Assert.Equal(existing, suggestion.GetProperty("id").GetGuid());
+
+        var url = $"/api/online-booking/requests/{request.GetProperty("id").GetGuid()}/approve";
+        var version = request.GetProperty("version").GetInt32();
+        using (
+            var unknown = await Send(
+                s.Staff,
+                HttpMethod.Post,
+                url,
+                new { existingPatientId = Guid.NewGuid() },
+                version: version
+            )
+        )
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Single(await PendingFrom(s, "917000001"));
+
+        using var accepted = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            url,
+            new { existingPatientId = existing },
+            version: version
+        );
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(
+            existing,
+            (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("patientId").GetGuid()
+        );
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        using var system = scope
+            .ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.Access.OrganizationDataScope>()
+            .BeginSystem();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.False((await db.Patients.SingleAsync(x => x.Id == unverified)).Active);
+        Assert.True((await db.Patients.SingleAsync(x => x.Id == existing)).Active);
+        Assert.True(
+            await db.AuditEntries.AnyAsync(x =>
+                x.ResourceId == unverified && x.Action == "Patient.OnlineDuplicateRetired"
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Choosing_a_record_that_is_busy_at_that_time_is_refused_and_keeps_the_request()
+    {
+        var s = await Configure(practitioners: 2);
+        using var visitor = Anonymous();
+        var existing = await NewPatient(s.Staff, "Cliente Ocupado", "+351917000002");
+        var slot = (await Slots(visitor, s, null))[0];
+        using (var first = await Request(visitor, s, slot, s.Practitioners[0], "917000002"))
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstRequest = Assert.Single(await PendingFrom(s, "917000002"));
+        using (
+            var taken = await Send(
+                s.Staff,
+                HttpMethod.Post,
+                $"/api/online-booking/requests/{firstRequest.GetProperty("id").GetGuid()}/approve",
+                new { existingPatientId = existing },
+                version: firstRequest.GetProperty("version").GetInt32()
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+
+        using (var second = await Request(visitor, s, slot, s.Practitioners[1], "917000002"))
+            Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        var secondRequest = Assert.Single(await PendingFrom(s, "917000002"));
+        using var refused = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{secondRequest.GetProperty("id").GetGuid()}/approve",
+            new { existingPatientId = existing },
+            version: secondRequest.GetProperty("version").GetInt32()
+        );
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Single(await PendingFrom(s, "917000002"));
+    }
+
+    private static async Task<Guid> NewPatient(HttpClient staff, string name, string phone)
+    {
+        using var created = await Send(staff, HttpMethod.Post, "/api/patients", new { name, phone });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
     private HttpClient Anonymous() => fixture.Client();
 
     // The fixture is shared and test order is not fixed: other scenarios may leave requests pending.

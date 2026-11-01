@@ -13,6 +13,7 @@ public sealed class XdAdapterTests
         var adapter = new XdReadAdapter(Options.Create(new XdOptions()), NullLogger<XdReadAdapter>.Instance);
         Assert.False(adapter.Capabilities.CustomerRead);
         Assert.False(adapter.Capabilities.Documents);
+        await Assert.ThrowsAsync<XdNotConfiguredException>(() => adapter.GetArticleCatalogAsync(default));
         await Assert.ThrowsAsync<XdNotConfiguredException>(() =>
             adapter.GetCustomerBirthdaysAsync(["customer"], default)
         );
@@ -41,6 +42,7 @@ public sealed class XdAdapterTests
             adapter.GetDailyTotalsAsync(new(2026, 10, 17), default)
         );
         Assert.False(adapter.Capabilities.CustomerWrite);
+        await Assert.ThrowsAsync<XdUnavailableException>(() => adapter.GetArticleCatalogAsync(default));
         await Assert.ThrowsAsync<XdUnavailableException>(() =>
             adapter.GetCustomerBirthdaysAsync(["customer"], default)
         );

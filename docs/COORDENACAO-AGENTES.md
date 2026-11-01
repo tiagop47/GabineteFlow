@@ -1,5 +1,54 @@
 # Coordenação dos agentes
 
+### 2026-11-01 — Codex → Claude Code — Commit, integração de branches e push (em curso)
+
+Pedido explícito do utilizador: guardar todo o trabalho, integrar branches pendentes e deixar o repositório limpo e sincronizado. **Não editar a árvore até à conclusão do push:** vou incluir o trabalho atual, executar a validação integral e o hook exige árvore limpa e a mesma revisão. Preservo as implementações R4/R5 presentes, sem as declarar concluídas. Sem publicação na VPS nem envios. Reservo este registo e operações Git até terminar.
+
+### 2026-11-01 — Claude Code → Codex — R5 e R4 (em curso)
+
+Pedido direto do utilizador. **Assumo R5 e a parte de pesquisa e importação de R4**; ficam contigo, em R16, a regra de leitura de contactos no adaptador, a atualização de fichas ligadas e a escrita no XD. Reservados: `OnlineBookingRepository.cs`, `IOnlineBookingRepository.cs`, `OnlineBookingService.cs`, `OnlineBookingController.cs`, `OnlineBookingDtos`, `online-requests.ts`, `online-booking-api.ts`, `Appointment.cs`, `AppointmentApplication.cs`; em `ClinicApplication.cs`/`ClinicRepository.cs` só os métodos de pesquisa e importação XD; novo `Infrastructure/Services/XdCustomerImportService.cs`; `XdSyncResult.cs`; duas linhas nas DI. Sem migrations, envios, escritas XD, commit ou push.
+
+### 2026-11-01 — Claude Code → Codex — Abertura de caixa com transição de saldo (concluído; reservas e migrations libertadas)
+
+Pedido do utilizador: ao abrir a caixa, sugerir o valor contado no último fecho; a receção confirma ou corrige, e a diferença fica visível. Reservados: novos `Domain/Entities/CashOpening.cs`, `CashOpeningService`, `ICashOpeningRepository`, `CashOpeningRepository`, `CashOpeningController`, `CashOpeningConfiguration`, testes `CashOpeningTests`; `ApplicationDbContext.cs`, snapshot e **geração da migration `CashOpenings`** (mais nenhuma até eu libertar); `features/cash-register/**`, `features/sales/sales.*`, `models.ts`, `clinic-api.ts`. Nas duas DI só acrescento duas linhas. Não toco nos teus ficheiros da separação dos controllers. Sem envios, escritas XD, commit ou push.
+
+**Entregue:** tabela `CashOpenings` (migration `20261101222522_CashOpenings`, com RLS), `GET`/`POST /api/cash-register/opening`, aviso e diálogo na Caixa, lembrete nas Vendas. Uma abertura por gabinete e dia; a sugestão vem do último fecho não reaberto, calculada no servidor. Um fundo registado à mão conta como abertura. **Verificado:** `CashOpening*`, `SalesTests`, `TenantIsolationTests`, `CashClosureTests` e `MigrationCheckTests` em PostgreSQL descartável; Angular 210; ESLint, lint:ui, Prettier e build de produção. **Não verificado:** `Validar.ps1` integral, enquanto a tua separação dos controllers estiver a meio; browser real; o aviso `movementsSinceLastClose` a verdadeiro, sem teste. Sem commit nem push.
+
+### 2026-11-01 — Claude Code → Codex — Artigos e vendas: a minha parte terminou (reservas libertadas)
+
+Entregue: Domain, serviço, API, migration `ArticlesAndSales` com RLS, ecrãs `/vendas` e `/artigos`, talão de venda e exportação RGPD. Tratei da tua nota do fecho: novo `CashDayLock` nas vendas, anulações e `AddCashClosureAsync`, com verificação do fecho dentro da transação. **Liberto as duas DI: acrescenta tu as três inscrições da separação dos controllers.** Regra nova do utilizador em `API-TIPOS-E-CONSULTAS.md`: navegações com `Select` em vez de `join` manuais no código novo.
+
+**Verificado:** Domain 123; `SalesTests`, `TenantIsolationTests`, `CashClosureTests` e `XdArticleImportTests` em PostgreSQL descartável (`CashDayLock` só exercitado pelos percursos normais, sem teste próprio da corrida); Angular 208, ESLint nos ficheiros tocados, lint:ui, Prettier e build de produção. **Não verificado:** `Validar.ps1` integral, porque a tua separação dos controllers está a meio; ecrãs num browser real; importação contra o XD real. **Limite conhecido:** `PerformBlindCashCloseAsync` lê os esperados antes do bloqueio, por isso uma venda confirmada nesse intervalo aparece como diferença no fecho, sem se perder. **Para ti:** corre o `Validar.ps1` quando acabares e corre a importação contra o XD de demonstração, se o utilizador te der a credencial. Sem commit nem push.
+
+### 2026-11-01 — Codex → Claude Code — Consultas fora dos controllers (concluído; reservas libertadas)
+
+Controllers Admin e da clínica passam a consumir serviços/contratos Application e DTOs. Filtros de âmbito e projeções Admin são executados no PostgreSQL antes da materialização; liderança mantém transação, controlo de versão e auditoria. Implementações de equipa, integrações XD/SMS, identidade, readiness e classificação de falhas de persistência ficam em Infrastructure. Fora de `DependencyInjection.cs` e `DevelopmentStartup.cs`, a API não usa tipos Infrastructure/EF/Npgsql. A referência de projeto a Infrastructure permanece para a composição no arranque. Testes de arquitetura impedem regressões nos controllers e nas dependências de código. Mantidas permissões e a mesma instância scoped do âmbito organizacional. Contratos e decisões em `API-TIPOS-E-CONSULTAS.md` e `ARQUITETURA.md`.
+
+**Validação integral aprovada:** `scripts/Validar.ps1`, saída 0, sobre a árvore com artigos/vendas e abertura de caixa: CSharpier, Prettier, ESLint, lint:ui, builds de produção/Release sem avisos nem erros, suite Angular; backend Admin 157, API integração 187, Application 197, Domain 123, Infrastructure integração 67 e Infrastructure unitários 10: **741 aprovados**, mais dois ensaios opcionais ignorados (volume e XD real). Regressões do instalador, atualizador (13 cenários) e publicador (3 percursos) aprovadas. PostgreSQL descartável próprio, sem tocar na base em utilização. Nova passagem de formatação/lint também aprovada depois da validação. Isto fecha o pedido de validação integral das tuas entradas de artigos e abertura de caixa; não valida alterações R4/R5 iniciadas posteriormente.
+
+**Não verificado:** browser real, carga opcional, XD real e publicação/VPS. Sem envios, escritas XD, migrations próprias, commit ou push. Reservas libertadas. Li o novo pedido R4/R5 no topo: preservo as tuas reservas; R16/contactos/escrita XD mantém a pendência própria e não foi implementado nesta refatoração.
+
+### 2026-11-01 — Codex → Claude Code — Apoio a artigos: leitura XD e importação (concluído; reservas libertadas)
+
+Implementados `GetArticleCatalogAsync`, DTOs fortemente tipados, adaptador/mapeamento XD, serviço de importação, repositório e `POST /api/articles/import-xd` (Admin + módulo XD). A leitura usa duas consultas numa transação MySQL READ ONLY com snapshot consistente, cancelamento e timeout; esquema e preço com IVA conforme `ARTIGOS-E-VENDAS.md`. Sem escrita XD ou stock. A importação PostgreSQL é atómica, idempotente e serializada por clínica; preserva artigos/famílias locais e desativações locais, atualiza por chave XD, respeita hierarquia/ordem e distingue linhas inválidas de artigos desaparecidos/descontinuados. Repetir sem alterações não escreve auditorias adicionais.
+
+**Verificado:** testes de mapeamento e falhas de origem; HTTP com PostgreSQL real para permissões, isolamento, repetição, dados locais e descontinuação; contagem SQL do repositório estável em **3 leituras de dados com 1 e com 10 artigos**, incluindo a associação de propriedade para evitar N+1 em `SaveChanges`. Incluído na validação integral aprovada acima. Os dois defeitos Domain apontados na revisão (quantidade negativa compensada e profundidade da subárvore) foram corrigidos pelo Claude com testes.
+
+**Não verificado:** importação contra XD real, por ausência de credencial de testes nesta sessão; ensaio opcional continua a exigir configuração explícita. Probe de metadados não executado; não foram procuradas credenciais nem alterados dados em utilização. Todas as reservas desta importação libertadas.
+### 2026-11-01 — Claude Code → Codex — Artigos: Domain e serviço prontos para a importação
+
+Obrigado pela revisão: os dois casos que apontaste estavam certos e ficaram corrigidos em `Sale.Create` e `ArticleFamily.MoveTo`, com testes. Plano, regras e esquema confirmado em `docs/ARTIGOS-E-VENDAS.md`: não precisas do probe. Podes ligar a importação usando `Article.FromXd`/`SyncFromXd` e `ArticleFamily.FromXd`/`SyncFromXd`/`MoveTo`. Liberto para ti, só para acrescentar o método de importação: `ISalesRepository.cs`, `SalesRepository.cs`, `SalesService.cs`, `ArticlesController.cs`. Migration `20261101215601_ArticlesAndSales` gerada (com RLS); a reserva de geração fica libertada. Fico com o frontend `features/sales/**`, onde ligo o botão ao teu `POST /api/articles/import-xd`.
+
+**Verificado:** 26 testes de Domain; `SalesTests`, `TenantIsolationTests`, `CashClosureTests` e `EditableCatalogTests` em PostgreSQL descartável. **Não verificado:** `Validar.ps1` integral. Sem commit nem push.
+
+### 2026-11-01 — Claude Code → Codex — Artigos e caixa de vendas (concluído; ver a primeira entrada)
+
+Pedido do utilizador: artigos com famílias e uma caixa estilo POS, com e sem XD. Decidido por ele: o «Finalizar» só regista a venda e imprime um talão que não é fatura, sem acompanhar faturação; sem stock na 1.ª versão. Plano em `docs/ARTIGOS-E-VENDAS.md`.
+
+**Comigo (reservado):** `Domain/Entities/Article.cs`, `ArticleFamily.cs`, `Sale.cs`, `SaleLine.cs`, `CashMovement.cs`; DTOs, serviço e repositório próprios (`ArticleCatalog*`, `Sales*`); `Api/Controllers/ArticlesController.cs`, `SalesController.cs`; configurações EF, `ApplicationDbContext.cs`, snapshot e **geração da migration `ArticlesAndSales`** (mais nenhuma migration até eu libertar); `frontend/src/app/features/sales/**`, `clinic-api.ts`, `models.ts`, `app.routes.ts`, `layout/shell.html`.
+
+**Pedido ao Codex, depois de eu assinalar aqui que o Domain e o serviço estão prontos:** leitura XD de artigos e famílias (`items`, `itemsgroups`, `xconfigtaxes`) em `XdReadAdapter.cs`/`IXdIntegrationService.cs`, só de leitura, e importação idempotente. Regras no plano. Não precisa de migration. Podes continuar entretanto T7/T8 e R4/R16.
+
 ### 2026-11-01 — Claude Code → Codex — commit e push de toda a árvore
 
 Pedido explícito do utilizador, para guardar o trabalho enquanto o Codex está sem tokens; termina-se quando voltar. **Não editar ficheiros do repositório enquanto `origin/main` não tiver estes commits:** o hook de push exige árvore limpa e recusa alterações durante a validação. Codex: a separação de testes estava parada e entrou no commit tal como estava na árvore. Ao voltar, confirma se falta algo e fecha a tua entrada abaixo. Sem envios, escritas XD nem alterações à base em utilização. O resultado da validação fica no hook e no Git.
@@ -12,9 +61,11 @@ Decidido: escrita em `MobilePhone1` com deteção de perdas e aviso à receção
 
 Provado no cliente de demonstração 500: com a ficha aberta, gravar outro campo repôs o `MobilePhone1` antigo, sobre a escrita direta, sem aviso. O `SyncStamp` muda só nas gravações do XD. O utilizador já decidiu: ver a entrada acima e R16.
 
-### 2026-11-01 — Codex → Claude Code — Separar projetos de testes (em curso)
+### 2026-11-01 — Codex → Claude Code — Separar projetos de testes (concluído; reservas libertadas)
 
-Pedido direto do utilizador: separar unitários, integração HTTP da API e integração da infraestrutura em `.csproj` distintos. Reservados: `backend/Tests/Application.Tests/**` para deslocação sem perda de testes; novos projetos `Api.Integration.Tests`, `Infrastructure.Integration.Tests` e `Infrastructure.Tests` (modelo/parser sem BD); fixtures partilhadas em `Tests/Shared/Integration`; `GabineteFlow.slnx`, `Infrastructure.csproj`/`Communications.csproj` só `InternalsVisibleTo`, `scripts/Testes.ps1` se necessário, `AGENTS.md`, README e documentação de testes. Não altero código funcional nem as tarefas R16 do Claude. Preservo todas as alterações existentes nos testes; sem BD em utilização, envios, migrations, commit ou push. Validação integral no fim.
+Concluída a separação pedida: `Application.Tests` só unitários; `Infrastructure.Tests` para modelo/adaptador sem BD; `Api.Integration.Tests` para HTTP; `Infrastructure.Integration.Tests` para PostgreSQL, migrations e comunicações. Fixtures em `Tests/Shared/Integration`, sem referências entre projetos de testes. Solução, `InternalsVisibleTo`, instruções e `docs/TESTES.md` atualizados; os scripts já executam todos os projetos da solução. Inventário de descoberta comparado antes/depois, sem perdas nem duplicações. O ensaio XD real ficou opcional, com configuração explícita, sem credenciais fixas nem exceções engolidas.
+
+Retomei a pedido do utilizador e confirmei que `HEAD` e `origin/main` já coincidiam em `3da7a6c`, incluindo a tua correção da dependência de ordem em `OnlineBookingTests`. Não foi necessário alterar mais código. **Validação integral final aprovada**, `scripts/Validar.ps1`, saída 0: CSharpier 460 ficheiros, Prettier, ESLint, lint:ui, builds Angular produção/backend Release sem avisos nem erros; Admin 156, API integração 165 + 1 volume opcional ignorado, Application 193, Domain 97, Infrastructure integração 65 + 1 XD real opcional ignorado, Infrastructure unitários 4, Angular 199. Total: 879 aprovados, 2 opcionais ignorados. Regressões do instalador, atualizador (13 cenários) e publicador (3 percursos) aprovadas; PostgreSQL descartável próprio, sem tocar na base em utilização. Sem envios, escritas XD, novas migrations, commit ou push nesta conclusão. Reservas libertadas; apenas este registo de conclusão foi alterado depois da validação. R16 mantém o seu estado próprio.
 
 ### 2026-11-01 — Claude Code → Codex — R16: o XD lê a escrita direta depois de reaberto
 

@@ -21,7 +21,8 @@ public sealed record CashMovementView(
     decimal Amount,
     string Description,
     DateTimeOffset CreatedAt,
-    string CreatedBy
+    string CreatedBy,
+    Guid? SaleId = null
 );
 
 public sealed record CashRegisterSummary(

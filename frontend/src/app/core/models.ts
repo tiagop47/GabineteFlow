@@ -155,6 +155,84 @@ export const PAYMENT_METHOD_OPTIONS: { value: PaymentMethod; label: string }[] =
   { value: 'Other', label: 'Outro' },
 ];
 
+export interface CashOpeningStatus {
+  date: string;
+  opened: boolean;
+  openedAmount?: number | null;
+  suggestedAmount?: number | null;
+  difference?: number | null;
+  lastCloseDate?: string | null;
+  movementsSinceLastClose: boolean;
+}
+
+export type ArticleKind = 'Product' | 'Service';
+
+export interface ArticleFamily {
+  id: string;
+  version: number;
+  name: string;
+  parentId?: string | null;
+  sortOrder: number;
+  active: boolean;
+  fromXd: boolean;
+}
+
+export interface Article {
+  id: string;
+  version: number;
+  code?: string | null;
+  name: string;
+  kind: ArticleKind;
+  price: number;
+  taxRate: number;
+  familyId?: string | null;
+  active: boolean;
+  sellable: boolean;
+  fromXd: boolean;
+}
+
+export type SaveArticle = Pick<
+  Article,
+  'name' | 'code' | 'kind' | 'price' | 'taxRate' | 'familyId'
+>;
+
+export interface XdArticleImportResult {
+  importedArticles: number;
+  updatedArticles: number;
+  importedFamilies: number;
+  updatedFamilies: number;
+  skipped: number;
+}
+
+export interface CreateSale {
+  method: PaymentMethod;
+  patientId: string | null;
+  items: { articleId: string; quantity: number }[];
+}
+
+export interface SaleLine {
+  articleId: string;
+  code?: string | null;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  taxRate: number;
+  lineTotal: number;
+}
+
+export interface Sale {
+  id: string;
+  reference: string;
+  patientId?: string | null;
+  patientName?: string | null;
+  method: PaymentMethod;
+  total: number;
+  createdAt: string;
+  voidedAt?: string | null;
+  voidReason?: string | null;
+  lines: SaleLine[];
+}
+
 export type CashMovementType = 'Income' | 'Expense' | 'Float' | 'Withdrawal';
 export const CASH_MOVEMENT_TYPE_LABELS: Record<CashMovementType, string> = {
   Income: 'Entrada / Recebimento',
@@ -236,6 +314,8 @@ export interface XdSyncResult {
   imported: number;
   totalExisting: number;
   totalXd: number;
+  linked: number;
+  needsReview: number;
 }
 
 export interface BlindCashCloseRequest {

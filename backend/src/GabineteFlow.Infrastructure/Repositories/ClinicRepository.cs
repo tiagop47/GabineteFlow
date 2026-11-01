@@ -312,6 +312,21 @@ public sealed class ClinicRepository(
         await transaction.CommitAsync(ct);
     }
 
+    public async Task<IReadOnlyList<XdMatchCandidate>> GetXdMatchCandidatesAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        await OrganizationPatients(clinic)
+            .AsNoTracking()
+            .Select(p => new XdMatchCandidate(
+                p.Id,
+                p.TaxNumber,
+                p.Phone,
+                p.Active,
+                db.CustomerReferences.Any(r => r.ClinicId == clinic && r.PatientId == p.Id)
+            ))
+            .ToListAsync(ct);
+
     public async Task LinkCustomerAsync(
         ExternalCustomerReference reference,
         string actor,
@@ -784,7 +799,8 @@ public sealed class ClinicRepository(
                 m.Amount,
                 m.Description,
                 m.CreatedAt,
-                m.CreatedBy
+                m.CreatedBy,
+                m.SaleId
             )
         ).ToListAsync(ct);
 
@@ -1096,11 +1112,14 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await CashDayLock.AcquireAsync(db, closure.ClinicId, closure.Date, ct);
         db.CashClosures.Add(closure);
         Audit(closure.ClinicId, actor, "CashClosure.Created", closure.Id);
         try
         {
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         catch (DbUpdateException ex)
             when (ex.InnerException is PostgresException { ConstraintName: "IX_CashClosures_OpenPerDay" })

@@ -4,8 +4,9 @@ using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Api.Team;
+namespace GabineteFlow.Infrastructure.Services;
 
 /// <summary>
 /// Team board for employees granted <c>StaffPermissions.TeamAgendaBilled</c>: every appointment of their own,
@@ -18,7 +19,7 @@ public sealed class BilledTeamAgendaFilter(
     IXdIntegrationService xd,
     AgendaAccessContext scope,
     ILogger<BilledTeamAgendaFilter> logger
-)
+) : IBilledTeamAgendaFilter
 {
     public async Task<TeamAgenda> ApplyAsync(Guid clinic, TeamAgenda agenda, CancellationToken ct)
     {

@@ -38,5 +38,9 @@ public sealed class XdConnectionTests
             default
         );
         Assert.NotNull(totals);
+        var catalog = await adapter.GetArticleCatalogAsync(default);
+        Assert.Equal(adapter.ConnectionId, catalog.ConnectionId);
+        Assert.NotEmpty(catalog.Families);
+        Assert.NotEmpty(catalog.SeenArticleKeys);
     }
 }

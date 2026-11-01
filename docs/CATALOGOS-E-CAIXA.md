@@ -23,6 +23,10 @@ A consulta de movimentos ordena as entidades antes da projeção para o DTO, per
 
 Uma falha de leitura XD é comunicada como indisponibilidade; não é convertida em zero faturado. A compatibilidade e a semântica da consulta documental existente ainda precisam de validação contra a versão XD instalada (tipos de documento, anulações, notas de crédito e pagamentos repartidos).
 
+## Abertura de caixa
+
+O saldo da gaveta é calculado por dia: fundo de maneio + entradas em numerário − saídas − levantamentos. Para o saldo passar de um dia para o outro, a Caixa pede a abertura do dia e sugere o valor contado no último fecho não reaberto. A receção confirma ou corrige, e a diferença fica guardada e visível. Só há uma abertura por gabinete e dia. Um fundo registado à mão conta como abertura, para não ser somado duas vezes. Com o dia já fechado, não se abre. A abertura não é obrigatória: vender e registar movimentos nunca dependem dela.
+
 ## Evolução pedida: colaboradores, faturação e relatórios XD
 
 Aguarda identificação do produto/versão e contrato API/SDK suportado. Não foram implementados endpoints de faturação fictícios nem escritas nas tabelas fiscais.

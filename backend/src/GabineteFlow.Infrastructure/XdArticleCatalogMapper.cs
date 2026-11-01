@@ -1,0 +1,124 @@
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
+
+namespace GabineteFlow.Infrastructure;
+
+internal sealed record XdFamilyRow(int Id, string? Name, int ParentId, int SortOrder, bool Active);
+
+internal sealed record XdArticleRow(
+    string? Key,
+    string? Name,
+    decimal? Price,
+    decimal? TaxRate,
+    int ItemType,
+    int? FamilyId,
+    bool Discontinued
+);
+
+internal static class XdArticleCatalogMapper
+{
+    internal static XdArticleCatalog Map(
+        Guid connectionId,
+        IReadOnlyList<XdFamilyRow> families,
+        IReadOnlyList<XdArticleRow> articles
+    )
+    {
+        var byId = families.ToDictionary(x => x.Id);
+        var mappedFamilies = new List<XdCatalogFamily>();
+        var roots = new Dictionary<int, XdFamilyRow>();
+        foreach (var family in families)
+        {
+            var current = family;
+            var path = new HashSet<int>();
+            var valid = true;
+            while (true)
+            {
+                if (
+                    !path.Add(current.Id)
+                    || path.Count > ArticleFamily.MaxDepth
+                    || current.Id <= 0
+                    || string.IsNullOrWhiteSpace(current.Name)
+                    || current.Name.Trim().Length > ArticleFamily.MaxNameLength
+                )
+                {
+                    valid = false;
+                    break;
+                }
+                if (current.ParentId == 0)
+                    break;
+                if (!byId.TryGetValue(current.ParentId, out var parent))
+                {
+                    valid = false;
+                    break;
+                }
+                current = parent;
+            }
+            if (!valid)
+                continue;
+            roots.Add(family.Id, current);
+            mappedFamilies.Add(
+                new(
+                    family.Id,
+                    family.Name!.Trim(),
+                    family.Active,
+                    family.ParentId == 0 ? null : family.ParentId,
+                    family.SortOrder
+                )
+            );
+        }
+        var skipped = families.Count - mappedFamilies.Count;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var discontinued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var allKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var mappedArticles = new List<XdCatalogArticle>();
+        foreach (var item in articles)
+        {
+            var key = item.Key?.Trim();
+            if (!string.IsNullOrEmpty(key) && !allKeys.Add(key))
+                throw new XdUnavailableException();
+            if (item.ItemType == 0 && !string.IsNullOrEmpty(key))
+                seen.Add(key);
+            if (item.Discontinued && !string.IsNullOrEmpty(key))
+                discontinued.Add(key);
+            var familyId = item.FamilyId is > 0 ? item.FamilyId : null;
+            if (
+                string.IsNullOrWhiteSpace(key)
+                || key.Length > Article.MaxCodeLength
+                || item.ItemType != 0
+                || string.IsNullOrWhiteSpace(item.Name)
+                || item.Name.Trim().Length > Article.MaxNameLength
+                || item.Price is null or < 0 or > 999999.99m
+                || item.TaxRate is null or < 0 or > 100
+                || decimal.Round(item.TaxRate.Value, 2) != item.TaxRate
+                || familyId.HasValue && !roots.ContainsKey(familyId.Value)
+            )
+            {
+                skipped++;
+                continue;
+            }
+            var kind =
+                familyId.HasValue
+                && string.Equals(
+                    roots[familyId.Value].Name?.Trim(),
+                    "Serviços",
+                    StringComparison.OrdinalIgnoreCase
+                )
+                    ? ArticleKind.Service
+                    : ArticleKind.Product;
+            mappedArticles.Add(
+                new(
+                    key,
+                    item.Name.Trim(),
+                    decimal.Round(item.Price.Value, 2, MidpointRounding.AwayFromZero),
+                    item.TaxRate.Value,
+                    kind,
+                    familyId,
+                    item.Discontinued
+                )
+            );
+        }
+        return new(connectionId, mappedFamilies, mappedArticles, seen, skipped, discontinued);
+    }
+}

@@ -1,6 +1,7 @@
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
 using GabineteFlow.Domain;
@@ -10,71 +11,12 @@ using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Repositories;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace GabineteFlow.Api.Team;
-
-public sealed record CreateTeamMember(
-    string Name,
-    string? Username = null,
-    string? Password = null,
-    string? ExistingUserId = null,
-    int TransferBufferMinutes = 0,
-    Guid? EstablishmentId = null,
-    string? Email = null
-);
-
-public sealed record UpdateTeamMember(string Name, bool Active, int TransferBufferMinutes, int Version);
-
-public sealed record SetTeamMemberPermissions(IReadOnlyList<string>? Permissions, int Version);
-
-public sealed record AssignTeamMember(string Role, Guid? PractitionerId = null, int Version = 0);
-
-public sealed record CreateOrganizationEstablishment(string Name, string? TimeZone = null);
-
-public sealed record UpdateOrganizationEstablishment(
-    string Name,
-    string TimeZone,
-    bool Active,
-    string PreviousName,
-    string PreviousTimeZone,
-    bool PreviousActive
-);
-
-public sealed record TeamAssignmentView(
-    Guid EstablishmentId,
-    string EstablishmentName,
-    string Role,
-    bool Active,
-    Guid? PractitionerId,
-    int Version
-);
-
-public sealed record AgendaProfileView(
-    Guid Id,
-    string Name,
-    bool Active,
-    Guid? StaffMemberId,
-    string? StaffMemberName,
-    int Appointments,
-    int UpcomingAppointments
-);
-
-public sealed record TeamMemberView(
-    Guid Id,
-    string UserId,
-    string Name,
-    string? Username,
-    bool Active,
-    int TransferBufferMinutes,
-    int Version,
-    IReadOnlyList<TeamAssignmentView> Assignments,
-    string? Email = null,
-    bool EmailConfirmed = false,
-    IReadOnlyList<string>? Permissions = null
-);
+namespace GabineteFlow.Infrastructure.Services;
 
 // Team changes span operational identity and administrative memberships. Both contexts use
 // the SAME connection/transaction; an identity is never committed without its staff record.
@@ -84,7 +26,7 @@ public sealed class TeamAdministrationService(
     IHttpContextAccessor http,
     TimeProvider clock,
     OrganizationDataScope dataScope
-)
+) : ITeamAdministrationService
 {
     private EstablishmentExecutionContext Workspace =>
         http.HttpContext?.Features.Get<EstablishmentExecutionContext>()
@@ -156,7 +98,7 @@ public sealed class TeamAdministrationService(
         return members.Concat(staff).ToHashSet(StringComparer.Ordinal);
     }
 
-    public async Task<GabineteFlow.Admin.Core.Dtos.EstablishmentView> CreateEstablishmentAsync(
+    public async Task<OrganizationEstablishmentView> CreateEstablishmentAsync(
         CreateOrganizationEstablishment request,
         CancellationToken ct
     )
@@ -204,7 +146,7 @@ public sealed class TeamAdministrationService(
         );
     }
 
-    public async Task<IReadOnlyList<GabineteFlow.Admin.Core.Dtos.EstablishmentView>> ListEstablishmentsAsync(
+    public async Task<IReadOnlyList<OrganizationEstablishmentView>> ListEstablishmentsAsync(
         CancellationToken ct
     )
     {
@@ -213,7 +155,7 @@ public sealed class TeamAdministrationService(
             .Establishments.AsNoTracking()
             .Where(x => x.OrganizationId == Workspace.OrganizationId)
             .OrderBy(x => x.Name)
-            .Select(x => new GabineteFlow.Admin.Core.Dtos.EstablishmentView(
+            .Select(x => new OrganizationEstablishmentView(
                 x.Id,
                 x.OrganizationId,
                 x.Name,
@@ -224,7 +166,7 @@ public sealed class TeamAdministrationService(
             .ToListAsync(ct);
     }
 
-    public async Task<GabineteFlow.Admin.Core.Dtos.EstablishmentView> UpdateEstablishmentAsync(
+    public async Task<OrganizationEstablishmentView> UpdateEstablishmentAsync(
         Guid id,
         UpdateOrganizationEstablishment request,
         CancellationToken ct

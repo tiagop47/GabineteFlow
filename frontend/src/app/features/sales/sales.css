@@ -1,0 +1,245 @@
+.sales-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.sales-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+  gap: 1rem;
+  align-items: start;
+}
+
+.sales-catalog,
+.sales-basket {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.sales-basket {
+  position: sticky;
+  top: 1rem;
+}
+
+.sales-basket h2 {
+  margin: 0;
+}
+
+.sales-customer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.sales-customer-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sales-customer-name small {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.sales-search {
+  display: block;
+}
+
+.sales-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.sales-path span:not(:last-child)::after {
+  content: ' ›';
+}
+
+.sales-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem;
+}
+
+.sales-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 6rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sales-tile:hover {
+  border-color: var(--color-brand-700);
+}
+
+.sales-tile-family {
+  border-color: var(--color-brand-700);
+  background: var(--color-brand-700);
+  color: var(--color-surface);
+}
+
+.sales-tile-family:hover {
+  background: var(--color-brand-800);
+}
+
+.sales-tile-back {
+  color: var(--color-brand-700);
+}
+
+.sales-empty,
+.sales-note {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.sales-lines,
+.sales-patients {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sales-lines {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.sales-lines li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.sales-line-name {
+  overflow-wrap: anywhere;
+}
+
+.sales-line-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sales-line-qty button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+}
+
+.sales-line-qty span {
+  min-width: 2rem;
+  text-align: center;
+}
+
+.sales-total,
+.sales-due {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.sales-total strong,
+.sales-due strong {
+  font-size: 1.75rem;
+}
+
+.sales-basket > .primary {
+  width: 100%;
+  min-height: 3rem;
+}
+
+.sales-patients {
+  margin-top: 0.75rem;
+}
+
+.sales-patients button {
+  width: 100%;
+  text-align: left;
+}
+
+.sales-families {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sales-families li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.report-table th,
+.report-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.report-table th {
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+.article-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.article-actions button + button {
+  margin-left: 0.75rem;
+}
+
+@media (max-width: 1023px) {
+  .sales-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sales-basket {
+    position: static;
+  }
+
+  .sales-lines {
+    max-height: none;
+  }
+}

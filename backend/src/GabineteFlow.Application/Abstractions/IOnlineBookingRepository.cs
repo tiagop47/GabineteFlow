@@ -40,7 +40,7 @@ public interface IOnlineBookingRepository
     );
 
     /// <summary>Creates a separate unverified patient; never associates a public request by name/phone alone.</summary>
-    Task<(Guid Id, bool Created)> FindOrCreatePatientAsync(
+    Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,
         string name,
         string phone,
@@ -51,6 +51,21 @@ public interface IOnlineBookingRepository
 
     /// <summary>Deactivates a patient created by a request that could not be booked (no physical delete).</summary>
     Task DeactivatePatientAsync(Guid patient, CancellationToken ct);
+
+    Task<Guid?> GetPendingPatientAsync(
+        Guid clinic,
+        Guid appointment,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
+
+    /// <summary>Deactivates the unverified record left behind, unless something else already uses it.</summary>
+    Task RetireUnverifiedPatientAsync(
+        ClinicContext context,
+        Guid patient,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
 
     Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(
         Guid clinic,

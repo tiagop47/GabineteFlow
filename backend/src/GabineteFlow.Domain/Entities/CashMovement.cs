@@ -12,6 +12,7 @@ public sealed class CashMovement : ClinicEntity
 
     public Guid? AppointmentId { get; private set; }
     public Guid? PatientId { get; private set; }
+    public Guid? SaleId { get; private set; }
     public CashMovementType Type { get; private set; }
     public PaymentMethod Method { get; private set; }
     public decimal Amount { get; private set; }
@@ -28,7 +29,8 @@ public sealed class CashMovement : ClinicEntity
         string createdBy,
         DateTimeOffset createdAt,
         Guid? appointmentId = null,
-        Guid? patientId = null
+        Guid? patientId = null,
+        Guid? saleId = null
     )
     {
         Rules.Identifier(clinicId, "Gabinete");
@@ -51,6 +53,7 @@ public sealed class CashMovement : ClinicEntity
             CreatedAt = createdAt.ToUniversalTime(),
             AppointmentId = appointmentId,
             PatientId = patientId,
+            SaleId = saleId,
         };
     }
 }

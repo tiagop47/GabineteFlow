@@ -1,5 +1,6 @@
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +39,11 @@ public sealed class ExcecoesMiddlewareTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
         context.Response.Body = new MemoryStream();
-        await new ExcecoesMiddleware(_ => throw failure, logger).InvokeAsync(context);
+        await new ExcecoesMiddleware(
+            _ => throw failure,
+            logger,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
         Assert.Equal(status, context.Response.StatusCode);
         Assert.NotEmpty(logger.Entries);
         Assert.All(
@@ -103,7 +108,11 @@ public sealed class ExcecoesMiddlewareTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
         context.Response.Body = new MemoryStream();
-        var middleware = new ExcecoesMiddleware(_ => throw failure, NullLogger<ExcecoesMiddleware>.Instance);
+        var middleware = new ExcecoesMiddleware(
+            _ => throw failure,
+            NullLogger<ExcecoesMiddleware>.Instance,
+            new PersistenceFailureClassifier()
+        );
         await middleware.InvokeAsync(context);
         return context;
     }

@@ -1,6 +1,6 @@
 using GabineteFlow.Api.Establishments;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,7 +14,7 @@ namespace GabineteFlow.Api.Controllers;
 [Authorize(Policy = "Clinic")]
 [RequireModule(SmartSchedulingModule.Code)]
 [EnableRateLimiting("smart-scheduling")]
-public sealed class SmartSchedulingController(SmartSchedulingService service, ClinicContext context)
+public sealed class SmartSchedulingController(ISmartSchedulingService service, ClinicContext context)
     : ControllerBase
 {
     [HttpGet("waitlist")]
@@ -31,7 +31,7 @@ public sealed class SmartSchedulingController(SmartSchedulingService service, Cl
     public async Task<ActionResult<CreatedResourceView>> Add(AddWaitlistEntry request, CancellationToken ct)
     {
         var entry = await service.AddAsync(context, request, ct);
-        return StatusCode(201, new CreatedResourceView(entry.Id, entry.Version));
+        return StatusCode(201, entry);
     }
 
     [HttpGet("vacancies")]

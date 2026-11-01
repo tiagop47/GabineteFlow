@@ -1,15 +1,12 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure;
 
-public sealed record ActiveStaffProfile(Guid StaffMemberId, Guid PractitionerId, string[] Permissions)
-{
-    public bool Has(string permission) => Permissions.Contains(permission, StringComparer.Ordinal);
-}
-
 // Shared by session capabilities and request authorization so an inactive profile
 // cannot advertise permissions that the same request would subsequently reject.
-public sealed class ActiveStaffProfileResolver(ApplicationDbContext db)
+public sealed class ActiveStaffProfileResolver(ApplicationDbContext db) : IActiveStaffProfileResolver
 {
     public Task<ActiveStaffProfile?> ResolveAsync(
         string userId,

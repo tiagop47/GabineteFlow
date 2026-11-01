@@ -49,10 +49,13 @@ export class Patients {
     this.syncError.set('');
     try {
       const res = await firstValueFrom(this.api.syncXdCustomers());
+      const review = res.needsReview
+        ? ` ${res.needsReview} ficaram por rever: confirme a ligação na ficha.`
+        : '';
       this.syncMessage.set(
-        res.imported > 0
-          ? `${res.imported} novos clientes importados do XD com sucesso! (${res.totalExisting + res.imported} no total)`
-          : `Todos os ${res.totalXd} clientes do XD já estão sincronizados!`,
+        (res.imported > 0 || res.linked > 0
+          ? `${res.imported} novos clientes importados e ${res.linked} fichas ligadas do XD.`
+          : `Todos os ${res.totalXd} clientes do XD já estão sincronizados.`) + review,
       );
       this.list.reload();
     } catch (e) {

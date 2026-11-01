@@ -48,6 +48,11 @@ public sealed class TenantIsolationTests(PostgresFixture fixture) : IClassFixtur
         "CommunicationSettings",
         "recipient_preferences",
         "CashClosures",
+        "CashOpenings",
+        "ArticleFamilies",
+        "Articles",
+        "Sales",
+        "SaleLines",
     ];
 
     private static readonly string[] CommunicationsTables =
