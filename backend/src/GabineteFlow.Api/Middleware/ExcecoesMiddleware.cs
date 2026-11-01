@@ -1,12 +1,15 @@
 using GabineteFlow.Admin.Domain.Exceptions;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace GabineteFlow.Api.Middleware;
 
-public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMiddleware> logger)
+public sealed class ExcecoesMiddleware(
+    RequestDelegate next,
+    ILogger<ExcecoesMiddleware> logger,
+    IPersistenceFailureClassifier failures
+)
 {
     public async Task InvokeAsync(HttpContext ctx)
     {
@@ -19,6 +22,7 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
         }
         catch (Exception ex) when (!ctx.Response.HasStarted && ex is not OperationCanceledException)
         {
+            var persistence = failures.Classify(ex);
             var status = ex switch
             {
                 DomainException
@@ -28,15 +32,9 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
                 NotFoundException or AdminNotFoundException => 404,
                 // Deadlocks, serialization failures and lost connections are transient: never report them as a
                 // scheduling conflict. 503 + Retry-After lets the client retry and keeps them visible in logs.
-                _ when IsTransient(ex) => 503,
-                ConflictException
-                or AdminConflictException
-                or SubscriptionLimitExceededException
-                or DbUpdateConcurrencyException => 409,
-                DbUpdateException
-                {
-                    InnerException: PostgresException { SqlState: "23505" or "23P01" or "23503" or "23514" }
-                } => 409,
+                _ when (persistence == PersistenceFailure.Transient) => 503,
+                ConflictException or AdminConflictException or SubscriptionLimitExceededException => 409,
+                _ when persistence is PersistenceFailure.Concurrency or PersistenceFailure.Constraint => 409,
                 StaleVersionException => 412,
                 UnauthorizedAccessException => 403,
                 XdUnavailableException or XdNotConfiguredException => 503,
@@ -109,7 +107,7 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
                     ctx.TraceIdentifier
                 );
 
-            if (status == 503 && IsTransient(ex))
+            if (status == 503 && (persistence == PersistenceFailure.Transient))
             {
                 ctx.Response.Headers.RetryAfter = "1";
             }
@@ -117,12 +115,12 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
             var title = status switch
             {
                 500 => "Não foi possível concluir o pedido.",
-                503 when IsTransient(ex) =>
+                503 when (persistence == PersistenceFailure.Transient) =>
                     "O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.",
                 400 when ex is not (DomainException or AdminDomainException) => "Pedido inválido.",
-                409 when ex is DbUpdateConcurrencyException =>
+                409 when persistence == PersistenceFailure.Concurrency =>
                     "O registo foi alterado concorrentemente. Atualize e tente novamente.",
-                409 when ex is DbUpdateException =>
+                409 when persistence == PersistenceFailure.Constraint =>
                     "A operação colide com um registo existente ou restrição de dados.",
                 _ => ex.Message,
             };
@@ -136,12 +134,4 @@ public sealed class ExcecoesMiddleware(RequestDelegate next, ILogger<ExcecoesMid
                 .ExecuteAsync(ctx);
         }
     }
-
-    private static bool IsTransient(Exception ex) =>
-        (ex as DbUpdateException)?.InnerException
-            is PostgresException { SqlState: "40001" or "40P01" }
-                or NpgsqlException { IsTransient: true }
-        || ex is PostgresException { SqlState: "40001" or "40P01" }
-        || ex is NpgsqlException { IsTransient: true }
-        || ex.InnerException is NpgsqlException { IsTransient: true };
 }

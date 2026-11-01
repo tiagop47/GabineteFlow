@@ -19,6 +19,38 @@ public sealed class ClinicApplication(
 {
     private readonly AppointmentApplication appointments = new(store, clock);
 
+    public Task<AppointmentView> AuthorizeClinicalAccessAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        CancellationToken ct
+    ) =>
+        store.UpdateAppointmentAsync(
+            context,
+            id,
+            version,
+            appointment => appointment.AuthorizeClinicalAccess(),
+            "Appointment.ClinicalAccessAuthorized",
+            ct
+        );
+
+    public Task<AppointmentView> RecordAttendanceAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        string state,
+        bool arrivalOnly,
+        CancellationToken ct
+    ) =>
+        store.UpdateAppointmentAsync(
+            context,
+            id,
+            version,
+            appointment => appointment.RecordAttendance(arrivalOnly ? "Arrived" : state),
+            arrivalOnly ? "Appointment.ArrivalRegistered" : "Appointment.AttendanceChanged",
+            ct
+        );
+
     private async Task ValidateType(Guid clinic, Guid? typeId, string kind, CancellationToken ct)
     {
         if (typeId is null)
@@ -103,11 +135,6 @@ public sealed class ClinicApplication(
     )
     {
         var cleanQuery = PageQuery(query, page, pageSize);
-        if (xd.Capabilities.CustomerRead && cleanQuery.Length >= 2)
-        {
-            await SyncMatchingXdCustomersAsync(clinic, cleanQuery, ct);
-        }
-
         var result = await store.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct);
         return result.Map(x => x.ToDto());
     }
@@ -235,6 +262,10 @@ public sealed class ClinicApplication(
         return customer;
     }
 
+    /// <summary>
+    /// Brings XD customers in without duplicating or merging records: a matching NIF links the existing
+    /// patient, and anything uncertain is left for the reception instead of failing the whole import.
+    /// </summary>
     public async Task<XdSyncResult> SyncAllXdCustomersAsync(ClinicContext context, CancellationToken ct)
     {
         if (!xd.Capabilities.CustomerRead)
@@ -245,53 +276,76 @@ public sealed class ClinicApplication(
         var existingKeys = (
             await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
         ).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var local = await store.GetXdMatchCandidatesAsync(context.ClinicId, ct);
+        var byTax = local
+            .Where(x => x.TaxNumber is not null)
+            .GroupBy(x => x.TaxNumber!)
+            .ToDictionary(g => g.Key, g => g.First());
+        var phones = local
+            .Where(x => x.Active && !x.Linked)
+            .Select(x => PhoneKey(x.Phone))
+            .OfType<string>()
+            .ToHashSet();
 
-        var unlinked = allXd.Where(c => !linkedIds.Contains(c.Id)).ToList();
+        var toCreate = new List<XdCustomer>();
+        var toLink = new List<(Guid Patient, XdCustomer Customer)>();
+        var seenTax = new HashSet<string>();
+        var needsReview = 0;
+        foreach (var customer in allXd.Where(c => !linkedIds.Contains(c.Id)))
+        {
+            var tax = SafeTaxNumber(customer.TaxNumber);
+            if (tax is null)
+            {
+                if (PhoneKey(customer.Phone) is { } phone && phones.Contains(phone))
+                    needsReview++;
+                else
+                    toCreate.Add(customer);
+            }
+            else if (!seenTax.Add(tax))
+                needsReview++;
+            else if (!byTax.TryGetValue(tax, out var match))
+                toCreate.Add(customer);
+            else if (match.Active && !match.Linked && existingKeys.Add(customer.Key))
+                toLink.Add((match.PatientId, customer));
+            else
+                needsReview++;
+        }
+
         var now = clock.GetUtcNow();
         var toAdd = BuildPatientReferencesFromXd(
             context.ClinicId,
             await store.GetOrganizationIdAsync(context.ClinicId, ct),
-            unlinked,
+            toCreate,
             existingKeys,
             now
         );
-
         await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
-        return new XdSyncResult(toAdd.Count, linkedIds.Count, allXd.Count);
+        foreach (var (patient, customer) in toLink)
+            await store.LinkCustomerAsync(
+                Reference(context.ClinicId, patient, customer),
+                context.ActorId,
+                ct
+            );
+        return new XdSyncResult(toAdd.Count, linkedIds.Count, allXd.Count, toLink.Count, needsReview);
     }
 
-    private async Task SyncMatchingXdCustomersAsync(Guid clinic, string query, CancellationToken ct)
+    private static string? SafeTaxNumber(string? value)
     {
         try
         {
-            var xdCustomers = await xd.SearchCustomersAsync(query, 0, ct);
-            if (xdCustomers.Count == 0)
-                return;
-
-            var linkedIds = await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct);
-            var unlinked = xdCustomers.Where(c => !linkedIds.Contains(c.Id)).ToList();
-            if (unlinked.Count == 0)
-                return;
-
-            var existingKeys = (
-                await store.GetLinkedCustomerKeysAsync(clinic, xd.ConnectionId, ct)
-            ).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var now = clock.GetUtcNow();
-            var toAdd = BuildPatientReferencesFromXd(
-                clinic,
-                await store.GetOrganizationIdAsync(clinic, ct),
-                unlinked,
-                existingKeys,
-                now
-            );
-
-            await store.AddPatientsBatchAsync(toAdd, "xd-live-search", ct);
+            return Patient.NormalizeTaxNumber(value);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (DomainException)
         {
-            // Fail open: never break local search if XD is slow or temporarily unreachable
+            return null;
         }
+    }
+
+    // Formats differ between the two systems: +351 912..., 912 ... and 912... are the same phone.
+    private static string? PhoneKey(string? phone)
+    {
+        var digits = string.Concat((phone ?? "").Where(char.IsAsciiDigit));
+        return digits.Length < 9 ? null : digits[^9..];
     }
 
     private List<(Patient patient, ExternalCustomerReference reference)> BuildPatientReferencesFromXd(
@@ -548,11 +602,6 @@ public sealed class ClinicApplication(
             throw new DomainException("Pesquisa ou página inválida.");
 
         var cleanQuery = query?.Trim() ?? "";
-        if (xd.Capabilities.CustomerRead && cleanQuery.Length >= 2)
-        {
-            await SyncMatchingXdCustomersAsync(clinic, cleanQuery, ct);
-        }
-
         return (await store.SearchPatientsAsync(clinic, cleanQuery, page ?? 1, ct))
             .Select(x => x.ToDto())
             .ToList();
@@ -646,32 +695,33 @@ public sealed class ClinicApplication(
 
         var movements = await store.ListCashMovementsAsync(clinic, fromUtc, toUtc, ct);
 
-        var cashIncome = movements
-            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Cash)
-            .Sum(m => m.Amount);
-        var cardIncome = movements
-            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Card)
-            .Sum(m => m.Amount);
-        var mbWayIncome = movements
-            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.MbWay)
-            .Sum(m => m.Amount);
-        var transferIncome = movements
-            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.BankTransfer)
-            .Sum(m => m.Amount);
-        var otherIncome = movements
-            .Where(m => m.Type == CashMovementType.Income && m.Method == PaymentMethod.Other)
-            .Sum(m => m.Amount);
+        // A voided sale gives the money back by method, so card and MB Way totals must drop too,
+        // not only the cash drawer: the blind close compares against these figures.
+        decimal Received(PaymentMethod method) =>
+            movements.Where(m => m.Type == CashMovementType.Income && m.Method == method).Sum(m => m.Amount)
+            - movements.Where(m => IsSaleVoid(m) && m.Method == method).Sum(m => m.Amount);
+        static bool IsSaleVoid(CashMovementView m) => m.Type == CashMovementType.Expense && m.SaleId != null;
+
+        var cashIncome = Received(PaymentMethod.Cash);
+        var cardIncome = Received(PaymentMethod.Card);
+        var mbWayIncome = Received(PaymentMethod.MbWay);
+        var transferIncome = Received(PaymentMethod.BankTransfer);
+        var otherIncome = Received(PaymentMethod.Other);
         var totalIncome = cashIncome + cardIncome + mbWayIncome + transferIncome + otherIncome;
 
         var totalFloat = movements.Where(m => m.Type == CashMovementType.Float).Sum(m => m.Amount);
-        var totalExpense = movements.Where(m => m.Type == CashMovementType.Expense).Sum(m => m.Amount);
+        var totalExpense = movements
+            .Where(m => m.Type == CashMovementType.Expense && !IsSaleVoid(m))
+            .Sum(m => m.Amount);
         var totalWithdrawal = movements.Where(m => m.Type == CashMovementType.Withdrawal).Sum(m => m.Amount);
 
         var cashFloat = movements
             .Where(m => m.Type == CashMovementType.Float && m.Method == PaymentMethod.Cash)
             .Sum(m => m.Amount);
         var cashExpense = movements
-            .Where(m => m.Type == CashMovementType.Expense && m.Method == PaymentMethod.Cash)
+            .Where(m =>
+                m.Type == CashMovementType.Expense && !IsSaleVoid(m) && m.Method == PaymentMethod.Cash
+            )
             .Sum(m => m.Amount);
         var cashWithdrawal = movements
             .Where(m => m.Type == CashMovementType.Withdrawal && m.Method == PaymentMethod.Cash)

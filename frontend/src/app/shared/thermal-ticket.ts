@@ -19,6 +19,7 @@ import {
   CashReconciliationReport,
   PaymentMethod,
   PAYMENT_METHOD_LABELS,
+  Sale,
 } from '../core/models';
 import { Dialog } from './dialog';
 import { Icon } from './icon';
@@ -83,6 +84,37 @@ import { Icon } from './icon';
                 <span>TOTAL PAGO:</span>
                 <span class="total-amount">{{ amount() | number: '1.2-2' }} €</span>
               </div>
+            </div>
+          } @else if (type() === 'sale' && sale(); as current) {
+            <div class="receipt-body">
+              <div class="receipt-row bold">
+                <span>VENDA:</span>
+                <span>{{ current.reference }}</span>
+              </div>
+              @if (patientName()) {
+                <div class="receipt-row">
+                  <span>CLIENTE:</span>
+                  <span>{{ patientName() }}</span>
+                </div>
+              }
+              <div class="receipt-divider">--------------------------------</div>
+              @for (line of current.lines; track line.articleId) {
+                <div class="receipt-notes">{{ line.name }}</div>
+                <div class="receipt-row">
+                  <span>{{ line.quantity }} x {{ line.unitPrice | number: '1.2-2' }} €</span>
+                  <span>{{ line.lineTotal | number: '1.2-2' }} €</span>
+                </div>
+              }
+              <div class="receipt-divider">--------------------------------</div>
+              <div class="receipt-row">
+                <span>MÉTODO:</span>
+                <span>{{ paymentMethodLabel() }}</span>
+              </div>
+              <div class="receipt-total-row">
+                <span>TOTAL:</span>
+                <span class="total-amount">{{ amount() | number: '1.2-2' }} €</span>
+              </div>
+              <div class="receipt-notes">Preços com IVA incluído.</div>
             </div>
           } @else if (type() === 'cash-close' && summary()) {
             <div class="receipt-body">
@@ -164,7 +196,7 @@ import { Icon } from './icon';
             <div class="legal-notice">
               ESTE DOCUMENTO NÃO SERVE DE FATURA<br />
               Comprovativo operacional de conferência.<br />
-              Fatura fiscal emitida via XD Software.
+              Fatura fiscal emitida à parte.
             </div>
             <div class="receipt-divider">--------------------------------</div>
             <div>GabineteFlow · Gestão Clínica</div>
@@ -343,7 +375,7 @@ export class ThermalTicket implements OnInit {
       @media print { gf-thermal-ticket dialog[open] { width: ${width}mm !important; max-width: none !important; } }`;
     if (!this.pageStyle.isConnected) this.document.head.append(this.pageStyle);
   }
-  readonly type = input.required<'payment' | 'cash-close'>();
+  readonly type = input.required<'payment' | 'sale' | 'cash-close'>();
   readonly clinicName = input.required<string>();
   readonly date = input.required<string>();
   readonly operator = input.required<string>();
@@ -356,13 +388,16 @@ export class ThermalTicket implements OnInit {
   readonly notes = input<string>('');
 
   // Cash close inputs
+  readonly sale = input<Sale | null>(null);
   readonly summary = input<CashRegisterSummary | null>(null);
   readonly reconciliation = input<CashReconciliationReport | null>(null);
 
   readonly closed = output<void>();
 
   ticketTitle() {
-    return this.type() === 'payment' ? 'Talão de Recebimento' : 'Fecho de Caixa (Ticket Térmico)';
+    return this.type() !== 'cash-close'
+      ? 'Talão de Recebimento'
+      : 'Fecho de Caixa (Ticket Térmico)';
   }
 
   paymentMethodLabel() {

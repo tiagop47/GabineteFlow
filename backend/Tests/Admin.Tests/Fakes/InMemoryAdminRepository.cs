@@ -8,6 +8,63 @@ namespace GabineteFlow.Admin.Tests.Fakes;
 
 public sealed class InMemoryAdminRepository : IAdminRepository
 {
+    public Task<IReadOnlyList<UserAccessView>> ListUserAccessViewsAsync(
+        Guid organizationId,
+        Guid? establishmentId,
+        CancellationToken ct
+    ) =>
+        Task.FromResult<IReadOnlyList<UserAccessView>>(
+            EstablishmentAccesses
+                .Where(x =>
+                    x.OrganizationId == organizationId
+                    && (!establishmentId.HasValue || x.EstablishmentId == establishmentId.Value)
+                )
+                .Select(x => new UserAccessView(
+                    x.Id,
+                    x.OrganizationId,
+                    x.EstablishmentId,
+                    x.UserId,
+                    x.Role,
+                    x.Active,
+                    x.GrantedAt
+                ))
+                .ToArray()
+        );
+
+    public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct) =>
+        Task.FromResult(
+            Organizations
+                .Where(x => x.Id == organizationId)
+                .Select(x => new OrganizationView(
+                    x.Id,
+                    x.LegalName,
+                    x.TradeName,
+                    x.VatNumber,
+                    x.Status,
+                    x.CreatedAt
+                ))
+                .SingleOrDefault()
+        );
+
+    public Task<EstablishmentView?> GetEstablishmentViewAsync(
+        Guid organizationId,
+        Guid establishmentId,
+        CancellationToken ct
+    ) =>
+        Task.FromResult(
+            Establishments
+                .Where(x => x.OrganizationId == organizationId && x.Id == establishmentId)
+                .Select(x => new EstablishmentView(
+                    x.Id,
+                    x.OrganizationId,
+                    x.Name,
+                    x.TimeZone,
+                    x.Active,
+                    x.CreatedAt
+                ))
+                .SingleOrDefault()
+        );
+
     public Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
         CancellationToken ct
     ) =>

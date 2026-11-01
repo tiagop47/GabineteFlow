@@ -6,7 +6,8 @@ public sealed record PatientExport(
     PatientView Patient,
     IReadOnlyList<PatientAppointmentHistoryItem> Appointments,
     IReadOnlyList<ClinicalRecordView> ClinicalRecords,
-    GabineteFlow.Communications.PatientCommunicationPreferences CommunicationPreferences
+    GabineteFlow.Communications.PatientCommunicationPreferences CommunicationPreferences,
+    IReadOnlyList<SaleView> Sales
 );
 
 /// <summary>The operator retypes the patient's name, as with any destructive confirmation.</summary>

@@ -79,8 +79,13 @@ public sealed record PendingOnlineRequest(
     string? PatientPhone,
     string? PatientEmail,
     string ServiceName,
-    string PractitionerName
+    string PractitionerName,
+    IReadOnlyList<PossibleDuplicate>? PossibleDuplicates = null
 );
+
+public sealed record PossibleDuplicate(Guid Id, string Name, string? Phone, string? Email);
+
+public sealed record ApproveOnlineRequest(Guid? ExistingPatientId = null);
 
 public sealed record OnlineBookingReceipt(
     string Reference,

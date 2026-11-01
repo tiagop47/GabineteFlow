@@ -4,6 +4,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -48,14 +49,18 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
 
     [HttpPost("requests/{id:guid}/approve")]
     [Authorize(Policy = "Clinic")]
-    public async Task<ActionResult<AppointmentView>> Approve(Guid id, CancellationToken ct)
+    public async Task<ActionResult<AppointmentView>> Approve(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApproveOnlineRequest? request,
+        CancellationToken ct
+    )
     {
         var value = Request.Headers.IfMatch.ToString().Trim('"');
         if (!int.TryParse(value, out var version))
             return Problem(statusCode: 428, title: "Indique a versão da marcação no cabeçalho If-Match.");
         if (!User.IsInRole("Admin") && !User.IsInRole("Reception"))
             throw new NotFoundException();
-        var result = await booking.ApproveAsync(context, id, version, ct);
+        var result = await booking.ApproveAsync(context, id, version, request?.ExistingPatientId, ct);
         Response.Headers.ETag = $"\"{result.Version}\"";
         return Ok(result);
     }

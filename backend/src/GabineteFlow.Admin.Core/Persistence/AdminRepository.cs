@@ -10,6 +10,60 @@ namespace GabineteFlow.Admin.Core.Persistence;
 
 public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 {
+    public async Task<IReadOnlyList<UserAccessView>> ListUserAccessViewsAsync(
+        Guid organizationId,
+        Guid? establishmentId,
+        CancellationToken ct
+    ) =>
+        await db
+            .EstablishmentAccesses.AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == organizationId
+                && (!establishmentId.HasValue || x.EstablishmentId == establishmentId.Value)
+            )
+            .Select(x => new UserAccessView(
+                x.Id,
+                x.OrganizationId,
+                x.EstablishmentId,
+                x.UserId,
+                x.Role,
+                x.Active,
+                x.GrantedAt
+            ))
+            .ToListAsync(ct);
+
+    public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct) =>
+        db
+            .Organizations.AsNoTracking()
+            .Where(x => x.Id == organizationId)
+            .Select(x => new OrganizationView(
+                x.Id,
+                x.LegalName,
+                x.TradeName,
+                x.VatNumber,
+                x.Status,
+                x.CreatedAt
+            ))
+            .SingleOrDefaultAsync(ct);
+
+    public Task<EstablishmentView?> GetEstablishmentViewAsync(
+        Guid organizationId,
+        Guid establishmentId,
+        CancellationToken ct
+    ) =>
+        db
+            .Establishments.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.Id == establishmentId)
+            .Select(x => new EstablishmentView(
+                x.Id,
+                x.OrganizationId,
+                x.Name,
+                x.TimeZone,
+                x.Active,
+                x.CreatedAt
+            ))
+            .SingleOrDefaultAsync(ct);
+
     public async Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
         CancellationToken ct
     ) =>

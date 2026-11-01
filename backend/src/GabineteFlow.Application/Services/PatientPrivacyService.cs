@@ -13,7 +13,8 @@ public sealed class PatientPrivacyService(
     IPatientPrivacyRepository store,
     GabineteFlow.Communications.IRecipientPreferencesService preferences,
     TimeProvider clock,
-    AgendaAccessContext access
+    AgendaAccessContext access,
+    ISalesRepository sales
 )
 {
     public const string AnonymizedName = "Paciente anonimizado";
@@ -138,7 +139,8 @@ public sealed class PatientPrivacyService(
         var records = await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct);
         await store.AuditAsync(context, "Patient.Exported", patientId, ct);
         var authorizations = await preferences.GetAsync(patient.OrganizationId, patientId, ct);
-        return new(clock.GetUtcNow(), patient, appointments, records, authorizations);
+        var purchases = await sales.ListPatientSalesAsync(context.ClinicId, patientId, ct);
+        return new(clock.GetUtcNow(), patient, appointments, records, authorizations, purchases);
     }
 
     public async Task AnonymizeAsync(

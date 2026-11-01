@@ -64,8 +64,8 @@ nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1;
-  min-height: 0;
+  /* Keeps its height: on short screens the whole sidebar scrolls, instead of the links passing under the user block. */
+  flex: 1 0 auto;
 }
 .nav-heading {
   margin: 12px 12px 4px;

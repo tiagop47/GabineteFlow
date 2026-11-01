@@ -34,6 +34,12 @@ public sealed class TestXd : IXdIntegrationService
     public bool Unavailable { get; set; }
     public XdCapabilities Capabilities => new(true, true, false);
     public Dictionary<string, DateOnly?> Birthdays { get; } = [];
+    public XdArticleCatalog? ArticleCatalog { get; set; }
+
+    public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
+        Unavailable
+            ? throw new XdUnavailableException()
+            : Task.FromResult(ArticleCatalog ?? new(ConnectionId, [], [], new HashSet<string>(), 0));
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,

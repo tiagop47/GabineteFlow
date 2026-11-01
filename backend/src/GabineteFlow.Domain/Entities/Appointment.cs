@@ -88,6 +88,18 @@ public sealed class Appointment : ClinicEntity
         OnlineRequestExpiresAt = expires < StartsAt ? expires : StartsAt;
     }
 
+    /// <summary>A person chose an existing record for this online request; it is never matched automatically.</summary>
+    public void UseExistingPatient(Patient patient)
+    {
+        if (!PendingApproval || Status != AppointmentStatus.Scheduled)
+            throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+        if (patient.OrganizationId != OrganizationId)
+            throw new NotFoundException();
+        if (!patient.Active)
+            throw new ConflictException("Essa ficha está inativa. Escolha outra.");
+        PatientId = patient.Id;
+    }
+
     public void ApproveOnlineRequest()
     {
         if (!PendingApproval || Status != AppointmentStatus.Scheduled)

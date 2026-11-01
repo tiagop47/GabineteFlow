@@ -107,7 +107,8 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         ClinicContext context,
         Guid id,
         int version,
-        CancellationToken ct
+        CancellationToken ct,
+        Patient? existingPatient = null
     )
     {
         ValidateVersion(id, version);
@@ -115,7 +116,12 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             context,
             id,
             version,
-            a => a.ApproveOnlineRequest(),
+            a =>
+            {
+                if (existingPatient is not null)
+                    a.UseExistingPatient(existingPatient);
+                a.ApproveOnlineRequest();
+            },
             "Appointment.OnlineApproved",
             ct
         );

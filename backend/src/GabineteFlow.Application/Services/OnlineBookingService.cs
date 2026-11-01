@@ -86,12 +86,29 @@ public sealed partial class OnlineBookingService(
     public Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(Guid clinic, CancellationToken ct) =>
         booking.ListPendingAsync(clinic, clock.GetUtcNow(), ct);
 
-    public Task<AppointmentView> ApproveAsync(
+    public async Task<AppointmentView> ApproveAsync(
         ClinicContext context,
         Guid id,
         int version,
+        Guid? existingPatientId,
         CancellationToken ct
-    ) => new AppointmentApplication(store, clock).ApproveOnlineAsync(context, id, version, ct);
+    )
+    {
+        var appointments = new AppointmentApplication(store, clock);
+        if (existingPatientId is not Guid chosen)
+            return await appointments.ApproveOnlineAsync(context, id, version, ct);
+
+        var unverified =
+            await booking.GetPendingPatientAsync(context.ClinicId, id, clock.GetUtcNow(), ct)
+            ?? throw new NotFoundException();
+        if (unverified == chosen)
+            return await appointments.ApproveOnlineAsync(context, id, version, ct);
+        var patient =
+            await store.GetPatientAsync(context.ClinicId, chosen, ct) ?? throw new NotFoundException();
+        var approved = await appointments.ApproveOnlineAsync(context, id, version, ct, patient);
+        await booking.RetireUnverifiedPatientAsync(context, unverified, clock.GetUtcNow(), ct);
+        return approved;
+    }
 
     // Public side: callers run these inside the organization resolved from the public address ---------------
 
@@ -239,7 +256,7 @@ public sealed partial class OnlineBookingService(
             throw new ConflictException(Taken);
 
         var context = new ClinicContext(target.ClinicId, Actor);
-        var (patient, _) = await booking.FindOrCreatePatientAsync(
+        var patient = await booking.CreateUnverifiedPatientAsync(
             target.ClinicId,
             name,
             phone,

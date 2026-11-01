@@ -1,0 +1,164 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
+
+namespace GabineteFlow.Application.Services;
+
+/// <summary>
+/// Articles and the till. Works the same with or without the XD: a sale is local and never writes to the
+/// XD, and it is not a tax document.
+/// </summary>
+public sealed class SalesService(ISalesRepository store, IClinicRepository clinics, TimeProvider clock)
+{
+    public Task<IReadOnlyList<ArticleFamilyView>> ListFamiliesAsync(Guid clinic, CancellationToken ct) =>
+        store.ListFamiliesAsync(clinic, ct);
+
+    public Task<IReadOnlyList<ArticleView>> ListArticlesAsync(Guid clinic, CancellationToken ct) =>
+        store.ListArticlesAsync(clinic, ct);
+
+    public Task<ArticleFamilyView> AddFamilyAsync(
+        ClinicContext context,
+        CreateArticleFamily request,
+        CancellationToken ct
+    ) => store.AddFamilyAsync(context, request, ct);
+
+    public Task<ArticleFamilyView> UpdateFamilyAsync(
+        ClinicContext context,
+        Guid id,
+        UpdateArticleFamily request,
+        CancellationToken ct
+    ) => store.UpdateFamilyAsync(context, id, request, ct);
+
+    public Task DeactivateFamilyAsync(ClinicContext context, Guid id, CancellationToken ct) =>
+        store.DeactivateFamilyAsync(context, id, ct);
+
+    public Task<ArticleView> AddArticleAsync(
+        ClinicContext context,
+        CreateArticle request,
+        CancellationToken ct
+    ) => store.AddArticleAsync(context, request, ct);
+
+    public Task<ArticleView> UpdateArticleAsync(
+        ClinicContext context,
+        Guid id,
+        UpdateArticle request,
+        CancellationToken ct
+    ) => store.UpdateArticleAsync(context, id, request, ct);
+
+    public Task<ArticleView> SetArticleActiveAsync(
+        ClinicContext context,
+        Guid id,
+        SetArticleActive request,
+        CancellationToken ct
+    ) => store.SetArticleActiveAsync(context, id, request, ct);
+
+    public async Task<CreatedSale> SellAsync(
+        ClinicContext context,
+        CreateSale request,
+        string? idempotencyKey,
+        CancellationToken ct
+    )
+    {
+        var key = Rules.Text(idempotencyKey, Sale.MaxIdempotencyKeyLength, "Idempotency-Key");
+        var earlier = await store.FindSaleByKeyAsync(context.ClinicId, key, ct);
+        if (earlier is not null)
+            return new(Replay(earlier, request), true);
+
+        var day = await TodayAsync(context.ClinicId, ct);
+        if (request.PatientId is Guid patient)
+            await store.EnsurePatientAsync(context.ClinicId, patient, ct);
+
+        var now = clock.GetUtcNow();
+        var items = await store.LoadSaleItemsAsync(context.ClinicId, request.Items, ct);
+        var sale = Sale.Create(
+            context.ClinicId,
+            items,
+            request.Method,
+            request.PatientId,
+            context.ActorId,
+            now,
+            key
+        );
+        var movement = CashMovement.Create(
+            context.ClinicId,
+            CashMovementType.Income,
+            sale.Method,
+            sale.Total,
+            $"Venda {sale.Reference}",
+            context.ActorId,
+            now,
+            patientId: sale.PatientId,
+            saleId: sale.Id
+        );
+
+        if (await store.AddSaleAsync(context, sale, movement, day, ct))
+            return new(await GetSaleAsync(context.ClinicId, sale.Id, ct), false);
+        var winner =
+            await store.FindSaleByKeyAsync(context.ClinicId, key, ct)
+            ?? throw new ConflictException("Não foi possível confirmar a venda. Atualize antes de repetir.");
+        return new(Replay(winner, request), true);
+    }
+
+    public async Task<SaleView> GetSaleAsync(Guid clinic, Guid id, CancellationToken ct) =>
+        await store.GetSaleAsync(clinic, id, ct) ?? throw new NotFoundException();
+
+    public async Task<IReadOnlyList<SaleView>> ListSalesAsync(
+        Guid clinic,
+        DateOnly date,
+        CancellationToken ct
+    )
+    {
+        var zone = await ClinicZoneAsync(clinic, ct);
+        var start = date.ToDateTime(TimeOnly.MinValue);
+        var end = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        return await store.ListSalesAsync(
+            clinic,
+            new DateTimeOffset(start, zone.GetUtcOffset(start)),
+            new DateTimeOffset(end, zone.GetUtcOffset(end)),
+            ct
+        );
+    }
+
+    public async Task<SaleView> VoidAsync(
+        ClinicContext context,
+        Guid id,
+        VoidSale request,
+        CancellationToken ct
+    )
+    {
+        var day = await TodayAsync(context.ClinicId, ct);
+        await store.VoidSaleAsync(context, id, request.Reason, clock.GetUtcNow(), day, ct);
+        return await GetSaleAsync(context.ClinicId, id, ct);
+    }
+
+    // A retry returns the first sale; the same key with another basket is a client bug, not a retry.
+    private static SaleView Replay(SaleView sale, CreateSale request)
+    {
+        var requested = request
+            .Items.GroupBy(x => x.ArticleId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var same =
+            sale.Method == request.Method
+            && sale.PatientId == request.PatientId
+            && sale.Lines.Count == requested.Count
+            && sale.Lines.All(x => requested.GetValueOrDefault(x.ArticleId) == x.Quantity);
+        return same
+            ? sale
+            : throw new ConflictException("Esta chave já foi usada noutra venda. Atualize antes de repetir.");
+    }
+
+    private async Task<DateOnly> TodayAsync(Guid clinic, CancellationToken ct)
+    {
+        var zone = await ClinicZoneAsync(clinic, ct);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+    }
+
+    private async Task<TimeZoneInfo> ClinicZoneAsync(Guid clinic, CancellationToken ct)
+    {
+        var workspace = await clinics.GetWorkspaceAsync(clinic, ct);
+        return TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
+    }
+}

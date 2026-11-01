@@ -1,9 +1,5 @@
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
-using GabineteFlow.Domain.Entities;
-using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure.Access;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -17,19 +13,12 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/public/booking/{slug}")]
 [AllowAnonymous]
 [EnableRateLimiting("public-booking")]
-public sealed class PublicBookingController(
-    IOnlineBookingRepository repository,
-    IOrganizationModules modules,
-    OnlineBookingService booking,
-    OrganizationDataScope scope
-) : ControllerBase
+public sealed class PublicBookingController(PublicBookingApplicationService booking) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<PublicBookingPage>> Page(string slug, CancellationToken ct)
     {
-        var target = await Resolve(slug, ct);
-        using (scope.BeginOrganization(target.OrganizationId))
-            return Ok(await booking.GetPageAsync(target, ct));
+        return Ok(await booking.GetPageAsync(slug, ct));
     }
 
     [HttpGet("slots")]
@@ -41,9 +30,7 @@ public sealed class PublicBookingController(
         CancellationToken ct
     )
     {
-        var target = await Resolve(slug, ct);
-        using (scope.BeginOrganization(target.OrganizationId))
-            return Ok(await booking.GetSlotsAsync(target, serviceId, practitionerId, date, ct));
+        return Ok(await booking.GetSlotsAsync(slug, serviceId, practitionerId, date, ct));
     }
 
     [HttpPost("requests")]
@@ -57,31 +44,7 @@ public sealed class PublicBookingController(
     {
         if (string.IsNullOrWhiteSpace(key))
             return Problem(statusCode: 400, title: "Falta o cabeçalho Idempotency-Key.");
-        var target = await Resolve(slug, ct);
         Response.Headers.CacheControl = "no-store";
-        using (scope.BeginOrganization(target.OrganizationId))
-            return StatusCode(201, await booking.RequestAsync(target, request, key, ct));
-    }
-
-    private async Task<PublicBookingTarget> Resolve(string slug, CancellationToken ct)
-    {
-        string valid;
-        try
-        {
-            valid = OnlineBookingSettings.ValidSlug(slug);
-        }
-        catch (DomainException)
-        {
-            throw new NotFoundException();
-        }
-        PublicBookingTarget? target;
-        using (scope.BeginSystem())
-            target = await repository.FindEnabledBySlugAsync(valid, ct);
-        if (
-            target is null
-            || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct)
-        )
-            throw new NotFoundException();
-        return target;
+        return StatusCode(201, await booking.RequestAsync(slug, request, key, ct));
     }
 }

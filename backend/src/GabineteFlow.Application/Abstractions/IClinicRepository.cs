@@ -229,6 +229,8 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="ct">Token de cancelamento.</param>
     Task LinkCustomerAsync(ExternalCustomerReference reference, string actor, CancellationToken ct);
 
+    Task<IReadOnlyList<XdMatchCandidate>> GetXdMatchCandidatesAsync(Guid clinic, CancellationToken ct);
+
     // =========================================================================
     // Serviços e Tratamentos
     // =========================================================================

@@ -4,10 +4,12 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Api.Establishments;
+namespace GabineteFlow.Infrastructure.Integrations;
 
-internal sealed class XdBirthdaySource(
+public sealed class XdBirthdaySource(
     IServiceScopeFactory scopes,
     ILoggerFactory logs,
     IOrganizationModules modules,

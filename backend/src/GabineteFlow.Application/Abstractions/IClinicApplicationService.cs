@@ -10,6 +10,20 @@ namespace GabineteFlow.Application.Abstractions;
 /// </summary>
 public interface IClinicApplicationService
 {
+    Task<AppointmentView> AuthorizeClinicalAccessAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        CancellationToken ct
+    );
+    Task<AppointmentView> RecordAttendanceAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        string state,
+        bool arrivalOnly,
+        CancellationToken ct
+    );
     Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
         Guid clinic,
         Guid patient,

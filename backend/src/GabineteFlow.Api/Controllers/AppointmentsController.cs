@@ -15,8 +15,7 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class AppointmentsController(
     IClinicApplicationService service,
     ClinicContext context,
-    GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null,
-    IClinicRepository? repository = null
+    GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null
 ) : ControllerBase
 {
     [HttpGet("patient-options")]
@@ -120,14 +119,7 @@ public sealed class AppointmentsController(
     [Authorize(Roles = "Admin,Reception")]
     public async Task<ActionResult<AppointmentView>> AuthorizeClinicalAccess(Guid id, CancellationToken ct)
     {
-        var result = await repository!.UpdateAppointmentAsync(
-            context,
-            id,
-            Version(),
-            a => a.AuthorizeClinicalAccess(),
-            "Appointment.ClinicalAccessAuthorized",
-            ct
-        );
+        var result = await service.AuthorizeClinicalAccessAsync(context, id, Version(), ct);
         SetVersion(result.Version);
         return Ok(result);
     }
@@ -149,14 +141,7 @@ public sealed class AppointmentsController(
         CancellationToken ct
     )
     {
-        var result = await repository!.UpdateAppointmentAsync(
-            context,
-            id,
-            Version(),
-            appointment => appointment.RecordAttendance(request.State),
-            "Appointment.AttendanceChanged",
-            ct
-        );
+        var result = await service.RecordAttendanceAsync(context, id, Version(), request.State, false, ct);
         SetVersion(result.Version);
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
@@ -167,14 +152,7 @@ public sealed class AppointmentsController(
     [EmployeeAccess(EmployeeOperation.ReceiveClient)]
     public async Task<ActionResult<PersonalAppointmentView>> Arrival(Guid id, CancellationToken ct)
     {
-        var result = await repository!.UpdateAppointmentAsync(
-            context,
-            id,
-            Version(),
-            appointment => appointment.RecordAttendance("Arrived"),
-            "Appointment.ArrivalRegistered",
-            ct
-        );
+        var result = await service.RecordAttendanceAsync(context, id, Version(), "Arrived", true, ct);
         SetVersion(result.Version);
         // Reception assistance never discloses notes, prices or payment records to a colleague.
         return Ok(PersonalView(result));

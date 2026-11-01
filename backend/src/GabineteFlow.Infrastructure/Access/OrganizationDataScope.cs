@@ -7,7 +7,8 @@ namespace GabineteFlow.Infrastructure.Access;
 /// Requests are fail-closed: an HTTP request without a resolved tenant sees no tenant rows.
 /// Code outside a request (CLI, startup, tests) runs as system unless it opts into an organization.</summary>
 public sealed class OrganizationDataScope(IHttpContextAccessor http)
-    : GabineteFlow.Communications.ICommunicationsTenantScope
+    : GabineteFlow.Communications.ICommunicationsTenantScope,
+        GabineteFlow.Application.Abstractions.IOrganizationDataScope
 {
     private Override? current;
 

@@ -141,6 +141,8 @@ public static class SandboxHost
         var clinic = Guid.NewGuid();
         var foreign = Guid.NewGuid();
         var coreOnly = Guid.NewGuid();
+        // Browser runs need the real one-company installation; the API collection tests cross-company access.
+        var singleCompany = Environment.GetEnvironmentVariable("GF_SANDBOX_SINGLE_COMPANY") == "1";
         var values = new Dictionary<string, string>
         {
             ["establishmentId"] = clinic.ToString(),
@@ -153,7 +155,7 @@ public static class SandboxHost
                 (organization, clinic, true),
                 (Guid.NewGuid(), foreign, true),
                 (Guid.NewGuid(), coreOnly, false),
-            }
+            }.Take(singleCompany ? 1 : 3)
         )
         {
             db.AddRange(new Clinic(unit, "Postman sandbox"), new ClinicOrganization(unit, org));
@@ -215,8 +217,9 @@ public static class SandboxHost
                 )
             );
             if (name == "admin")
-            {
                 admin.Add(new OrganizationLeader(organization, user.Id));
+            if (name == "admin" && !singleCompany)
+            {
                 // A second organization without optional modules tests licensing independently of access denial.
                 var coreOrg = await admin
                     .Establishments.Where(x => x.Id == coreOnly)
@@ -244,6 +247,12 @@ public static class SandboxHost
                 );
                 values["employeePractitionerId"] = practitioner.Id.ToString();
             }
+        }
+        if (singleCompany)
+        {
+            await db.SaveChangesAsync();
+            await admin.SaveChangesAsync();
+            return values;
         }
         var foreignOrg = await admin
             .Establishments.Where(x => x.Id == foreign)

@@ -16,6 +16,12 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
         builder.Property(x => x.Description).HasMaxLength(250);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.HasIndex(x => new { x.ClinicId, x.CreatedAt });
+        builder
+            .HasOne<Sale>()
+            .WithMany()
+            .HasForeignKey(x => new { x.ClinicId, x.SaleId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
         builder.ToTable(t =>
         {
             t.HasCheckConstraint(

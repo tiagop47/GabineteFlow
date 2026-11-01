@@ -131,6 +131,18 @@ export const routes: Routes = [
           import('./features/cash-register/cash-register').then((m) => m.CashRegister),
       },
       {
+        path: 'vendas',
+        canActivate: [permitted('Finance.Read')],
+        title: 'Vendas · GabineteFlow',
+        loadComponent: () => import('./features/sales/sales').then((m) => m.Sales),
+      },
+      {
+        path: 'artigos',
+        canActivate: [administrator],
+        title: 'Artigos · GabineteFlow',
+        loadComponent: () => import('./features/sales/articles').then((m) => m.Articles),
+      },
+      {
         path: 'relatorios',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Finance.Read'), licensed('Reports')],

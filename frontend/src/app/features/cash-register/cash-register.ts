@@ -1,17 +1,19 @@
 import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
-import { euros, localDate, today } from '../../core/clinic-time';
+import { dateLabel, euros, localDate, today } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import {
   CashMovementType,
   CashMovementView,
+  CashOpeningStatus,
   CashReconciliationReport,
   CashRegisterSummary,
   CASH_MOVEMENT_TYPE_LABELS,
@@ -24,7 +26,7 @@ import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-cash-register',
-  imports: [CommonModule, ReactiveFormsModule, Dialog, Icon, ThermalTicket, PageHeader],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, Dialog, Icon, ThermalTicket, PageHeader],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -47,6 +49,9 @@ export class CashRegister {
   // Data
   protected readonly summary = signal<CashRegisterSummary | null>(null);
   protected readonly reconciliation = signal<CashReconciliationReport | null>(null);
+  protected readonly opening = signal<CashOpeningStatus | null>(null);
+  protected readonly showOpening = signal(false);
+  protected readonly openingAmount = signal(0);
 
   // Modals & Thermal Tickets
   protected readonly showManualModal = signal(false);
@@ -63,6 +68,7 @@ export class CashRegister {
   // Labels & Helpers
   protected readonly euros = euros;
   protected readonly localDate = localDate;
+  protected readonly dateLabel = dateLabel;
   protected readonly movementTypeLabels = CASH_MOVEMENT_TYPE_LABELS;
   protected readonly movementTypeOptions = CASH_MOVEMENT_TYPE_OPTIONS;
   protected readonly paymentMethodLabels = PAYMENT_METHOD_LABELS;
@@ -81,6 +87,47 @@ export class CashRegister {
       const date = this.selectedDate();
       this.loadData(date);
     });
+    void this.loadOpening();
+  }
+
+  // Never blocks the screen: the cash register works the same if this cannot be read.
+  private async loadOpening(): Promise<void> {
+    try {
+      this.opening.set(await firstValueFrom(this.api.cashOpening()));
+    } catch {
+      this.opening.set(null);
+    }
+  }
+
+  protected startOpening(status: CashOpeningStatus): void {
+    this.openingAmount.set(status.suggestedAmount ?? 0);
+    this.error.set('');
+    this.showOpening.set(true);
+  }
+
+  protected openingDifference(status: CashOpeningStatus): number {
+    return status.suggestedAmount == null
+      ? 0
+      : Math.round((this.openingAmount() - status.suggestedAmount) * 100) / 100;
+  }
+
+  protected async confirmOpening(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const status = await firstValueFrom(this.api.openCashRegister(this.openingAmount()));
+      this.opening.set(status);
+      this.showOpening.set(false);
+      this.notice.set('Caixa aberta.');
+      await this.loadData();
+    } catch (err) {
+      this.error.set(errorMessage(err));
+      this.showOpening.set(false);
+      await this.loadOpening();
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async loadData(dateStr?: string): Promise<void> {

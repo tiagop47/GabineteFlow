@@ -38,6 +38,11 @@ public sealed class ApplicationDbContext(
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
     public DbSet<CashClosure> CashClosures => Set<CashClosure>();
+    public DbSet<CashOpening> CashOpenings => Set<CashOpening>();
+    public DbSet<ArticleFamily> ArticleFamilies => Set<ArticleFamily>();
+    public DbSet<Article> Articles => Set<Article>();
+    public DbSet<Sale> Sales => Set<Sale>();
+    public DbSet<SaleLine> SaleLines => Set<SaleLine>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
     public DbSet<PublicBookingSubmission> PublicBookingSubmissions => Set<PublicBookingSubmission>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
@@ -135,6 +140,11 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new ClinicalRecordConfiguration());
         model.ApplyConfiguration(new CashMovementConfiguration());
         model.ApplyConfiguration(new CashClosureConfiguration());
+        model.ApplyConfiguration(new CashOpeningConfiguration());
+        model.ApplyConfiguration(new ArticleFamilyConfiguration());
+        model.ApplyConfiguration(new ArticleConfiguration());
+        model.ApplyConfiguration(new SaleConfiguration());
+        model.ApplyConfiguration(new SaleLineConfiguration());
         model.ApplyConfiguration(new ExternalCustomerReferenceConfiguration());
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
@@ -174,6 +184,11 @@ public sealed class ApplicationDbContext(
         OrganizationOwned<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>(model);
         OrganizationOwned<CashMovement>(model);
         OrganizationOwned<CashClosure>(model);
+        OrganizationOwned<CashOpening>(model);
+        OrganizationOwned<ArticleFamily>(model);
+        OrganizationOwned<Article>(model);
+        OrganizationOwned<Sale>(model);
+        OrganizationOwned<SaleLine>(model);
         OrganizationOwned<ClinicalRecord>(model);
         OrganizationOwned<ExternalCustomerReference>(model);
 

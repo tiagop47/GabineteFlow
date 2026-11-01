@@ -19,7 +19,7 @@ public sealed class SmartSchedulingService(
     WaitlistMatcher matcher,
     TimeProvider clock,
     IOrganizationModules modules
-)
+) : ISmartSchedulingService
 {
     public async Task<PagedResult<WaitlistEntryView>> ListAsync(Guid clinic, int page, CancellationToken ct)
     {
@@ -62,7 +62,7 @@ public sealed class SmartSchedulingService(
         return new(items, page, 30, count);
     }
 
-    public async Task<WaitlistEntry> AddAsync(
+    public async Task<CreatedResourceView> AddAsync(
         ClinicContext context,
         AddWaitlistEntry request,
         CancellationToken ct
@@ -108,7 +108,7 @@ public sealed class SmartSchedulingService(
         {
             throw new ConflictException("O paciente já está em espera por este serviço no gabinete.");
         }
-        return entry;
+        return new(entry.Id, entry.Version);
     }
 
     public async Task<IReadOnlyList<VacancyView>> VacanciesAsync(Guid clinic, CancellationToken ct)

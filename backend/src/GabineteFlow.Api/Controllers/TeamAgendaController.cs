@@ -1,4 +1,5 @@
 using GabineteFlow.Api.Team;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
@@ -13,7 +14,7 @@ namespace GabineteFlow.Api.Controllers;
 [Authorize(Policy = "Clinic")]
 public sealed class TeamAgendaController(
     ITeamAgendaReader reader,
-    BilledTeamAgendaFilter billed,
+    IBilledTeamAgendaFilter billed,
     ClinicContext context
 ) : ControllerBase
 {

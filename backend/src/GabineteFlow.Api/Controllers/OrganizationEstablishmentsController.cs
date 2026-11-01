@@ -1,4 +1,6 @@
 using GabineteFlow.Api.Team;
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -7,22 +9,22 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/organization/establishments")]
 [Authorize(Policy = "Clinic")]
-public sealed class OrganizationEstablishmentsController(TeamAdministrationService team) : ControllerBase
+public sealed class OrganizationEstablishmentsController(ITeamAdministrationService team) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<GabineteFlow.Admin.Core.Dtos.EstablishmentView>>> List(
+    public async Task<ActionResult<IReadOnlyList<OrganizationEstablishmentView>>> List(
         CancellationToken ct
     ) => Ok(await team.ListEstablishmentsAsync(ct));
 
     [HttpPut("{id:guid}")]
-    public async Task<ActionResult<GabineteFlow.Admin.Core.Dtos.EstablishmentView>> Update(
+    public async Task<ActionResult<OrganizationEstablishmentView>> Update(
         Guid id,
         UpdateOrganizationEstablishment request,
         CancellationToken ct
     ) => Ok(await team.UpdateEstablishmentAsync(id, request, ct));
 
     [HttpPost]
-    public async Task<ActionResult<GabineteFlow.Admin.Core.Dtos.EstablishmentView>> Create(
+    public async Task<ActionResult<OrganizationEstablishmentView>> Create(
         CreateOrganizationEstablishment request,
         CancellationToken ct
     )

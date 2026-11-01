@@ -1,4 +1,3 @@
-using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -6,23 +5,28 @@ using Microsoft.AspNetCore.Mvc;
 namespace GabineteFlow.Admin.Api.Controllers;
 
 [Route("admin/api/organizations/{organizationId:guid}/establishments")]
-public sealed class EstablishmentsController(
-    AdminApplicationService adminService,
-    IAdminRepository repository
-) : AdminControllerBase
+public sealed class EstablishmentsController(AdminApplicationService adminService, AdminReadService queries)
+    : AdminControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List(Guid organizationId, CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<EstablishmentView>>> List(
+        Guid organizationId,
+        CancellationToken ct
+    )
     {
-        var establishments = await repository.ListEstablishmentsAsync(organizationId, ct);
+        var establishments = await queries.ListEstablishmentsAsync(organizationId, ct);
         return Ok(establishments);
     }
 
     [HttpGet("{establishmentId:guid}")]
-    public async Task<IActionResult> Get(Guid organizationId, Guid establishmentId, CancellationToken ct)
+    public async Task<ActionResult<EstablishmentView>> Get(
+        Guid organizationId,
+        Guid establishmentId,
+        CancellationToken ct
+    )
     {
-        var establishment = await repository.GetEstablishmentAsync(establishmentId, ct);
-        if (establishment is null || establishment.OrganizationId != organizationId)
+        var establishment = await queries.GetEstablishmentAsync(organizationId, establishmentId, ct);
+        if (establishment is null)
         {
             return NotFound(
                 new ProblemDetails
@@ -35,19 +39,11 @@ public sealed class EstablishmentsController(
             );
         }
 
-        var view = new EstablishmentView(
-            establishment.Id,
-            establishment.OrganizationId,
-            establishment.Name,
-            establishment.TimeZone,
-            establishment.Active,
-            establishment.CreatedAt
-        );
-        return Ok(view);
+        return Ok(establishment);
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create(
+    public async Task<ActionResult<EstablishmentView>> Create(
         Guid organizationId,
         [FromBody] CreateEstablishmentRequest request,
         CancellationToken ct

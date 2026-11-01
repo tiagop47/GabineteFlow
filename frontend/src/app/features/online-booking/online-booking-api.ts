@@ -56,6 +56,14 @@ export interface PendingOnlineRequest {
   patientEmail: string | null;
   serviceName: string;
   practitionerName: string;
+  possibleDuplicates?: PossibleDuplicate[] | null;
+}
+
+export interface PossibleDuplicate {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
 }
 
 export interface OnlineBookingReceipt {
@@ -104,10 +112,10 @@ export class OnlineBookingApi {
   pending() {
     return this.http.get<PendingOnlineRequest[]>('/api/online-booking/requests');
   }
-  approve(appointment: Pick<Appointment, 'id' | 'version'>) {
+  approve(appointment: Pick<Appointment, 'id' | 'version'>, existingPatientId?: string) {
     return this.http.post<Appointment>(
       `/api/online-booking/requests/${appointment.id}/approve`,
-      null,
+      existingPatientId ? { existingPatientId } : null,
       {
         headers: { 'If-Match': `"${appointment.version}"` },
       },

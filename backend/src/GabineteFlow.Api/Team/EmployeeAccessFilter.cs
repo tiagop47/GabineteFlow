@@ -1,7 +1,7 @@
 using System.Security.Claims;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -11,7 +11,7 @@ namespace GabineteFlow.Api.Team;
 
 // Default deny for employees. New controllers do not become employee-visible automatically.
 public sealed class EmployeeAccessFilter(
-    ActiveStaffProfileResolver profiles,
+    IActiveStaffProfileResolver profiles,
     ClinicContext context,
     AgendaAccessContext scope
 ) : IAsyncActionFilter

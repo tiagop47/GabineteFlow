@@ -1,0 +1,179 @@
+<gf-page-header title="Vendas" description="Escolha os artigos, finalize e imprima o talão.">
+  <div actions class="sales-actions">
+    @if (isAdmin()) {
+    <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/artigos"
+      ><gf-icon name="settings" /> Artigos</a
+    >
+    }
+    <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/caixa"
+      ><gf-icon name="wallet" /> Caixa</a
+    >
+  </div>
+</gf-page-header>
+
+@if (cashClosedToday()) {
+<p class="sales-note" role="status">
+  A caixa de hoje ainda não foi aberta. <a routerLink="/caixa">Abrir caixa</a>
+</p>
+} @if (error()) {
+<p class="alert" role="alert">{{ error() }}</p>
+} @if (loading()) {
+<p class="loading">A carregar artigos…</p>
+} @else {
+<div class="sales-layout">
+  <section class="panel sales-catalog" aria-label="Artigos">
+    <div class="sales-customer">
+      <span class="sales-customer-name">
+        <small>Cliente</small>
+        {{ patient()?.name ?? 'Cliente final' }}
+      </span>
+      <button type="button" class="secondary" (click)="choosingPatient.set(true)">
+        <gf-icon name="people" /> Selecionar
+      </button>
+    </div>
+
+    <label class="sales-search">
+      Procurar artigo
+      <input
+        type="search"
+        autocomplete="off"
+        placeholder="Nome ou código"
+        [ngModel]="search()"
+        (ngModelChange)="search.set($event)"
+      />
+    </label>
+
+    @if (path().length && !search().trim()) {
+    <p class="sales-path">
+      @for (family of path(); track family.id) {
+      <span>{{ family.name }}</span>
+      }
+    </p>
+    }
+
+    <div class="sales-tiles">
+      @if (path().length && !search().trim()) {
+      <button type="button" class="sales-tile sales-tile-back" (click)="back()">Voltar</button>
+      } @for (family of tiles().families; track family.id) {
+      <button type="button" class="sales-tile sales-tile-family" (click)="open(family)">
+        {{ family.name }}
+      </button>
+      } @for (article of tiles().articles; track article.id) {
+      <button type="button" class="sales-tile" (click)="add(article)">
+        <span>{{ article.name }}</span>
+        <strong>{{ euros(article.price) }}</strong>
+      </button>
+      }
+    </div>
+
+    @if (!tiles().families.length && !tiles().articles.length) {
+    <p class="sales-empty">
+      @if (search().trim()) { Nenhum artigo encontrado. } @else if (articles().length) { Sem artigos
+      nesta família. } @else { Ainda não há artigos para vender. @if (isAdmin()) {
+      <a routerLink="/artigos">Criar ou importar artigos</a>. } }
+    </p>
+    }
+  </section>
+
+  <aside class="panel sales-basket" aria-label="Artigos da venda">
+    <h2>Artigos</h2>
+    @if (!cart().length) {
+    <p class="sales-empty">Toque num artigo para o adicionar.</p>
+    }
+    <ul class="sales-lines">
+      @for (line of cart(); track line.article.id) {
+      <li>
+        <span class="sales-line-name">{{ line.article.name }}</span>
+        <span class="sales-line-qty">
+          <button
+            type="button"
+            class="secondary"
+            [attr.aria-label]="'Retirar uma unidade de ' + line.article.name"
+            (click)="setQuantity(line, line.quantity - 1)"
+          >
+            −
+          </button>
+          <span aria-live="polite">{{ line.quantity }}</span>
+          <button
+            type="button"
+            class="secondary"
+            [attr.aria-label]="'Acrescentar uma unidade de ' + line.article.name"
+            (click)="setQuantity(line, line.quantity + 1)"
+          >
+            +
+          </button>
+        </span>
+        <strong>{{ euros(line.article.price * line.quantity) }}</strong>
+      </li>
+      }
+    </ul>
+    <div class="sales-total">
+      <span>Total</span>
+      <strong>{{ euros(total()) }}</strong>
+    </div>
+    <button type="button" class="primary" [disabled]="!cart().length" (click)="paying.set(true)">
+      Finalizar
+    </button>
+  </aside>
+</div>
+} @if (choosingPatient()) {
+<gf-dialog title="Selecionar cliente" (closed)="choosingPatient.set(false)">
+  <label>
+    Nome, telefone ou NIF
+    <input
+      type="search"
+      autocomplete="off"
+      [ngModel]="''"
+      (ngModelChange)="searchPatients($event)"
+    />
+  </label>
+  <ul class="sales-patients">
+    @for (option of patientResults(); track option.id) {
+    <li>
+      <button type="button" class="secondary" (click)="choosePatient(option)">
+        {{ option.name }}
+      </button>
+    </li>
+    }
+  </ul>
+  <div class="form-actions mt-6">
+    <button type="button" class="secondary" (click)="choosePatient(null)">Cliente final</button>
+  </div>
+</gf-dialog>
+} @if (paying()) {
+<gf-dialog title="Finalizar venda" [busy]="busy()" (closed)="paying.set(false)">
+  <p class="sales-due">
+    <span>A pagar</span>
+    <strong>{{ euros(total()) }}</strong>
+  </p>
+  <label>
+    Método de pagamento
+    <select [ngModel]="method()" (ngModelChange)="method.set($event)">
+      @for (option of methods; track option.value) {
+      <option [value]="option.value">{{ option.label }}</option>
+      }
+    </select>
+  </label>
+  <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
+  <div class="form-actions mt-6">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="paying.set(false)">
+      Cancelar
+    </button>
+    <button type="button" class="primary" [disabled]="busy()" (click)="finish()">
+      {{ busy() ? 'A registar…' : 'Confirmar venda' }}
+    </button>
+  </div>
+</gf-dialog>
+} @if (ticket(); as sale) {
+<gf-thermal-ticket
+  type="sale"
+  [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
+  [date]="ticketDate(sale)"
+  [operator]="session.user()?.name || 'Operador'"
+  [patientName]="sale.patientName ?? ''"
+  [amount]="sale.total"
+  [paymentMethod]="sale.method"
+  [sale]="sale"
+  (closed)="ticket.set(null)"
+/>
+}

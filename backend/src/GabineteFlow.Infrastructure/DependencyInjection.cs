@@ -36,18 +36,29 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.AddScoped<Access.OrganizationDataScope>();
+        services.AddScoped<IOrganizationDataScope>(sp =>
+            sp.GetRequiredService<Access.OrganizationDataScope>()
+        );
+        services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
+        services.AddScoped<ITeamAdministrationService, Services.TeamAdministrationService>();
+        services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
         services.AddScoped<IClinicRepository, ClinicRepository>();
-        services.AddScoped<GabineteFlow.Scheduling.Abstractions.ITeamAgendaReader, TeamAgendaReader>();
-        services.AddScoped<GabineteFlow.Scheduling.Abstractions.AgendaAccessContext>();
-        services.AddScoped<GabineteFlow.Scheduling.Abstractions.ISlotRepository, SlotRepository>();
-        services.AddScoped<
-            GabineteFlow.Scheduling.Abstractions.IAvailabilityRepository,
-            AvailabilityRepository
-        >();
+        services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
+        services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
+        services.AddScoped<ISalesRepository, SalesRepository>();
+        services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();
+        services.AddScoped<IXdArticleImportRepository, XdArticleImportRepository>();
+        services.AddScoped<Scheduling.Abstractions.ITeamAgendaReader, TeamAgendaReader>();
+        services.AddScoped<Scheduling.Abstractions.AgendaAccessContext>();
+        services.AddScoped<Scheduling.Abstractions.ISlotRepository, SlotRepository>();
+        services.AddScoped<Scheduling.Abstractions.IAvailabilityRepository, AvailabilityRepository>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
         services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();
         services.AddScoped<ActiveStaffProfileResolver>();
+        services.AddScoped<IActiveStaffProfileResolver>(sp =>
+            sp.GetRequiredService<ActiveStaffProfileResolver>()
+        );
         services.AddHttpClient();
 
         return services;
