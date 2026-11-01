@@ -111,6 +111,13 @@ session.user()?.roles?.includes('Reception'))) {
   </div>
   @if (search().trim()) {
   <p class="m-0 px-4 pb-3 text-sm" role="status">{{ matching().length }} marcações encontradas</p>
+  } @if (staleSince(); as since) {
+  <div class="flex flex-wrap items-center gap-3 px-4 pb-3">
+    <gf-alert tone="warning" class="min-w-0 flex-1" role="status"
+      >Não foi possível atualizar a agenda. Dados das {{ timeLabel(since, session.timeZone())
+      }}.</gf-alert
+    ><button gfButton (click)="reload()">Tentar novamente</button>
+  </div>
   } @if (error()) {
   <div class="p-4">
     <gf-alert tone="danger">{{ error() }}</gf-alert
@@ -129,7 +136,7 @@ session.user()?.roles?.includes('Reception'))) {
   } @else if (mode() === 'day') {
   <div
     #resourceScroll
-    class="resource-scroll max-h-160 overflow-auto overscroll-contain"
+    class="resource-scroll overflow-auto overscroll-x-contain"
     tabindex="0"
     role="region"
     aria-label="Agenda diária de toda a equipa, 24 horas"
@@ -261,7 +268,7 @@ session.user()?.roles?.includes('Reception'))) {
   </div>
   } @else {
   <div
-    class="calendar-scroll max-h-160 overflow-auto"
+    class="calendar-scroll overflow-auto overscroll-x-contain"
     tabindex="0"
     role="region"
     aria-label="Agenda semanal"
@@ -328,10 +335,20 @@ session.user()?.roles?.includes('Reception'))) {
 </section>
 @if (!loading() && !error() && filtered().length) {
 <section gfCard class="mt-4 overflow-hidden" aria-label="Resumo de receção">
-  <h2 class="m-0 p-4 text-base font-semibold">
-    Receção · {{ mode() === 'day' ? 'Dia' : 'Semana' }}
-  </h2>
-  <div class="overflow-x-auto">
+  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+    <h2 class="m-0 text-base font-semibold">Receção · {{ mode() === 'day' ? 'Dia' : 'Semana' }}</h2>
+    <!-- On a phone the list repeats the board and can grow very long: it opens on request. -->
+    <button
+      gfButton
+      class="md:hidden"
+      [attr.aria-expanded]="receptionOpen()"
+      aria-controls="reception-list"
+      (click)="receptionOpen.set(!receptionOpen())"
+    >
+      {{ receptionOpen() ? 'Ocultar lista' : 'Ver lista (' + matching().length + ')' }}
+    </button>
+  </div>
+  <div id="reception-list" class="reception-list overflow-x-auto" [class.open]="receptionOpen()">
     <table gfTable class="table-cards">
       <caption class="sr-only">
         Clientes esperados, serviços e funcionários

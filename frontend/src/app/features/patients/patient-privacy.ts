@@ -32,8 +32,8 @@ interface CommunicationPreferences {
         Preferências de comunicação
       </h2>
       <p class="m-0 text-sm text-muted">
-        Aplicam-se a todos os gabinetes desta organização. Registe apenas as escolhas indicadas pelo
-        paciente. Guardar preferências não envia mensagens.
+        Aplicam-se a todos os gabinetes desta organização. Por omissão, o paciente recebe os avisos
+        sobre consultas: desmarque se recusar. Guardar preferências não envia mensagens.
       </p>
       <div>
         <button gfButton variant="secondary" [disabled]="busy()" (click)="loadPreferences()">

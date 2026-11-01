@@ -71,6 +71,9 @@ export interface CommunicationSettings {
   saved: boolean;
   smsEnabled: boolean;
   emailEnabled: boolean;
+  birthdaySmsEnabled?: boolean;
+  birthdayCheckedAt?: string | null;
+  birthdayLastResult?: string | null;
   smsSender: string | null;
   confirmationTemplateId: string | null;
   reminderTemplateId: string | null;
@@ -149,6 +152,7 @@ export class Communications implements OnInit {
   protected readonly settingsForm = inject(FormBuilder).nonNullable.group({
     smsEnabled: [false],
     emailEnabled: [false],
+    birthdaySmsEnabled: [true],
     smsSender: ['', Validators.pattern(/^(?:[A-Za-z0-9]{1,11}|[0-9]{1,16})$/)],
     confirmationTemplateId: [''],
     reminderTemplateId: [''],
@@ -290,6 +294,7 @@ export class Communications implements OnInit {
         this.http.put<CommunicationSettings>('/api/communications/settings', {
           smsEnabled: v.smsEnabled,
           emailEnabled: v.emailEnabled,
+          birthdaySmsEnabled: v.birthdaySmsEnabled,
           smsSender: optional(v.smsSender),
           confirmationTemplateId: optional(v.confirmationTemplateId),
           reminderTemplateId: optional(v.reminderTemplateId),
@@ -315,6 +320,7 @@ export class Communications implements OnInit {
     this.settingsForm.reset({
       smsEnabled: settings.smsEnabled,
       emailEnabled: settings.emailEnabled,
+      birthdaySmsEnabled: settings.birthdaySmsEnabled ?? true,
       smsSender: settings.smsSender ?? '',
       confirmationTemplateId: settings.confirmationTemplateId ?? '',
       reminderTemplateId: settings.reminderTemplateId ?? '',

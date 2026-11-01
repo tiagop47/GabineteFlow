@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
@@ -80,6 +80,38 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     return fixture;
   }
+  it('mantém os dados do mesmo período e avisa quando a atualização falha', async () => {
+    const fixture = await mount();
+    api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));
+    fixture.componentInstance['reload']();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelectorAll('.resource-appointment')).toHaveLength(2);
+    expect(html.textContent).toContain('Não foi possível atualizar a agenda');
+
+    api.teamAgenda.mockReturnValue(of({ resources, appointments: [first] }));
+    fixture.componentInstance['reload']();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelectorAll('.resource-appointment')).toHaveLength(1);
+    expect(html.textContent).not.toContain('Não foi possível atualizar a agenda');
+  });
+
+  it('não mostra marcações de outro dia quando esse dia não carrega', async () => {
+    const fixture = await mount();
+    api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));
+    fixture.componentInstance['move'](1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelectorAll('.resource-appointment')).toHaveLength(0);
+    expect(html.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
+  });
+
   it('mostra marcações simultâneas na mesma linha e em colunas distintas, também ao funcionário', async () => {
     const fixture = await mount();
     const blocks = fixture.nativeElement.querySelectorAll(

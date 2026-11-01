@@ -78,6 +78,21 @@ async function load(
 }
 
 describe('Comunicações: só dados da base de dados', () => {
+  it('mostra o aniversário ativo por defeito sem ativar os envios', async () => {
+    const { fixture, http } = setup();
+    await load(http, [], null);
+    fixture.componentInstance['activeTab'].set('automatic');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('SMS de aniversário');
+    expect(page.textContent).toContain('12:00');
+    expect(page.textContent).toContain('28/02');
+    expect(
+      (page.querySelector('[formControlName="birthdaySmsEnabled"]') as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(fixture.componentInstance['settingsForm'].controls.smsEnabled.value).toBe(false);
+    http.verify();
+  });
   it('sem registos não mostra exemplos inventados e indica que o envio está desligado', async () => {
     const { fixture, http } = setup();
     await load(http, [], null);

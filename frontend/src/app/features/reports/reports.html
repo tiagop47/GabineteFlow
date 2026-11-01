@@ -162,7 +162,38 @@
       </div>
     </div>
 
-    <form [formGroup]="blindForm" (ngSubmit)="submitBlindClose()" class="mt-5">
+    @if (blindResult()) {
+    <p class="subtle mt-4 mb-0" role="status">
+      O fecho deste dia está registado e não pode ser refeito sem ser reaberto.
+    </p>
+    @if (session.isAdmin()) {
+    <div class="mt-4 flex flex-wrap items-end gap-3">
+      <label class="min-w-48 flex-1">
+        <span>Motivo da reabertura *</span>
+        <input
+          #reason
+          type="text"
+          maxlength="500"
+          [value]="reopenReason()"
+          (input)="reopenReason.set(reason.value)"
+        />
+      </label>
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy() || !reopenReason().trim()"
+        (click)="reopenCashClose()"
+      >
+        Reabrir fecho
+      </button>
+    </div>
+    } }
+    <form
+      [formGroup]="blindForm"
+      [hidden]="!!blindResult()"
+      (ngSubmit)="submitBlindClose()"
+      class="mt-5"
+    >
       <div class="form-grid-3">
         <label>
           <span>Dinheiro Físico Contado (Notas + Moedas) *</span>

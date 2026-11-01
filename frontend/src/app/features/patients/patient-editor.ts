@@ -36,6 +36,16 @@ export class PatientEditor implements OnInit {
   private readonly api = inject(ClinicApi);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly birthDateReadOnly = signal(false);
+  protected readonly birthDateLoading = signal(false);
+  protected readonly birthDateUnavailable = signal(false);
+  protected readonly birthDateHelp = computed(() => {
+    if (this.birthDateLoading()) return 'A consultar a origem da data…';
+    if (this.birthDateUnavailable()) return 'Data por confirmar. Pode guardar os restantes dados.';
+    if (this.birthDateReadOnly()) return 'Data fornecida pelo XD. Altere-a no XD.';
+    return 'Usada no SMS de aniversário, se não houver recusa.';
+  });
+  protected readonly today = new Date().toISOString().slice(0, 10);
   protected readonly countryCodes = COUNTRY_DIAL_CODES;
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -43,12 +53,13 @@ export class PatientEditor implements OnInit {
     countryCode: [DEFAULT_COUNTRY_CODE],
     phone: ['', Validators.maxLength(20)],
     taxNumber: ['', Validators.maxLength(30)],
+    birthDate: [''],
   });
   protected readonly selectedPlaceholder = computed(() => {
     const code = this.form.controls.countryCode.value;
     return COUNTRY_DIAL_CODES.find((c) => c.code === code)?.placeholder || 'Número de telefone';
   });
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
     const patient = this.patient();
     if (patient) {
       const { code, number } = splitPhone(patient.phone);
@@ -58,7 +69,24 @@ export class PatientEditor implements OnInit {
         countryCode: code,
         phone: number,
         taxNumber: patient.taxNumber ?? '',
+        birthDate: patient.birthDate ?? '',
       });
+      this.birthDateReadOnly.set(true);
+      this.birthDateLoading.set(true);
+      this.form.controls.birthDate.disable();
+      try {
+        const current = await firstValueFrom(this.api.patient(patient.id));
+        this.form.controls.birthDate.setValue(current.birthDate ?? '');
+        this.birthDateReadOnly.set(current.birthDateReadOnly ?? false);
+        if (!current.birthDateReadOnly) this.form.controls.birthDate.enable();
+      } catch {
+        this.birthDateUnavailable.set(true);
+        this.error.set(
+          'Não foi possível consultar a data de nascimento. Pode guardar os restantes dados.',
+        );
+      } finally {
+        this.birthDateLoading.set(false);
+      }
     } else {
       this.form.controls.name.setValue(this.initialName());
       this.form.controls.countryCode.setValue(DEFAULT_COUNTRY_CODE);
@@ -77,6 +105,9 @@ export class PatientEditor implements OnInit {
         email: v.email.trim() || null,
         phone,
         taxNumber: v.taxNumber.trim() || null,
+        ...(!this.birthDateReadOnly() && (v.birthDate || this.patient())
+          ? { birthDate: v.birthDate || null }
+          : {}),
       };
       const patient = this.patient();
       this.saved.emit(

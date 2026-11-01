@@ -7,9 +7,12 @@ import { Reports } from './reports';
 
 describe('Operador na conferência de caixa', () => {
   const operatorId = '180e7555-f7a9-4d9b-b908-5590dfb51029';
-  const api = { blindCashClose: vi.fn() };
+  const api = { blindCashClose: vi.fn(), cashClosure: vi.fn(), reopenCashClosure: vi.fn() };
   beforeEach(() => {
     api.blindCashClose.mockReset();
+    api.reopenCashClosure.mockReset();
+    api.cashClosure.mockReset();
+    api.cashClosure.mockReturnValue(of(null));
     TestBed.configureTestingModule({
       imports: [Reports],
       providers: [{ provide: ClinicApi, useValue: api }],
@@ -23,6 +26,51 @@ describe('Operador na conferência de caixa', () => {
       timeZone: 'Europe/Lisbon',
       activeModules: ['Core', 'Reports'],
     });
+  });
+
+  const saved = {
+    date: '2026-10-18',
+    closedBy: operatorId,
+    closedAt: '2026-10-18T01:52:00Z',
+    countedCash: 0,
+    countedCard: 0,
+    countedMbWay: 0,
+    totalCounted: 0,
+    expectedCash: 0,
+    expectedCard: 0,
+    expectedMbWay: 0,
+    expectedTotal: 0,
+    cashDifference: 0,
+    totalDifference: 0,
+    status: 'Exato',
+    reconciliation: { xdTotal: 0, xdConnected: false, xdTotalsByMethod: [], discrepancies: [] },
+  };
+
+  it('um dia já fechado mostra o fecho guardado, sem formulário, e só reabre com motivo', async () => {
+    api.cashClosure.mockReturnValue(of(saved));
+    api.reopenCashClosure.mockReturnValue(of(undefined));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('form')!.hidden).toBe(true);
+    expect(page.querySelector('.diff-banner')).not.toBeNull();
+    const reopen = () =>
+      Array.from(page.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Reabrir fecho'),
+      )!;
+    expect(reopen().disabled).toBe(true);
+
+    const reason = page.querySelector('input[maxlength="500"]') as HTMLInputElement;
+    reason.value = 'Contagem errada';
+    reason.dispatchEvent(new Event('input'));
+    await fixture.componentInstance.reopenCashClose();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.reopenCashClosure).toHaveBeenCalledWith(expect.any(String), 'Contagem errada');
+    expect(page.querySelector('form')!.hidden).toBe(false);
   });
 
   it('apresenta o nome no resultado e na assinatura impressa em vez do GUID', async () => {

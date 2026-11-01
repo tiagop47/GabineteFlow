@@ -29,7 +29,10 @@ import {
 @Injectable({ providedIn: 'root' })
 export class ClinicApi {
   private readonly http = inject(HttpClient);
-  updatePatient(patient: Patient, value: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber'>) {
+  updatePatient(
+    patient: Patient,
+    value: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber' | 'birthDate'>,
+  ) {
     return this.http.put<Patient>(`/api/patients/${patient.id}`, {
       ...value,
       version: patient.version,
@@ -108,7 +111,7 @@ export class ClinicApi {
       { params: { page, pageSize } },
     );
   }
-  createPatient(patient: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber'>) {
+  createPatient(patient: Pick<Patient, 'name' | 'email' | 'phone' | 'taxNumber' | 'birthDate'>) {
     return this.http.post<Patient>('/api/patients', patient);
   }
   services() {
@@ -212,6 +215,12 @@ export class ClinicApi {
   }
   blindCashClose(request: BlindCashCloseRequest) {
     return this.http.post<BlindCashCloseResult>('/api/reports/blind-close', request);
+  }
+  cashClosure(date: string) {
+    return this.http.get<BlindCashCloseResult | null>(`/api/reports/blind-close/${date}`);
+  }
+  reopenCashClosure(date: string, reason: string) {
+    return this.http.post<void>(`/api/reports/blind-close/${date}/reopen`, { reason });
   }
   activityReport(from: string, to: string) {
     return this.http.get<ActivityReport>('/api/reports/activity', {
