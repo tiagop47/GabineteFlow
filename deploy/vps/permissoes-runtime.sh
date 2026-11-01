@@ -37,5 +37,11 @@ SELECT format(
     END, :'entitlements_password') \gexec
 GRANT gabineteflow_entitlements_reader TO gabineteflow_entitlements;
 GRANT CONNECT ON DATABASE gabineteflow TO gabineteflow_entitlements;
+-- A stuck query or forgotten transaction of the API cannot hold locks forever. Only the API logins: the owner
+-- used by migrations, pg_dump and the restore test keeps no limit. Applies to new connections.
+ALTER ROLE gabineteflow_app SET statement_timeout = '30s';
+ALTER ROLE gabineteflow_app SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE gabineteflow_entitlements SET statement_timeout = '10s';
+ALTER ROLE gabineteflow_entitlements SET idle_in_transaction_session_timeout = '30s';
 SQL
 echo 'Permissoes dos papeis da API aplicadas.'
