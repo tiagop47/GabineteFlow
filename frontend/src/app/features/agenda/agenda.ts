@@ -71,7 +71,11 @@ export class Agenda {
   protected readonly practitioners = signal<Practitioner[]>([]);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
+  /** A refresh failed: the board keeps what was last loaded for this period, from this instant. */
+  protected readonly staleSince = signal<string | null>(null);
   protected readonly notice = signal('');
+  protected readonly receptionOpen = signal(false);
+  private lastLoadedAt = '';
   protected readonly refresh = signal(0);
   protected readonly editor = signal<string | null>(null);
   protected readonly detail = signal<string | null>(null);
@@ -260,12 +264,21 @@ export class Agenda {
       const subscription = source.subscribe({
         next: (a) => {
           this.loadedRange = range.from + range.to;
+          this.lastLoadedAt = new Date().toISOString();
+          this.staleSince.set(null);
           this.appointments.set(a);
           this.loading.set(false);
         },
         error: (e) => {
-          this.appointments.set([]);
-          this.error.set(errorMessage(e));
+          // Only data of this same period may stay on screen; another day never shows the previous one.
+          if (this.loadedRange === range.from + range.to) {
+            this.staleSince.set(this.lastLoadedAt);
+          } else {
+            this.loadedRange = '';
+            this.staleSince.set(null);
+            this.appointments.set([]);
+            this.error.set(errorMessage(e));
+          }
           this.loading.set(false);
         },
       });

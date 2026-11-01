@@ -237,9 +237,39 @@
     aria-labelledby="automatic-title"
   >
     <h2 id="automatic-title" class="m-0 text-sm font-semibold">Envios automáticos</h2>
+    <section class="rounded-sm border border-line bg-subtle p-3" aria-labelledby="birthday-title">
+      <h3 id="birthday-title" class="m-0 mb-2 text-sm font-semibold">SMS de aniversário</h3>
+      <label class="flex min-h-10 flex-row items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          formControlName="birthdaySmsEnabled"
+          class="size-5 accent-brand-700"
+        />
+        Automação de aniversário ativa
+      </label>
+      <p class="m-0 text-sm text-muted">
+        Às 12:00 no fuso do gabinete, para pacientes com data de nascimento válida na ficha e
+        telemóvel, exceto quem recusou. Com ligação XD, prevalece a data do XD. Um SMS por paciente
+        e por ano, mesmo com vários gabinetes. Em anos comuns, 29/02 é celebrado a 28/02.
+      </p>
+      <p class="m-0 mt-2 text-sm text-muted">
+        Texto: «Parabens, [nome]! A equipa de [gabinete] deseja-lhe um feliz aniversario.» Exige
+        canal SMS configurado, licença e créditos. Ativar esta automação não ativa o modo Live.
+      </p>
+      @if (settings()?.birthdayLastResult) {
+      <p class="m-0 mt-2 text-sm" role="status">{{ settings()?.birthdayLastResult }}</p>
+      <p class="m-0 mt-1 text-xs text-muted">
+        Última verificação: {{ settings()?.birthdayCheckedAt | date:'dd/MM/yyyy HH:mm' }}
+      </p>
+      } @else {
+      <p class="m-0 mt-2 text-sm text-muted">
+        Ainda sem verificação de aniversários. Sem data de nascimento válida, não há envio.
+      </p>
+      }
+    </section>
     <p class="m-0 text-sm text-muted">
-      Mensagens que a agenda envia sozinha ao paciente. Só são enviadas a pacientes que autorizaram
-      o canal na ficha (Dados pessoais) e com telefone no formato internacional (+351…). Cada SMS
+      Mensagens que a agenda envia sozinha ao paciente. Seguem para todos os pacientes com telemóvel
+      (9xxxxxxxx ou +351…), exceto quem recusou na ficha (Preferências de comunicação). Cada SMS
       gasta créditos da organização.
     </p>
     @if (!summary()?.sendingEnabled) {
@@ -339,7 +369,9 @@
           <td data-label="Destinatário">{{ log.recipientName }}</td>
           <td class="font-mono text-xs" data-label="Contacto">{{ log.recipientContact }}</td>
           <td data-label="Canal">{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
-          <td data-label="Tipo">{{ log.type ?? '—' }}</td>
+          <td data-label="Tipo">
+            {{ log.type === 'birthday' ? 'Aniversário' : (log.type ?? '—') }}
+          </td>
           <td data-label="Estado">
             <gf-badge [tone]="status[log.status].tone">{{ status[log.status].label }}</gf-badge>
           </td>

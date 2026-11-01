@@ -44,6 +44,8 @@ export interface Patient {
   email: string | null;
   phone: string | null;
   taxNumber: string | null;
+  birthDate?: string | null;
+  birthDateReadOnly?: boolean;
   active: boolean;
 }
 export interface PatientAppointmentHistoryItem {

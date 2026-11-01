@@ -23,11 +23,17 @@ const routes = [
   'funcionarios',
   'gabinetes',
 ];
-const widths = [390, 360];
+const viewports = [
+  { width: 390, height: 844 },
+  { width: 360, height: 800 },
+  { width: 844, height: 390 },
+  { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+];
 const minTarget = 40;
 
 interface Finding {
-  kind: 'page-overflow' | 'clipped' | 'small-target';
+  kind: 'page-overflow' | 'clipped' | 'small-target' | 'zooming-field';
   element: string;
   size?: string;
 }
@@ -88,6 +94,17 @@ async function audit(page: Page): Promise<Finding[]> {
           element: describe(element),
           size: `${Math.round(box.width)}x${Math.round(box.height)}`,
         });
+      }
+    }
+    // Below 16px iOS zooms the page when the field gets focus.
+    const fields = document.querySelectorAll(
+      'select, textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])',
+    );
+    for (const element of Array.from(fields)) {
+      if (!visible(element) || element.closest('.sidebar')) continue;
+      const size = parseFloat(getComputedStyle(element).fontSize);
+      if (size < 16) {
+        findings.push({ kind: 'zooming-field', element: describe(element), size: `${size}px` });
       }
     }
     return findings;
@@ -169,10 +186,10 @@ async function open(page: Page, route: string) {
 }
 
 test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', async ({ page }) => {
-  test.setTimeout(240000);
+  test.setTimeout(480000);
   const dir = process.env['GF_RESPONSIVE_DIR'];
   if (dir) mkdirSync(dir, { recursive: true });
-  await page.setViewportSize({ width: widths[0], height: 844 });
+  await page.setViewportSize(viewports[0]);
   await page.goto('/entrar');
   await page.getByLabel('Utilizador', { exact: true }).fill(process.env['GF_E2E_USER']!);
   await page.getByLabel('Password', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
@@ -183,12 +200,13 @@ test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', asy
 
   const report: Record<string, Finding[]> = {};
   for (const route of routes) {
-    for (const width of widths) {
-      await page.setViewportSize({ width, height: 844 });
+    for (const viewport of viewports) {
+      const size = `${viewport.width}x${viewport.height}`;
+      await page.setViewportSize(viewport);
       await open(page, route);
       const findings = await audit(page);
-      if (findings.length) report[`${route}@${width}`] = findings;
-      if (dir) await page.screenshot({ path: `${dir}/${route}-${width}.png`, fullPage: true });
+      if (findings.length) report[`${route}@${size}`] = findings;
+      if (dir) await page.screenshot({ path: `${dir}/${route}-${size}.png`, fullPage: true });
     }
   }
   const dialogs = [
@@ -196,14 +214,15 @@ test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', asy
     { name: 'nova-marcacao', route: 'agenda', button: 'Nova marcação' },
   ];
   for (const { name, route, button } of dialogs) {
-    for (const width of widths) {
-      await page.setViewportSize({ width, height: 844 });
+    for (const viewport of viewports) {
+      const size = `${viewport.width}x${viewport.height}`;
+      await page.setViewportSize(viewport);
       await open(page, route);
       await page.getByRole('button', { name: button, exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       const findings = await audit(page);
-      if (findings.length) report[`${name}@${width}`] = findings;
-      if (dir) await page.screenshot({ path: `${dir}/${name}-${width}.png` });
+      if (findings.length) report[`${name}@${size}`] = findings;
+      if (dir) await page.screenshot({ path: `${dir}/${name}-${size}.png` });
     }
   }
   if (dir) writeFileSync(`${dir}/report.json`, JSON.stringify(report, null, 2));

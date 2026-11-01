@@ -38,6 +38,7 @@ export class Reports {
   protected readonly cashDate = signal<string>(new Date().toISOString().substring(0, 10));
   protected readonly blindResult = signal<BlindCashCloseResult | null>(null);
   protected readonly showThermalClose = signal(false);
+  protected readonly reopenReason = signal('');
   private cashRequestVersion = 0;
 
   protected readonly blindForm = inject(FormBuilder).nonNullable.group({
@@ -66,6 +67,39 @@ export class Reports {
         void this.loadActivity();
       }
     });
+    void this.loadCashClosure();
+  }
+
+  /** A day already closed shows its saved result instead of an empty count. */
+  private async loadCashClosure(): Promise<void> {
+    if (!this.session.hasModule('Reports')) return;
+    const requestVersion = ++this.cashRequestVersion;
+    try {
+      const saved = await firstValueFrom(this.api.cashClosure(this.cashDate()));
+      if (requestVersion === this.cashRequestVersion) this.blindResult.set(saved);
+    } catch (err) {
+      if (requestVersion === this.cashRequestVersion) this.error.set(errorMessage(err));
+    }
+  }
+
+  async reopenCashClose(): Promise<void> {
+    const reason = this.reopenReason().trim();
+    if (!reason || this.busy()) return;
+    const requestVersion = ++this.cashRequestVersion;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await firstValueFrom(this.api.reopenCashClosure(this.cashDate(), reason));
+      if (requestVersion !== this.cashRequestVersion) return;
+      this.blindResult.set(null);
+      this.showThermalClose.set(false);
+      this.reopenReason.set('');
+      this.blindForm.reset();
+    } catch (err) {
+      if (requestVersion === this.cashRequestVersion) this.error.set(errorMessage(err));
+    } finally {
+      if (requestVersion === this.cashRequestVersion) this.busy.set(false);
+    }
   }
 
   onCashDateChange(event: Event): void {
@@ -77,8 +111,10 @@ export class Reports {
       this.blindResult.set(null);
       this.showThermalClose.set(false);
       this.blindForm.reset();
+      this.reopenReason.set('');
       this.error.set('');
       this.busy.set(false);
+      void this.loadCashClosure();
     }
   }
 

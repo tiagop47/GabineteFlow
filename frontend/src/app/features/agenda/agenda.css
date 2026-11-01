@@ -7,6 +7,17 @@
   text-decoration: line-through;
 }
 
+/* Never taller than the screen, so the page can always be reached and scrolled around the board. */
+.resource-scroll,
+.calendar-scroll {
+  max-height: min(40rem, calc(100dvh - 4rem));
+}
+@media screen and (max-width: 767px) {
+  .reception-list:not(.open) {
+    display: none;
+  }
+}
+
 /* Day view: a header row and 96 quarter-hour rows of 44px; the corner cell sits over both sticky edges. */
 .day-rows {
   grid-template-rows: 3.5rem repeat(96, 2.75rem);
