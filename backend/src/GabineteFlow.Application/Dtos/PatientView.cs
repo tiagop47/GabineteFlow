@@ -10,5 +10,8 @@ public sealed record PatientView(
     bool Active,
     DateTimeOffset CreatedAt,
     int Version = 1,
-    bool IsAnonymized = false
+    bool IsAnonymized = false,
+    DateOnly? BirthDate = null,
+    bool BirthDateReadOnly = false,
+    DateOnly? LocalBirthDate = null
 );

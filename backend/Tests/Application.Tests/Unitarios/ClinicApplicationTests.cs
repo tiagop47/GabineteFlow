@@ -19,6 +19,11 @@ public sealed class ClinicApplicationTests
 
     public ClinicApplicationTests()
     {
+        repository
+            .Setup(x =>
+                x.HasXdReferenceAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(false);
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
         repository
             .Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -31,10 +36,13 @@ public sealed class ClinicApplicationTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    [Fact]
-    public async Task Create_patient_persists_normalized_values_once()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Create_patient_persists_normalized_values_once_without_contacting_xd(bool customerWrite)
     {
         // Arrange
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, customerWrite));
         repository
             .Setup(r => r.AddPatientAsync(It.IsAny<Patient>(), null, context, default))
             .Returns(Task.CompletedTask);
@@ -62,6 +70,7 @@ public sealed class ClinicApplicationTests
         );
         repository.Verify(r => r.GetOrganizationIdAsync(context.ClinicId, default), Times.Once);
         repository.VerifyNoOtherCalls();
+        xd.VerifyNoOtherCalls();
     }
 
     [Theory]

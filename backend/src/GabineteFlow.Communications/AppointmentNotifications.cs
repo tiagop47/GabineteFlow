@@ -203,8 +203,9 @@ internal static class AppointmentNotificationPlanner
         );
     }
 
-    /// <summary>E.164 ("+351912345678"). The country is never guessed: a number without an explicit
-    /// international prefix ("+" or "00") is not used. Gateways derive their own format from this.</summary>
+    /// <summary>E.164 ("+351912345678"). Without an international prefix only a Portuguese mobile is recognised
+    /// (9 digits starting with 9, the format the clinics and XD store): landlines and anything else are not used.
+    /// Gateways derive their own format from this.</summary>
     public static string? InternationalPhone(string? phone)
     {
         if (string.IsNullOrWhiteSpace(phone))
@@ -216,6 +217,8 @@ internal static class AppointmentNotificationPlanner
             value = value[2..];
         else if (value.StartsWith('+'))
             value = value[1..];
+        else if (value.Length == 9 && value[0] == '9')
+            value = "351" + value;
         else
             return null;
         return value.Length is >= 8 and <= 15 && value.All(char.IsAsciiDigit) && value[0] != '0'

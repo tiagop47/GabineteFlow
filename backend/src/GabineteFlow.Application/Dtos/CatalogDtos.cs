@@ -1,6 +1,21 @@
 namespace GabineteFlow.Application.Dtos;
 
-public sealed record UpdatePatient(string Name, string? Email, string? Phone, string? TaxNumber, int Version);
+public sealed record UpdatePatient(string Name, string? Email, string? Phone, string? TaxNumber, int Version)
+{
+    private DateOnly? birthDate;
+    public DateOnly? BirthDate
+    {
+        get => birthDate;
+        init
+        {
+            birthDate = value;
+            BirthDateSpecified = true;
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool BirthDateSpecified { get; private init; }
+}
 
 public sealed record UpdateService(
     string Name,

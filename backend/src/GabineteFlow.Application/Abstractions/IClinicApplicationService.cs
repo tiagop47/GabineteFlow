@@ -404,6 +404,15 @@ public interface IClinicApplicationService
     /// <param name="request">Valores contados em numerário e terminais TPA.</param>
     /// <param name="ct">Token de cancelamento da operação.</param>
     /// <returns>Resultado do fecho cego com indicação de quebras ou sobras de caixa.</returns>
+    Task<BlindCashCloseResult?> GetCashClosureAsync(Guid clinic, string date, CancellationToken ct);
+
+    Task ReopenCashClosureAsync(
+        ClinicContext context,
+        string date,
+        ReopenCashClosure request,
+        CancellationToken ct
+    );
+
     Task<BlindCashCloseResult> PerformBlindCashCloseAsync(
         ClinicContext context,
         BlindCashCloseRequest request,

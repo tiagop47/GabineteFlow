@@ -13,18 +13,19 @@ public sealed class ModulesController : ControllerBase
 {
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Session)]
-    public IActionResult List()
+    public ActionResult<IReadOnlyList<ModuleLicenseView>> List()
     {
         var tenant = HttpContext.Features.Get<EstablishmentExecutionContext>();
         Response.Headers.CacheControl = "no-store";
         return Ok(
-            ModuleCatalog.All.Select(m => new
-            {
-                m.Code,
-                m.Name,
-                m.Dependencies,
-                Licensed = tenant is null || ModuleCatalog.IsLicensed(tenant.ActiveModules, m.Code),
-            })
+            ModuleCatalog
+                .All.Select(m => new ModuleLicenseView(
+                    m.Code,
+                    m.Name,
+                    m.Dependencies,
+                    tenant is null || ModuleCatalog.IsLicensed(tenant.ActiveModules, m.Code)
+                ))
+                .ToArray()
         );
     }
 }

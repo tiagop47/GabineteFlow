@@ -179,8 +179,8 @@ internal sealed class AppointmentNotificationInterceptor(
                     patient.Phone,
                     patient.Email,
                     patient.Active,
-                    preferences?.TransactionalSmsAllowed ?? false,
-                    preferences?.TransactionalEmailAllowed ?? false
+                    preferences?.TransactionalSmsAllowed ?? true,
+                    preferences?.TransactionalEmailAllowed ?? true
                 ),
                 clinic.Name,
                 practitioner,

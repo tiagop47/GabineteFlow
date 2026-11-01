@@ -18,32 +18,38 @@ public sealed class SmartSchedulingController(SmartSchedulingService service, Cl
     : ControllerBase
 {
     [HttpGet("waitlist")]
-    public async Task<IActionResult> List([FromQuery] int page = 1, CancellationToken ct = default)
+    public async Task<ActionResult<PagedResult<WaitlistEntryView>>> List(
+        [FromQuery] int page = 1,
+        CancellationToken ct = default
+    )
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await service.ListAsync(context.ClinicId, page, ct));
     }
 
     [HttpPost("waitlist")]
-    public async Task<IActionResult> Add(AddWaitlistEntry request, CancellationToken ct)
+    public async Task<ActionResult<CreatedResourceView>> Add(AddWaitlistEntry request, CancellationToken ct)
     {
         var entry = await service.AddAsync(context, request, ct);
-        return StatusCode(201, new { entry.Id, entry.Version });
+        return StatusCode(201, new CreatedResourceView(entry.Id, entry.Version));
     }
 
     [HttpGet("vacancies")]
-    public async Task<IActionResult> Vacancies(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<VacancyView>>> Vacancies(CancellationToken ct) =>
         Ok(await service.VacanciesAsync(context.ClinicId, ct));
 
     [HttpGet("vacancies/{id:guid}/suggestions")]
-    public async Task<IActionResult> Suggestions(Guid id, CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<WaitlistSuggestion>>> Suggestions(
+        Guid id,
+        CancellationToken ct
+    )
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await service.SuggestionsAsync(context.ClinicId, id, ct));
     }
 
     [HttpPost("waitlist/{id:guid}/approve")]
-    public async Task<IActionResult> Approve(
+    public async Task<ActionResult<AppointmentView>> Approve(
         Guid id,
         ApproveWaitlistSuggestion request,
         CancellationToken ct

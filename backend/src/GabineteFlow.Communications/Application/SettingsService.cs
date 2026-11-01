@@ -50,7 +50,8 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             request.CancellationTemplateId,
             request.QuietHoursStart,
             request.QuietHoursEnd,
-            clock.GetUtcNow()
+            clock.GetUtcNow(),
+            request.BirthdaySmsEnabled ?? settings.BirthdaySmsEnabled
         );
         await EnsureTemplatesUsableAsync(settings, ct);
         Db.Set<AuditEntry>()
@@ -128,6 +129,9 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             x.CancellationTemplateId,
             x.QuietHoursStart,
             x.QuietHoursEnd,
-            version ?? x.Version
+            version ?? x.Version,
+            x.BirthdaySmsEnabled,
+            x.BirthdayCheckedAt,
+            x.BirthdayLastResult
         );
 }

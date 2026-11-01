@@ -16,8 +16,8 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
     [HttpGet("csrf")]
     [AllowAnonymous]
     [EmployeeAccess(EmployeeOperation.Session)]
-    public IActionResult Csrf([FromServices] IAntiforgery antiforgery) =>
-        Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
+    public ActionResult<CsrfTokenView> Csrf([FromServices] IAntiforgery antiforgery) =>
+        Ok(new CsrfTokenView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken));
 
     [HttpPost("login")]
     [AllowAnonymous]
@@ -50,13 +50,13 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
     [HttpGet("me")]
     [Authorize(Policy = "Clinic")]
     [EmployeeAccess(EmployeeOperation.Session)]
-    public async Task<IActionResult> Me(CancellationToken ct) =>
+    public async Task<ActionResult<SessionView>> Me(CancellationToken ct) =>
         Ok(await service.GetSessionAsync(context, ct));
 
     [HttpGet("establishments")]
     [Authorize]
     [EmployeeAccess(EmployeeOperation.Session)]
-    public async Task<IActionResult> Establishments(CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<EstablishmentChoice>>> Establishments(CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId))

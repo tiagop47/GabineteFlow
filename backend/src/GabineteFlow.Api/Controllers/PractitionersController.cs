@@ -15,7 +15,7 @@ public sealed class PractitionersController(IClinicApplicationService service, C
 {
     [HttpGet("page")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Page(
+    public async Task<ActionResult<PagedResult<PractitionerView>>> Page(
         [FromQuery] string? query,
         CancellationToken ct,
         [FromQuery] int page = 1,
@@ -24,17 +24,20 @@ public sealed class PractitionersController(IClinicApplicationService service, C
 
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<IActionResult> List(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<PractitionerView>>> List(CancellationToken ct) =>
         Ok(await service.ListPractitionersAsync(context.ClinicId, ct));
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Update(Guid id, UpdatePractitioner request, CancellationToken ct) =>
-        Ok(await service.UpdatePractitionerAsync(context, id, request, ct));
+    public async Task<ActionResult<PractitionerView>> Update(
+        Guid id,
+        UpdatePractitioner request,
+        CancellationToken ct
+    ) => Ok(await service.UpdatePractitionerAsync(context, id, request, ct));
 
     [HttpPost]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Create(CreatePractitioner request, CancellationToken ct)
+    public async Task<ActionResult<PractitionerView>> Create(CreatePractitioner request, CancellationToken ct)
     {
         if (HttpContext.Features.Get<EstablishmentExecutionContext>() is not null)
             throw new GabineteFlow.Domain.Exceptions.DomainException(

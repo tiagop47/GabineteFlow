@@ -6,7 +6,7 @@ namespace GabineteFlow.Application.Mappers;
 public static class ClinicMappers
 {
     public static Patient ToEntity(this CreatePatient dto, Guid organization, DateTimeOffset now) =>
-        new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber);
+        new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber, dto.BirthDate);
 
     public static Service ToEntity(this CreateService dto, Guid clinic) =>
         new(clinic, dto.Name, dto.DurationMinutes, dto.Price, dto.TypeId);
@@ -25,7 +25,8 @@ public static class ClinicMappers
             entity.Active,
             entity.CreatedAt,
             entity.Version,
-            entity.IsAnonymized
+            entity.IsAnonymized,
+            entity.BirthDate
         );
 
     public static ServiceView ToDto(this Service entity) =>

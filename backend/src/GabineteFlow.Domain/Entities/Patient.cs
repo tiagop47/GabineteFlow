@@ -12,7 +12,8 @@ public sealed class Patient
         DateTimeOffset createdAt,
         string? email = null,
         string? phone = null,
-        string? taxNumber = null
+        string? taxNumber = null,
+        DateOnly? birthDate = null
     )
     {
         OrganizationId = Rules.Identifier(organizationId, "Organização");
@@ -21,6 +22,7 @@ public sealed class Patient
         Phone = Rules.Optional(phone, 30, "Telefone");
         TaxNumber = NormalizeTaxNumber(taxNumber);
         CreatedAt = createdAt.ToUniversalTime();
+        BirthDate = ValidBirthDate(birthDate, DateOnly.FromDateTime(CreatedAt.UtcDateTime));
     }
 
     public int Version { get; private set; } = 1;
@@ -41,6 +43,7 @@ public sealed class Patient
     public string? Email { get; private set; }
     public string? Phone { get; private set; }
     public string? TaxNumber { get; private set; }
+    public DateOnly? BirthDate { get; private set; }
     public bool Active { get; private set; } = true;
     public bool IsAnonymized { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -58,6 +61,17 @@ public sealed class Patient
 
     public void Deactivate() => Active = false;
 
+    public void ChangeBirthDate(DateOnly? birthDate, DateOnly today)
+    {
+        if (IsAnonymized)
+            throw new DomainException("Não é possível voltar a identificar um paciente anonimizado.");
+        BirthDate = ValidBirthDate(birthDate, today);
+        Version++;
+    }
+
+    private static DateOnly? ValidBirthDate(DateOnly? value, DateOnly today) =>
+        value > today ? throw new DomainException("A data de nascimento não pode ser futura.") : value;
+
     /// <summary>Right to erasure: identifying data removed; the row stays so legally retained clinical and
     /// financial records keep a (now anonymous) owner. Communication authorizations are withdrawn by the
     /// communications module in the same transaction.</summary>
@@ -67,6 +81,7 @@ public sealed class Patient
         Email = null;
         Phone = null;
         TaxNumber = null;
+        BirthDate = null;
         Active = false;
         IsAnonymized = true;
         Version++;

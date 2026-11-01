@@ -25,7 +25,7 @@ public sealed class PublicBookingController(
 ) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Page(string slug, CancellationToken ct)
+    public async Task<ActionResult<PublicBookingPage>> Page(string slug, CancellationToken ct)
     {
         var target = await Resolve(slug, ct);
         using (scope.BeginOrganization(target.OrganizationId))
@@ -33,7 +33,7 @@ public sealed class PublicBookingController(
     }
 
     [HttpGet("slots")]
-    public async Task<IActionResult> Slots(
+    public async Task<ActionResult<IReadOnlyList<PublicSlot>>> Slots(
         string slug,
         [FromQuery] Guid serviceId,
         [FromQuery] Guid? practitionerId,
@@ -48,7 +48,7 @@ public sealed class PublicBookingController(
 
     [HttpPost("requests")]
     [EnableRateLimiting("public-booking-request")]
-    public async Task<IActionResult> Submit(
+    public async Task<ActionResult<OnlineBookingReceipt>> Submit(
         string slug,
         [FromBody] OnlineBookingRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? key,

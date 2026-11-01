@@ -14,20 +14,20 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class XdController(IClinicApplicationService service, ClinicContext context) : ControllerBase
 {
     [HttpGet("capabilities")]
-    public IActionResult Capabilities() => Ok(service.GetXdCapabilities());
+    public ActionResult<XdCapabilities> Capabilities() => Ok(service.GetXdCapabilities());
 
     [HttpGet("customers")]
-    public async Task<IActionResult> Search(
+    public async Task<ActionResult<IReadOnlyList<XdCustomer>>> Search(
         [FromQuery] string query,
         [FromQuery] int? afterId,
         CancellationToken ct
     ) => Ok(await service.SearchXdCustomersAsync(query, afterId, ct));
 
     [HttpGet("employees")]
-    public async Task<IActionResult> Employees(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<XdEmployee>>> Employees(CancellationToken ct) =>
         Ok(await service.GetXdEmployeesAsync(ct));
 
     [HttpPost("sync")]
-    public async Task<IActionResult> Sync(CancellationToken ct) =>
+    public async Task<ActionResult<XdSyncResult>> Sync(CancellationToken ct) =>
         Ok(await service.SyncAllXdCustomersAsync(context, ct));
 }

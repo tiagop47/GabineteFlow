@@ -16,6 +16,9 @@
   <Folder Name="/Backend/Tests/">
     <Project Path="backend/Tests/Domain.Tests/Domain.Tests.csproj" />
     <Project Path="backend/Tests/Application.Tests/Application.Tests.csproj" />
+    <Project Path="backend/Tests/Infrastructure.Tests/Infrastructure.Tests.csproj" />
+    <Project Path="backend/Tests/Api.Integration.Tests/Api.Integration.Tests.csproj" />
+    <Project Path="backend/Tests/Infrastructure.Integration.Tests/Infrastructure.Integration.Tests.csproj" />
     <Project Path="backend/Tests/Admin.Tests/Admin.Tests.csproj" />
   </Folder>
   <Folder Name="/Frontend/">

@@ -13,11 +13,11 @@ public sealed class WorkspaceController(IClinicApplicationService service, Clini
     : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get(CancellationToken ct) =>
+    public async Task<ActionResult<WorkspaceView>> Get(CancellationToken ct) =>
         Ok(await service.GetWorkspaceAsync(context.ClinicId, ct));
 
     [HttpPut]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Update(UpdateWorkspace request, CancellationToken ct) =>
+    public async Task<ActionResult<WorkspaceView>> Update(UpdateWorkspace request, CancellationToken ct) =>
         Ok(await service.UpdateWorkspaceAsync(context, request, ct));
 }

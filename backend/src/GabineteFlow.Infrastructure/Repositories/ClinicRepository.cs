@@ -60,23 +60,14 @@ public sealed class ClinicRepository(
             return [clinic];
         if (directory is null || entitlements is null)
             throw new UnauthorizedAccessException("Diretório de acessos indisponível.");
-        var result = new List<Guid>();
-        foreach (
-            var item in (await directory.ListAsync(tenant.UserId, ct)).Where(x =>
+        return (await entitlements.ResolveAllAsync(tenant.UserId, ct))
+            .Where(x =>
                 x.OrganizationId == tenant.OrganizationId
+                && (x.UserRole is "Admin" or "Reception")
+                && (!clinical || x.UserRole == "Admin")
             )
-        )
-        {
-            var permission = await entitlements.ResolveContextAsync(tenant.UserId, item.Id, ct);
-            if (
-                permission.Status == EstablishmentAccessStatus.Authorized
-                && permission.Context is { UserRole: "Admin" or "Reception" } allowed
-                && allowed.OrganizationId == tenant.OrganizationId
-                && (!clinical || allowed.UserRole == "Admin")
-            )
-                result.Add(item.Id);
-        }
-        return result.ToArray();
+            .Select(x => x.EstablishmentId)
+            .ToArray();
     }
 
     public Task<PagedResult<Patient>> PatientsPageAsync(
@@ -197,6 +188,16 @@ public sealed class ClinicRepository(
 
     public Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct) =>
         OrganizationPatients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task<bool> HasXdReferenceAsync(Guid organizationId, Guid patientId, CancellationToken ct) =>
+        db.CustomerReferences.AnyAsync(
+            x =>
+                x.PatientId == patientId
+                && db.ClinicOrganizations.Any(c =>
+                    c.ClinicId == x.ClinicId && c.OrganizationId == organizationId
+                ),
+            ct
+        );
 
     public async Task<IReadOnlyList<Patient>> SearchPatientsAsync(
         Guid clinic,
@@ -860,6 +861,14 @@ public sealed class ClinicRepository(
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
             throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+        if (request.BirthDateSpecified)
+        {
+            if (await HasXdReferenceAsync(entity.OrganizationId, entity.Id, ct))
+                throw new DomainException(
+                    "A data de nascimento é fornecida pelo XD e não pode ser editada nesta ficha."
+                );
+            entity.ChangeBirthDate(request.BirthDate, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
+        }
         entity.Update(request.Name, request.Email, request.Phone, request.TaxNumber);
         Audit(context.ClinicId, context.ActorId, "Patient.Updated", id);
         await Save(ct);
@@ -1073,6 +1082,49 @@ public sealed class ClinicRepository(
             byPractitioner.OrderByDescending(x => x.CompletedRevenue).ThenBy(x => x.PractitionerId).ToList(),
             byService.OrderByDescending(x => x.CompletedRevenue).ThenBy(x => x.ServiceId).ToList()
         );
+    }
+
+    public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct) =>
+        db
+            .CashClosures.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Date == date && x.ReopenedAt == null, ct);
+
+    public async Task AddCashClosureAsync(
+        CashClosure closure,
+        string actor,
+        string alreadyClosed,
+        CancellationToken ct
+    )
+    {
+        db.CashClosures.Add(closure);
+        Audit(closure.ClinicId, actor, "CashClosure.Created", closure.Id);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { ConstraintName: "IX_CashClosures_OpenPerDay" })
+        {
+            throw new ConflictException(alreadyClosed);
+        }
+    }
+
+    public async Task ReopenCashClosureAsync(
+        ClinicContext context,
+        DateOnly date,
+        string reason,
+        DateTimeOffset at,
+        CancellationToken ct
+    )
+    {
+        var closure =
+            await db.CashClosures.SingleOrDefaultAsync(
+                x => x.ClinicId == context.ClinicId && x.Date == date && x.ReopenedAt == null,
+                ct
+            ) ?? throw new NotFoundException();
+        closure.Reopen(context.ActorId, reason, at);
+        Audit(context.ClinicId, context.ActorId, "CashClosure.Reopened", closure.Id);
+        await Save(ct);
     }
 
     private void Audit(Guid clinic, string actor, string action, Guid resource) =>

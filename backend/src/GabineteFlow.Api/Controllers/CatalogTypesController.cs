@@ -12,12 +12,12 @@ public sealed class CatalogTypesController(IClinicApplicationService service, Cl
     : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<CatalogTypeView>>> List(CancellationToken ct) =>
         Ok(await service.ListCatalogTypesAsync(context.ClinicId, ct));
 
     [HttpPost]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Create(CreateCatalogType request, CancellationToken ct)
+    public async Task<ActionResult<CatalogTypeView>> Create(CreateCatalogType request, CancellationToken ct)
     {
         var result = await service.CreateCatalogTypeAsync(context, request, ct);
         return Created($"/api/catalog-types/{result.Id}", result);
@@ -25,6 +25,9 @@ public sealed class CatalogTypesController(IClinicApplicationService service, Cl
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Update(Guid id, UpdateCatalogType request, CancellationToken ct) =>
-        Ok(await service.UpdateCatalogTypeAsync(context, id, request, ct));
+    public async Task<ActionResult<CatalogTypeView>> Update(
+        Guid id,
+        UpdateCatalogType request,
+        CancellationToken ct
+    ) => Ok(await service.UpdateCatalogTypeAsync(context, id, request, ct));
 }

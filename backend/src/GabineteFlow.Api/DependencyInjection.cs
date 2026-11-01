@@ -2,7 +2,9 @@ using System.Net;
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading.RateLimiting;
 using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Services;
@@ -41,6 +43,7 @@ public static class DependencyInjection
             builder.Configuration.GetConnectionString("Clinic")!
         );
         builder.Services.AddScoped<ICommunicationsLicensing, CommunicationsLicensing>();
+        builder.Services.AddScoped<IBirthdaySource, XdBirthdaySource>();
         builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
         builder.AddInstallationDatabase();
         builder.Services.AddScoped<ISmsAccountSource, StoredSmsAccountSource>();
@@ -228,16 +231,40 @@ public static class DependencyInjection
 
     public static void AddControllersAndSerialization(this WebApplicationBuilder builder)
     {
-        builder.Services.ConfigureHttpJsonOptions(o =>
-            o.SerializerOptions.Converters.Add(new JsonStringEnumConverter())
-        );
+        builder.Services.ConfigureHttpJsonOptions(o => ConfigureJson(o.SerializerOptions));
         builder.Services.AddOpenApi();
         builder.Services.AddProblemDetails();
         builder
             .Services.AddControllers(options =>
                 options.Filters.Add<GabineteFlow.Api.Team.EmployeeAccessFilter>()
             )
-            .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+            .AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions));
+    }
+
+    private static void ConfigureJson(JsonSerializerOptions options)
+    {
+        options.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+        options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+        options.NumberHandling = JsonNumberHandling.AllowReadingFromString;
+        options.TypeInfoResolver = (
+            options.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver()
+        ).WithAddedModifier(type =>
+        {
+            if (type.Type == typeof(AppointmentResponse))
+                type.PolymorphismOptions = new JsonPolymorphismOptions
+                {
+                    DerivedTypes = { new(typeof(AppointmentView)), new(typeof(PersonalAppointmentView)) },
+                };
+            else if (type.Type == typeof(AppointmentDetailsResponse))
+                type.PolymorphismOptions = new JsonPolymorphismOptions
+                {
+                    DerivedTypes =
+                    {
+                        new(typeof(AppointmentDetails)),
+                        new(typeof(PersonalAppointmentDetails)),
+                    },
+                };
+        });
     }
 
     public static void AddApplicationServices(this WebApplicationBuilder builder)

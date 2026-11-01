@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Communications;
 
-/// <summary>Authorizations of each patient, kept by the module. A patient without a row authorized nothing.</summary>
+/// <summary>Choices of each patient, kept by the module. A patient without a row refused nothing and gave no
+/// promotional consent.</summary>
 internal sealed class PreferencesService(ICommunicationsDatabase database, TimeProvider clock)
     : IRecipientPreferencesService
 {
@@ -37,6 +38,8 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
         if ((row?.Version ?? 1) != request.Version)
             throw new StaleVersionException();
+        // Compared with what applied before this save, so a first refusal is audited as a revocation.
+        var previous = View(row);
         if (row is null)
         {
             row = new CommunicationPreferences(organizationId, patientId);
@@ -45,10 +48,14 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         var at = clock.GetUtcNow();
         var changes = new[]
         {
-            ("TransactionalSmsAllowed", row.TransactionalSmsAllowed, request.TransactionalSmsAllowed),
-            ("TransactionalEmailAllowed", row.TransactionalEmailAllowed, request.TransactionalEmailAllowed),
-            ("PromotionalSmsConsent", row.PromotionalSmsConsent, request.PromotionalSmsConsent),
-            ("PromotionalEmailConsent", row.PromotionalEmailConsent, request.PromotionalEmailConsent),
+            ("TransactionalSmsAllowed", previous.TransactionalSmsAllowed, request.TransactionalSmsAllowed),
+            (
+                "TransactionalEmailAllowed",
+                previous.TransactionalEmailAllowed,
+                request.TransactionalEmailAllowed
+            ),
+            ("PromotionalSmsConsent", previous.PromotionalSmsConsent, request.PromotionalSmsConsent),
+            ("PromotionalEmailConsent", previous.PromotionalEmailConsent, request.PromotionalEmailConsent),
         };
         row.Change(
             request.TransactionalSmsAllowed,
@@ -92,7 +99,13 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
     {
         var row = await Db.Set<CommunicationPreferences>()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
-        row?.WithdrawAll(clock.GetUtcNow(), actorId);
+        // Without a row, appointment notices would still be allowed: the withdrawal has to be recorded.
+        if (row is null)
+        {
+            row = new CommunicationPreferences(organizationId, patientId);
+            Db.Set<CommunicationPreferences>().Add(row);
+        }
+        row.WithdrawAll(clock.GetUtcNow(), actorId);
     }
 
     private async Task<bool> EnsurePatientAsync(Guid organizationId, Guid patientId, CancellationToken ct)
@@ -107,10 +120,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         return patient.Active;
     }
 
-    /// <summary>No row yet: nothing authorized, version 1 (the first save creates it).</summary>
+    /// <summary>No row yet: nothing refused, no promotional consent, version 1 (the first save creates it).</summary>
     private static PatientCommunicationPreferences View(CommunicationPreferences? x) =>
         x is null
-            ? new(false, false, false, false, null, null, 1)
+            ? new(true, true, false, false, null, null, 1)
             : new(
                 x.TransactionalSmsAllowed,
                 x.TransactionalEmailAllowed,

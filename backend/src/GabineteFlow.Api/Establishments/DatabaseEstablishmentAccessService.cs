@@ -37,6 +37,29 @@ public sealed class DatabaseEstablishmentAccessService(string connectionString, 
         return result;
     }
 
+    public async Task<IReadOnlyList<EstablishmentExecutionContext>> ResolveAllAsync(
+        string userId,
+        CancellationToken ct
+    )
+    {
+        var options = new DbContextOptionsBuilder<AdminDbContext>()
+            .UseNpgsql(connectionString, o => o.CommandTimeout(5))
+            .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
+            .Options;
+        await using var db = new AdminDbContext(options);
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead,
+            ct
+        );
+        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        var result = await new EstablishmentAccessService(new AdminRepository(db), clock).ResolveAllAsync(
+            userId,
+            ct
+        );
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
     public async Task<IReadOnlyList<EstablishmentChoice>> ListAsync(string userId, CancellationToken ct)
     {
         var options = new DbContextOptionsBuilder<AdminDbContext>()

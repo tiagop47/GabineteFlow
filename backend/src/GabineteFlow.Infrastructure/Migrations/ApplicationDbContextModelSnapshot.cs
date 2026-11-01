@@ -112,6 +112,18 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("BirthdayCheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("BirthdayLastResult")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("BirthdaySmsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<Guid?>("CancellationTemplateId")
                         .HasColumnType("uuid");
 
@@ -234,6 +246,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("BirthdayConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BirthdayPatientId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Channel")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -256,6 +274,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ExternalMessageId")
                         .HasMaxLength(200)
@@ -638,6 +659,90 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("AuditEntries");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.CashClosure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ClosedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<decimal>("CountedCard")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("CountedCash")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("CountedMbWay")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("ExpectedCard")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("ExpectedCash")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<decimal>("ExpectedMbWay")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("ReopenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReopenedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CashClosures_OpenPerDay")
+                        .HasFilter("\"ReopenedAt\" IS NULL");
+
+                    b.HasIndex("OrganizationId", "ClinicId");
+
+                    b.ToTable("CashClosures", t =>
+                        {
+                            t.HasCheckConstraint("cash_closure_status", "\"Status\" IN ('Exato','Quebra','Sobra','Divergente')");
+                        });
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.CashMovement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1012,6 +1117,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
 
+                    b.Property<DateOnly?>("BirthDate")
+                        .HasColumnType("date");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1074,7 +1182,7 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.ToTable("Patients", t =>
                         {
-                            t.HasCheckConstraint("patient_anonymized", "NOT \"IsAnonymized\" OR (NOT \"Active\" AND \"Email\" IS NULL AND \"Phone\" IS NULL AND \"TaxNumber\" IS NULL)");
+                            t.HasCheckConstraint("patient_anonymized", "NOT \"IsAnonymized\" OR (NOT \"Active\" AND \"Email\" IS NULL AND \"Phone\" IS NULL AND \"TaxNumber\" IS NULL AND \"BirthDate\" IS NULL)");
 
                             t.HasCheckConstraint("patient_tax_normalized", "\"TaxNumber\" IS NULL OR (\"TaxNumber\" <> '' AND \"TaxNumber\" = upper(regexp_replace(\"TaxNumber\", '[[:space:]./-]', '', 'g')))");
                         });
@@ -1665,6 +1773,22 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
                         .WithMany()
                         .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.CashClosure", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.ClinicOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ClinicId")
+                        .HasPrincipalKey("OrganizationId", "ClinicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

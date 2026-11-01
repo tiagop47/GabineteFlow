@@ -3,8 +3,8 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Communications;
 
-/// <summary>What one patient authorized, kept by the communications module (not on the patient record).
-/// Everything starts off: nobody receives messages without a recorded authorization.</summary>
+/// <summary>What one patient chose, kept by the communications module (not on the patient record).
+/// Without a row, notices about the patient's appointments go and promotion does not; in a row, off means refused.</summary>
 internal sealed class CommunicationPreferences
 {
     private CommunicationPreferences() { }

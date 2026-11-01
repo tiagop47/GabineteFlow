@@ -9,6 +9,6 @@
             Version="10.0.4"
             PrivateAssets="all"
         />
-        <PackageReference Include="MySqlConnector" Version="2.6.0" />
+        <PackageReference Include="MySqlConnector" Version="2.6.1" />
     </ItemGroup>
 </Project>

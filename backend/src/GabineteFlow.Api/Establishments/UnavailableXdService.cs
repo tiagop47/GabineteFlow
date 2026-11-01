@@ -22,11 +22,8 @@ public sealed class UnavailableXdService : IXdIntegrationService
     public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
         throw new XdNotConfiguredException();
 
-    public Task<XdCustomer> CreateCustomerAsync(
-        string name,
-        string? email,
-        string? phone,
-        string? taxNumber,
+    public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
+        IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
     ) => throw new XdNotConfiguredException();
 

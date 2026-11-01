@@ -122,46 +122,92 @@ internal sealed class OutboxProcessor(
             .Take(BatchSize)
             .Select(x => new Claimed(x.Id, x.OrganizationId))
             .ToListAsync(ct);
+        var handled = 0;
         foreach (var item in due)
         {
             using var tenant = services
                 .GetRequiredService<ICommunicationsTenantScope>()
                 .BeginOrganization(item.OrganizationId);
-            var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
-                ? await accountSource.LoadAsync(item.OrganizationId, ct)
-                : null;
-            using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
-            db.ChangeTracker.Clear();
-            var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
-            if (!gate.ChannelReady("sms"))
+            try
             {
-                message.AwaitReconciliation(clock.GetUtcNow());
-                await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
-                continue;
+                await ReconcileOneAsync(services, db, item, ct);
+                handled++;
             }
-            var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
-            var credits = services.GetRequiredService<ISmsCredits>();
-            switch (result.Outcome)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                case DeliveryOutcome.Accepted:
-                    message.MarkAccepted(result.MessageId, clock.GetUtcNow());
-                    break;
-                case DeliveryOutcome.Rejected:
-                    message.MarkRejected("O fornecedor não tem registo do envio.");
-                    await credits.RefundAsync(
-                        message.OrganizationId,
-                        message.Id,
-                        "SMS não agendado pelo fornecedor",
-                        ct
-                    );
-                    break;
-                default:
-                    message.AwaitReconciliation(clock.GetUtcNow());
-                    break;
+                // One failing message never holds back the others. It stays Unknown (never resent) and goes to
+                // the back of the queue. The type only: provider and database errors may quote the message.
+                logger.LogError(
+                    "Outbox: reconciliação da mensagem {Id} falhou ({ErrorType}); nova tentativa no próximo ciclo.",
+                    item.Id,
+                    ex.GetType().Name
+                );
+                await RequeueReconciliationAsync(db, item.Id, ct);
             }
-            await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
         }
-        return due.Count;
+        return handled;
+    }
+
+    private async Task ReconcileOneAsync(
+        IServiceProvider services,
+        DbContext db,
+        Claimed item,
+        CancellationToken ct
+    )
+    {
+        var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
+            ? await accountSource.LoadAsync(item.OrganizationId, ct)
+            : null;
+        using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
+        db.ChangeTracker.Clear();
+        var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
+        if (!gate.ChannelReady("sms"))
+        {
+            message.AwaitReconciliation(clock.GetUtcNow());
+            await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
+            return;
+        }
+        var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
+        var credits = services.GetRequiredService<ISmsCredits>();
+        switch (result.Outcome)
+        {
+            case DeliveryOutcome.Accepted:
+                message.MarkAccepted(result.MessageId, clock.GetUtcNow());
+                break;
+            case DeliveryOutcome.Rejected:
+                message.MarkRejected("O fornecedor não tem registo do envio.");
+                await credits.RefundAsync(
+                    message.OrganizationId,
+                    message.Id,
+                    "SMS não agendado pelo fornecedor",
+                    ct
+                );
+                break;
+            default:
+                message.AwaitReconciliation(clock.GetUtcNow());
+                break;
+        }
+        await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
+    }
+
+    private async Task RequeueReconciliationAsync(DbContext db, Guid messageId, CancellationToken ct)
+    {
+        try
+        {
+            db.ChangeTracker.Clear();
+            var next = clock.GetUtcNow();
+            await db.Set<OutboxMessage>()
+                .Where(x => x.Id == messageId && x.Status == OutboxMessageStatus.Unknown)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.NextAttemptAt, next), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Outbox: mensagem {Id} sem nova data de reconciliação ({ErrorType}).",
+                messageId,
+                ex.GetType().Name
+            );
+        }
     }
 
     private async Task DispatchAsync(IServiceProvider services, Claimed item, CancellationToken ct)
@@ -183,6 +229,12 @@ internal sealed class OutboxProcessor(
                 ? await accountSource.LoadAsync(item.OrganizationId, ct)
                 : null;
             using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
+            if (message.ExpiresAt is { } expires && expires <= clock.GetUtcNow())
+            {
+                message.MarkRejected("Não enviado: o dia do aniversário terminou.");
+                await TryRefundAsync(credits, message, "SMS de aniversário expirado");
+                return;
+            }
             if (!gate.ChannelReady(message.Channel))
             {
                 // The channel lost a setting after this message was planned: it waits, nothing is attempted.
@@ -205,6 +257,10 @@ internal sealed class OutboxProcessor(
                     await TryRefundAsync(credits, message, "SMS não enviado: " + denied);
                 return;
             }
+
+            // Before every check on the recipient: the allowed list and the cooldown judge the current contact.
+            if (context.CurrentRecipient is { } currentRecipient)
+                message.RedirectTo(currentRecipient);
 
             var safeguards = services.GetRequiredService<ISendSafeguards>();
             if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
@@ -257,8 +313,8 @@ internal sealed class OutboxProcessor(
             {
                 if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
                 {
-                    // Nothing left: waits for credits, with backoff, until MaxAttempts.
-                    message.MarkFailed("Créditos SMS insuficientes.", clock.GetUtcNow());
+                    // D3: an exhausted balance is terminal; reception sees the failed message.
+                    message.MarkRejected("Créditos SMS insuficientes; avisar o paciente à mão.");
                     return;
                 }
             }
@@ -292,6 +348,17 @@ internal sealed class OutboxProcessor(
                 return;
             }
 
+            // Database/credit checks may cross midnight after the first expiry check.
+            if (message.ExpiresAt is { } deadline && deadline <= clock.GetUtcNow())
+            {
+                message.MarkRejected(
+                    "Não enviado: o dia do aniversário terminou antes do pedido ao fornecedor."
+                );
+                await cooldown.ReleaseAsync(message.OrganizationId, message.Channel, message.EventKey, ct);
+                if (sms)
+                    await TryRefundAsync(credits, message, "SMS de aniversário expirado antes do pedido");
+                return;
+            }
             attempted = true;
             var result = sms
                 ? await services
@@ -434,6 +501,7 @@ internal sealed class OutboxProcessor(
             .ExecuteUpdateAsync(
                 set =>
                     set.SetProperty(x => x.Status, message.Status)
+                        .SetProperty(x => x.Recipient, message.Recipient)
                         .SetProperty(x => x.AttemptCount, message.AttemptCount)
                         .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
                         .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
@@ -454,12 +522,14 @@ internal sealed class OutboxProcessor(
             ? new(pt, intl)
             : null;
 
-    /// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.</summary>
+    /// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.
+    /// CurrentRecipient: set when the patient's contact is no longer the one the message was planned for.</summary>
     private sealed record DispatchContext(
         string? Denied,
         string ClinicName,
         string? SmsSender,
-        Guid? PatientId = null
+        Guid? PatientId = null,
+        string? CurrentRecipient = null
     );
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
@@ -513,6 +583,7 @@ internal sealed class OutboxProcessor(
         // Without a known recipient record nothing is authorized.
         var preferences = new RecipientPreferences(false, new(false, false), new(false, false));
         Guid? patientId = null;
+        string? currentRecipient = null;
         if (message.AppointmentId is { } appointmentId)
         {
             var appointment = await db.Set<Appointment>()
@@ -562,13 +633,19 @@ internal sealed class OutboxProcessor(
                 return Deny("paciente inexistente");
             try
             {
-                var current = message.Channel == "sms" ? patient.Phone : patient.Email;
+                // Compared in the format the message was planned with: the record may hold "912345678".
+                var current =
+                    message.Channel == "sms"
+                        ? AppointmentNotificationPlanner.InternationalPhone(patient.Phone)
+                        : patient.Email;
+                if (string.IsNullOrWhiteSpace(current))
+                    return Deny("paciente sem contacto utilizável");
+                // The former contact never receives it; the text does not depend on the contact.
                 if (
-                    string.IsNullOrWhiteSpace(current)
-                    || RecipientGuard.NormalizeRecipient(message.Channel, current)
-                        != RecipientGuard.NormalizeRecipient(message.Channel, message.Recipient)
+                    RecipientGuard.NormalizeRecipient(message.Channel, current)
+                    != RecipientGuard.NormalizeRecipient(message.Channel, message.Recipient)
                 )
-                    return Deny("contacto do paciente alterado; mensagem antiga não enviada");
+                    currentRecipient = current.Trim();
             }
             catch (ArgumentException)
             {
@@ -581,11 +658,88 @@ internal sealed class OutboxProcessor(
                     x => x.OrganizationId == message.OrganizationId && x.PatientId == appointment.PatientId,
                     ct
                 );
+            // Notices about the patient's own appointment go unless refused; promotion always needs consent.
             preferences = new RecipientPreferences(
                 !patient.Active,
-                new(granted?.TransactionalSmsAllowed ?? false, granted?.PromotionalSmsConsent ?? false),
-                new(granted?.TransactionalEmailAllowed ?? false, granted?.PromotionalEmailConsent ?? false)
+                new(granted?.TransactionalSmsAllowed ?? true, granted?.PromotionalSmsConsent ?? false),
+                new(granted?.TransactionalEmailAllowed ?? true, granted?.PromotionalEmailConsent ?? false)
             );
+        }
+
+        if (message.MessageType == BirthdaySchedule.MessageType)
+        {
+            if (
+                !settings.BirthdaySmsEnabled
+                || message.BirthdayPatientId is not { } birthdayPatient
+                || message.ExpiresAt is not { } end
+                || end <= now
+            )
+                return Deny("aniversário desligado, inválido ou expirado");
+            var window = BirthdaySchedule.Window(now, clinic.TimeZone);
+            if (now < window.Noon || end != window.End)
+                return Deny("fora do dia ou hora do aniversário");
+            var patient = await db.Set<Patient>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.OrganizationId == message.OrganizationId && x.Id == birthdayPatient,
+                    ct
+                );
+            if (patient is null || !patient.Active)
+                return Deny("paciente inexistente ou inativo");
+            var link = await db.Set<ExternalCustomerReference>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.ClinicId == message.ClinicId
+                        && x.PatientId == birthdayPatient
+                        && (
+                            message.BirthdayConnectionId == null
+                            || x.ConnectionId == message.BirthdayConnectionId
+                        ),
+                    ct
+                );
+            var date = patient.BirthDate;
+            if (link is not null)
+            {
+                if (services.GetService<IBirthdaySource>() is not { } birthdaySource)
+                    return Deny("fonte XD indisponível");
+                var snapshot = await birthdaySource.ReadAsync(message.ClinicId, [link.CustomerKey], ct);
+                if (snapshot.ConnectionId != link.ConnectionId)
+                    return Deny("sem ligação XD atual");
+                date = snapshot
+                    .Customers.FirstOrDefault(x =>
+                        string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
+                    )
+                    ?.BirthDate;
+            }
+            else if (
+                message.BirthdayConnectionId is not null
+                || await db.Set<ExternalCustomerReference>().AnyAsync(x => x.PatientId == birthdayPatient, ct)
+            )
+                return Deny("ligação XD alterada ou noutro gabinete");
+            if (date is null || !BirthdaySchedule.Matches(date.Value, window.Day))
+                return Deny("sem aniversário válido confirmado na origem da ficha");
+            try
+            {
+                var current = AppointmentNotificationPlanner.InternationalPhone(patient.Phone);
+                if (
+                    RecipientGuard.NormalizeRecipient("sms", current ?? "")
+                    != RecipientGuard.NormalizeRecipient("sms", message.Recipient)
+                )
+                    currentRecipient = current;
+            }
+            catch (ArgumentException)
+            {
+                return Deny("contacto do paciente inválido");
+            }
+            var granted = await db.Set<CommunicationPreferences>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.OrganizationId == message.OrganizationId && x.PatientId == birthdayPatient,
+                    ct
+                );
+            preferences = new(false, new(false, granted?.PromotionalSmsConsent ?? true), new(false, false));
+            patientId = birthdayPatient;
         }
 
         var decision = CommunicationPolicy.Evaluate(
@@ -611,6 +765,8 @@ internal sealed class OutboxProcessor(
                 message.Purpose == "promotional" ? settings.QuietHours : null
             )
         );
-        return decision.Allowed ? new(null, clinic.Name, sender, patientId) : Deny(decision.Code);
+        return decision.Allowed
+            ? new(null, clinic.Name, sender, patientId, currentRecipient)
+            : Deny(decision.Code);
     }
 }

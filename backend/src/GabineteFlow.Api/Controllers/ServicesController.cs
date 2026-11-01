@@ -15,7 +15,7 @@ public sealed class ServicesController(IClinicApplicationService service, Clinic
 {
     [HttpGet("page")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Page(
+    public async Task<ActionResult<PagedResult<ServiceView>>> Page(
         [FromQuery] string? query,
         CancellationToken ct,
         [FromQuery] int page = 1,
@@ -24,17 +24,20 @@ public sealed class ServicesController(IClinicApplicationService service, Clinic
 
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<IActionResult> List(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<ServiceView>>> List(CancellationToken ct) =>
         Ok(await service.ListServicesAsync(context.ClinicId, ct));
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Update(Guid id, UpdateService request, CancellationToken ct) =>
-        Ok(await service.UpdateServiceAsync(context, id, request, ct));
+    public async Task<ActionResult<ServiceView>> Update(
+        Guid id,
+        UpdateService request,
+        CancellationToken ct
+    ) => Ok(await service.UpdateServiceAsync(context, id, request, ct));
 
     [HttpPost]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Create(CreateService request, CancellationToken ct)
+    public async Task<ActionResult<ServiceView>> Create(CreateService request, CancellationToken ct)
     {
         var result = await service.CreateServiceAsync(context, request, ct);
         return Created("/api/services", result);

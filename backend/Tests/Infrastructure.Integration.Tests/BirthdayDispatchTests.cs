@@ -1,0 +1,632 @@
+using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Communications;
+using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
+
+namespace GabineteFlow.Infrastructure.Integration.Tests;
+
+public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+{
+    private static int customerId = 10000;
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2031, 2, 28, 11, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class Source(Guid connectionId) : IBirthdaySource
+    {
+        public Guid ConnectionId { get; set; } = connectionId;
+        public bool Unavailable { get; set; }
+        public Dictionary<string, DateOnly?> Dates { get; } = [];
+
+        public Task<BirthdaySourceSnapshot> ReadAsync(
+            Guid clinic,
+            IReadOnlyCollection<string> keys,
+            CancellationToken ct
+        ) =>
+            Unavailable
+                ? throw new XdUnavailableException()
+                : Task.FromResult(
+                    new BirthdaySourceSnapshot(
+                        ConnectionId,
+                        keys.Where(Dates.ContainsKey).Select(x => new CustomerBirthday(x, Dates[x])).ToArray()
+                    )
+                );
+    }
+
+    private sealed class Gate : IDeliveryGate
+    {
+        public bool SendingEnabled { get; set; } = true;
+    }
+
+    private sealed class Sms : ISmsGateway
+    {
+        public List<SmsSubmission> Sent { get; } = [];
+        public GatewayResult Result { get; set; } = new(DeliveryOutcome.Accepted, "fake-birthday");
+
+        public Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct)
+        {
+            Sent.Add(message);
+            return Task.FromResult(Result);
+        }
+
+        public Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct) =>
+            Task.FromResult(new GatewayResult(DeliveryOutcome.Unknown));
+    }
+
+    private sealed record Scenario(
+        WebApplicationFactory<Program> Factory,
+        Guid Patient,
+        Guid Organization,
+        Source Source,
+        Clock Clock,
+        Sms Sms,
+        Gate Gate,
+        Mock<ISmsCredits> Credits
+    );
+
+    private async Task<Scenario> SetupAsync(
+        bool linked = true,
+        bool? consent = null,
+        DateOnly? birthDate = null
+    )
+    {
+        var clock = new Clock();
+        var source = new Source(fixture.Xd.ConnectionId);
+        var sms = new Sms();
+        var gate = new Gate();
+        var credits = new Mock<ISmsCredits>();
+        credits
+            .Setup(x =>
+                x.TryReserveAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        var cooldown = new Mock<IRecipientCooldown>();
+        cooldown
+            .Setup(x =>
+                x.TryReserveAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        var safeguards = new Mock<ISendSafeguards>();
+        safeguards.Setup(x => x.RecipientAllowed(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
+        safeguards
+            .Setup(x =>
+                x.TryConsumeQuotaAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        var licensing = new Mock<ICommunicationsLicensing>();
+        licensing
+            .Setup(x => x.IsLicensedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        licensing
+            .Setup(x =>
+                x.IsChannelLicensedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var factory = fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("USendit:CreditsPerSegmentPortugal", "1");
+            builder.UseSetting("USendit:CreditsPerSegmentInternational", "4");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISmsAccountSource>();
+                services.RemoveAll<StoredSmsAccounts>();
+                services.RemoveAll<SingleSmsAccount>();
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+                services.RemoveAll<IBirthdaySource>();
+                services.AddSingleton<IBirthdaySource>(source);
+                services.RemoveAll<ISmsGateway>();
+                services.AddSingleton<ISmsGateway>(sms);
+                services.RemoveAll<IDeliveryGate>();
+                services.AddSingleton<IDeliveryGate>(gate);
+                services.RemoveAll<ISmsCredits>();
+                services.AddSingleton(credits.Object);
+                services.RemoveAll<IRecipientCooldown>();
+                services.AddSingleton(cooldown.Object);
+                services.RemoveAll<ISendSafeguards>();
+                services.AddSingleton(safeguards.Object);
+                services.RemoveAll<ICommunicationsLicensing>();
+                services.AddSingleton(licensing.Object);
+            });
+        });
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<ApplicationDbContext>();
+        var organization = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        var app = services.GetRequiredService<IClinicApplicationService>();
+        var context = new ClinicContext(fixture.ClinicId, "birthday-test");
+        var patient = await app.CreatePatientAsync(
+            context,
+            new("Aniversário teste", Phone: "912000701", BirthDate: birthDate),
+            default
+        );
+        if (linked)
+        {
+            var id = Interlocked.Increment(ref customerId);
+            await app.LinkPatientAsync(context, patient.Id, id, default);
+            source.Dates[$"key-{id}"] = new(2000, 2, 29);
+        }
+        if (consent is { } choice)
+        {
+            var preferences = services.GetRequiredService<IRecipientPreferencesService>();
+            await preferences.UpdateAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                organization,
+                patient.Id,
+                new(true, true, choice, false, 1),
+                default
+            );
+        }
+        var settings = services.GetRequiredService<ICommunicationSettingsService>();
+        var current = await settings.GetAsync(fixture.ClinicId, default);
+        await settings.SaveAsync(
+            fixture.ClinicId,
+            "birthday-test",
+            new(true, false, "Gabinete", null, null, 24, null, null, null, null, current.Version, true),
+            default
+        );
+        return new(factory, patient.Id, organization, source, clock, sms, gate, credits);
+    }
+
+    private async Task<List<OutboxMessage>> MessagesAsync(Scenario scenario)
+    {
+        await using var scope = scenario.Factory.Services.CreateAsyncScope();
+        return await scope
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(x => x.BirthdayPatientId == scenario.Patient)
+            .ToListAsync();
+    }
+
+    [PostgresFact]
+    public async Task Birthday_is_persisted_for_noon_once_across_concurrent_runs_and_worker_restart()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
+        await Task.WhenAll(dispatcher.RunOnceAsync(default), dispatcher.RunOnceAsync(default));
+        var message = Assert.Single(await MessagesAsync(scenario));
+        Assert.Equal(new DateTimeOffset(2031, 2, 28, 12, 0, 0, TimeSpan.Zero), message.NextAttemptAt);
+        Assert.Equal(BirthdaySchedule.Key(scenario.Organization, scenario.Patient, 2031), message.EventKey);
+        Assert.Equal(OutboxMessageStatus.Pending, message.Status);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        // New worker instance, same persistent queue; recovery after noon stays in the birthday's own day.
+        var restarted = ActivatorUtilities.CreateInstance<BirthdayDispatcher>(factory.Services);
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await restarted.RunOnceAsync(default);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Single(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Accepted, Assert.Single(await MessagesAsync(scenario)).Status);
+        factory.Services.GetRequiredService<IConfiguration>()["Retention:OutboxDays"] = "0";
+        await factory.Services.GetRequiredService<OutboxRetention>().RunOnceAsync(default);
+        await dispatcher.RunOnceAsync(default);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Single(scenario.Sms.Sent);
+    }
+
+    [PostgresTheory]
+    [InlineData(false, null, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, null, true)]
+    public async Task Eligibility_requires_an_xd_link_and_respects_recorded_refusal(
+        bool linked,
+        bool? choice,
+        bool expected
+    )
+    {
+        var scenario = await SetupAsync(linked, choice);
+        await using var factory = scenario.Factory;
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        Assert.Equal(expected ? 1 : 0, (await MessagesAsync(scenario)).Count);
+    }
+
+    [PostgresFact]
+    public async Task Missing_dates_a_changed_connection_or_unavailable_xd_never_queue_a_birthday()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
+        var key = Assert.Single(scenario.Source.Dates).Key;
+        scenario.Source.Dates[key] = null;
+        await dispatcher.RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+        scenario.Source.Dates[key] = new(2000, 2, 29);
+        scenario.Source.ConnectionId = Guid.NewGuid();
+        await dispatcher.RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+        scenario.Source.Unavailable = true;
+        await dispatcher.RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+    }
+
+    [PostgresFact]
+    public async Task A_queued_birthday_expires_at_midnight_and_is_never_sent_the_next_day()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        scenario.Clock.Now = new(2031, 3, 1, 0, 1, 0, TimeSpan.Zero);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+    }
+
+    [PostgresFact]
+    public async Task A_refusal_after_planning_or_an_empty_balance_prevents_delivery()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope
+                .ServiceProvider.GetRequiredService<IRecipientPreferencesService>()
+                .UpdateAsync(
+                    fixture.ClinicId,
+                    "birthday-test",
+                    scenario.Organization,
+                    scenario.Patient,
+                    new(true, true, false, false, 1),
+                    default
+                );
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+
+        var empty = await SetupAsync();
+        await using var second = empty.Factory;
+        await second.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        empty
+            .Credits.Setup(x =>
+                x.TryReserveAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(false);
+        empty.Clock.Now = empty.Clock.Now.AddHours(2);
+        var worker = second.Services.GetRequiredService<OutboxProcessor>();
+        await worker.ProcessBatchAsync(default);
+        await worker.ProcessBatchAsync(default);
+        Assert.Empty(empty.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(empty)).Status);
+    }
+
+    [PostgresFact]
+    public async Task Two_clinics_of_one_company_plan_only_one_birthday_for_the_same_patient()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await using var admin = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        var repository = new AdminRepository(admin);
+        var provisioner = new AdminApplicationService(repository, scenario.Clock);
+        var company = await provisioner.CreateOrganizationAsync(
+            "birthday-test",
+            new("Clínica teste", null, null, "Sede", "Europe/Lisbon", null),
+            default
+        );
+        var first = Assert.Single(await repository.ListEstablishmentsAsync(company.Id, default));
+        var second = await provisioner.CreateEstablishmentAsync(
+            "birthday-test",
+            company.Id,
+            new("Filial", "Europe/Lisbon"),
+            default
+        );
+        await using var scope = factory.Services.CreateAsyncScope();
+        var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
+        var firstContext = new ClinicContext(first.Id, "birthday-test");
+        var patient = await app.CreatePatientAsync(
+            firstContext,
+            new("Paciente partilhado", Phone: "912000702"),
+            default
+        );
+        var id = Interlocked.Increment(ref customerId);
+        scenario.Source.Dates.Clear();
+        scenario.Source.Dates[$"key-{id}"] = new(2000, 2, 29);
+        foreach (var clinic in new[] { first.Id, second.Id })
+        {
+            await app.LinkPatientAsync(new(clinic, "birthday-test"), patient.Id, id, default);
+            await scope
+                .ServiceProvider.GetRequiredService<ICommunicationSettingsService>()
+                .SaveAsync(
+                    clinic,
+                    "birthday-test",
+                    new(true, false, "Gabinete", null, null, 24, null, null, null, null, 0),
+                    default
+                );
+        }
+        var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
+        await Task.WhenAll(dispatcher.RunOnceAsync(default), dispatcher.RunOnceAsync(default));
+        var message = Assert.Single(
+            await MessagesAsync(scenario with { Patient = patient.Id, Organization = company.Id })
+        );
+        Assert.Contains(message.ClinicId, new[] { first.Id, second.Id });
+        Assert.Equal(BirthdaySchedule.Key(company.Id, patient.Id, 2031), message.EventKey);
+    }
+
+    [PostgresFact]
+    public async Task Birthday_respects_readiness_quiet_hours_and_licence_revocation()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
+        scenario.Gate.SendingEnabled = false;
+        await dispatcher.RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+        scenario.Gate.SendingEnabled = true;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var settings = scope.ServiceProvider.GetRequiredService<ICommunicationSettingsService>();
+            var current = await settings.GetAsync(fixture.ClinicId, default);
+            await settings.SaveAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                new(
+                    true,
+                    false,
+                    "Gabinete",
+                    null,
+                    null,
+                    24,
+                    null,
+                    null,
+                    new(11, 0),
+                    new(14, 0),
+                    current.Version
+                ),
+                default
+            );
+        }
+        await dispatcher.RunOnceAsync(default);
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        await worker.ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Pending, Assert.Single(await MessagesAsync(scenario)).Status);
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        var licensing = Mock.Get(factory.Services.GetRequiredService<ICommunicationsLicensing>());
+        licensing
+            .Setup(x => x.IsLicensedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        await worker.ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+    }
+
+    [PostgresFact]
+    public async Task Turning_birthdays_off_is_persistent_and_an_older_settings_request_does_not_turn_them_back_on()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var settings = scope.ServiceProvider.GetRequiredService<ICommunicationSettingsService>();
+            var current = await settings.GetAsync(fixture.ClinicId, default);
+            var disabled = await settings.SaveAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                new(true, false, "Gabinete", null, null, 24, null, null, null, null, current.Version, false),
+                default
+            );
+            Assert.False(disabled.BirthdaySmsEnabled);
+        }
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var settings = scope.ServiceProvider.GetRequiredService<ICommunicationSettingsService>();
+            var current = await settings.GetAsync(fixture.ClinicId, default);
+            Assert.False(current.BirthdaySmsEnabled);
+            var unchanged = await settings.SaveAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                new(true, false, "Gabinete", null, null, 24, null, null, null, null, current.Version),
+                default
+            );
+            Assert.False(unchanged.BirthdaySmsEnabled);
+        }
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+    }
+
+    [PostgresFact]
+    public async Task A_birthday_follows_the_current_contact_and_the_old_number_is_never_sent_to()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
+            var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
+            await app.UpdatePatientAsync(
+                new(fixture.ClinicId, "birthday-test"),
+                scenario.Patient,
+                new(patient.Name, patient.Email, "912000799", patient.TaxNumber, patient.Version),
+                default
+            );
+        }
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Equal("+351912000799", Assert.Single(scenario.Sms.Sent).Recipient);
+    }
+
+    [PostgresFact]
+    public async Task Crossing_midnight_during_credit_checks_never_calls_the_provider()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        scenario
+            .Credits.Setup(x =>
+                x.TryReserveAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() =>
+            {
+                scenario.Clock.Now = new(2031, 3, 1, 0, 0, 0, TimeSpan.Zero);
+                return true;
+            });
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+        scenario.Credits.Verify(
+            x =>
+                x.RefundAsync(
+                    scenario.Organization,
+                    It.IsAny<Guid>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
+    [PostgresFact]
+    public async Task A_patient_without_xd_uses_the_date_on_the_record_even_while_xd_is_unavailable()
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        scenario.Source.Unavailable = true;
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var queued = Assert.Single(await MessagesAsync(scenario));
+        Assert.Null(queued.BirthdayConnectionId);
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Contains(scenario.Sms.Sent, x => x.MessageId == queued.Id);
+        Assert.Equal(OutboxMessageStatus.Accepted, Assert.Single(await MessagesAsync(scenario)).Status);
+    }
+
+    [PostgresFact]
+    public async Task Linking_a_record_makes_xd_authoritative_and_the_date_read_only_on_the_backend()
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
+        var context = new ClinicContext(fixture.ClinicId, "birthday-test");
+        var customer = Interlocked.Increment(ref customerId);
+        fixture.Xd.Birthdays[$"key-{customer}"] = new(1990, 8, 15);
+        scenario.Source.Dates[$"key-{customer}"] = new(1990, 8, 15);
+        await app.LinkPatientAsync(context, scenario.Patient, customer, default);
+        var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
+        Assert.True(patient.BirthDateReadOnly);
+        Assert.Equal(new DateOnly(1990, 8, 15), patient.BirthDate);
+        Assert.Equal(new DateOnly(2000, 2, 29), patient.LocalBirthDate);
+        await Assert.ThrowsAsync<DomainException>(() =>
+            app.UpdatePatientAsync(
+                context,
+                patient.Id,
+                new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
+                {
+                    BirthDate = new(2000, 2, 29),
+                },
+                default
+            )
+        );
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+        var stored = await scope
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Patients.AsNoTracking()
+            .SingleAsync(x => x.Id == patient.Id);
+        Assert.Equal(new DateOnly(2000, 2, 29), stored.BirthDate);
+        var exported = await scope
+            .ServiceProvider.GetRequiredService<GabineteFlow.Application.Services.PatientPrivacyService>()
+            .ExportAsync(context, patient.Id, default);
+        Assert.Equal(new DateOnly(2000, 2, 29), exported.Patient.LocalBirthDate);
+    }
+
+    [PostgresFact]
+    public async Task Local_date_can_be_changed_cleared_and_exported_and_is_erased_by_anonymization()
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
+        var context = new ClinicContext(fixture.ClinicId, "birthday-test");
+        var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
+        Assert.False(patient.BirthDateReadOnly);
+        // An older client omits BirthDate: the stored date is preserved.
+        patient = await app.UpdatePatientAsync(
+            context,
+            patient.Id,
+            new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version),
+            default
+        );
+        Assert.Equal(new DateOnly(2000, 2, 29), patient.BirthDate);
+        patient = await app.UpdatePatientAsync(
+            context,
+            patient.Id,
+            new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
+            {
+                BirthDate = null,
+            },
+            default
+        );
+        Assert.Null(patient.BirthDate);
+        patient = await app.UpdatePatientAsync(
+            context,
+            patient.Id,
+            new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
+            {
+                BirthDate = new(2030, 2, 28),
+            },
+            default
+        );
+        var privacy =
+            scope.ServiceProvider.GetRequiredService<GabineteFlow.Application.Services.PatientPrivacyService>();
+        var exported = await privacy.ExportAsync(context, patient.Id, default);
+        Assert.Equal(new DateOnly(2030, 2, 28), exported.Patient.BirthDate);
+        await privacy.AnonymizeAsync(context, patient.Id, new(patient.Name, patient.Version), default);
+        var anonymous = await app.GetPatientAsync(fixture.ClinicId, patient.Id, default);
+        Assert.True(anonymous.IsAnonymized);
+        Assert.Null(anonymous.BirthDate);
+    }
+}
