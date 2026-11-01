@@ -84,6 +84,8 @@ services:
   postgres:
     image: postgres:18
     restart: unless-stopped
+    # Slow queries reach the log without their parameters: no personal data.
+    command: ["postgres", "-c", "log_min_duration_statement=1000", "-c", "log_parameter_max_length=0"]
     ports:
       - "127.0.0.1:${POSTGRES_LOCAL_PORT:-55432}:5432"
     environment:
@@ -105,6 +107,8 @@ services:
     <<: *application
     restart: unless-stopped
     stop_grace_period: 45s
+    # .NET adapts its memory use to this limit; PostgreSQL and backups stay unlimited until measured.
+    mem_limit: ${APP_MEM_LIMIT:-1g}
     environment:
       <<: *environment
       # Runtime login without schema rights, subject to row-level security (permissoes-runtime.sh).
@@ -134,6 +138,7 @@ services:
   admin:
     <<: *admin
     restart: unless-stopped
+    mem_limit: ${ADMIN_MEM_LIMIT:-512m}
     ports:
       - "127.0.0.1:${ADMIN_LOCAL_PORT:-7241}:8443"
     healthcheck:
