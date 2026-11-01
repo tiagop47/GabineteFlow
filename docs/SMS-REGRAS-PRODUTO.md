@@ -2,6 +2,8 @@
 
 Instruções do utilizador para lembretes e aniversários, movidas sem alterações de `AGENTS.md`. Ler antes de tocar em SMS, créditos, uSendit ou aniversários.
 
+**Decisões do utilizador de 01/11/2026 (prevalecem sobre o texto abaixo quando diferem):** lembrete 1 dia antes de cada marcação, para todos com telemóvel, exceto quem recusou. SMS de aniversário às 12:00 no fuso do gabinete (29/02 envia a 28/02 em anos comuns), para todos os clientes XD com data de nascimento do XD, exceto quem recusou. Marcação a menos de 24 h: só a confirmação. Sem saldo: a mensagem perde-se, com aviso no painel. Aniversário sem XD (decisão posterior, no mesmo dia): a data de nascimento passa a poder ser preenchida na ficha, para os aniversários funcionarem antes de o cliente comprar o XD; com a ficha ligada, a data do XD prevalece. Isto substitui a restrição a clientes XD indicada abaixo. A regra de aplicação está em `SMS-EXECUCAO-CLAUDE-CODEX.md`. A base legal (RGPD) está por confirmar.
+
 - Contrato de subutilizadores recebido do utilizador: `docs/USENDIT-SUBUTILIZADORES.md`. Conta de envio limitada é **Utilizador Básico**, com username/password definidos na criação; não confundir com remetente, API key ou Gestor de Conta. Segundo o guia v2.3.2 fornecido, criação/transferências são feitas no portal e `AuthenticateUser` valida credenciais/saldo. A API já resolve a configuração Admin por organização, sem fallback global; ainda confirmar permissões/saldo/remetente reais antes do teste.
 
 - **Plano de execução Claude + Codex:** `docs/SMS-EXECUCAO-CLAUDE-CODEX.md` (tarefas T1–T9, donos, critérios de aceitação e decisões pendentes D1–D4). Marcar a tarefa nesse ficheiro antes de começar.

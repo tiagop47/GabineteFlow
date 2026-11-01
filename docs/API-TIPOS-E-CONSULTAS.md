@@ -1,0 +1,22 @@
+# Tipos, JSON e consultas da API
+
+Os pedidos e respostas usam DTOs com tipos CLR: `Guid`, `DateOnly`, `DateTimeOffset`, `decimal`, `int`, `bool` e enums conforme o campo. As entidades EF não são respostas HTTP. As ações que devolvem dados declaram `ActionResult<T>`; ações sem corpo mantêm `IActionResult`.
+
+A configuração central de `Api/DependencyInjection.cs`, chamada pelo arranque em `Program.cs`, aplica o mesmo contrato a MVC e HTTP JSON:
+
+- Campos desconhecidos num pedido devolvem **400**, antes do serviço de negócio. Por exemplo, `organizationId` não pode ser enviado na criação de um paciente: a empresa vem da sessão.
+- Enums usam nomes JSON, por exemplo `"Income"` e `"Cash"`. Valores numéricos, incluindo `"0"`, são recusados.
+- Campos numéricos aceitam tokens numéricos ou strings numéricas à entrada. Por exemplo, `price: 25.50` e `price: "25.50"` são válidos; o retorno continua a conter um número JSON.
+- Identificadores e datas são representados por strings JSON, mantendo os tipos próprios dentro do programa. Não há conversão geral de propriedades para `string`.
+
+Na agenda, respostas completas e respostas pessoais têm DTOs distintos. A serialização mantém as formas existentes, sem discriminador adicional. O DTO pessoal omite preços e notas administrativas; o detalhe pessoal também omite pagamentos e enriquecimento XD. A autorização continua a ser decidida no backend.
+
+## Leituras da base de dados
+
+Não há lazy loading configurado. `Include`/eager loading só deve ser usado quando são necessárias entidades relacionadas completas; numa leitura para apresentação, preferir `Select` com os campos necessários, `AsNoTracking`, limites/paginação e execução assíncrona com cancelamento. Um DTO criado depois de carregar entidades não reduz, por si só, o SQL executado.
+
+A autorização projeta empresa, acessos ativos, estado operacional da subscrição e módulos ativos. Usa quatro SELECTs, independentemente de haver um ou dez gabinetes. O histórico pede todos os contextos autorizados em lote. A decisão usa uma ligação de leitura com snapshot consistente e não tem cache entre pedidos: suspensões e revogações são reavaliadas.
+
+O planeador de aniversários lê pacientes e ligações por lotes de 200, com projeções tipadas, e procura as chaves anuais existentes numa consulta por lote. A restrição única da outbox continua a resolver concorrência entre execuções; os agendamentos continuam a ser persistidos antes de qualquer envio.
+
+Os testes `AuthorizationQueryTests` contam comandos SQL reais em PostgreSQL descartável e verificam revogação imediata. Os testes HTTP de `ControllerTests` verificam campos desconhecidos, enums numéricos, números recebidos como string e os tipos JSON devolvidos. Estas verificações não constituem um ensaio de carga nem garantem latência para todos os endpoints.
