@@ -104,13 +104,10 @@ public sealed class EstablishmentXdService(
     public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
         GetService().GetCustomerAsync(id, ct);
 
-    public Task<XdCustomer> CreateCustomerAsync(
-        string name,
-        string? email,
-        string? phone,
-        string? taxNumber,
+    public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
+        IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
-    ) => GetService().CreateCustomerAsync(name, email, phone, taxNumber, ct);
+    ) => GetService().GetCustomerBirthdaysAsync(customerKeys, ct);
 
     public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
         GetService().GetDailyTotalsAsync(date, ct);

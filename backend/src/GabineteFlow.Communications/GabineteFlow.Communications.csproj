@@ -8,6 +8,8 @@
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Application.Tests" />
+        <InternalsVisibleTo Include="Api.Integration.Tests" />
+        <InternalsVisibleTo Include="Infrastructure.Integration.Tests" />
         <InternalsVisibleTo Include="Admin.Tests" />
         <InternalsVisibleTo Include="Domain.Tests" />
         <!-- Moq proxies of internal ports in the tests. -->

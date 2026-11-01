@@ -4,5 +4,6 @@ public sealed record CreatePatient(
     string Name,
     string? Email = null,
     string? Phone = null,
-    string? TaxNumber = null
+    string? TaxNumber = null,
+    DateOnly? BirthDate = null
 );

@@ -1,4 +1,5 @@
 using GabineteFlow.Api.Team;
+using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,11 +11,11 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class TeamController(TeamAdministrationService team) : ControllerBase
 {
     [HttpPost("self")]
-    public async Task<IActionResult> EnsureLeader(CancellationToken ct) =>
+    public async Task<ActionResult<TeamMemberView>> EnsureLeader(CancellationToken ct) =>
         Ok(await team.EnsureLeaderMemberAsync(ct));
 
     [HttpGet]
-    public async Task<IActionResult> List(
+    public async Task<ActionResult<PagedResult<TeamMemberView>>> List(
         CancellationToken ct,
         string? query = null,
         int page = 1,
@@ -23,7 +24,7 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
     ) => Ok(await team.ListAsync(query, page, pageSize, ct, active));
 
     [HttpPost]
-    public async Task<IActionResult> Create(CreateTeamMember request, CancellationToken ct)
+    public async Task<ActionResult<TeamMemberView>> Create(CreateTeamMember request, CancellationToken ct)
     {
         var member = await team.CreateAsync(request, ct);
         return Created("/api/team/members", member);
@@ -38,26 +39,29 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
 
     // The temporary password is returned once, never cached.
     [HttpPost("{id:guid}/reset-password")]
-    public async Task<IActionResult> ResetPassword(Guid id, CancellationToken ct)
+    public async Task<ActionResult<TemporaryPasswordView>> ResetPassword(Guid id, CancellationToken ct)
     {
         var password = await team.ResetPasswordAsync(id, ct);
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { temporaryPassword = password });
+        return Ok(new TemporaryPasswordView(password));
     }
 
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, UpdateTeamMember request, CancellationToken ct) =>
-        Ok(await team.UpdateAsync(id, request, ct));
+    public async Task<ActionResult<TeamMemberView>> Update(
+        Guid id,
+        UpdateTeamMember request,
+        CancellationToken ct
+    ) => Ok(await team.UpdateAsync(id, request, ct));
 
     [HttpPut("{id:guid}/permissions")]
-    public async Task<IActionResult> SetPermissions(
+    public async Task<ActionResult<TeamMemberView>> SetPermissions(
         Guid id,
         SetTeamMemberPermissions request,
         CancellationToken ct
     ) => Ok(await team.SetPermissionsAsync(id, request, ct));
 
     [HttpPut("{id:guid}/assignments/{establishmentId:guid}")]
-    public async Task<IActionResult> Assign(
+    public async Task<ActionResult<TeamMemberView>> Assign(
         Guid id,
         Guid establishmentId,
         AssignTeamMember request,
@@ -66,8 +70,10 @@ public sealed class TeamController(TeamAdministrationService team) : ControllerB
 
     // Which agenda profiles a workspace has and whose they are (old profiles keep their appointments).
     [HttpGet("~/api/team/establishments/{establishmentId:guid}/agenda-profiles")]
-    public async Task<IActionResult> AgendaProfiles(Guid establishmentId, CancellationToken ct) =>
-        Ok(await team.ListAgendaProfilesAsync(establishmentId, ct));
+    public async Task<ActionResult<IReadOnlyList<AgendaProfileView>>> AgendaProfiles(
+        Guid establishmentId,
+        CancellationToken ct
+    ) => Ok(await team.ListAgendaProfilesAsync(establishmentId, ct));
 
     [HttpDelete("{id:guid}/assignments/{establishmentId:guid}")]
     public async Task<IActionResult> Revoke(Guid id, Guid establishmentId, int version, CancellationToken ct)

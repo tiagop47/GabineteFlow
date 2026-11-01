@@ -16,7 +16,7 @@ public sealed class PatientsController(
 ) : ControllerBase
 {
     [HttpGet("page")]
-    public async Task<IActionResult> Page(
+    public async Task<ActionResult<PagedResult<PatientView>>> Page(
         [FromQuery] string? query,
         CancellationToken ct,
         [FromQuery] int page = 1,
@@ -24,18 +24,18 @@ public sealed class PatientsController(
     ) => Ok(await service.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct));
 
     [HttpGet]
-    public async Task<IActionResult> Search(
+    public async Task<ActionResult<IReadOnlyList<PatientView>>> Search(
         [FromQuery] string? query,
         [FromQuery] int? page,
         CancellationToken ct
     ) => Ok(await service.SearchPatientsAsync(context.ClinicId, query, page, ct));
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> Get(Guid id, CancellationToken ct) =>
+    public async Task<ActionResult<PatientView>> Get(Guid id, CancellationToken ct) =>
         Ok(await service.GetPatientAsync(context.ClinicId, id, ct));
 
     [HttpGet("{id:guid}/appointments")]
-    public async Task<IActionResult> History(
+    public async Task<ActionResult<PagedResult<PatientAppointmentHistoryItem>>> History(
         Guid id,
         CancellationToken ct,
         int page = 1,
@@ -43,19 +43,22 @@ public sealed class PatientsController(
     ) => Ok(await service.PatientAppointmentHistoryAsync(context.ClinicId, id, page, pageSize, ct));
 
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, UpdatePatient request, CancellationToken ct) =>
-        Ok(await service.UpdatePatientAsync(context, id, request, ct));
+    public async Task<ActionResult<PatientView>> Update(
+        Guid id,
+        UpdatePatient request,
+        CancellationToken ct
+    ) => Ok(await service.UpdatePatientAsync(context, id, request, ct));
 
     [HttpPost]
     [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.CreatePatient)]
-    public async Task<IActionResult> Create(CreatePatient request, CancellationToken ct)
+    public async Task<ActionResult<PatientView>> Create(CreatePatient request, CancellationToken ct)
     {
         var patient = await service.CreatePatientAsync(context, request, ct);
         return Created($"/api/patients/{patient.Id}", patient);
     }
 
     [HttpPost("import-from-xd")]
-    public async Task<IActionResult> Import(XdCustomerRequest request, CancellationToken ct)
+    public async Task<ActionResult<PatientView>> Import(XdCustomerRequest request, CancellationToken ct)
     {
         var patient = await service.ImportPatientAsync(context, request.CustomerId, ct);
         return Created($"/api/patients/{patient.Id}", patient);
@@ -71,13 +74,15 @@ public sealed class PatientsController(
     [HttpGet("{id:guid}/clinical-records")]
     [Authorize(Roles = "Admin,Practitioner")]
     [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.OwnPatientsClinical)]
-    public async Task<IActionResult> GetClinicalTimeline(Guid id, CancellationToken ct) =>
-        Ok(await privacy.ClinicalTimelineAsync(context, id, User.IsInRole("Admin"), ct)); // every read of clinical data is audited
+    public async Task<ActionResult<IReadOnlyList<ClinicalRecordView>>> GetClinicalTimeline(
+        Guid id,
+        CancellationToken ct
+    ) => Ok(await privacy.ClinicalTimelineAsync(context, id, User.IsInRole("Admin"), ct)); // every read of clinical data is audited
 
     [HttpPost("{id:guid}/clinical-records")]
     [Authorize(Roles = "Admin,Practitioner")]
     [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.OwnPatientsClinical)]
-    public async Task<IActionResult> AddClinicalRecord(
+    public async Task<ActionResult<ClinicalRecordView>> AddClinicalRecord(
         Guid id,
         [FromBody] CreateClinicalRecord request,
         CancellationToken ct
@@ -90,7 +95,7 @@ public sealed class PatientsController(
     [HttpPut("{id:guid}/clinical-records/{recordId:guid}")]
     [Authorize(Roles = "Admin,Practitioner")]
     [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.OwnPatientsClinical)]
-    public async Task<IActionResult> UpdateClinicalRecord(
+    public async Task<ActionResult<ClinicalRecordView>> UpdateClinicalRecord(
         Guid id,
         Guid recordId,
         [FromBody] UpdateClinicalRecord request,

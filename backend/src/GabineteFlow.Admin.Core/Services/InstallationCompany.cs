@@ -6,6 +6,14 @@ namespace GabineteFlow.Admin.Core.Services;
 public static class InstallationCompany
 {
     public static OrganizationView? Resolve(IReadOnlyList<OrganizationView> companies) =>
+        SingleCompany(companies);
+
+    public static AuthorizationOrganization? ResolveAuthorization(
+        IReadOnlyList<AuthorizationOrganization> companies
+    ) => SingleCompany(companies);
+
+    private static T? SingleCompany<T>(IReadOnlyList<T> companies)
+        where T : class =>
         companies.Count switch
         {
             0 => null,

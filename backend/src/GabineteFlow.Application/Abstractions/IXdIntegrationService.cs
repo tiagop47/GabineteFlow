@@ -4,7 +4,7 @@ namespace GabineteFlow.Application.Abstractions;
 
 /// <summary>
 /// Serviço de integração e interoperabilidade com o software de faturação XD / MariaDB.
-/// Disponibiliza operações de consulta, criação de clientes e leitura de documentos financeiros (totais por método de pagamento)
+/// Disponibiliza operações de consulta de clientes e leitura de documentos financeiros (totais por método de pagamento)
 /// com isolamento de transação e garantia de segurança (operações de leitura executadas sob transações estritamente READ ONLY).
 /// </summary>
 public interface IXdIntegrationService
@@ -17,7 +17,7 @@ public interface IXdIntegrationService
 
     /// <summary>
     /// Conjunto de capacidades ativas e suportadas pela ligação corrente ao XD
-    /// (ex.: leitura de entidades, emissão/escrita de novos clientes, consulta de totais diários).
+    /// (ex.: leitura de entidades e consulta de totais diários).
     /// </summary>
     XdCapabilities Capabilities { get; }
 
@@ -46,20 +46,9 @@ public interface IXdIntegrationService
     /// <returns>O cliente correspondente se existir e estiver ativo; caso contrário, <see langword="null"/>.</returns>
     Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct);
 
-    /// <summary>
-    /// Cria uma nova ficha de cliente diretamente na base de dados do XD, calculando o próximo número sequencial de chave (KeyId).
-    /// </summary>
-    /// <param name="name">Nome completo ou designação comercial do cliente.</param>
-    /// <param name="email">Endereço de correio eletrónico opcional para contacto e faturação.</param>
-    /// <param name="phone">Contacto telefónico ou telemóvel opcional.</param>
-    /// <param name="taxNumber">Número de identificação fiscal (NIF) do cliente.</param>
-    /// <param name="ct">Token de cancelamento da operação assíncrona.</param>
-    /// <returns>O cliente criado no XD com o respetivo Id interno e número de cliente gerados.</returns>
-    Task<XdCustomer> CreateCustomerAsync(
-        string name,
-        string? email,
-        string? phone,
-        string? taxNumber,
+    /// <summary>Read-only birth dates of active XD customers. Missing or invalid dates are null.</summary>
+    Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
+        IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
     );
 

@@ -10,8 +10,12 @@ using GabineteFlow.Scheduling.Services;
 
 namespace GabineteFlow.Application.Services;
 
-public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationService xd, TimeProvider clock)
-    : IClinicApplicationService
+public sealed class ClinicApplication(
+    IClinicRepository store,
+    IXdIntegrationService xd,
+    TimeProvider clock,
+    IOrganizationModules? modules = null
+) : IClinicApplicationService
 {
     private readonly AppointmentApplication appointments = new(store, clock);
 
@@ -171,28 +175,7 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     )
     {
         var patient = await NewPatient(context.ClinicId, request, ct);
-        ExternalCustomerReference? reference = null;
-
-        if (xd.Capabilities.CustomerWrite)
-        {
-            try
-            {
-                var xdCustomer = await xd.CreateCustomerAsync(
-                    patient.Name,
-                    patient.Email,
-                    patient.Phone,
-                    patient.TaxNumber,
-                    ct
-                );
-                reference = Reference(context.ClinicId, patient.Id, xdCustomer);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Fallback: never block local patient registration if XD write fails
-            }
-        }
-
-        await store.AddPatientAsync(patient, reference, context, ct);
+        await store.AddPatientAsync(patient, null, context, ct);
         return patient.ToDto();
     }
 
@@ -518,8 +501,41 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
     public Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct) =>
         store.GetWorkspaceAsync(clinic, ct);
 
-    public async Task<PatientView> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        (await store.GetPatientAsync(clinic, id, ct) ?? throw new NotFoundException()).ToDto();
+    public async Task<PatientView> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        var patient = await store.GetPatientAsync(clinic, id, ct) ?? throw new NotFoundException();
+        var view = patient.ToDto();
+        if (patient.IsAnonymized)
+            return view;
+        if (!await store.HasXdReferenceAsync(patient.OrganizationId, id, ct))
+            return view;
+        view = view with { BirthDate = null, BirthDateReadOnly = true, LocalBirthDate = patient.BirthDate };
+        if (modules is null || !await modules.HasModuleAsync(patient.OrganizationId, "XdSync", ct))
+            return view;
+        var reference = await store.GetReferenceAsync(clinic, id, ct);
+        if (reference is null || !xd.Capabilities.CustomerRead || reference.ConnectionId != xd.ConnectionId)
+            return view;
+        try
+        {
+            var dates = await xd.GetCustomerBirthdaysAsync([reference.CustomerKey], ct);
+            return view with
+            {
+                BirthDate = dates
+                    .FirstOrDefault(x =>
+                        string.Equals(
+                            x.CustomerKey,
+                            reference.CustomerKey,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    ?.BirthDate,
+            };
+        }
+        catch (Exception ex) when (ex is XdUnavailableException or XdNotConfiguredException)
+        {
+            return view;
+        }
+    }
 
     public async Task<IReadOnlyList<PatientView>> SearchPatientsAsync(
         Guid clinic,
@@ -754,6 +770,9 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
             throw new DomainException("Indique contagens não negativas e observações até 1000 caracteres.");
         var recon = await GetCashReconciliationAsync(context.ClinicId, request.Date, ct);
         var sum = recon.GabineteSummary;
+        var closureDate = DateOnly.ParseExact(sum.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (await store.GetOpenCashClosureAsync(context.ClinicId, closureDate, ct) is not null)
+            throw new ConflictException(CashClosureAlreadyClosed);
 
         var countedCash = decimal.Round(request.CountedCash, 2);
         var countedCard = decimal.Round(request.CountedCard, 2);
@@ -782,23 +801,82 @@ public sealed class ClinicApplication(IClinicRepository store, IXdIntegrationSer
         var closedAt = clock.GetUtcNow();
         var closedBy = string.IsNullOrWhiteSpace(context.ActorId) ? "Receção" : context.ActorId;
 
-        return new BlindCashCloseResult(
-            sum.Date,
+        // Saved before the expected values are returned: a count cannot be redone to match them.
+        var closure = new CashClosure(
+            context.ClinicId,
+            closureDate,
             closedBy,
             closedAt,
             countedCash,
             countedCard,
             countedMbWay,
-            totalCounted,
             expectedCash,
             expectedCard,
             expectedMbWay,
-            expectedTotal,
-            cashDiff,
-            totalDiff,
             status,
-            request.Notes?.Trim(),
-            recon
+            string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
+        );
+        await store.AddCashClosureAsync(closure, context.ActorId, CashClosureAlreadyClosed, ct);
+        return ClosureResult(closure, recon);
+    }
+
+    private const string CashClosureAlreadyClosed =
+        "O fecho deste dia já foi registado. Para o corrigir, um administrador tem de o reabrir.";
+
+    public async Task<BlindCashCloseResult?> GetCashClosureAsync(
+        Guid clinic,
+        string date,
+        CancellationToken ct
+    )
+    {
+        var day = await ClosureDayAsync(clinic, date, ct);
+        var closure = await store.GetOpenCashClosureAsync(clinic, day, ct);
+        return closure is null
+            ? null
+            : ClosureResult(closure, await GetCashReconciliationAsync(clinic, date, ct));
+    }
+
+    public async Task ReopenCashClosureAsync(
+        ClinicContext context,
+        string date,
+        ReopenCashClosure request,
+        CancellationToken ct
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            throw new DomainException("Indique o motivo da reabertura.");
+        var day = await ClosureDayAsync(context.ClinicId, date, ct);
+        await store.ReopenCashClosureAsync(context, day, request.Reason.Trim(), clock.GetUtcNow(), ct);
+    }
+
+    private async Task<DateOnly> ClosureDayAsync(Guid clinic, string date, CancellationToken ct)
+    {
+        var workspace = await store.GetWorkspaceAsync(clinic, ct);
+        return CashDate(date, TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone));
+    }
+
+    // Always the saved figures, even if movements changed afterwards; the reconciliation is today's reading.
+    private static BlindCashCloseResult ClosureResult(CashClosure x, CashReconciliationReport reconciliation)
+    {
+        var counted = x.CountedCash + x.CountedCard + x.CountedMbWay;
+        var expected = x.ExpectedCash + x.ExpectedCard + x.ExpectedMbWay;
+        return new(
+            x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            x.ClosedBy,
+            x.ClosedAt,
+            x.CountedCash,
+            x.CountedCard,
+            x.CountedMbWay,
+            counted,
+            x.ExpectedCash,
+            x.ExpectedCard,
+            x.ExpectedMbWay,
+            expected,
+            x.CountedCash - x.ExpectedCash,
+            counted - expected,
+            x.Status,
+            x.Notes,
+            reconciliation
         );
     }
 

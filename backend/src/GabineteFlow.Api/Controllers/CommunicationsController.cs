@@ -19,26 +19,26 @@ public sealed class CommunicationsController(
 {
     // Which events send automatically, through which channels and with which templates (all off until saved).
     [HttpGet("settings")]
-    public async Task<IActionResult> GetSettings(CancellationToken ct) =>
+    public async Task<ActionResult<CommunicationSettingsView>> GetSettings(CancellationToken ct) =>
         Ok(await settings.GetAsync(context.ClinicId, ct));
 
     [HttpPut("settings")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> SaveSettings(
+    public async Task<ActionResult<CommunicationSettingsView>> SaveSettings(
         [FromBody] SaveCommunicationSettings request,
         CancellationToken ct
     ) => Ok(await settings.SaveAsync(context.ClinicId, context.ActorId, request, ct));
 
     // Message templates live in the database; the page only edits them.
     [HttpGet("templates")]
-    public async Task<IActionResult> GetTemplates(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<MessageTemplateView>>> GetTemplates(CancellationToken ct) =>
         Ok(await templates.ListAsync(context.ClinicId, ct));
 
     [HttpPost("templates")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> CreateTemplate(
+    public async Task<ActionResult<MessageTemplateView>> CreateTemplate(
         [FromBody] SaveMessageTemplate request,
         CancellationToken ct
     ) => StatusCode(201, await templates.CreateAsync(context.ClinicId, context.ActorId, request, ct));
@@ -46,17 +46,17 @@ public sealed class CommunicationsController(
     [HttpPut("templates/{id:guid}")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> UpdateTemplate(
+    public async Task<ActionResult<MessageTemplateView>> UpdateTemplate(
         Guid id,
         [FromBody] SaveMessageTemplate request,
         CancellationToken ct
     ) => Ok(await templates.UpdateAsync(context.ClinicId, context.ActorId, id, request, ct));
 
     [HttpGet("summary")]
-    public async Task<IActionResult> GetSummary(CancellationToken ct) =>
+    public async Task<ActionResult<CommunicationsSummaryDto>> GetSummary(CancellationToken ct) =>
         Ok(await communications.GetSummaryAsync(context.ClinicId, ct));
 
     [HttpGet("logs")]
-    public async Task<IActionResult> GetLogs(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<CommunicationLogDto>>> GetLogs(CancellationToken ct) =>
         Ok(await communications.GetLogsAsync(context.ClinicId, ct));
 }

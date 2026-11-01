@@ -16,6 +16,9 @@ public sealed class CommunicationsArchitectureTests
     // Change deliberately: every public type is a contract other modules may bind to.
     private static readonly string[] PublicSurface =
     [
+        nameof(IBirthdaySource),
+        nameof(CustomerBirthday),
+        nameof(BirthdaySourceSnapshot),
         nameof(DeliveryChannelStatus),
         nameof(CommunicationLogDto),
         nameof(CommunicationSettingsView),

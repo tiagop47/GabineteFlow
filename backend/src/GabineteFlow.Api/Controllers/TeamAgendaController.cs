@@ -1,5 +1,6 @@
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -18,7 +19,7 @@ public sealed class TeamAgendaController(
 {
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.ReadTeamAgenda)]
-    public async Task<IActionResult> Read(
+    public async Task<ActionResult<TeamAgenda>> Read(
         [FromQuery] string from,
         [FromQuery] string to,
         CancellationToken ct

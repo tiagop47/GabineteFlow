@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -9,6 +10,86 @@ namespace GabineteFlow.Admin.Core.Persistence;
 
 public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 {
+    public async Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
+        CancellationToken ct
+    ) =>
+        await db
+            .Organizations.AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Take(2)
+            .Select(x => new AuthorizationOrganization(x.Id, x.Status))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
+        string userId,
+        Guid organizationId,
+        CancellationToken ct
+    ) =>
+        await (
+            from establishment in db.Establishments.AsNoTracking()
+            let leader = db.OrganizationLeaders.Any(x =>
+                x.OrganizationId == organizationId && x.UserId == userId && x.Active
+            )
+            where
+                establishment.OrganizationId == organizationId
+                && establishment.Active
+                && (
+                    leader
+                    || db.EstablishmentAccesses.Any(x =>
+                        x.OrganizationId == organizationId
+                        && x.EstablishmentId == establishment.Id
+                        && x.UserId == userId
+                        && x.Active
+                    )
+                )
+            select new AuthorizedEstablishment(
+                establishment.Id,
+                leader
+                    ? EstablishmentRole.Admin
+                    : db
+                        .EstablishmentAccesses.Where(x =>
+                            x.OrganizationId == organizationId
+                            && x.EstablishmentId == establishment.Id
+                            && x.UserId == userId
+                            && x.Active
+                        )
+                        .Select(x => x.Role)
+                        .Single(),
+                leader
+            )
+        ).ToListAsync(ct);
+
+    public Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
+        Guid organizationId,
+        CancellationToken ct
+    ) =>
+        db
+            .Subscriptions.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId)
+            .Select(x => new AuthorizationSubscription(
+                x.Id,
+                x.Status,
+                x.StartsAt,
+                x.CurrentPeriodEnd,
+                x.GracePeriodDays
+            ))
+            .SingleOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(
+        Guid subscriptionId,
+        CancellationToken ct
+    ) =>
+        await db
+            .SubscriptionModules.AsNoTracking()
+            .Where(x =>
+                x.SubscriptionId == subscriptionId
+                && x.Active
+                && x.Scope == ModuleScope.Organization
+                && x.EstablishmentId == null
+            )
+            .Select(x => x.ModuleCode)
+            .ToListAsync(ct);
+
     public async Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(
         string userId,
         CancellationToken ct

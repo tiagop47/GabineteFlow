@@ -8,6 +8,8 @@ public sealed record BlindCashCloseRequest(
     string? Notes
 );
 
+public sealed record ReopenCashClosure(string Reason);
+
 public sealed record BlindCashCloseResult(
     string Date,
     string ClosedBy,

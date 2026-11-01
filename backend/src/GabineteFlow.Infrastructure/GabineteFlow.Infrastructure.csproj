@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <ItemGroup>
+        <InternalsVisibleTo Include="Application.Tests" />
+        <InternalsVisibleTo Include="Infrastructure.Tests" />
         <ProjectReference Include="../GabineteFlow.Application/GabineteFlow.Application.csproj" />
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
         <ProjectReference Include="../GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
@@ -11,6 +13,6 @@
             Version="10.0.9"
             PrivateAssets="all"
         />
-        <PackageReference Include="MySqlConnector" Version="2.6.0" />
+        <PackageReference Include="MySqlConnector" Version="2.6.1" />
     </ItemGroup>
 </Project>

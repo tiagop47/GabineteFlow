@@ -141,12 +141,37 @@ public sealed class CommunicationsModuleTests
         );
         Assert.Empty(withoutConsent.Messages);
         Assert.All(withoutConsent.Skipped, reason => Assert.Contains("transactional_disabled", reason));
-        // The country is never guessed: a number without an international prefix is not used.
-        var local = AppointmentNotificationPlanner.Plan(
+        // A landline without a prefix cannot receive SMS.
+        var landline = AppointmentNotificationPlanner.Plan(
+            Context(AppointmentEvent.Booked, phone: "212 345 678")
+        );
+        Assert.Empty(landline.Messages);
+        Assert.All(landline.Skipped, reason => Assert.Contains("recipient_missing", reason));
+    }
+
+    [Theory]
+    [InlineData("912345678", "+351912345678")]
+    [InlineData("912 345 678", "+351912345678")]
+    [InlineData("+351 912 345 678", "+351912345678")]
+    [InlineData("00351912345678", "+351912345678")]
+    [InlineData("+34612345678", "+34612345678")]
+    [InlineData("212345678", null)]
+    [InlineData("91234567", null)]
+    [InlineData("9123456789", null)]
+    [InlineData("91234567a", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Portuguese_mobiles_are_recognised_without_a_prefix(string? phone, string? expected) =>
+        Assert.Equal(expected, AppointmentNotificationPlanner.InternationalPhone(phone));
+
+    [Fact]
+    public void A_local_mobile_gets_the_confirmation_and_the_reminder_at_the_international_number()
+    {
+        var plan = AppointmentNotificationPlanner.Plan(
             Context(AppointmentEvent.Booked, phone: "912 345 678")
         );
-        Assert.Empty(local.Messages);
-        Assert.All(local.Skipped, reason => Assert.Contains("recipient_missing", reason));
+        Assert.Equal(2, plan.Messages.Count);
+        Assert.All(plan.Messages, message => Assert.Equal("+351912345678", message.Recipient));
     }
 
     [Fact]

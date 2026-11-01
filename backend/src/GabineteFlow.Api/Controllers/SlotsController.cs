@@ -13,7 +13,7 @@ public sealed class SlotsController(ISlotApplicationService slots, ClinicContext
 {
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.ReadOwnAvailability)]
-    public async Task<IActionResult> Search(
+    public async Task<ActionResult<GabineteFlow.Scheduling.Abstractions.SlotSearchResult>> Search(
         Guid practitionerId,
         Guid serviceId,
         string from,

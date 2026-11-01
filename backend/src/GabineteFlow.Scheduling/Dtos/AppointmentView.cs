@@ -21,4 +21,4 @@ public sealed record AppointmentView(
     bool PendingApproval = false,
     bool ClinicalAccessAuthorized = false,
     bool PaymentRecorded = false
-);
+) : AppointmentResponse;

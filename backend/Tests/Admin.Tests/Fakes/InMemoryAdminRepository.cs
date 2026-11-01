@@ -2,11 +2,77 @@ using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Enums;
 
 namespace GabineteFlow.Admin.Tests.Fakes;
 
 public sealed class InMemoryAdminRepository : IAdminRepository
 {
+    public Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
+        CancellationToken ct
+    ) =>
+        Task.FromResult<IReadOnlyList<AuthorizationOrganization>>(
+            Organizations
+                .OrderBy(x => x.Id)
+                .Take(2)
+                .Select(x => new AuthorizationOrganization(x.Id, x.Status))
+                .ToArray()
+        );
+
+    public Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
+        string userId,
+        Guid organizationId,
+        CancellationToken ct
+    ) =>
+        Task.FromResult<IReadOnlyList<AuthorizedEstablishment>>(
+            (
+                from access in EstablishmentAccesses
+                join establishment in Establishments on access.EstablishmentId equals establishment.Id
+                where
+                    access.UserId == userId
+                    && access.Active
+                    && access.OrganizationId == organizationId
+                    && establishment.Active
+                    && establishment.OrganizationId == organizationId
+                select new AuthorizedEstablishment(establishment.Id, access.Role, false)
+            ).ToArray()
+        );
+
+    public Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
+    {
+        var x = Subscriptions.SingleOrDefault(x => x.OrganizationId == organizationId);
+        return Task.FromResult(
+            x is null
+                ? null
+                : new AuthorizationSubscription(
+                    x.Id,
+                    x.Status,
+                    x.StartsAt,
+                    x.CurrentPeriodEnd,
+                    x.GracePeriodDays
+                )
+        );
+    }
+
+    public Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(
+        Guid subscriptionId,
+        CancellationToken ct
+    ) =>
+        Task.FromResult<IReadOnlyList<string>>(
+            SubscriptionModules
+                .Where(x =>
+                    x.SubscriptionId == subscriptionId
+                    && x.Active
+                    && x.Scope == ModuleScope.Organization
+                    && x.EstablishmentId is null
+                )
+                .Select(x => x.ModuleCode)
+                .ToArray()
+        );
+
     public List<Organization> Organizations { get; } = [];
     public List<Establishment> Establishments { get; } = [];
     public List<OperationalClinic> OperationalClinics { get; } = [];

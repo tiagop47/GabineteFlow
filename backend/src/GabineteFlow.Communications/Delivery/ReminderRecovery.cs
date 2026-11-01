@@ -99,12 +99,13 @@ internal sealed class ReminderRecovery(
                         && settings.ReminderTemplateId != null
                         && (settings.SmsEnabled || settings.EmailEnabled)
                     )
-                // Patients who allow no transactional message would only be skipped by the planner again.
-                && db.Set<CommunicationPreferences>()
+                // Only a recorded refusal excludes a patient; they would be skipped by the planner again.
+                && !db.Set<CommunicationPreferences>()
                     .Any(p =>
                         p.OrganizationId == appointment.OrganizationId
                         && p.PatientId == appointment.PatientId
-                        && (p.TransactionalSmsAllowed || p.TransactionalEmailAllowed)
+                        && !p.TransactionalSmsAllowed
+                        && !p.TransactionalEmailAllowed
                     )
                 && !db.Set<OutboxMessage>()
                     .Any(m =>

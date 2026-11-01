@@ -54,6 +54,8 @@ internal sealed class CommunicationSettingsConfiguration : IEntityTypeConfigurat
         );
         builder.Ignore(x => x.QuietHours);
         builder.Property(x => x.SmsSender).HasMaxLength(16);
+        builder.Property(x => x.BirthdaySmsEnabled).HasDefaultValue(true);
+        builder.Property(x => x.BirthdayLastResult).HasMaxLength(1000);
         builder.Property(x => x.Version).IsConcurrencyToken();
         // One row per clinic.
         builder.HasIndex(x => x.ClinicId).IsUnique();

@@ -136,104 +136,51 @@ public sealed class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAda
         return list.SingleOrDefault();
     }
 
-    public async Task<XdCustomer> CreateCustomerAsync(
-        string name,
-        string? email,
-        string? phone,
-        string? taxNumber,
+    public async Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
+        IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
     )
     {
-        if (!Configured)
-            throw new XdNotConfiguredException();
-
-        var timer = Stopwatch.StartNew();
-        try
+        // entities.DateOfBirth (DATE) was confirmed in the real XD schema; never guess another field.
+        var result = new List<XdCustomerBirthday>();
+        foreach (var chunk in customerKeys.Distinct(StringComparer.OrdinalIgnoreCase).Chunk(200))
         {
-            var builder = new MySqlConnectionStringBuilder(EffectiveConnectionString)
-            {
-                ConnectionTimeout = 5,
-                DefaultCommandTimeout = 5,
-            };
-
-            await using var connection = new MySqlConnection(builder.ConnectionString);
-            await connection.OpenAsync(ct);
-            await using var transaction = await connection.BeginTransactionAsync(ct);
-
-            var nextKeyCmd = new MySqlCommand(
-                "SELECT COALESCE(MAX(CAST(KeyId AS UNSIGNED)), 0) + 1 FROM entities",
-                connection,
-                transaction
-            );
-            var nextKeyObj = await nextKeyCmd.ExecuteScalarAsync(ct);
-            var nextKey = Convert.ToInt64(nextKeyObj).ToString();
-
-            var entityGuid = Guid.NewGuid().ToString();
-            var syncGuid = Guid.NewGuid().ToString();
-
-            const string insertSql =
-                @"
-                INSERT INTO entities (
-                    KeyId, EntityType, Name, Vat, Email1, ContactEmail, Phone1, MobilePhone1,
-                    Country, IdentificationIssuerCountry, EntityGuid, SyncGuid, Inactive
-                ) VALUES (
-                    @keyId, @type, @name, @vat, @email, @email, @phone, @phone,
-                    'PT', 'PT', @entityGuid, @syncGuid, 0
-                );
-                SELECT LAST_INSERT_ID();";
-
-            await using var insertCmd = new MySqlCommand(insertSql, connection, transaction);
-            insertCmd.Parameters.AddWithValue("@keyId", nextKey);
-            insertCmd.Parameters.AddWithValue("@type", EffectiveCustomerEntityType);
-            insertCmd.Parameters.AddWithValue("@name", name.Trim());
-            insertCmd.Parameters.AddWithValue(
-                "@vat",
-                string.IsNullOrWhiteSpace(taxNumber) ? null : taxNumber.Trim()
-            );
-            insertCmd.Parameters.AddWithValue(
-                "@email",
-                string.IsNullOrWhiteSpace(email) ? null : email.Trim()
-            );
-            insertCmd.Parameters.AddWithValue(
-                "@phone",
-                string.IsNullOrWhiteSpace(phone) ? null : phone.Trim()
-            );
-            insertCmd.Parameters.AddWithValue("@entityGuid", entityGuid);
-            insertCmd.Parameters.AddWithValue("@syncGuid", syncGuid);
-
-            var idObj = await insertCmd.ExecuteScalarAsync(ct);
-            var id = Convert.ToInt32(idObj);
-
-            await transaction.CommitAsync(ct);
-
-            logger.LogInformation(
-                "XD customer created id={CustomerId} key={CustomerKey} durationMs={DurationMs}",
-                id,
-                nextKey,
-                timer.ElapsedMilliseconds
-            );
-
-            return new XdCustomer(
-                id,
-                nextKey,
-                name.Trim(),
-                taxNumber?.Trim(),
-                email?.Trim(),
-                phone?.Trim(),
-                false
+            var names = chunk.Select((_, index) => $"@b{index}").ToArray();
+            result.AddRange(
+                await QueryReadOnlyAsync(
+                    $"SELECT KeyId, CAST(DateOfBirth AS CHAR) AS BirthDateValue FROM entities WHERE EntityType = @type AND Inactive = 0 AND KeyId IN ({string.Join(", ", names)})",
+                    cmd =>
+                    {
+                        for (var i = 0; i < chunk.Length; i++)
+                            cmd.Parameters.AddWithValue(names[i], chunk[i]);
+                    },
+                    reader => new XdCustomerBirthday(
+                        reader.GetString(0),
+                        ParseBirthDate(
+                            reader.IsDBNull(1) ? null : reader.GetString(1),
+                            DateOnly.FromDateTime(DateTime.UtcNow)
+                        )
+                    ),
+                    "CustomerBirthdays",
+                    ct
+                )
             );
         }
-        catch (Exception ex)
-        {
-            logger.LogError(
-                ex,
-                "XD CreateCustomer failed connection={ConnectionId} durationMs={DurationMs}",
-                ConnectionId,
-                timer.ElapsedMilliseconds
-            );
-            throw new XdUnavailableException();
-        }
+        return result;
     }
+
+    internal static DateOnly? ParseBirthDate(string? value, DateOnly today) =>
+        value is { Length: >= 10 }
+        && DateOnly.TryParseExact(
+            value.AsSpan(0, 10),
+            "yyyy-MM-dd",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out var date
+        )
+        && date <= today
+            ? date
+            : null;
 
     public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
     {

@@ -37,6 +37,7 @@ public sealed class ApplicationDbContext(
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
+    public DbSet<CashClosure> CashClosures => Set<CashClosure>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
     public DbSet<PublicBookingSubmission> PublicBookingSubmissions => Set<PublicBookingSubmission>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
@@ -133,6 +134,7 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new CatalogTypeConfiguration());
         model.ApplyConfiguration(new ClinicalRecordConfiguration());
         model.ApplyConfiguration(new CashMovementConfiguration());
+        model.ApplyConfiguration(new CashClosureConfiguration());
         model.ApplyConfiguration(new ExternalCustomerReferenceConfiguration());
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
@@ -171,6 +173,7 @@ public sealed class ApplicationDbContext(
         OrganizationOwned<Appointment>(model);
         OrganizationOwned<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>(model);
         OrganizationOwned<CashMovement>(model);
+        OrganizationOwned<CashClosure>(model);
         OrganizationOwned<ClinicalRecord>(model);
         OrganizationOwned<ExternalCustomerReference>(model);
 

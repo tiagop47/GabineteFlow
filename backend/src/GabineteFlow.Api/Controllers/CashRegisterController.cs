@@ -13,17 +13,24 @@ public sealed class CashRegisterController(IClinicApplicationService service, Cl
     : ControllerBase
 {
     [HttpPost("movements")]
-    public async Task<IActionResult> AddMovement([FromBody] CreateCashMovement request, CancellationToken ct)
+    public async Task<ActionResult<CashMovementView>> AddMovement(
+        [FromBody] CreateCashMovement request,
+        CancellationToken ct
+    )
     {
         var result = await service.AddCashMovementAsync(context, request, ct);
         return Created($"/api/cash-register/movements/{result.Id}", result);
     }
 
     [HttpGet("summary")]
-    public async Task<IActionResult> GetSummary([FromQuery] string? date, CancellationToken ct) =>
-        Ok(await service.GetDailyCashRegisterAsync(context.ClinicId, date, ct));
+    public async Task<ActionResult<CashRegisterSummary>> GetSummary(
+        [FromQuery] string? date,
+        CancellationToken ct
+    ) => Ok(await service.GetDailyCashRegisterAsync(context.ClinicId, date, ct));
 
     [HttpGet("reconciliation")]
-    public async Task<IActionResult> GetReconciliation([FromQuery] string? date, CancellationToken ct) =>
-        Ok(await service.GetCashReconciliationAsync(context.ClinicId, date, ct));
+    public async Task<ActionResult<CashReconciliationReport>> GetReconciliation(
+        [FromQuery] string? date,
+        CancellationToken ct
+    ) => Ok(await service.GetCashReconciliationAsync(context.ClinicId, date, ct));
 }

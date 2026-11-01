@@ -10,6 +10,17 @@ namespace GabineteFlow.Admin.Core.Abstractions;
 /// </summary>
 public interface IAdminRepository
 {
+    Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(CancellationToken ct);
+    Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
+        string userId,
+        Guid organizationId,
+        CancellationToken ct
+    );
+    Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
+        Guid organizationId,
+        CancellationToken ct
+    );
+    Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(Guid subscriptionId, CancellationToken ct);
     Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<Establishment>>([]);
 

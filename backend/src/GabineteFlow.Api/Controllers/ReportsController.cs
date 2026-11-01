@@ -15,14 +15,14 @@ public sealed class ReportsController(IClinicApplicationService service, ClinicC
     : ControllerBase
 {
     [HttpGet("activity")]
-    public async Task<IActionResult> GetActivity(
+    public async Task<ActionResult<ActivityReport>> GetActivity(
         [FromQuery] string from,
         [FromQuery] string to,
         CancellationToken ct
     ) => Ok(await service.GetActivityReportAsync(context.ClinicId, from, to, ct));
 
     [HttpPost("blind-close")]
-    public async Task<IActionResult> BlindClose(
+    public async Task<ActionResult<BlindCashCloseResult>> BlindClose(
         [FromBody] BlindCashCloseRequest request,
         CancellationToken ct
     ) => Ok(await service.PerformBlindCashCloseAsync(context, request, ct));

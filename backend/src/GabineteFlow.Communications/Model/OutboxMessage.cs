@@ -40,6 +40,9 @@ internal sealed class OutboxMessage : ClinicEntity
     /// <summary>"transactional" or "promotional": consent rules differ.</summary>
     public string Purpose { get; private set; } = "transactional";
     public Guid? AppointmentId { get; private set; }
+    public Guid? BirthdayPatientId { get; private set; }
+    public Guid? BirthdayConnectionId { get; private set; }
+    public DateTimeOffset? ExpiresAt { get; private set; }
 
     /// <summary>Start of the appointment the content was written for; a message of an older time never leaves.
     /// Null for messages planned before this was recorded.</summary>
@@ -80,7 +83,11 @@ internal sealed class OutboxMessage : ClinicEntity
         Guid? appointmentId = null,
         Guid? templateId = null,
         int segments = 0,
-        DateTimeOffset? appointmentStartsAt = null
+        DateTimeOffset? appointmentStartsAt = null,
+        Guid? birthdayPatientId = null,
+        Guid? birthdayConnectionId = null,
+        DateTimeOffset? expiresAt = null,
+        DateTimeOffset? createdAt = null
     )
     {
         Rules.Identifier(clinicId, "Gabinete");
@@ -103,7 +110,7 @@ internal sealed class OutboxMessage : ClinicEntity
         if (segments < 0)
             throw new DomainException("Número de segmentos SMS inválido.");
 
-        var now = DateTimeOffset.UtcNow;
+        var now = (createdAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
         return new OutboxMessage(clinicId)
         {
             OrganizationId = organizationId,
@@ -116,6 +123,9 @@ internal sealed class OutboxMessage : ClinicEntity
             MessageType = string.IsNullOrWhiteSpace(messageType) ? "general" : messageType.Trim(),
             Purpose = purpose,
             AppointmentId = appointmentId,
+            BirthdayPatientId = birthdayPatientId,
+            BirthdayConnectionId = birthdayConnectionId,
+            ExpiresAt = expiresAt?.ToUniversalTime(),
             AppointmentStartsAt = appointmentStartsAt?.ToUniversalTime(),
             TemplateId = templateId,
             Segments = normalizedChannel == "sms" ? segments : 0,
@@ -174,6 +184,14 @@ internal sealed class OutboxMessage : ClinicEntity
             return;
         Status = OutboxMessageStatus.Pending;
         NextAttemptAt = until;
+    }
+
+    /// <summary>The patient's contact changed after planning: the message goes to the current one. Only before the
+    /// provider call, so a request that may have arrived is never sent elsewhere.</summary>
+    public void RedirectTo(string recipient)
+    {
+        if (Status == OutboxMessageStatus.Processing)
+            Recipient = recipient;
     }
 
     /// <summary>Why a message is still waiting, without counting an attempt.</summary>

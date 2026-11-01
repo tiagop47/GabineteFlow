@@ -63,9 +63,10 @@ internal sealed class OutboxRetention(
             removed = await db.Database.ExecuteSqlRawAsync(
                 """
                 DELETE FROM communications.outbox_messages WHERE "Id" IN
-                  (SELECT "Id" FROM communications.outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3, 4, 6) LIMIT 5000)
+                  (SELECT "Id" FROM communications.outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3, 4, 6)
+                   AND ("MessageType" <> 'birthday' OR "CreatedAt" < {1}) LIMIT 5000)
                 """,
-                [cutoff],
+                [cutoff, clock.GetUtcNow().AddDays(-370)],
                 ct
             );
             total += removed;

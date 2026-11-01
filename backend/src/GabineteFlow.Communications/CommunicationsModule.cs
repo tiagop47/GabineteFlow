@@ -134,6 +134,8 @@ public static class CommunicationsModule
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
         services.AddSingleton<ReminderRecovery>();
         services.AddHostedService(sp => sp.GetRequiredService<ReminderRecovery>());
+        services.AddSingleton<BirthdayDispatcher>();
+        services.AddHostedService(sp => sp.GetRequiredService<BirthdayDispatcher>());
         services.AddSingleton<OutboxRetention>();
         services.AddHostedService(sp => sp.GetRequiredService<OutboxRetention>());
         return services;

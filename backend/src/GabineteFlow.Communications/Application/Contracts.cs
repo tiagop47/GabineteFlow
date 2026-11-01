@@ -184,7 +184,10 @@ public sealed record CommunicationSettingsView(
     Guid? CancellationTemplateId,
     TimeOnly? QuietHoursStart,
     TimeOnly? QuietHoursEnd,
-    int Version
+    int Version,
+    bool BirthdaySmsEnabled = true,
+    DateTimeOffset? BirthdayCheckedAt = null,
+    string? BirthdayLastResult = null
 );
 
 public sealed record SaveCommunicationSettings(
@@ -198,7 +201,8 @@ public sealed record SaveCommunicationSettings(
     Guid? CancellationTemplateId,
     TimeOnly? QuietHoursStart,
     TimeOnly? QuietHoursEnd,
-    int Version
+    int Version,
+    bool? BirthdaySmsEnabled = null
 );
 
 public sealed record PatientCommunicationPreferences(

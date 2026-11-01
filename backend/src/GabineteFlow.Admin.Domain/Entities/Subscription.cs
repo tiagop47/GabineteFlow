@@ -38,17 +38,26 @@ public sealed class Subscription
     public string? SuspensionReason { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
 
-    public bool IsOperational(DateTimeOffset now)
+    public bool IsOperational(DateTimeOffset now) =>
+        IsOperational(Status, StartsAt, CurrentPeriodEnd, GracePeriodDays, now);
+
+    public static bool IsOperational(
+        SubscriptionStatus status,
+        DateTimeOffset startsAt,
+        DateTimeOffset currentPeriodEnd,
+        int gracePeriodDays,
+        DateTimeOffset now
+    )
     {
         var utcNow = now.ToUniversalTime();
-        if (Status is SubscriptionStatus.Suspended or SubscriptionStatus.Cancelled)
+        if (status is SubscriptionStatus.Suspended or SubscriptionStatus.Cancelled)
             return false;
 
-        if (utcNow < StartsAt)
+        if (utcNow < startsAt)
             return false;
 
-        if (Status is SubscriptionStatus.Active or SubscriptionStatus.Trial or SubscriptionStatus.PastDue)
-            return utcNow <= CurrentPeriodEnd.AddDays(GracePeriodDays);
+        if (status is SubscriptionStatus.Active or SubscriptionStatus.Trial or SubscriptionStatus.PastDue)
+            return utcNow <= currentPeriodEnd.AddDays(gracePeriodDays);
 
         return false;
     }

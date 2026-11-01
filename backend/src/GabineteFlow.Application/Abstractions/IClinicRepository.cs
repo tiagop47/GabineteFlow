@@ -12,6 +12,15 @@ namespace GabineteFlow.Application.Abstractions;
 public interface IClinicRepository : IAppointmentRepository
 {
     Task<CashMovementView?> GetAppointmentPaymentAsync(Guid clinic, Guid appointment, CancellationToken ct);
+    Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct);
+    Task AddCashClosureAsync(CashClosure closure, string actor, string alreadyClosed, CancellationToken ct);
+    Task ReopenCashClosureAsync(
+        ClinicContext context,
+        DateOnly date,
+        string reason,
+        DateTimeOffset at,
+        CancellationToken ct
+    );
     Task<ActivityReport> GetActivityReportAsync(
         Guid clinic,
         DateTimeOffset from,
@@ -19,6 +28,7 @@ public interface IClinicRepository : IAppointmentRepository
         CancellationToken ct
     );
     Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct);
+    Task<bool> HasXdReferenceAsync(Guid organizationId, Guid patientId, CancellationToken ct);
     Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
         Guid clinic,
         Guid patient,

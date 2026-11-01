@@ -42,7 +42,7 @@ public sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         {
             t.HasCheckConstraint(
                 "patient_anonymized",
-                "NOT \"IsAnonymized\" OR (NOT \"Active\" AND \"Email\" IS NULL AND \"Phone\" IS NULL AND \"TaxNumber\" IS NULL)"
+                "NOT \"IsAnonymized\" OR (NOT \"Active\" AND \"Email\" IS NULL AND \"Phone\" IS NULL AND \"TaxNumber\" IS NULL AND \"BirthDate\" IS NULL)"
             );
             t.HasCheckConstraint(
                 "patient_tax_normalized",

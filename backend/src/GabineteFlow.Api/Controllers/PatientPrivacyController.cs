@@ -14,14 +14,17 @@ public sealed class PatientPrivacyController(PatientPrivacyService privacy, Clin
     : ControllerBase
 {
     [HttpGet("communication-preferences")]
-    public async Task<IActionResult> CommunicationPreferences(Guid id, CancellationToken ct)
+    public async Task<ActionResult<PatientCommunicationPreferences>> CommunicationPreferences(
+        Guid id,
+        CancellationToken ct
+    )
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await privacy.GetCommunicationPreferencesAsync(context, id, ct));
     }
 
     [HttpPut("communication-preferences")]
-    public async Task<IActionResult> UpdateCommunicationPreferences(
+    public async Task<ActionResult<PatientCommunicationPreferences>> UpdateCommunicationPreferences(
         Guid id,
         [FromBody] UpdatePatientCommunicationPreferences request,
         CancellationToken ct
@@ -32,7 +35,7 @@ public sealed class PatientPrivacyController(PatientPrivacyService privacy, Clin
     }
 
     [HttpGet("export")]
-    public async Task<IActionResult> Export(Guid id, CancellationToken ct)
+    public async Task<ActionResult<PatientExport>> Export(Guid id, CancellationToken ct)
     {
         var export = await privacy.ExportAsync(context, id, ct);
         Response.Headers.CacheControl = "no-store";

@@ -21,30 +21,29 @@ public sealed class AppointmentsController(
 {
     [HttpGet("patient-options")]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<IActionResult> PatientOptions([FromQuery] string? query, CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<PatientOptionView>>> PatientOptions(
+        [FromQuery] string? query,
+        CancellationToken ct
+    )
     {
         if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
-            return Ok(Array.Empty<object>());
+            return Ok(Array.Empty<PatientOptionView>());
         var patients = await service.SearchPatientsAsync(context.ClinicId, query, 1, ct);
         return Ok(
             patients
                 .Where(x => x.Active)
                 .Take(20)
-                .Select(x => new
-                {
-                    x.Id,
-                    x.Name,
-                    x.Active,
-                    email = (string?)null,
-                    phone = (string?)null,
-                    taxNumber = (string?)null,
-                })
+                .Select(x => new PatientOptionView(x.Id, x.Name, x.Active))
+                .ToArray()
         );
     }
 
     [HttpPost]
     [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
-    public async Task<IActionResult> Schedule(ScheduleAppointment request, CancellationToken ct)
+    public async Task<ActionResult<AppointmentResponse>> Schedule(
+        ScheduleAppointment request,
+        CancellationToken ct
+    )
     {
         var created = await service.ScheduleAsync(
             context,
@@ -54,13 +53,18 @@ public sealed class AppointmentsController(
         );
         SetVersion(created.Appointment.Version);
         Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
-        object view = access?.OwnAgendaOnly == true ? PersonalView(created.Appointment) : created.Appointment;
+        AppointmentResponse view =
+            access?.OwnAgendaOnly == true ? PersonalView(created.Appointment) : created.Appointment;
         return created.Replayed ? Ok(view) : Created($"/api/appointments/{created.Appointment.Id}", view);
     }
 
     [HttpGet("{id:guid}")]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<IActionResult> Get(Guid id, [FromQuery] bool? enrichXd, CancellationToken ct)
+    public async Task<ActionResult<AppointmentDetailsResponse>> Get(
+        Guid id,
+        [FromQuery] bool? enrichXd,
+        CancellationToken ct
+    )
     {
         Response.Headers.CacheControl = "no-store";
         var result = await service.GetAppointmentAsync(
@@ -72,24 +76,18 @@ public sealed class AppointmentsController(
         SetVersion(result.Appointment.Version);
         return access?.OwnAgendaOnly == true
             ? Ok(
-                new
-                {
-                    appointment = PersonalView(result.Appointment),
-                    contact = result.Contact,
-                    xd = new
-                    {
-                        status = "NotAvailable",
-                        customer = (object?)null,
-                        lastVerifiedAt = (DateTimeOffset?)null,
-                    },
-                }
+                new PersonalAppointmentDetails(
+                    PersonalView(result.Appointment),
+                    result.Contact,
+                    new XdEnrichment("NotAvailable", null, null)
+                )
             )
             : Ok(result);
     }
 
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<IActionResult> List(
+    public async Task<ActionResult<IReadOnlyList<AppointmentResponse>>> List(
         [FromQuery] string from,
         [FromQuery] string to,
         [FromQuery] Guid? patientId,
@@ -97,12 +95,11 @@ public sealed class AppointmentsController(
     )
     {
         var items = await service.ListAppointmentsAsync(context.ClinicId, from, to, patientId, ct);
-        return access?.OwnAgendaOnly == true ? Ok(items.Select(PersonalView)) : Ok(items);
+        return access?.OwnAgendaOnly == true ? Ok(items.Select(PersonalView).ToArray()) : Ok(items);
     }
 
-    private static object PersonalView(AppointmentView item) =>
-        new
-        {
+    private static PersonalAppointmentView PersonalView(AppointmentView item) =>
+        new(
             item.Id,
             item.PatientId,
             item.PatientName,
@@ -116,12 +113,12 @@ public sealed class AppointmentsController(
             item.Version,
             item.Attendance,
             item.ClinicalAccessAuthorized,
-            item.PaymentRecorded,
-        };
+            item.PaymentRecorded
+        );
 
     [HttpPost("{id:guid}/authorize-clinical-access")]
     [Authorize(Roles = "Admin,Reception")]
-    public async Task<IActionResult> AuthorizeClinicalAccess(Guid id, CancellationToken ct)
+    public async Task<ActionResult<AppointmentView>> AuthorizeClinicalAccess(Guid id, CancellationToken ct)
     {
         var result = await repository!.UpdateAppointmentAsync(
             context,
@@ -137,7 +134,7 @@ public sealed class AppointmentsController(
 
     [HttpPost("{id:guid}/settle-free")]
     [Authorize(Roles = "Admin,Reception")]
-    public async Task<IActionResult> SettleFree(Guid id, CancellationToken ct)
+    public async Task<ActionResult<AppointmentResponse>> SettleFree(Guid id, CancellationToken ct)
     {
         var result = await service.SettleFreeAppointmentAsync(context, id, Version(), ct);
         SetVersion(result.Version);
@@ -146,7 +143,11 @@ public sealed class AppointmentsController(
 
     [HttpPost("{id:guid}/attendance")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public async Task<IActionResult> Attendance(Guid id, AttendanceRequest request, CancellationToken ct)
+    public async Task<ActionResult<AppointmentResponse>> Attendance(
+        Guid id,
+        AttendanceRequest request,
+        CancellationToken ct
+    )
     {
         var result = await repository!.UpdateAppointmentAsync(
             context,
@@ -164,7 +165,7 @@ public sealed class AppointmentsController(
 
     [HttpPost("{id:guid}/arrival")]
     [EmployeeAccess(EmployeeOperation.ReceiveClient)]
-    public async Task<IActionResult> Arrival(Guid id, CancellationToken ct)
+    public async Task<ActionResult<PersonalAppointmentView>> Arrival(Guid id, CancellationToken ct)
     {
         var result = await repository!.UpdateAppointmentAsync(
             context,
@@ -181,25 +182,29 @@ public sealed class AppointmentsController(
 
     [HttpPost("{id:guid}/confirm")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<IActionResult> Confirm(Guid id, CancellationToken ct) =>
+    public Task<ActionResult<AppointmentResponse>> Confirm(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.Confirmed, ct);
 
     [HttpPost("{id:guid}/complete")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<IActionResult> Complete(Guid id, CancellationToken ct) =>
+    public Task<ActionResult<AppointmentResponse>> Complete(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.Completed, ct);
 
     [HttpPost("{id:guid}/cancel")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<IActionResult> Cancel(Guid id, CancellationToken ct) =>
+    public Task<ActionResult<AppointmentResponse>> Cancel(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.Cancelled, ct);
 
     [HttpPost("{id:guid}/no-show")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<IActionResult> NoShow(Guid id, CancellationToken ct) =>
+    public Task<ActionResult<AppointmentResponse>> NoShow(Guid id, CancellationToken ct) =>
         Transition(id, AppointmentStatus.NoShow, ct);
 
-    private async Task<IActionResult> Transition(Guid id, AppointmentStatus status, CancellationToken ct)
+    private async Task<ActionResult<AppointmentResponse>> Transition(
+        Guid id,
+        AppointmentStatus status,
+        CancellationToken ct
+    )
     {
         var result = await service.TransitionAsync(context, id, Version(), status, ct);
         SetVersion(result.Version);
@@ -208,7 +213,11 @@ public sealed class AppointmentsController(
 
     [HttpPost("{id:guid}/reschedule")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public async Task<IActionResult> Reschedule(Guid id, RescheduleAppointment request, CancellationToken ct)
+    public async Task<ActionResult<AppointmentResponse>> Reschedule(
+        Guid id,
+        RescheduleAppointment request,
+        CancellationToken ct
+    )
     {
         var result = await service.RescheduleAsync(context, id, Version(), request, ct);
         SetVersion(result.Version);

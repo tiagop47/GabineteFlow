@@ -18,7 +18,7 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
 {
     [HttpGet("readiness")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Readiness(CancellationToken ct)
+    public async Task<ActionResult<OnlineBookingReadiness>> Readiness(CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await booking.GetReadinessAsync(context.ClinicId, ct));
@@ -26,19 +26,19 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
 
     [HttpGet("settings")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Settings(CancellationToken ct) =>
+    public async Task<ActionResult<OnlineBookingSettingsView>> Settings(CancellationToken ct) =>
         await booking.GetSettingsAsync(context.ClinicId, ct) is { } settings ? Ok(settings) : NoContent();
 
     [HttpPut("settings")]
     [Authorize(Policy = "Admin")]
-    public async Task<IActionResult> Save(
+    public async Task<ActionResult<OnlineBookingSettingsView>> Save(
         [FromBody] SaveOnlineBookingSettings request,
         CancellationToken ct
     ) => Ok(await booking.SaveSettingsAsync(context, request, ct));
 
     [HttpGet("requests")]
     [Authorize(Policy = "Clinic")]
-    public async Task<IActionResult> Pending(CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<PendingOnlineRequest>>> Pending(CancellationToken ct)
     {
         if (!User.IsInRole("Admin") && !User.IsInRole("Reception"))
             throw new NotFoundException();
@@ -48,7 +48,7 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
 
     [HttpPost("requests/{id:guid}/approve")]
     [Authorize(Policy = "Clinic")]
-    public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
+    public async Task<ActionResult<AppointmentView>> Approve(Guid id, CancellationToken ct)
     {
         var value = Request.Headers.IfMatch.ToString().Trim('"');
         if (!int.TryParse(value, out var version))

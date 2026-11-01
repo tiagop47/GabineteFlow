@@ -16,6 +16,9 @@ internal sealed partial class CommunicationSettings : ClinicEntity
 
     public bool SmsEnabled { get; private set; }
     public bool EmailEnabled { get; private set; }
+    public bool BirthdaySmsEnabled { get; private set; } = true;
+    public DateTimeOffset? BirthdayCheckedAt { get; private set; }
+    public string? BirthdayLastResult { get; private set; }
 
     /// <summary>uSendit originator: alphanumeric up to 11 characters or numeric up to 16 digits (API spec 5.2.3).</summary>
     public string? SmsSender { get; private set; }
@@ -45,7 +48,8 @@ internal sealed partial class CommunicationSettings : ClinicEntity
         Guid? cancellationTemplateId,
         TimeOnly? quietHoursStart,
         TimeOnly? quietHoursEnd,
-        DateTimeOffset now
+        DateTimeOffset now,
+        bool birthdaySmsEnabled = true
     )
     {
         var sender = Rules.Optional(smsSender, 16, "Remetente SMS");
@@ -62,6 +66,7 @@ internal sealed partial class CommunicationSettings : ClinicEntity
 
         SmsEnabled = smsEnabled;
         EmailEnabled = emailEnabled;
+        BirthdaySmsEnabled = birthdaySmsEnabled;
         SmsSender = sender;
         ConfirmationTemplateId = confirmationTemplateId;
         ReminderTemplateId = reminderTemplateId;
