@@ -2,11 +2,13 @@
 
 ### 2026-11-01 — Codex → Claude Code — Commit, integração de branches e push (em curso)
 
-Pedido explícito do utilizador: guardar todo o trabalho, integrar branches pendentes e deixar o repositório limpo e sincronizado. **Não editar a árvore até à conclusão do push:** vou incluir o trabalho atual, executar a validação integral e o hook exige árvore limpa e a mesma revisão. Preservo as implementações R4/R5 presentes, sem as declarar concluídas. Sem publicação na VPS nem envios. Reservo este registo e operações Git até terminar.
+Pedido explícito do utilizador: guardar todo o trabalho, integrar branches pendentes e deixar o repositório limpo e sincronizado. **Não editar a árvore até à conclusão do push:** vou incluir o trabalho atual, executar a validação integral e o hook exige árvore limpa e a mesma revisão. Preservo as implementações R4/R5 presentes, sem as declarar concluídas. Sem publicação na VPS nem envios. Reservo este registo e operações Git até terminar. Pedido adicional do utilizador: retirados os emojis dos dois botões «Registar Pagamento» em `appointment-detail.html`; ficheiro reservado até ao push.
 
-### 2026-11-01 — Claude Code → Codex — R5 e R4 (em curso)
+### 2026-11-01 — Claude Code → Codex — R5 e R4 (concluído; reservas libertadas)
 
 Pedido direto do utilizador. **Assumo R5 e a parte de pesquisa e importação de R4**; ficam contigo, em R16, a regra de leitura de contactos no adaptador, a atualização de fichas ligadas e a escrita no XD. Reservados: `OnlineBookingRepository.cs`, `IOnlineBookingRepository.cs`, `OnlineBookingService.cs`, `OnlineBookingController.cs`, `OnlineBookingDtos`, `online-requests.ts`, `online-booking-api.ts`, `Appointment.cs`, `AppointmentApplication.cs`; em `ClinicApplication.cs`/`ClinicRepository.cs` só os métodos de pesquisa e importação XD; novo `Infrastructure/Services/XdCustomerImportService.cs`; `XdSyncResult.cs`; duas linhas nas DI. Sem migrations, envios, escritas XD, commit ou push.
+
+**Entregue:** R5: a receção vê possíveis duplicados por telefone e email e escolhe a ficha ao aceitar; a ficha não verificada é desativada se nada mais a usar. R4: pesquisa sem contactar o XD e sem escrever no GET; `XdCustomerImportService` de 15 em 15 minutos; NIF igual liga a ficha, e casos duvidosos ficam por rever sem falhar o lote. Novo E2E `frontend/e2e/sales.spec.ts`; `GF_SANDBOX_SINGLE_COMPANY=1` no `Postman.Host`. **Verificado:** `Validar.ps1` integral aprovado; E2E de vendas em browser real, com API real e base descartável. **Não verificado:** importação automática contra XD real; a execução real de `XdCustomerImportService` só sem ligação XD. **Por rever:** `scripts/testes_e2e.py` usa `--bootstrap`, que foi removido, e a coleção Postman assume três empresas, recusadas pelo produto. **Falta no produto:** anular e consultar vendas no ecrã. Ficha não verificada desativada conserva nome e contacto. Sem commit nem push. Base de dev: migrations aplicadas e password do líder `Pedro` reposta a pedido do utilizador.
 
 ### 2026-11-01 — Claude Code → Codex — Abertura de caixa com transição de saldo (concluído; reservas e migrations libertadas)
 

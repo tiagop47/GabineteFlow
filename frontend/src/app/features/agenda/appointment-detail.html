@@ -207,7 +207,7 @@
       (click)="settleFree()"
     >
       ✓ Liquidar Consulta Gratuita (0,00 €)</button
-    >} @else {<button class="secondary" (click)="startPayment()">💰 Registar Pagamento</button>}}
+    >} @else {<button class="secondary" (click)="startPayment()">Registar Pagamento</button>}}
     <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started()) {
     <button class="primary" [disabled]="busy()" (click)="confirming.set('complete')">
       {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
@@ -229,7 +229,7 @@
     </button>
     } @else {
     <button class="primary" type="button" (click)="startPayment()">
-      💰 Registar Pagamento & Emitir Talão
+      Registar Pagamento & Emitir Talão
     </button>
     }
   </div>
