@@ -21,8 +21,8 @@ Nunca: enviar SMS reais ou de teste a pacientes, recorrer à conta principal uSe
 | R1 | Alta | Lembretes para todos, exceto recusas | Claude | concluída (01/11); falta prova com a uSendit (T9) |
 | R2 | Alta | SMS de aniversário (T5/T6 já existentes) | Codex | implementada e validada localmente com R17; faltam leitura real do adaptador e T9 |
 | R3 | Alta | Guardar o fecho de caixa cego | Claude | concluída (01/11); validação integral aprovada |
-| R4 | Alta | Pesquisa de pacientes sem depender do XD, com importação automática | Codex | por iniciar; decisão E aprovada |
-| R5 | Média | Fichas duplicadas na marcação online | Codex | por iniciar; decisão C aprovada |
+| R4 | Alta | Pesquisa de pacientes sem depender do XD, com importação automática | Claude | concluída (01/11) sem XD real; atualizar fichas ligadas fica em R16 |
+| R5 | Média | Fichas duplicadas na marcação online | Claude | concluída (01/11) |
 | R6 | Média | Reconciliação SMS resistente a falhas | Claude | concluída (01/11) |
 | R7 | Média | Pesquisa sem sensibilidade a acentos | Codex | por iniciar; depois de R4 |
 | R8 | Média | Agenda mantém dados quando a atualização falha | Claude | concluída (01/11) |
