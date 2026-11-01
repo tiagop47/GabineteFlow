@@ -1,5 +1,9 @@
 # Alterações de contrato e operação — revisão de 19/10/2026
 
+## JSON e tipos — atualização de 01/11/2026
+
+O contrato comum passa a recusar campos desconhecidos e enums numéricos com 400; números podem chegar como número ou string numérica. As respostas conservam os tipos JSON próprios e os DTOs são fortemente tipados. Regras e exemplos em [API-TIPOS-E-CONSULTAS.md](API-TIPOS-E-CONSULTAS.md).
+
 ## Registos clínicos
 
 As respostas de criação e leitura incluem `version`, inicialmente `1`. O PUT de um registo exige no corpo a versão que foi lida. Versão ausente, inválida ou ultrapassada devolve **412**; o conteúdo atual é preservado. Após guardar, o cliente deve conservar a nova versão. O editor envia-a automaticamente e preserva o texto local quando há conflito.

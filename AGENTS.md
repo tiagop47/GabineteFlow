@@ -4,7 +4,7 @@ Instruções para agentes de código (Codex/ChatGPT, Claude Code, Antigravity) q
 
 ## O produto
 
-Plataforma operacional para gabinetes/clínicas (agenda, pacientes, equipa, caixa, comunicações SMS/email, marcação online). Integração XD **só de leitura**: o XD continua responsável pela faturação. Dados de saúde de pacientes — RGPD aplica-se; nunca registe telefones, emails, NIF ou passwords em logs.
+Plataforma operacional para gabinetes/clínicas (agenda, pacientes, equipa, caixa, comunicações SMS/email, marcação online). Integração XD **só de leitura, exceto telemóvel e email de clientes já ligados** (decisão do utilizador de 01/11/2026; condições em `docs/REVISAO-PROJETO-2026-11-01.md`, R16): nunca criar nem apagar clientes, nem tocar em dados fiscais. O XD continua responsável pela faturação, e a aplicação funciona sem XD até o cliente o comprar. Dados de saúde de pacientes — RGPD aplica-se; nunca registe telefones, emails, NIF ou passwords em logs.
 
 Stack: ASP.NET Core 10 (SDK em `backend/global.json`), EF Core 10, PostgreSQL 18, Angular 21, Caddy/Docker na VPS.
 
@@ -16,7 +16,7 @@ backend/src/
   GabineteFlow.Api/             API da clínica + Angular compilado em wwwroot (https://localhost:7240)
   GabineteFlow.Admin.*/         painel da plataforma: empresas, subscrições, backups (https://localhost:7241)
   GabineteFlow.Communications/  SMS (uSendit) e email (Mailgun), outbox
-backend/Tests/                  Domain.Tests, Application.Tests (Unitarios/ e Integracao/), Admin.Tests
+backend/Tests/                  Domain.Tests, Application.Tests, Infrastructure.Tests, Api.Integration.Tests, Infrastructure.Integration.Tests, Admin.Tests
 frontend/                       Angular
 deploy/vps/                     instalação e atualização na VPS (instalar.sh, atualizar.sh, publicar.sh)
 deploy/local/                   stack local igual à VPS (scripts/Local-Prod.ps1)
@@ -30,7 +30,7 @@ Lembrete 24 horas antes da consulta e SMS de aniversário são entrega obrigató
 - enviar mensagens de teste a pacientes reais ou a quem recusou;
 - recorrer à conta ou ao saldo principal quando o de uma empresa acaba ou não pode ser lido;
 - reenviar às cegas depois de um timeout;
-- enviar aniversários sem cliente XD e data vindos do XD;
+- enviar aniversários sem data de nascimento válida (da ficha ou do XD) ou a quem recusou;
 - declarar pronto sem prova de agendamento persistente e de envio/entrega no fornecedor.
 
 ## Uma empresa por instalação (decisão de 31/10/2026)
@@ -59,7 +59,7 @@ docker compose up -d
 
 # Backend
 dotnet build GabineteFlow.slnx
-dotnet test backend/Tests/Application.Tests --filter "FullyQualifiedName~Team"
+dotnet test backend/Tests/Api.Integration.Tests --artifacts-path .local/team-tests --filter "FullyQualifiedName~Team"
 
 # Frontend (pasta frontend/)
 npm test            # Vitest

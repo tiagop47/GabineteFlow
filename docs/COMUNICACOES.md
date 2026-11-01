@@ -56,7 +56,7 @@ Cada movimento é uma linha imutável em `communications.sms_ledger` (um trigger
 
 ## Preferências e consentimento
 
-Em `communications.recipient_preferences`, por organização e paciente (já não no próprio paciente): `TransactionalSmsAllowed`, `TransactionalEmailAllowed` (confirmações/lembretes), `PromotionalSmsConsent`, `PromotionalEmailConsent` (campanhas), com data, autor e versão próprios; cada autorização dada ou retirada fica na auditoria (`Patient.<autorização>.Granted/Revoked`). A anonimização retira todas na mesma transação. Começam desligadas: ninguém recebe mensagens sem autorização registada. Paciente inativo/anonimizado não recebe nada. O período de silêncio aplica-se só a mensagens promocionais (adiadas, não perdidas).
+Em `communications.recipient_preferences`, por organização e paciente (já não no próprio paciente): `TransactionalSmsAllowed`, `TransactionalEmailAllowed` (confirmações/lembretes), `PromotionalSmsConsent`, `PromotionalEmailConsent` (campanhas), com data, autor e versão próprios; cada autorização dada ou retirada fica na auditoria (`Patient.<autorização>.Granted/Revoked`). A anonimização retira todas na mesma transação. Sem registo, os avisos sobre consultas seguem (decisão do utilizador de 01/11/2026) e as campanhas não; num registo existente, desligado significa recusa. Paciente inativo/anonimizado não recebe nada. Sem indicativo, só um telemóvel português (9 dígitos a começar por 9) é reconhecido e enviado como `+351…`. O período de silêncio aplica-se só a mensagens promocionais (adiadas, não perdidas).
 
 ## Salvaguardas de envio
 
@@ -115,7 +115,7 @@ Além disso: o remetente (definido em Comunicações → Envios automáticos) te
 **6. Primeiro teste (Sandbox):**
 
 - ativar o canal e escolher modelos em Comunicações → Envios automáticos;
-- autorizar o canal na ficha de um paciente com o teu número;
+- criar um paciente de teste com o teu número (lista completa em `SMS-ATIVACAO.md`);
 - marcar uma consulta: a confirmação sai na hora; o lembrete sai X horas antes.
 - O histórico mostra o resultado de cada envio.
 
@@ -191,3 +191,15 @@ ignorado; após a última alteração do preflight, os 19 testes de configuraç�
 a passar. Postman: 216 pedidos HTTP, 861 asserções, zero falhas. Preflight executado
 em Development com ligação à base deliberadamente inválida: devolve o diagnóstico
 e código 2 sem tentar inicializar a base. Nenhuma migration aplicada à instalação em uso.
+
+## Aniversários na ficha e no XD (01/11/2026)
+
+`GET /api/communications/settings` inclui `birthdaySmsEnabled` (ativo por defeito), `birthdayCheckedAt` e `birthdayLastResult` (última verificação e contagens por motivo, sem contactos nem datas de nascimento). O `PUT` continua reservado a Admin, auditado e sujeito à versão: aceita `birthdaySmsEnabled`; se omitido, preserva o valor guardado, para compatibilidade com clientes anteriores. Desligar a automação também impede enviar mensagens já planeadas.
+
+O worker corre ao arrancar (após um minuto) e de 15 em 15 minutos, em âmbito da empresa. Usa pacientes ativos com data válida e telemóvel. Sem ligação, a data vem da ficha e o XD não é necessário; com ligação, só a data XD é elegível, através da integração atual, só de leitura e com os módulos ativos. Uma falha XD impede os aniversários ligados mas não os das fichas locais. A ausência de preferências permite este aniversário; um registo existente com `PromotionalSmsConsent=false` impede-o. Campanhas promocionais mantêm a exigência de consentimento existente.
+
+Criar paciente aceita `birthDate` opcional (`yyyy-MM-dd`); atualizar aceita a mesma propriedade, distinguindo omissão (preserva) de `null` explícito (retira). Datas futuras são recusadas no backend. Com ligação XD em qualquer gabinete da empresa, o backend recusa editar a data local. Ao ligar uma ficha, preserva a data local já introduzida, mas esta não serve de alternativa ao XD nos aniversários. `GET /api/patients/{id}` devolve `birthDateReadOnly` e a data da origem correta; nas fichas ligadas, `localBirthDate` conserva a data local anterior e permite a sua exportação RGPD. Este GET não grava dados. A consulta de data XD exige o módulo XD e não bloqueia editar os restantes campos se o XD estiver indisponível. A data local é removida na anonimização; a constraint da base também impede uma ficha anonimizada com data. Não aparece em logs nem auditorias com o valor. A migration `PatientBirthDate` só acrescenta a coluna opcional e atualiza esta constraint.
+
+A fila persistente usa `birthday:{org}:{patient}:{ano}`, com índice único entre gabinetes. O primeiro gabinete elegível na ordenação por identificador agenda o SMS; os restantes encontram a mesma chave. Agenda para as 12:00 locais e expira à meia-noite local; 29/02 passa a 28/02 nos anos comuns. Reinício recupera a fila; não há recuperação de aniversários de dias anteriores. As chaves/mensagens de aniversário são conservadas por pelo menos 370 dias para manter a deduplicação anual mesmo com retenção geral inferior. A migration `BirthdaySmsAutomation` acrescenta apenas seis colunas às duas tabelas existentes de Communications.
+
+Antes de cada envio, revalida licença, canal, data na origem atual, ligação quando aplicável, atividade, recusa, dia/hora e contacto atual, seguindo depois pela lista de destinatários permitidos, limites, silêncio, créditos, cooldown e reconciliação normais. O número antigo nunca recebe. Saldo interno insuficiente é falha terminal por D3. `Unknown` nunca é reenviado. Ainda não há prova de envio/entrega uSendit; T9 continua obrigatório.

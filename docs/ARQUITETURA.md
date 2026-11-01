@@ -33,7 +33,11 @@ backend/
     Domain.Tests/
     Application.Tests/
       Unitarios/
-      Integracao/
+    Infrastructure.Tests/
+    Api.Integration.Tests/
+    Infrastructure.Integration.Tests/
+    Admin.Tests/
+    Shared/
 ```
 
 ## Responsabilidades
@@ -50,7 +54,7 @@ O repositório agrega operações do gabinete para conservar a atomicidade entre
 
 ## Validação
 
-Executar em `backend/`:
+Executar na raiz do repositório:
 
 ```powershell
 dotnet restore GabineteFlow.slnx -m:1
@@ -61,4 +65,6 @@ dotnet csharpier check .
 
 `Domain.Tests` só depende do domínio e testa entidades válidas, entradas inválidas e transições. `Application.Tests/Unitarios` usa xUnit e Moq, com Arrange/Act/Assert, `ReturnsAsync`, verificações `Times.Once` com argumentos específicos e `Times.Never` para impedir acesso a dados em pedidos inválidos.
 
-Os testes HTTP em memória exercitam routing, controllers, serialização, CSRF, autorização e middleware com o repositório substituído. Não substituem os testes PostgreSQL: estes verificam persistência, transações, restrições de sobreposição, concorrência, Identity e migrações numa base temporária própria. Exigem `GABINETEFLOW_TEST_POSTGRES` com permissão CREATE DATABASE; sem essa variável ficam explicitamente ignorados. A CI existente disponibiliza PostgreSQL.
+`Infrastructure.Tests` verifica modelo EF e parser XD sem ligação à base. `Api.Integration.Tests` exercita routing, controllers, serialização, CSRF, autorização e percursos completos HTTP, incluindo PostgreSQL. `Infrastructure.Integration.Tests` verifica persistência, migrations, SQL de autorização e comunicações/outbox em PostgreSQL. Fixtures em `Tests/Shared/Integration` são incluídas pelos dois projetos, sem referências entre assemblies de testes.
+
+Há testes HTTP com repositórios substituídos e testes com persistência real; os primeiros não substituem os segundos. Os testes PostgreSQL criam bases temporárias próprias, exigindo permissão `CREATE DATABASE`. `scripts/Validar.ps1` fornece um contentor PostgreSQL descartável e executa todos os projetos da solução. Não há GitHub Actions. Comandos e requisitos em [TESTES.md](TESTES.md).

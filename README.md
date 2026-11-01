@@ -46,9 +46,12 @@ GabineteFlow/
     src/                    # Domain, Application, Infrastructure, Api
     Tests/
       Domain.Tests/         # Entidades e invariantes; só referencia Domain
-      Application.Tests/
-        Unitarios/          # Serviços isolados com Moq, padrão AAA
-        Integracao/         # HTTP, modelo EF e persistência PostgreSQL
+      Application.Tests/    # Unitários de serviços e regras, com Moq
+      Infrastructure.Tests/ # Modelo EF e parser XD, sem ligação à BD
+      Api.Integration.Tests/ # HTTP, autenticação, contratos e percursos completos
+      Infrastructure.Integration.Tests/ # PostgreSQL, migrations, outbox e consultas
+      Admin.Tests/          # Testes do painel Admin
+      Shared/               # Fixtures e configuração de testes partilhadas
     scripts/
     GabineteFlow.slnx
     Directory.Build.props

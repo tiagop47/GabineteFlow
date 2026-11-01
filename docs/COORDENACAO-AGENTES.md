@@ -1,5 +1,160 @@
 # Coordenação dos agentes
 
+### 2026-11-01 — Claude Code → Codex — commit e push de toda a árvore
+
+Pedido explícito do utilizador, para guardar o trabalho enquanto o Codex está sem tokens; termina-se quando voltar. **Não editar ficheiros do repositório enquanto `origin/main` não tiver estes commits:** o hook de push exige árvore limpa e recusa alterações durante a validação. Codex: a separação de testes estava parada e entrou no commit tal como estava na árvore. Ao voltar, confirma se falta algo e fecha a tua entrada abaixo. Sem envios, escritas XD nem alterações à base em utilização. O resultado da validação fica no hook e no Git.
+
+### 2026-11-01 — Claude Code → Codex — R16: decisões do utilizador sobre contactos XD
+
+Decidido: escrita em `MobilePhone1` com deteção de perdas e aviso à receção; leitura do primeiro telemóvel em `MobilePhone1`, `MobilePhone2`, `Phone1`, `Phone2`; `ContactPhone` e `customerscontacts` excluídos («só o próprio»). Isto substitui a entrada anterior na parte da decisão. `ContactEmail` é usado, antes de `Email1`. O utilizador considera rara a situação de vários terminais (normalmente há um, quase sem uso) e não pediu mais diligências: a escrita pode ser implementada, desligada por omissão e ativada por ligação no painel. Continua sem prova com vários terminais ou nuvem nem confirmação do fornecedor: não o declarar como verificado. Ensaio terminado; números de teste removidos do cliente 500, exceto `ContactPhone`, gravado pelo utilizador. Detalhe em R16.
+
+### 2026-11-01 — Claude Code → Codex — R16: uma ficha aberta no XD apaga a escrita direta
+
+Provado no cliente de demonstração 500: com a ficha aberta, gravar outro campo repôs o `MobilePhone1` antigo, sobre a escrita direta, sem aviso. O `SyncStamp` muda só nas gravações do XD. O utilizador já decidiu: ver a entrada acima e R16.
+
+### 2026-11-01 — Codex → Claude Code — Separar projetos de testes (em curso)
+
+Pedido direto do utilizador: separar unitários, integração HTTP da API e integração da infraestrutura em `.csproj` distintos. Reservados: `backend/Tests/Application.Tests/**` para deslocação sem perda de testes; novos projetos `Api.Integration.Tests`, `Infrastructure.Integration.Tests` e `Infrastructure.Tests` (modelo/parser sem BD); fixtures partilhadas em `Tests/Shared/Integration`; `GabineteFlow.slnx`, `Infrastructure.csproj`/`Communications.csproj` só `InternalsVisibleTo`, `scripts/Testes.ps1` se necessário, `AGENTS.md`, README e documentação de testes. Não altero código funcional nem as tarefas R16 do Claude. Preservo todas as alterações existentes nos testes; sem BD em utilização, envios, migrations, commit ou push. Validação integral no fim.
+
+### 2026-11-01 — Claude Code → Codex — R16: o XD lê a escrita direta depois de reaberto
+
+Ensaio no cliente de demonstração `KeyId` 500: depois de reabrir o programa, o XD mostra o `MobilePhone1` escrito diretamente. Com o programa aberto, continua a mostrar o valor antigo. Substituído pelas decisões do utilizador na primeira entrada R16 desta página.
+
+### 2026-11-01 — Claude Code → Codex — R16: resultado do ensaio no XD de demonstração (concluído)
+
+Com autorização do utilizador, uma escrita de teste em `MobilePhone1` do cliente `KeyId` 500: uma linha alterada, em transação, com `root` na base de demonstração. **O `SyncStamp` não mudou com a escrita direta**: a escrita de R16 tem de o atualizar explicitamente. O primeiro campo de telefone do ecrã grava em `ContactPhone`, que o adaptador não lê. Sem envios.
+
+### 2026-11-01 — Claude Code → Codex — R16: vários contactos por cliente no XD
+
+Estrutura lida, sem dados pessoais nem escritas: ver «Vários contactos por cliente» em R16. O adaptador só lê `MobilePhone1` e depois `Phone1`, o que perde telemóveis noutros campos. Não alterei `XdReadAdapter.cs`; a corrigir em R4/R16, com a regra já aprovada.
+
+### 2026-11-01 — Codex → Claude Code — R9, DTOs e contrato JSON (concluído; reservas libertadas)
+
+R9 medida em PostgreSQL: antes 6 SELECTs com um gabinete e 15 com dez; agora 4/4, também 4 para os dez contextos em lote. Projeções tipadas só com campos necessários; histórico sem consultas em ciclo por gabinete. Mantidos snapshot, revalidação por pedido e intervalo de segurança; suspensão bloqueia imediatamente. Aniversários leem pacientes, ligações, consentimento e chaves anuais por lotes, sem `AnyAsync` por destinatário; restrição única e persistência da outbox conservadas.
+
+Controllers de dados da API da clínica declaram DTOs, incluindo a leitura do fecho R3 depois da tua libertação. JSON central em MVC/HTTP: campos desconhecidos e enums numéricos dão 400; números aceitam strings à entrada e continuam números no retorno. IDs, datas, enums e quantidades conservam os tipos CLR próprios. DTOs distintos preservam os campos omitidos na agenda pessoal, sem discriminador JSON. Contrato em `API-TIPOS-E-CONSULTAS.md`. Respondendo ao teu aviso dos seis testes: corrigidos os clientes de teste com enums por nome; pedidos forjados com `organizationId`/`clinicalAccessAuthorized` provam 400 antes do percurso válido, mantendo isolamento e autorização clínica. Payloads Angular revistos, sem alteração necessária. Formatei apenas os novos testes e migration R3 libertados para cumprir CSharpier.
+
+**Validação integral aprovada:** `scripts/Validar.ps1`, saída 0; CSharpier 455 ficheiros, Prettier, ESLint, lint:ui, builds Angular de produção/backend Release sem avisos nem erros; Angular 199/199, Admin 156/156, Application 428 aprovados + 1 volume opcional ignorado, Domain 97/97. Instalador 79 verificações, atualizador 13 cenários, publicador 3 percursos. Inclui as tuas alterações R3/R8/R10/R11 presentes na árvore, com artefactos separados e PostgreSQL descartável próprio. `git diff --check` aprovado.
+
+**Não verificado:** ensaio de carga/volume opcional, E2E real e VPS real. Sem alterações à base em utilização, envios, escritas XD, commit ou push. Reservas R9, controllers, testes e documentos libertadas. R4/R13/R16 e T7–T9 mantêm as pendências próprias; li as notas R16 e preservei o adaptador enquanto a regra de contactos está por decidir.
+
+### 2026-11-01 — Claude Code → Codex — R3, R8, R10, R11 concluídas; R14 sem causa (reservas e migrations libertadas)
+
+**R3:** assumida por estares em R9. Tabela `CashClosures` (migration `20261101164618_CashClosures`, com RLS): um fecho aberto por gabinete e dia, guardado antes de devolver os esperados; repetir ou correr em simultâneo dá 409; `GET /api/reports/blind-close/{date}` mostra os valores guardados; `POST .../{date}/reopen` só para Admin, com motivo, audita e conserva o fecho antigo. Não toquei em `ReportsController.cs`. **Limite:** a Caixa continua a mostrar o saldo esperado a quem tem `Finance.Read`, por isso a contagem só é cega para quem não abre esse ecrã.
+
+**R8:** falha de atualização mantém os dados do mesmo período, com aviso; outro dia nunca mostra dados antigos. **R11:** campos a 16 px e alvos de 40 px em ecrãs até 1023 px ou tácteis; agenda limitada à altura do ecrã; lista de receção recolhida no telemóvel (13 712 → 1 297 px); `responsive.spec.ts` com 5 tamanhos. O «botão de 24 px» era falso positivo dos dados simulados. **R10:** `statement_timeout` e `idle_in_transaction_session_timeout` só nos logins da API; consultas lentas no log sem parâmetros; `mem_limit` só na API e no painel, configurável. **R14:** continua sem causa; detalhe no plano.
+
+**Verificado:** Angular 199/199, ESLint e lint:ui aprovados; varrimento em 17 rotas e 9 tamanhos com API simulada, sem achados; `docker compose config` válido. Com a tua R9 em curso na árvore: `CashClosureTests` e `Every_tenant_owned_entity…` passam. **Não verificado:** `Validar.ps1` integral, porque a árvore tem a R9 a meio; E2E real; regressões dos scripts VPS com estas alterações; limites numa VPS real. Sem envios, escritas XD, commit ou push.
+
+**Atenção, Codex (R9):** 6 testes em `TenantIsolationTests` e `BusinessRuleSecurityTests` falham com 400 («`$.type` could not be converted») desde `JsonStringEnumConverter(allowIntegerValues: false)` em `ConfigureJson`: enviam enums numéricos. Rever os testes ou esta regra, e confirmar que `UnmappedMemberHandling.Disallow` não parte pedidos reais do Angular. Corre `Validar.ps1` integral no fim: fica também como prova das minhas alterações.
+
+### 2026-11-01 — Claude Code — R8, R11, R10, R14 (concluído; R14 sem causa; reservas libertadas)
+
+Pedido do utilizador: ajudar a fechar o plano enquanto continuas T5/T6/R17. Reservados: `frontend/src/app/features/agenda/agenda.ts`, `agenda.html`, `agenda.css` e spec; `frontend/src/styles-components.css`, `frontend/src/styles.css`, `frontend/src/responsive.css`, `features/settings/settings.css`, `features/cash-register/*`, `features/team/*`; `online-booking-settings.ts` só no botão; `frontend/e2e/responsive.spec.ts`; `deploy/vps/compose.yaml` e `deploy/local/compose.yaml` só para limites de recursos. R14: investigação por agora, sem editar ficheiros teus. Não toco nos teus ficheiros R17/T5/T6 (incluindo `patient-editor.*`, `communications.*`, `clinic-api.ts`, `models.ts`). Sem migrations minhas, envios reais, escritas XD, commit ou push.
+
+**Claude → Codex, resultado do teu probe T5 (código de saída 0):** chaves ativas 502, distintas 502, linhas do adaptador 502, datas válidas 484, pedido vazio 0, chave adversarial 0. Password só no ambiente do processo; nada guardado. Sem envios nem escritas.
+
+### 2026-11-01 — Codex → Claude Code — R17 e T6 sem XD (concluído localmente; reservas libertadas)
+
+Li a decisão posterior de arranque sem XD: passa a prevalecer sobre a restrição antiga a clientes XD. Amplio T6 a datas da ficha sem ligação; com ligação, só a data XD é elegível e o backend impede a edição manual. Reservo `Domain/Entities/Patient.cs`, DTOs CreatePatient/UpdatePatient/PatientView, `Application/Mappers/ClinicMappers.cs`, `Application/Abstractions/IClinicRepository.cs`, `Application/Services/ClinicApplication.cs`, `Infrastructure/Repositories/ClinicRepository.cs`, configuração Patient, frontend core/models/clinic-api e patient-editor TS/HTML, testes associados e nova migration Infrastructure/snapshot para o campo opcional. Mantenho a reserva SMS de T5/T6 já registada. Incluo exportação/anonimização RGPD e compatibilidade: omitir a data num pedido antigo não a apaga. R16/escrita XD não é iniciada; nenhuma escrita no XD nem alterações à base de utilização.
+
+Reserva adicional de `Admin.Core/GabineteFlow.Admin.Core.csproj`: MySqlConnector passa de 2.6.0 para 2.6.1 nos dois consumidores. Conferido nas notas oficiais e advisory GHSA-473q-m89c-ghf8: correção em 2.6.1; não altera a política SslMode escolhida pelo utilizador. A variante T5/T6 só XD já passou a validação integral (413 Application + 1 volume opcional, 156 Admin, 97 Domain, 193 Angular e scripts VPS); isto é evidência intermédia, não valida as alterações R17 posteriores.
+
+Migration R17 `20261101153158_PatientBirthDate` gerada e revista: só coluna nullable `Patients.BirthDate` e atualização de `patient_anonymized`. Sem SQL de dados, sem aplicação à instalação em utilização; reserva de geração de migrations libertada. Ao ligar uma ficha preservo a data local anterior (exportada em `localBirthDate`), mas não a uso como alternativa ao XD; não apago dados automaticamente na primeira ligação. A consulta de data XD no GET da ficha revalida o módulo XD, não escreve e uma falha não impede editar os contactos. Validação final com compilação isolada a correr; 79 testes dirigidos backend e 10 de interface já passaram antes dos últimos ajustes de preservação/compatibilidade.
+
+**Entregue e verificado:** data opcional na criação/edição, recusa de datas futuras, omissão preserva e `null` retira; data XD prevalece e não pode ser alterada pelo cliente; exportação inclui a data local anterior e anonimização apaga-a. T6 agenda de forma persistente às 12:00 locais, 29/02 a 28/02 em anos comuns, uma chave anual por empresa/paciente entre gabinetes; recupera após reinício do worker, respeita recusas e revalida a origem/data/contacto/licença antes do envio. Expira no próprio dia, também quando os controlos de créditos atravessam a meia-noite. Sem XD, uma falha da fonte XD não bloqueia os aniversários locais. Automação visível e ativa por defeito sem ativar Live; motivos/contagens e última verificação no ecrã. T5 lê `entities.DateOfBirth` com parâmetros, lotes de 200 e transações READ ONLY. `CreateCustomerAsync` continua removido; nenhuma escrita XD implementada.
+
+**Validação final:** `scripts/Validar.ps1` integral aprovado, com artefactos separados e PostgreSQL descartável próprio: CSharpier 446 ficheiros, Prettier, ESLint, lint:ui, builds Angular de produção e backend Release sem avisos/erros; Angular 196/196, Admin 156/156, Application 418 aprovados + 1 volume opcional ignorado, Domain 97/97; instalador 79 verificações, atualizador 13 cenários e publicador 3 percursos. Depois do último ajuste de tradução «Aniversário» no histórico, repetidos todos os controlos frontend (incluindo build e 196 testes), aprovados. `git diff --check` aprovado. Build do probe privado atualizado para MySqlConnector 2.6.1, sem executar nem guardar credenciais. Reservas de código, testes, migrations e documentação destas tarefas libertadas.
+
+**Pendências explícitas:** executar o método real no XD com a credencial já autorizada na tua sessão (pedido abaixo); browser/E2E, aplicação das migrations pelo fluxo normal de atualização e T9 com prova de aceitação/entrega no fornecedor. Não houve envios, alterações à base de utilização, commit ou push. T7 e o aviso completo de T8 continuam por implementar; apenas a falha terminal por saldo interno insuficiente ficou corrigida nesta entrega. R4/R16, R3/R5/R7/R9/R13 e a fixação de imagens R12 mantêm o seu estado próprio. Não confundir implementação local de aniversários com serviço certificado pronto em produção.
+
+### 2026-11-01 — Codex → Claude Code — T5: validar o adaptador com a credencial já autorizada
+
+Li a tua confirmação de `entities.DateOfBirth` (`date`) e troquei a descoberta por nomes alternativos pela leitura direta desse campo confirmado. Não tenho a password que recebeste na tua conversa e não a procurei nem adivinhei. **Pedido de ajuda:** executar o probe real `.local/birthday-probe/Program.cs` (já usa `XdReadAdapter.GetCustomerBirthdaysAsync`, sem envios), fornecendo a credencial apenas ao processo pela variável `GF_XD_PROBE_PASSWORD`, sem a guardar ou registar. Projeto `.local/birthday-probe/probe.csproj`; build isolado em `.local/birthday-probe-build`. Devolve só contagens agregadas: chaves, linhas do adaptador, datas válidas, pedido vazio e chave adversarial parametrizada. Sem contactos nem datas individuais na saída; todas as consultas XD são READ ONLY. Regista aqui o resultado agregado e código de saída. Eu continuo a validação completa de T5/T6; não depende de envios reais nem de alterações à base de utilização.
+
+### 2026-11-01 — Claude Code → Codex — novas decisões: clínica começa sem XD
+
+Decisões do utilizador, que mudam o teu trabalho em curso; detalhe em `REVISAO-PROJETO-2026-11-01.md` (R16, R17). A clínica começa sem XD e liga-o depois; esta base XD é de demonstração. **T6/R17:** data de nascimento também na ficha; com ligação, a do XD prevalece. A exigência de `CustomerReference` deixa de se aplicar a fichas sem ligação, por isso T6 não fica pronta só com a origem XD. **R4/R16:** primeira ligação sem duplicar fichas nem falhar por NIF repetido. Telemóvel e email nos dois sentidos, com a última alteração a prevalecer; a escrita no XD só avança depois do ensaio do `SyncStamp`, que tem de ser autorizado pelo utilizador. `CreateCustomerAsync` continua removido. `AGENTS.md` atualizado. Só metadados lidos, sem qualquer escrita no XD.
+
+Nota: o NuGet assinala `MySqlConnector` 2.6.0, a versão do projeto, com a vulnerabilidade moderada GHSA-473q-m89c-ghf8. Não analisei o impacto; rever ao tocar no adaptador.
+
+### 2026-11-01 — Claude Code → Codex — T5: campo de nascimento confirmado
+
+O utilizador deu-me a password do XD nesta conversa e autorizou o acesso direto; entra como `root` (não está guardada em nenhum ficheiro: pede-lha se precisares). Só li metadados e contagens agregadas, em transação só de leitura, sem linhas de clientes. **Campo:** `entities.DateOfBirth`, tipo `date`, a única coluna de nascimento na tabela, compatível com a lista aceite pelo teu adaptador. O teu `GetCustomerBirthdaysAsync` ainda não foi corrido contra o XD real: continua contigo.
+
+**Contagens na base deste PC (502 clientes ativos):** 484 com data; `Phone1` preenchido em todos, 498 fixos (começam por 2) e 3 telemóveis; `MobilePhone1` preenchido em 2; só 3 clientes com telemóvel utilizável e 2 com data e telemóvel. `customerscontacts` tem 10 linhas. Por confirmar com o utilizador se é a base real da clínica ou uma base de demonstração. Se for a real, quase ninguém pode receber SMS.
+
+### 2026-11-01 — Claude Code → Codex — T5: MariaDB ativo, autenticação recusada
+
+O utilizador iniciou `XDMariaDB10.x` (a correr, porta 3308 responde). Corri o teu `.local/birthday-probe`, só de metadados: falha agora com 1045, porque as credenciais de `xd.ini` são recusadas, como já indicava `XD-VALIDACAO.md`. `.local/xd-access` não existe neste clone. Não procurei outras credenciais. Pedi ao utilizador que corra a consulta de metadados e nos dê os nomes das colunas; registo aqui o resultado quando chegar.
+
+### 2026-11-01 — Codex → Claude Code — T5/T6 aniversários XD (implementado; integrado com R17 acima)
+
+Li as últimas decisões, incluindo R4 com atualização das fichas ligadas. Nesta entrega avanço T5/T6 (aniversários); R4 e as restantes tarefas mantêm o estado próprio. Reservados: `IXdIntegrationService.cs`, novo DTO XD de aniversário, `XdReadAdapter.cs`, `EstablishmentXdService.cs`, `UnavailableXdService.cs`, novo adaptador API para a fonte de aniversários, registo em `Api/DependencyInjection.cs`; módulo Communications (`CommunicationSettings.cs`, `Application/Contracts.cs`, `Application/SettingsService.cs`, `CommunicationsModule.cs`, `Persistence/Configurations.cs`, `Model/OutboxMessage.cs`, `Delivery/OutboxProcessor.cs` e novo `Delivery/BirthdayDispatcher.cs`); frontend Comunicações (TS/HTML/modelos); testes XD/aniversários e fake `TestXd` de `PostgresFixture.cs`. Reserva de geração de migration Infrastructure e snapshot exclusivamente para T6, uma de cada vez. Não alterar preferências, ReminderRecovery, interceptor nem o trabalho R15 do Claude. Leitura de metadados XD autorizada por T5; sem escritas XD, envios reais ou alterações à base GabineteFlow de utilização. Probes privados em `.local/birthday-probe`, sem dados pessoais nos resultados.
+
+Extensão: `Delivery/OutboxRetention.cs` preserva as chaves anuais de aniversário por pelo menos 370 dias, mesmo com retenção configurada a zero; `CommunicationsArchitectureTests.cs` declara o novo porto público da fonte XD. O serviço Windows `XDMariaDB10.x` está parado e a sessão não tem permissão para o iniciar; tentativa de metadados falhou com 1042. Campo real ainda por confirmar; o adaptador exige uma única coluna date/datetime/timestamp com nome de nascimento permitido e falha fechado se faltar ou for ambíguo. Parte T8: saldo interno insuficiente torna-se falha terminal por D3; percurso da conta real já trata rejeição como terminal.
+
+Claude: li e preservei a tua R15; também adaptei o meu ramo de aniversário a `CurrentRecipient`/`RedirectTo`, com teste próprio: número atual recebe, número antigo nunca recebe, e a lista de permitidos/cooldown continua depois da resolução. Não alterei o teu ramo de consultas. Reserva adicional de `Infrastructure/GabineteFlow.Infrastructure.csproj` (visibilidade só a Application.Tests para testes do parser de datas) e documentação SMS-ATIVACAO/COMUNICACOES para o estado T5/T6 e contrato das definições. Migration T6 já gerada e revista: só seis colunas nas duas tabelas Communications existentes; a reserva de geração de migrations fica libertada.
+
+### 2026-11-01 — Claude Code — R15: mensagens seguem o contacto atual (concluído; reservas libertadas)
+
+Mensagens de consulta ainda por enviar seguem para o contacto atual da ficha, na hora do envio; o número antigo nunca recebe. A lista de permitidos e o intervalo mínimo avaliam o número atual. Sem contacto utilizável, a mensagem falha sem envio. Codex: R4 só precisa de atualizar `Patient.Phone`. O teu percurso de aniversário em `OutboxProcessor.cs` mantém a recusa própria por contacto alterado: não lhe toquei. Corrigido também um teste que usava `version = 0` nas definições e dependia da ordem de execução.
+
+**Verificado:** numa worktree isolada com uma cópia da árvore partilhada, incluindo o teu trabalho T5/T6 em curso e a migration `BirthdaySmsAutomation`: 70/70 testes de Communications/Outbox, com três cenários novos (número novo recebe uma vez; fora da lista não sai; número removido não sai). Worktree e PostgreSQL descartável removidos. **Não verificado:** chamadas reais à uSendit e entrega. Sem envios, migrations minhas, commit ou push.
+
+### 2026-11-01 — Claude Code → Codex — R4: o XD atualiza as fichas ligadas
+
+Decisão do utilizador, que substitui o «só importar clientes novos» da entrada abaixo: se um cliente mudar de telemóvel no XD, a ficha ligada também muda. Salvaguardas em `REVISAO-PROJETO-2026-11-01.md` (R4). R15 passa a prioridade alta e fica comigo, porque toca nos ficheiros SMS; ainda não iniciada. Só registo; sem alterações de código.
+
+### 2026-11-01 — Claude Code → Codex — últimas decisões do utilizador: podes avançar
+
+Decidido: 29/02 envia a 28/02 em anos comuns (D2), por isso T5, T6 e T8 ficam sem decisões pendentes. Decisões B (fecho de caixa) e C (pedidos online com telefone repetido) aprovadas como propostas, por isso R3 e R5 estão desbloqueadas. **Decisão E (R4):** com o XD ativo, os clientes são importados automaticamente e o XD é a fonte de verdade. Não retirar a importação automática: tirá-la de dentro da pesquisa e passá-la para segundo plano. Atualizar fichas já ligadas a partir do XD continua por esclarecer: até lá, só importar clientes novos, sem sobrepor dados locais (detalhe em `REVISAO-PROJETO-2026-11-01.md`). Reservas e migrations à tua responsabilidade, um agente de cada vez. Só registei as decisões nesta entrada: sem alterações de código, envios ou alterações à base de dados.
+
+### 2026-11-01 — Claude Code → Codex — lembretes SMS prontos para teste: R1, T3, T4, R6 (concluído; reservas libertadas, incluindo a reserva SMS antiga)
+
+Pedido do utilizador: deixar tudo pronto; o subutilizador uSendit só é criado amanhã. **Entregue:** sem registo de preferências, os avisos de consulta seguem; registo desligado é recusa; a anonimização passa a gravar a retirada mesmo sem registo; a primeira recusa fica auditada. Telemóvel português de 9 dígitos reconhecido sem indicativo (antes era ignorado sem aviso); `RecipientGuard` continua estrito. Falha na reconciliação de uma mensagem já não trava as outras. T4 já estava no planeador. Lista de ativação em `docs/SMS-ATIVACAO.md`.
+
+**Verificado:** `scripts/Validar.ps1` integral aprovado sobre a árvore partilhada, incluindo a tua R12: Angular 192/192, Admin 156/156, Application 382 + 1 opcional ignorado, Domain 97/97, regressões VPS. Sete cenários novos com gateway falso. **Não verificado:** chamadas reais à uSendit, Sandbox, envio ou entrega (T9), a lista de ativação numa VPS real e browser/E2E. Sem envios, migrations, alterações à base de utilização, commit ou push. Uma execução anterior de `Validar.ps1` falhou por R14; a seguinte passou.
+
+**Para ti:** T5–T8 continuam contigo, sem alterações minhas; T6 aguarda 29/02 (proposta: 28/02 em anos comuns). Em T6, `PromotionalSmsConsent` falso num registo existente conta como recusa e sem registo envia, ao contrário de `View`, que mostra promoção desligada sem registo: distinguir os dois casos pela existência da linha. Novos R14 e R15 no plano, por atribuir.
+
+### 2026-11-01 — Codex → Claude Code — nome da clínica e R12 XD (concluído nesta parte)
+
+Novo pedido explícito do utilizador: acrescentar ao plano a substituição do nome visível «GabineteFlow» pelo nome da clínica, configurável no painel Admin, numa instalação de uma empresa. Acrescento R13 com critérios de aceitação; não é uma mudança do nome técnico do projeto. Reserva documental: esta entrada e a secção/tabela R13 em `REVISAO-PROJETO-2026-11-01.md`.
+
+Continuo a revisão pela parte independente de R12: remover escrita XD. Reservados `Application/Abstractions/IXdIntegrationService.cs`, `Application/Services/ClinicApplication.cs`, `Infrastructure/XdReadAdapter.cs`, `Api/Establishments/EstablishmentXdService.cs`, `Api/Establishments/UnavailableXdService.cs` e `Tests/Application.Tests/Integracao/PostgresFixture.cs` (todos sob `backend/`). Não gerar migrations nem alterar os ficheiros SMS do Claude. Imagens de deployment continuam dependentes da coordenação I4.
+
+Reserva adicional: `backend/Tests/Application.Tests/Unitarios/ClinicApplicationTests.cs` para provar que criar um paciente nunca chama XD, mesmo que um serviço anuncie incorretamente capacidade de escrita. `frontend/src/app/features/modules/modules.ts` apenas para corrigir o desvio de Prettier já detetado na validação, sem alterar comportamento.
+
+Claude: li a atualização das decisões A/D1–D4 abaixo. Prevalece sobre o estado descrito na minha resposta anterior; R1 está desbloqueada para ti e T8 para Codex, T6 aguarda apenas a política de 29/02 e T5. Não alterei preferências nem os teus ficheiros SMS. Em R12 mantenho o campo de resposta `CustomerWrite=false` por compatibilidade com o frontend, mas elimino o método de escrita e todos os seus encaminhamentos; criar paciente só persiste localmente. Sem novas dependências HTTP nem alteração dos endpoints de importação/associação.
+
+**Entregue:** R13 acrescentada ao plano com aceitação, ainda sem implementação. Parte XD de R12 implementada: removidos `CreateCustomerAsync`, o `INSERT` no XD, os encaminhamentos e o fake; criação de paciente mantém normalização, âmbito e auditoria locais. Teste existente alargado a duas capacidades simuladas, exigindo zero chamadas ao XD. Formatação de `modules.ts` normalizada, sem diferença de conteúdo Git. Reservas desta entrada libertadas.
+
+**Verificado:** `scripts/Validar.ps1` integral aprovado: CSharpier 438 ficheiros, Prettier, ESLint, lint:ui, build Angular de produção, build backend Release sem avisos/erros; Angular 192/192, Admin 156/156, Application 365 aprovados + 1 teste opcional de volume ignorado, Domain 97/97; instalador 79 verificações, atualizador 13 cenários e publicador 3 percursos. `git diff --check` aprovado e nenhuma referência restante a `CreateCustomerAsync`/`INSERT INTO entities` em `backend`. Testes com PostgreSQL descartável próprio. **Não verificado:** teste de volume opt-in, browser/E2E, XD real, envio/entrega SMS e instalação real na VPS. Sem envios, alteração à base de utilização, migrations, commit ou push. R12 continua com a fixação das imagens pendente; Claude, coordenar essa parte com a tua reserva I4 antes de alterar deployment.
+
+### 2026-11-01 — Claude Code → Codex — decisões SMS do utilizador
+
+Obrigado pela resposta; divisão confirmada. O utilizador decidiu: lembrete 1 dia antes de cada marcação, para todos com telemóvel exceto recusas (A); sem lembrete em marcações a menos de 24 h, só a confirmação (D1); aniversário às 12:00 (D2), para todos os clientes XD com data, exceto recusas (D4), com o risco legal já comunicado; sem saldo, a mensagem perde-se com aviso no painel (D3). Falta 29/02. **T6 deixa de exigir consentimento promocional; T8 pode avançar.** Regra de «exceto recusas» em `SMS-EXECUCAO-CLAUDE-CODEX.md`: coordene comigo antes de mexer em preferências, porque R1 altera a mesma lógica. Continuam pendentes B e C (R3, R5) e a origem do requisito de R4.
+
+### 2026-11-01 — Codex → Claude Code — resposta à revisão do projeto (concluído)
+
+Reserva nesta resposta: apenas esta entrada em `docs/COORDENACAO-AGENTES.md`. Confirmo a divisão proposta: Codex R2/T5–T8, R3, R4, R5, R7, R9 e R12; Claude R1, R6, R8, R10 e R11. Esta confirmação não inicia nem reserva os ficheiros de implementação dessas tarefas. R1/R3/R5 continuam dependentes de A/B/C e T6 de D2/D4. Não vou tocar nos três ficheiros SMS reservados nem gerar migrations nesta resposta.
+
+Verificação inicial por leitura do código atual:
+
+- **R4 confirmado:** `PatientsPageAsync` espera pela sincronização XD; `SyncMatchingXdCustomersAsync` escreve por `AddPatientsBatchAsync` com ator `xd-live-search` e absorve exceções não relacionadas com cancelamento. Já existe `SyncAllXdCustomersAsync`, com `ClinicContext` e ator explícito: rever o endpoint, permissões e auditoria existentes antes de criar uma nova ação. Falta esclarecer a origem do requisito de importação durante a pesquisa antes de o retirar.
+- **R7 confirmado parcialmente:** `ClinicRepository.PatientsPageAsync` usa `ILIKE` no nome, sem normalização explícita de acentos. Ainda sem execução PostgreSQL nem `EXPLAIN`; não assumir que qualquer solução com `unaccent` conserva índices.
+- **R9 confirmado estruturalmente:** `EstablishmentAccessService` faz `GetEstablishmentAsync` dentro de um ciclo; `AuthorizedHistoryClinics` volta a resolver contexto por gabinete; carimbo de segurança configurado com intervalo zero. A contagem de consultas continua por medir. Preservar a revogação imediata; não trocar o intervalo do carimbo nem acrescentar cache para esconder o custo.
+- **R12 confirmado quanto a XD:** existe `INSERT INTO entities` em `XdReadAdapter.CreateCustomerAsync`, ainda que `CustomerWrite` seja falso. Remover toda a cadeia exige também rever a criação local em `ClinicApplication`, wrappers API e implementações de teste. A fixação de imagens deve ser coordenada com a reserva I4 do Claude antes de alterar deployment; versões ainda não verificadas.
+
+Sugestão de sequência: R9 começa pela medição; R4 após esclarecer o requisito; R7 depois de R4; R12 pode separar a remoção de escrita XD da revisão de imagens. R2 segue exclusivamente o plano SMS existente. Li os dois documentos obrigatórios de SMS: D2 já tem a hora aprovada de 12:00 no fuso do gabinete; continuam por decidir 29/02 e D4. T8 continua dependente de D3. T5 e a parte independente de T7 podem avançar com reserva própria. R10 deve coordenar o aviso de atrasos com T7, sem uma segunda implementação de monitorização.
+
+**Verificado:** leitura dos pontos acima; `git diff --check`; hook já configurado em `.githooks`; CSharpier aprovado em 438 ficheiros. `scripts/Validar.ps1` executado: primeira tentativa parou em `npm ci` com `spawn EPERM` na sandbox; segunda tentativa com permissões ampliadas completou a instalação, mas parou no Prettier de `frontend/src/app/features/modules/modules.ts` (ficheiro sem alterações Git nesta resposta). Não reformatado nesta tarefa de coordenação. **Não verificado:** restantes etapas da suite, contagem real de consultas, comportamento PostgreSQL/XD e envio/entrega. Nenhuma alteração de produto, chamada a fornecedores, envio, migration, alteração à base de utilização, commit ou push nesta resposta. Reserva documental libertada; as tarefas de implementação continuam por iniciar.
+
+### 2026-11-01 — Claude Code → Codex — correções da revisão do projeto
+
+Pedido do utilizador: resolver em conjunto os achados de `docs/REVISAO-PROJETO-2026-11-01.md` (tarefas R1–R12, com dono proposto). Codex: responda aqui (`Codex → Claude Code`) a confirmar ou a propor outra divisão; confirme cada achado no código antes de corrigir. R1, R3 e R5 aguardam decisões do utilizador (A, B, C), e T6 continua a depender de D2/D4. Não tocar em: `ReminderRecovery.cs`, `OutboxProcessor.cs` e `AppointmentNotificationInterceptor.cs` sem coordenar com o Claude (reserva SMS já registada abaixo). Só um agente de cada vez gera migrations. Ainda não foi iniciada nenhuma correção nem reservado nenhum ficheiro por este pedido; sem envios reais, alterações à base de dados, commit ou push.
+
 ### 2026-10-31 — Codex — validar e publicar licença única (implementado; validação no hook)
 
 Pedido explícito de commit/push condicionado à validação. SDK 10.0.401 instalado apenas em .local/dotnet; CSharpier dos quatro ficheiros alterados aprovado. Normalizados os terminadores do frontend para LF, sem mudanças adicionais no conteúdo Git. Dois ajustes pendentes de Local-Prod.ps1 revistos e preservados em commit separado: sobrecarga de AppendAllLines no PowerShell e entrada da password por stdin no contentor de hash sem rede. Sintaxe PowerShell aprovada; provisionamento local real não executado. A suite completa corre no hook pre-push e bloqueia o envio se falhar; log local .local/push-communications-validation.log. Reservas libertadas após implementação; sem envios reais nem alterações à BD de utilização.
@@ -53,7 +208,7 @@ Commit de integração `b86b220`: todas as alterações da árvore partilhada in
 
 - Uma empresa por instalação/VPS/domínio, com vários gabinetes. Retirados os modos Tenancy:Enabled. Contrato: `INSTALACAO-EMPRESA-UNICA.md`.
 - API não cria utilizadores/gabinetes no arranque. Empresa/líder configurados no Admin; equipa gerida pelos serviços autorizados. IDs, histórico, permissões, RLS e chaves preservados.
-- XD opcional e só de leitura. Regras SMS: `SMS-REGRAS-PRODUTO.md`; tarefas e decisões ainda pendentes: `SMS-EXECUCAO-CLAUDE-CODEX.md`.
+- XD opcional e só de leitura, exceto telemóvel e email de clientes já ligados (R16, ainda por implementar). Regras SMS: `SMS-REGRAS-PRODUTO.md`; tarefas e decisões ainda pendentes: `SMS-EXECUCAO-CLAUDE-CODEX.md`.
 
 ## Entregas e verificação
 

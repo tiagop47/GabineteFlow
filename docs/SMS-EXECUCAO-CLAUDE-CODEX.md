@@ -20,12 +20,12 @@ Seguro e a preservar — não regredir:
 |---|---|---|---|
 | T1 | Gabinete único volta a enviar | Claude | concluída (30/10) |
 | T2 | Lembrete nunca sai com horário antigo | Claude | concluída (30/10) |
-| T3 | Recuperar lembretes de consultas já marcadas | Claude | por iniciar |
-| T4 | Marcação a menos de 24h | Claude | aguarda decisão D1 |
-| T5 | Leitura da data de nascimento no XD | Codex | por iniciar |
-| T6 | Rotina diária de aniversários + automação por defeito | Codex | depende de T5 |
+| T3 | Recuperar lembretes de consultas já marcadas | Claude | concluída (01/11), com prova só em testes |
+| T4 | Marcação a menos de 24h | Claude | concluída (01/11): o planeador já cumpre D1 e tem teste |
+| T5 | Leitura da data de nascimento no XD | Codex | concluída (01/11): adaptador executado na base XD de demonstração, com 502 chaves e 484 datas válidas |
+| T6 | Rotina diária de aniversários + automação por defeito | Codex | concluída localmente com R17; falta T9 |
 | T7 | Estado visível: painel Admin e Comunicações | Codex | por iniciar |
-| T8 | Saldo uSendit esgotado | Codex | aguarda decisão D3 |
+| T8 | Saldo uSendit esgotado | Codex | falha terminal do saldo interno corrigida; aviso completo no painel pendente |
 | T9 | Teste ponta a ponta em Sandbox e envio controlado | Claude + Codex | no fim |
 
 ### T1 — Gabinete único volta a enviar (Claude)
@@ -58,21 +58,23 @@ Hoje o lembrete é omitido sem aviso. Implementar a regra decidida em D1 no plan
 
 ### T5 — Data de nascimento do XD (Codex)
 
-- Ficheiros: `Application/Abstractions/IXdIntegrationService.cs` (novo método), `Infrastructure/XdReadAdapter.cs`, `Api/Tenancy/TenantAwareXdService.cs`, `Api/Tenancy/UnavailableTenantXdService.cs`, fake `TestXd` nos testes. (Claude acrescentou `GetBilledDaysAsync` nestes ficheiros: não o alterar.)
+- Ficheiros: `Application/Abstractions/IXdIntegrationService.cs` (novo método), `Infrastructure/XdReadAdapter.cs`, `Api/Establishments/EstablishmentXdService.cs`, `Api/Establishments/UnavailableXdService.cs`, fonte `XdBirthdaySource` e fake `TestXd` nos testes. Preservar `GetBilledDaysAsync`.
 - Primeiro identificar o campo real na base XD (`127.0.0.1:3308`, base `xd`, tabela de clientes) e registá-lo aqui com o formato observado. Só leitura, consultas parametrizadas, sem registar datas/contactos em logs.
+- **Campo confirmado (01/11/2026):** `entities.DateOfBirth`, tipo `date`; é a única coluna de nascimento nessa tabela. Na base XD deste PC, 484 dos 502 clientes ativos têm data.
 - Aceitação: dado um conjunto de chaves de cliente, devolve `(CustomerKey, DateOnly?)`; datas inválidas/vazias/futuras → `null`. XD indisponível → exceção tipada (a rotina não envia nada).
+- Campo confirmado pelo Claude por leitura de metadados autorizada em 01/11: **`entities.DateOfBirth`, tipo `date`**. O adaptador lê diretamente esse campo, com parâmetros e lotes de 200 chaves, só clientes ativos do tipo configurado e em transação READ ONLY. `CAST AS CHAR` permite rejeitar zero dates sem falhar a leitura do lote. Pendente executar o método real com a credencial que está na sessão do Claude; o probe privado devolve apenas contagens agregadas.
 
 ### T6 — Rotina de aniversários + automação por defeito (Codex)
 
 - Ficheiros: novos `Delivery/BirthdayDispatcher.cs` (ou equivalente), modelo de definições da automação, migration própria (gerada em `Infrastructure`, `Up()` só com estas alterações), registo em `CommunicationsModule.cs` (coordenar com T3: cada um acrescenta só a sua linha).
 - Aceitação:
-  - Só pacientes com `CustomerReference` válida para a ligação XD atual e data válida de T5. Sem ligação/data → não envia e conta como «inelegível» para o operador.
+  - Pacientes sem ligação usam a data de nascimento opcional da ficha (R17). Com `CustomerReference`, exige ligação XD atual e data válida de T5; a data local nunca substitui uma data XD ausente ou uma ligação indisponível. Sem data válida → não envia e conta como «inelegível» para o operador.
   - Dia calculado no fuso do gabinete; hora de envio e 29/02 segundo D2.
   - Um SMS por **organização + paciente + ano**, mesmo com vários gabinetes: `EventKey` `birthday:{org}:{patient}:{ano}` e índice único.
-  - Exige `PromotionalSmsConsent` (ou o que D4 decidir) e passa pelo outbox normal: créditos, limites, cooldown, quiet hours, reconciliação.
-  - Automação «SMS de aniversário — clientes XD» visível nos Automáticos e ativada por defeito; isso não ativa Live nem cria consentimento.
+  - Não envia a quem recusou (D4) e passa pelo outbox normal: créditos, limites, cooldown, quiet hours, reconciliação.
+  - Automação «SMS de aniversário» visível nos Automáticos e ativada por defeito, com origem na ficha ou XD; isso não ativa Live.
   - Reiniciar a API no próprio dia não gera segundo envio; API em baixo durante a hora de envio → envia ao recuperar, só no próprio dia.
-- Testes: relógio controlado (`TimeProvider`), dois gabinetes, reinício, 29/02 em ano comum, sem consentimento, sem ligação XD.
+- Testes: relógio controlado (`TimeProvider`), dois gabinetes, reinício, 29/02 em ano comum, sem linha de preferências (envia), recusa (não envia), sem XD e com data local, prioridade da data XD, edição local bloqueada nas fichas ligadas e exportação/anonimização.
 
 ### T7 — Estado visível (Codex)
 
@@ -83,11 +85,11 @@ Hoje o lembrete é omitido sem aviso. Implementar a regra decidida em D1 no plan
 - Contagens por estado (Pending, Accepted, Unknown, Failed) e motivo das últimas rejeições; inelegíveis de aniversário por motivo.
 - Corrigir o texto corrompido do logger no interceptor («Notifica??es n?o planeadas»).
 
-### T8 — Saldo uSendit esgotado (Codex, aguarda D3)
+### T8 — Saldo uSendit esgotado (Codex, D3 decidida)
 
 Hoje dá `Rejected` e o lembrete perde-se. Identificar o código de erro real de saldo da uSendit no guia v2.3.2 e tratá-lo segundo D3, sem reenvio cego e sem recorrer à conta principal.
 
-O aviso de saldo baixo de T7 está autorizado independentemente de D3; a política de repetir envios após saldo esgotado continua pendente. Avisos externos por email/SMS não foram pedidos nesta instrução.
+Por D3, não repetir após saldo esgotado: a mensagem falha e a receção deve poder identificar a falha. O aviso de saldo baixo de T7 continua autorizado. Avisos externos por email/SMS não foram pedidos nesta instrução.
 
 ### T9 — Prova final (Claude + Codex)
 
@@ -100,12 +102,16 @@ O aviso de saldo baixo de T7 está autorizado independentemente de D3; a políti
 
 | # | Pergunta | Proposta por omissão |
 |---|---|---|
-| D1 | Consulta marcada a menos de 24h: lembrete? | Não enviar lembrete se faltar menos de 2h; entre 2h e 24h a confirmação já leva data e hora, sem lembrete separado |
-| D2 | Hora do SMS de aniversário e 29/02 | 10:00 no fuso do gabinete; 29/02 envia a 28/02 em anos comuns |
-| D3 | Saldo uSendit esgotado | Fica adiado e é tentado de novo até à hora da consulta; aviso no painel |
-| D4 | Autorização necessária para aniversário | Consentimento promocional SMS (não basta o transacional) |
+| D1 | Consulta marcada a menos de 24h: lembrete? | **Decidido pelo utilizador (01/11/2026): só a confirmação, que já leva data e hora; sem lembrete separado.** |
+| D2 | Hora do SMS de aniversário e 29/02 | **Decidido pelo utilizador (01/11/2026): 12:00 no fuso do gabinete, no dia de aniversário; 29/02 envia a 28/02 em anos comuns.** |
+| D3 | Saldo uSendit esgotado | **Decidido pelo utilizador (01/11/2026): a mensagem perde-se, sem nova tentativa; o painel mostra quais falharam para a receção avisar à mão.** Nunca recorrer à conta principal. |
+| D4 | Autorização necessária para aniversário | **Decidido pelo utilizador (01/11/2026), depois de avisado do maior risco legal: todos os clientes XD com data de nascimento, exceto quem recusou.** |
+| G | Aniversário antes de ter XD | **Decidido pelo utilizador (01/11/2026): data de nascimento na ficha; com a ficha ligada ao XD, a data do XD prevalece. Substitui a exigência de `CustomerReference` em T6 e «não criar preenchimento manual».** |
+| A | Quem recebe o lembrete de 1 dia antes | **Decidido pelo utilizador (01/11/2026): todos com telemóvel, exceto quem recusou. Base legal (RGPD) ainda por confirmar.** |
 
-Até haver resposta, ninguém implementa estas decisões. As propostas são só sugestões.
+Não há decisões pendentes neste plano.
+
+**Como aplicar «exceto recusas»:** sem linha de preferências, o envio é permitido. Uma linha existente com o valor a falso conta como recusa, porque o sistema não distingue «recusou» de «não marcou» e, na dúvida, não se envia. Ficam abrangidos o lembrete (`TransactionalSmsAllowed`) e o aniversário (`PromotionalSmsConsent`). Isto muda o comportamento atual de R1 e T6: rever `PreferencesService`, `ReminderRecovery`, `OutboxProcessor` e o ecrã de preferências em conjunto, e não aplicar a mesma regra às campanhas promocionais.
 
 ## Regras desta frente
 
@@ -117,6 +123,8 @@ Até haver resposta, ninguém implementa estas decisões. As propostas são só 
 - Cada tarefa fecha com o registo «Verificado / Não verificado».
 
 ## Registo
+
+- 01/11 — Codex: T5 implementada para o campo real `entities.DateOfBirth` (`date`, metadados confirmados pelo Claude), parametrizada e só de leitura; probe do método real preparado para execução privada pelo Claude, sem credenciais em ficheiros/saída. T6/R17 implementadas para ficha local ou XD, sem fallback local nas fichas ligadas, com controlo backend da origem, dados fora de logs, exportação e anonimização. Duas migrations próprias revistas, ainda não aplicadas à instalação em uso. Validação integral aprovada: Application 418 + 1 volume opcional ignorado, Admin 156, Domain 97, Angular 196, builds/formatação/lint e regressões VPS. Prova local com gateways fictícios e reinício de worker; sem fornecedor real nem browser/E2E. T9 e leitura real do adaptador permanecem pendentes. Reservas libertadas.
 
 - 29/10 — Claude: documento criado; revisão de partida em `COORDENACAO-AGENTES.md`.
 - 30/10 — Codex: divisão lida e confirmada sem alterações. Claude mantém T1–T4; Codex assume T5–T8; T9 conjunta. Nenhuma tarefa de implementação iniciada nesta confirmação. T5 e a parte independente de T7 podem avançar; T6 depende de T5 e das decisões D2/D4, T8 aguarda D3. Preservar GetBilledDaysAsync e coordenar as linhas de registo em CommunicationsModule.cs antes de editar. D1 continua com Claude; nenhuma proposta D1–D4 foi tratada como aprovada.
