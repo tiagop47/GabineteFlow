@@ -3,6 +3,7 @@ import {
   Component,
   OnInit,
   computed,
+  DestroyRef,
   inject,
   signal,
 } from '@angular/core';
@@ -23,6 +24,7 @@ import {
 } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
+import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
 
@@ -32,11 +34,15 @@ interface CartLine {
 }
 
 const MAX_QUANTITY = 999;
+// Few enough on a phone to stay within a screen or two, above the basket.
+const TILES_PER_PAGE_COMPACT = 8;
+const TILES_PER_PAGE_WIDE = 24;
+const COMPACT_SCREEN = '(max-width: 1023px)';
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 @Component({
   selector: 'gf-sales',
-  imports: [FormsModule, RouterLink, Dialog, Icon, PageHeader, ThermalTicket],
+  imports: [FormsModule, RouterLink, Dialog, Icon, PageHeader, Pagination, ThermalTicket],
   templateUrl: './sales.html',
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -62,6 +68,10 @@ export class Sales implements OnInit {
   protected readonly method = signal<PaymentMethod>('Cash');
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly cashClosedToday = signal(false);
+  private readonly compact = signal(false);
+  private readonly requestedPage = signal(1);
+  // The page each open family was left on, so that going back returns to it.
+  private readonly pagesLeft: number[] = [];
 
   // Kept until the sale is confirmed, so a retry after a lost response cannot charge twice.
   private saleKey = crypto.randomUUID();
@@ -101,8 +111,54 @@ export class Sales implements OnInit {
     };
   });
 
+  protected readonly showsBack = computed(() => !!this.path().length && !this.search().trim());
+
+  /** Tiles per page, leaving room for the back tile, which stays on every page. */
+  protected readonly pageSize = computed(() => {
+    const size = this.compact() ? TILES_PER_PAGE_COMPACT : TILES_PER_PAGE_WIDE;
+    return this.showsBack() ? size - 1 : size;
+  });
+  protected readonly tileCount = computed(
+    () => this.tiles().families.length + this.tiles().articles.length,
+  );
+  // Clamped: resizing the window or a smaller catalog must never leave an empty page.
+  protected readonly page = computed(() =>
+    Math.min(this.requestedPage(), Math.max(1, Math.ceil(this.tileCount() / this.pageSize()))),
+  );
+  protected readonly pageTiles = computed(() => {
+    const { families, articles } = this.tiles();
+    const start = (this.page() - 1) * this.pageSize();
+    const end = start + this.pageSize();
+    return {
+      families: families.slice(start, end),
+      articles: articles.slice(
+        Math.max(0, start - families.length),
+        Math.max(0, end - families.length),
+      ),
+    };
+  });
+
+  constructor() {
+    const screen =
+      typeof window.matchMedia === 'function' ? window.matchMedia(COMPACT_SCREEN) : null;
+    if (!screen) return;
+    this.compact.set(screen.matches);
+    const update = (change: MediaQueryListEvent) => this.compact.set(change.matches);
+    screen.addEventListener('change', update);
+    inject(DestroyRef).onDestroy(() => screen.removeEventListener('change', update));
+  }
+
   ngOnInit(): void {
     void this.load();
+  }
+
+  protected goToPage(page: number): void {
+    this.requestedPage.set(page);
+  }
+
+  protected changeSearch(text: string): void {
+    this.search.set(text);
+    this.requestedPage.set(1);
   }
 
   protected async load(): Promise<void> {
@@ -128,10 +184,13 @@ export class Sales implements OnInit {
   }
 
   protected open(family: ArticleFamily): void {
+    this.pagesLeft.push(this.page());
+    this.requestedPage.set(1);
     this.path.update((path) => [...path, family]);
   }
 
   protected back(): void {
+    this.requestedPage.set(this.pagesLeft.pop() ?? 1);
     this.path.update((path) => path.slice(0, -1));
   }
 

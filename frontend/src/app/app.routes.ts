@@ -133,7 +133,7 @@ export const routes: Routes = [
       {
         path: 'vendas',
         canActivate: [permitted('Finance.Read')],
-        title: 'Vendas · GabineteFlow',
+        title: 'POS · GabineteFlow',
         loadComponent: () => import('./features/sales/sales').then((m) => m.Sales),
       },
       {

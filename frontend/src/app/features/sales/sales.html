@@ -1,4 +1,4 @@
-<gf-page-header title="Vendas" description="Escolha os artigos, finalize e imprima o talão.">
+<gf-page-header title="POS" description="Registe serviços ou produtos avulso e imprima o talão.">
   <div actions class="sales-actions">
     @if (isAdmin()) {
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/artigos"
@@ -12,7 +12,7 @@
 </gf-page-header>
 
 @if (cashClosedToday()) {
-<p class="sales-note" role="status">
+<p class="sales-note sales-reminder" role="status">
   A caixa de hoje ainda não foi aberta. <a routerLink="/caixa">Abrir caixa</a>
 </p>
 } @if (error()) {
@@ -39,11 +39,11 @@
         autocomplete="off"
         placeholder="Nome ou código"
         [ngModel]="search()"
-        (ngModelChange)="search.set($event)"
+        (ngModelChange)="changeSearch($event)"
       />
     </label>
 
-    @if (path().length && !search().trim()) {
+    @if (showsBack()) {
     <p class="sales-path">
       @for (family of path(); track family.id) {
       <span>{{ family.name }}</span>
@@ -52,13 +52,13 @@
     }
 
     <div class="sales-tiles">
-      @if (path().length && !search().trim()) {
+      @if (showsBack()) {
       <button type="button" class="sales-tile sales-tile-back" (click)="back()">Voltar</button>
-      } @for (family of tiles().families; track family.id) {
+      } @for (family of pageTiles().families; track family.id) {
       <button type="button" class="sales-tile sales-tile-family" (click)="open(family)">
         {{ family.name }}
       </button>
-      } @for (article of tiles().articles; track article.id) {
+      } @for (article of pageTiles().articles; track article.id) {
       <button type="button" class="sales-tile" (click)="add(article)">
         <span>{{ article.name }}</span>
         <strong>{{ euros(article.price) }}</strong>
@@ -66,7 +66,15 @@
       }
     </div>
 
-    @if (!tiles().families.length && !tiles().articles.length) {
+    @if (tileCount() > pageSize()) {
+    <gf-pagination
+      label="Páginas de artigos"
+      [page]="page()"
+      [totalCount]="tileCount()"
+      [pageSize]="pageSize()"
+      (pageChange)="goToPage($event)"
+    />
+    } @if (!tileCount()) {
     <p class="sales-empty">
       @if (search().trim()) { Nenhum artigo encontrado. } @else if (articles().length) { Sem artigos
       nesta família. } @else { Ainda não há artigos para vender. @if (isAdmin()) {

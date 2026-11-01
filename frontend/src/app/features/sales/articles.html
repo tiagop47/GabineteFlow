@@ -1,7 +1,7 @@
 <gf-page-header title="Artigos" description="O que se vende na caixa. Os preços incluem IVA.">
   <div actions class="sales-actions">
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
-      ><gf-icon name="bag" /> Vendas</a
+      ><gf-icon name="bag" /> POS</a
     >
     @if (xdAvailable()) {
     <button type="button" class="secondary" [disabled]="busy()" (click)="importFromXd()">
