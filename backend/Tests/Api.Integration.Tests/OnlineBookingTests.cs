@@ -53,9 +53,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
 
         using var created = await Request(visitor, s, slots[0], null, "912000001");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var pending = await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests");
-        var request = Assert.Single(pending!);
-        Assert.Equal("912000001", request.GetProperty("patientPhone").GetString());
+        var request = Assert.Single(await PendingFrom(s, "912000001"));
         Assert.Contains(slots[0], await Slots(visitor, s, null));
 
         using var accepted = await Send(
@@ -71,7 +69,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
                 .GetProperty("pendingApproval")
                 .GetBoolean()
         );
-        Assert.Empty((await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!);
+        Assert.Empty(await PendingFrom(s, "912000001"));
     }
 
     [PostgresFact]
@@ -112,7 +110,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
             HttpStatusCode.NotFound,
             (await visitor.GetAsync($"/api/public/booking/{s.Slug}")).StatusCode
         );
-        Assert.Empty((await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!);
+        Assert.Empty(await PendingFrom(s, "912000002", "912000003"));
     }
 
     [PostgresFact]
@@ -557,6 +555,13 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     }
 
     private HttpClient Anonymous() => fixture.Client();
+
+    // The fixture is shared and test order is not fixed: other scenarios may leave requests pending.
+    private static async Task<JsonElement[]> PendingFrom(Setup s, params string[] phones)
+    {
+        var pending = await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests");
+        return pending!.Where(r => phones.Contains(r.GetProperty("patientPhone").GetString())).ToArray();
+    }
 
     private static async Task<List<DateTimeOffset>> Slots(HttpClient visitor, Setup s, Guid? practitioner)
     {
