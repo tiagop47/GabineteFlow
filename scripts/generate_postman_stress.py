@@ -5,8 +5,8 @@ lifecycle (confirm/arrival/complete+payment, cancel, no-show, reschedule, untouc
 clinic uses all day. Every response is checked for 5xx and for a response-time ceiling. The last iteration checks
 the invariant that matters most under concurrency: no professional has two overlapping active appointments.
 
-Run it with scripts/stress_postman.py (parallel workers, latency summary, optional disposable database).
-Kept apart from generate_postman_collection.py, which is the functional collection.
+This legacy sequential collection is separate from the maintained functional collection.
+See postman/README.md for the supported sandbox runner and verification limits.
 """
 import json
 import uuid

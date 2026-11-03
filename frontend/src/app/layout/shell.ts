@@ -18,11 +18,12 @@ import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
 import { Icon } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
+import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
 
 @Component({
   selector: 'gf-shell',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon, CommunicationAlerts],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon, CommunicationAlerts, InstallApp],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
