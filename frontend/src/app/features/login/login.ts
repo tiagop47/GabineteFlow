@@ -1,3 +1,4 @@
+import { Branding } from '../../core/branding';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -11,6 +12,7 @@ import { errorMessage } from '../../core/errors';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Login {
+  protected readonly branding = inject(Branding);
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
   private readonly router = inject(Router);

@@ -7,5 +7,6 @@ public sealed record XdCustomer(
     string? TaxNumber,
     string? Email,
     string? Phone,
-    bool Inactive
+    bool Inactive,
+    string? SyncStamp = null
 );

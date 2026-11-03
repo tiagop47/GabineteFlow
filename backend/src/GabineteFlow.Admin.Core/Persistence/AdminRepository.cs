@@ -502,6 +502,33 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
+        IReadOnlyCollection<Guid> integrationIds,
+        CancellationToken ct
+    ) =>
+        await (
+            from map in db.EstablishmentIntegrations.AsNoTracking()
+            join establishment in db.Establishments.AsNoTracking()
+                on map.EstablishmentId equals establishment.Id
+            where integrationIds.Contains(map.IntegrationConnectionId)
+            orderby establishment.Name
+            select new IntegrationEstablishmentView(
+                map.IntegrationConnectionId,
+                map.EstablishmentId,
+                establishment.Name
+            )
+        ).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
+        IReadOnlyCollection<Guid> establishmentIds,
+        CancellationToken ct
+    ) =>
+        await db
+            .Establishments.AsNoTracking()
+            .Where(x => establishmentIds.Contains(x.Id))
+            .Select(x => new EstablishmentOwnerView(x.Id, x.OrganizationId))
+            .ToListAsync(ct);
+
     public async Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
         Guid integrationId,
         CancellationToken ct

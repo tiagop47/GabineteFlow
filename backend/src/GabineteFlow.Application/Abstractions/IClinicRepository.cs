@@ -54,7 +54,7 @@ public interface IClinicRepository : IAppointmentRepository
         UpdatePractitioner request,
         CancellationToken ct
     );
-    Task<IReadOnlyList<CatalogType>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct);
+    Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct);
     Task<CatalogType?> GetCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct);
     Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct);
     Task<CatalogType> UpdateCatalogTypeAsync(
@@ -77,7 +77,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Página de entidades <see cref="Patient"/>.</returns>
-    Task<PagedResult<Patient>> PatientsPageAsync(
+    Task<PagedResult<PatientView>> PatientsPageAsync(
         Guid clinic,
         string query,
         int page,
@@ -94,7 +94,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Página de entidades <see cref="Service"/>.</returns>
-    Task<PagedResult<Service>> ServicesPageAsync(
+    Task<PagedResult<ServiceView>> ServicesPageAsync(
         Guid clinic,
         string query,
         int page,
@@ -111,7 +111,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Página de entidades <see cref="Practitioner"/>.</returns>
-    Task<PagedResult<Practitioner>> PractitionersPageAsync(
+    Task<PagedResult<PractitionerView>> PractitionersPageAsync(
         Guid clinic,
         string query,
         int page,
@@ -156,7 +156,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="page">Página pretendida.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Lista de pacientes encontrados.</returns>
-    Task<IReadOnlyList<Patient>> SearchPatientsAsync(
+    Task<IReadOnlyList<PatientView>> SearchPatientsAsync(
         Guid clinic,
         string query,
         int page,
@@ -229,7 +229,57 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="ct">Token de cancelamento.</param>
     Task LinkCustomerAsync(ExternalCustomerReference reference, string actor, CancellationToken ct);
 
+    /// <summary>Links many patients in one write: nothing here may depend on the number of links.</summary>
+    Task LinkCustomersAsync(
+        IReadOnlyCollection<ExternalCustomerReference> references,
+        string actor,
+        CancellationToken ct
+    );
+
     Task<IReadOnlyList<XdMatchCandidate>> GetXdMatchCandidatesAsync(Guid clinic, CancellationToken ct);
+
+    /// <summary>Active patients linked on this connection, with their contact state, in a fixed number of reads.</summary>
+    Task<IReadOnlyList<XdContactLink>> GetXdContactLinksAsync(
+        Guid clinic,
+        Guid connectionId,
+        CancellationToken ct
+    );
+
+    Task SaveXdContactStatesAsync(IReadOnlyCollection<XdContactState> states, CancellationToken ct);
+
+    /// <summary>Copies a value from the XD to the record, with its state, unless reception changed the record
+    /// meanwhile; then nothing is saved and the next pass decides again.</summary>
+    Task<bool> ApplyXdContactAsync(
+        ClinicContext context,
+        Guid patientId,
+        XdContactField field,
+        string? expectedAppValue,
+        string value,
+        XdContactState state,
+        CancellationToken ct
+    );
+
+    Task AuditXdContactWriteAsync(
+        ClinicContext context,
+        Guid patientId,
+        XdContactField field,
+        CancellationToken ct
+    );
+
+    Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(Guid clinic, CancellationToken ct);
+
+    Task ResolveXdContactIssueAsync(ClinicContext context, Guid id, bool useXd, CancellationToken ct);
+
+    Task<PagedResult<PatientView>> PatientsNotInXdAsync(
+        Guid clinic,
+        Guid connectionId,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    );
+
+    /// <summary>XD customers of this connection whose patient was anonymized: never import or link them.</summary>
+    Task<IReadOnlySet<int>> GetErasedCustomerIdsAsync(Guid clinic, Guid connectionId, CancellationToken ct);
 
     // =========================================================================
     // Serviços e Tratamentos
@@ -241,7 +291,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="clinic">Identificador do gabinete.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Coleção de serviços registados.</returns>
-    Task<IReadOnlyList<Service>> ListServicesAsync(Guid clinic, CancellationToken ct);
+    Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct);
 
     /// <summary>
     /// Adiciona um novo serviço ao catálogo do gabinete e regista a auditoria correspondente.
@@ -261,7 +311,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="clinic">Identificador do gabinete.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Lista de profissionais registados.</returns>
-    Task<IReadOnlyList<Practitioner>> ListPractitionersAsync(Guid clinic, CancellationToken ct);
+    Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(Guid clinic, CancellationToken ct);
 
     /// <summary>
     /// Adiciona um novo profissional de saúde ao gabinete com registo de auditoria.
@@ -320,7 +370,7 @@ public interface IClinicRepository : IAppointmentRepository
     /// <summary>
     /// Lista o histórico e linha do tempo de notas clínicas de um paciente.
     /// </summary>
-    Task<IReadOnlyList<ClinicalRecord>> ListClinicalRecordsByPatientAsync(
+    Task<IReadOnlyList<ClinicalRecordView>> ListClinicalRecordsByPatientAsync(
         Guid clinic,
         Guid patientId,
         bool includeConfidential,

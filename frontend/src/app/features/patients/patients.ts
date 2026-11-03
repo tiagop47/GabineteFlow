@@ -2,20 +2,30 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
-import { Patient } from '../../core/models';
+import { Patient, XdSyncResult } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
 import { Icon } from '../../shared/icon';
-import { errorMessage } from '../../core/errors';
 import { PatientEditor } from './patient-editor';
+import { XdContactIssues } from './xd-contact-issues';
 import { XdImport } from './xd-import';
+import { XdSync } from './xd-sync';
 import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-patients',
-  imports: [ReactiveFormsModule, RouterLink, Icon, PatientEditor, XdImport, Pagination, PageHeader],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    Icon,
+    PatientEditor,
+    XdImport,
+    XdSync,
+    XdContactIssues,
+    Pagination,
+    PageHeader,
+  ],
   templateUrl: './patients.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -30,7 +40,7 @@ export class Patients {
   protected readonly xdAvailable = signal(false);
   protected readonly syncing = signal(false);
   protected readonly syncMessage = signal('');
-  protected readonly syncError = signal('');
+  protected readonly issuesRefresh = signal(0);
 
   constructor() {
     this.api
@@ -42,27 +52,23 @@ export class Patients {
       });
   }
 
-  protected async syncXd(): Promise<void> {
-    if (this.syncing()) return;
-    this.syncing.set(true);
-    this.syncMessage.set('');
-    this.syncError.set('');
-    try {
-      const res = await firstValueFrom(this.api.syncXdCustomers());
-      const review = res.needsReview
-        ? ` ${res.needsReview} ficaram por rever: confirme a ligação na ficha.`
-        : '';
-      this.syncMessage.set(
-        (res.imported > 0 || res.linked > 0
-          ? `${res.imported} novos clientes importados e ${res.linked} fichas ligadas do XD.`
-          : `Todos os ${res.totalXd} clientes do XD já estão sincronizados.`) + review,
-      );
-      this.list.reload();
-    } catch (e) {
-      this.syncError.set(errorMessage(e));
-    } finally {
-      this.syncing.set(false);
-    }
+  protected synced(res: XdSyncResult): void {
+    this.syncing.set(false);
+    const parts = [
+      res.imported > 0 || res.linked > 0
+        ? `${res.imported} novos clientes importados e ${res.linked} fichas ligadas do XD.`
+        : `Todos os ${res.totalXd} clientes do XD já estão sincronizados.`,
+    ];
+    if (res.contactsUpdated)
+      parts.push(`${res.contactsUpdated} contactos atualizados a partir do XD.`);
+    if (res.contactsWritten) parts.push(`${res.contactsWritten} contactos atualizados no XD.`);
+    if (res.needsReview)
+      parts.push(`${res.needsReview} ficaram por rever: confirme a ligação na ficha.`);
+    if (res.withoutMobile)
+      parts.push(`${res.withoutMobile} clientes do XD não têm telemóvel para SMS.`);
+    this.syncMessage.set(parts.join(' '));
+    this.issuesRefresh.update((value) => value + 1);
+    this.list.reload();
   }
 
   protected created(patient: Patient): void {

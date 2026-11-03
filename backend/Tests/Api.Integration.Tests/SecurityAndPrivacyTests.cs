@@ -107,6 +107,25 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         Assert.True((await stored.Patients.AsNoTracking().SingleAsync(x => x.Id == patientId)).IsAnonymized);
         Assert.Equal(0, await stored.CustomerReferences.CountAsync(x => x.PatientId == patientId));
         Assert.Equal(1, await stored.CustomerReferences.CountAsync(x => x.PatientId == otherPatient));
+
+        // The XD still holds this person: a new import must not bring the record back.
+        var erasedCustomer = Assert.Single(await stored.ErasedXdCustomers.AsNoTracking().ToListAsync());
+        Assert.Equal(
+            (fixture.Xd.ConnectionId, 123),
+            (erasedCustomer.ConnectionId, erasedCustomer.CustomerId)
+        );
+        using var reimport = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/patients/import-from-xd",
+            new { customerId = 123 }
+        );
+        Assert.Equal(HttpStatusCode.Conflict, reimport.StatusCode);
+        var patients = await stored.Patients.CountAsync();
+        using var sync = await Send(client, HttpMethod.Post, "/api/integrations/xd/sync", new { });
+        Assert.Equal(HttpStatusCode.OK, sync.StatusCode);
+        Assert.False(await stored.Patients.AsNoTracking().AnyAsync(x => x.Name == "Paciente teste XD"));
+        Assert.Equal(patients, await stored.Patients.CountAsync());
     }
 
     [PostgresFact]

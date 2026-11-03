@@ -88,6 +88,8 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<BackupAdministrationService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
+        builder.Services.AddSingleton<PlatformErrorRetentionService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<PlatformErrorRetentionService>());
         builder.Services.AddScoped<IEstablishmentAccessService, EstablishmentAccessService>();
     }
 

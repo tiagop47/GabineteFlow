@@ -92,10 +92,7 @@ public sealed class ClinicApplication(
     public async Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        (await store.ListCatalogTypesAsync(clinic, ct))
-            .Select(x => new CatalogTypeView(x.Id, x.Kind, x.Name, x.Version))
-            .ToList();
+    ) => await store.ListCatalogTypesAsync(clinic, ct);
 
     public async Task<CatalogTypeView> CreateCatalogTypeAsync(
         ClinicContext context,
@@ -135,8 +132,7 @@ public sealed class ClinicApplication(
     )
     {
         var cleanQuery = PageQuery(query, page, pageSize);
-        var result = await store.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct);
-        return result.Map(x => x.ToDto());
+        return await store.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct);
     }
 
     public async Task<PagedResult<ServiceView>> ServicesPageAsync(
@@ -147,14 +143,7 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        var result = await store.ServicesPageAsync(
-            clinic,
-            PageQuery(query, page, pageSize),
-            page,
-            pageSize,
-            ct
-        );
-        return result.Map(x => x.ToDto());
+        return await store.ServicesPageAsync(clinic, PageQuery(query, page, pageSize), page, pageSize, ct);
     }
 
     public async Task<PagedResult<PractitionerView>> PractitionersPageAsync(
@@ -165,14 +154,13 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        var result = await store.PractitionersPageAsync(
+        return await store.PractitionersPageAsync(
             clinic,
             PageQuery(query, page, pageSize),
             page,
             pageSize,
             ct
         );
-        return result.Map(x => x.ToDto());
     }
 
     public Task<WorkspaceView> UpdateWorkspaceAsync(
@@ -212,7 +200,7 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        var customer = await VerifiedCustomer(customerId, ct);
+        var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
         var patient = await NewPatient(
             context.ClinicId,
             new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber),
@@ -236,7 +224,7 @@ public sealed class ClinicApplication(
             await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
         if (!patient.Active)
             throw new DomainException("O paciente está inativo.");
-        var customer = await VerifiedCustomer(customerId, ct);
+        var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
         if (
             !string.IsNullOrEmpty(patient.TaxNumber)
             && !string.IsNullOrEmpty(customer.TaxNumber)
@@ -252,13 +240,18 @@ public sealed class ClinicApplication(
         await store.LinkCustomerAsync(Reference(context.ClinicId, patientId, customer), context.ActorId, ct);
     }
 
-    private async Task<XdCustomer> VerifiedCustomer(int id, CancellationToken ct)
+    private async Task<XdCustomer> VerifiedCustomer(Guid clinicId, int id, CancellationToken ct)
     {
         if (id <= 0)
             throw new DomainException("Identificador XD inválido.");
         var customer = await xd.GetCustomerAsync(id, ct) ?? throw new NotFoundException();
         if (customer.Inactive)
             throw new ConflictException("O cliente XD está inativo.");
+        var erased = await store.GetErasedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
+        if (erased.Contains(id))
+            throw new ConflictException(
+                "Os dados deste cliente XD foram anonimizados a pedido do titular e não podem ser importados."
+            );
         return customer;
     }
 
@@ -272,11 +265,101 @@ public sealed class ClinicApplication(
             return new XdSyncResult(0, 0, 0);
 
         var allXd = await xd.GetAllCustomersAsync(ct);
-        var linkedIds = await store.GetLinkedCustomerIdsAsync(context.ClinicId, xd.ConnectionId, ct);
         var existingKeys = (
             await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
         ).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var local = await store.GetXdMatchCandidatesAsync(context.ClinicId, ct);
+        var plan = await PlanXdImportAsync(context.ClinicId, allXd, existingKeys, ct);
+
+        var now = clock.GetUtcNow();
+        var toAdd = BuildPatientReferencesFromXd(
+            context.ClinicId,
+            await store.GetOrganizationIdAsync(context.ClinicId, ct),
+            plan.ToCreate,
+            existingKeys,
+            now
+        );
+        await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
+        await store.LinkCustomersAsync(
+            plan.ToLink.Select(x => Reference(context.ClinicId, x.Patient, x.Customer)).ToList(),
+            context.ActorId,
+            ct
+        );
+        var contacts = await SyncXdContactsAsync(context, allXd, ct);
+        return new XdSyncResult(
+            toAdd.Count,
+            plan.AlreadyLinked,
+            allXd.Count,
+            plan.ToLink.Count,
+            plan.NeedsReview,
+            allXd.Count(x => x.Phone is null),
+            contacts.Updated,
+            contacts.Written,
+            contacts.Issues
+        );
+    }
+
+    public async Task<XdSyncPreview> PreviewXdSyncAsync(ClinicContext context, CancellationToken ct)
+    {
+        if (!xd.Capabilities.CustomerRead)
+            throw new XdNotConfiguredException();
+        var allXd = await xd.GetAllCustomersAsync(ct);
+        var existingKeys = (
+            await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
+        ).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var plan = await PlanXdImportAsync(context.ClinicId, allXd, existingKeys, ct);
+        var appOnly = await store.PatientsNotInXdAsync(context.ClinicId, xd.ConnectionId, 1, 1, ct);
+        return new(
+            plan.ToCreate.Count,
+            plan.ToLink.Count,
+            plan.NeedsReview,
+            plan.AlreadyLinked,
+            allXd.Count,
+            allXd.Count(x => x.Phone is null),
+            // Records about to be linked by NIF are not "only in the app".
+            Math.Max(0, appOnly.TotalCount - plan.ToLink.Count)
+        );
+    }
+
+    public Task<PagedResult<PatientView>> PatientsNotInXdAsync(
+        ClinicContext context,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    )
+    {
+        if (!xd.Capabilities.CustomerRead)
+            throw new XdNotConfiguredException();
+        PageQuery(null, page, pageSize);
+        return store.PatientsNotInXdAsync(context.ClinicId, xd.ConnectionId, page, pageSize, ct);
+    }
+
+    public Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(Guid clinic, CancellationToken ct) =>
+        store.XdContactIssuesAsync(clinic, ct);
+
+    public Task ResolveXdContactIssueAsync(
+        ClinicContext context,
+        Guid id,
+        bool useXd,
+        CancellationToken ct
+    ) => store.ResolveXdContactIssueAsync(context, id, useXd, ct);
+
+    private sealed record XdImportPlan(
+        List<XdCustomer> ToCreate,
+        List<(Guid Patient, XdCustomer Customer)> ToLink,
+        int NeedsReview,
+        int AlreadyLinked
+    );
+
+    private async Task<XdImportPlan> PlanXdImportAsync(
+        Guid clinic,
+        IReadOnlyList<XdCustomer> allXd,
+        HashSet<string> existingKeys,
+        CancellationToken ct
+    )
+    {
+        var linkedIds = await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct);
+        var erasedIds = await store.GetErasedCustomerIdsAsync(clinic, xd.ConnectionId, ct);
+        var local = await store.GetXdMatchCandidatesAsync(clinic, ct);
         var byTax = local
             .Where(x => x.TaxNumber is not null)
             .GroupBy(x => x.TaxNumber!)
@@ -291,7 +374,7 @@ public sealed class ClinicApplication(
         var toLink = new List<(Guid Patient, XdCustomer Customer)>();
         var seenTax = new HashSet<string>();
         var needsReview = 0;
-        foreach (var customer in allXd.Where(c => !linkedIds.Contains(c.Id)))
+        foreach (var customer in allXd.Where(c => !linkedIds.Contains(c.Id) && !erasedIds.Contains(c.Id)))
         {
             var tax = SafeTaxNumber(customer.TaxNumber);
             if (tax is null)
@@ -311,22 +394,94 @@ public sealed class ClinicApplication(
                 needsReview++;
         }
 
-        var now = clock.GetUtcNow();
-        var toAdd = BuildPatientReferencesFromXd(
-            context.ClinicId,
-            await store.GetOrganizationIdAsync(context.ClinicId, ct),
-            toCreate,
-            existingKeys,
-            now
-        );
-        await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
-        foreach (var (patient, customer) in toLink)
-            await store.LinkCustomerAsync(
-                Reference(context.ClinicId, patient, customer),
-                context.ActorId,
-                ct
-            );
-        return new XdSyncResult(toAdd.Count, linkedIds.Count, allXd.Count, toLink.Count, needsReview);
+        return new(toCreate, toLink, needsReview, linkedIds.Count);
+    }
+
+    private async Task<(int Updated, int Written, int Issues)> SyncXdContactsAsync(
+        ClinicContext context,
+        IReadOnlyList<XdCustomer> allXd,
+        CancellationToken ct
+    )
+    {
+        var customers = allXd.ToDictionary(x => x.Id);
+        var canWrite = xd.Capabilities.CustomerWrite;
+        var changed = new List<XdContactState>();
+        var (updated, written, issues) = (0, 0, 0);
+        foreach (var link in await store.GetXdContactLinksAsync(context.ClinicId, xd.ConnectionId, ct))
+        {
+            // A missing or re-used customer tells nothing about this person's contacts.
+            if (!customers.TryGetValue(link.CustomerId, out var customer) || customer.Key != link.CustomerKey)
+                continue;
+            foreach (var field in new[] { XdContactField.Phone, XdContactField.Email })
+            {
+                var state =
+                    link.States.FirstOrDefault(x => x.Field == field)
+                    ?? new XdContactState(context.ClinicId, link.ReferenceId, field);
+                var before = state.Fingerprint();
+                var app = field == XdContactField.Phone ? link.Phone : link.Email;
+                var fromXd = field == XdContactField.Phone ? customer.Phone : customer.Email;
+                var action = state.Reconcile(app, fromXd, customer.SyncStamp, canWrite);
+                if (action == XdContactAction.TakeFromXd)
+                {
+                    if (
+                        await store.ApplyXdContactAsync(
+                            context,
+                            link.PatientId,
+                            field,
+                            app,
+                            fromXd!,
+                            state,
+                            ct
+                        )
+                    )
+                        updated++;
+                    continue;
+                }
+                if (action == XdContactAction.WriteToXd)
+                {
+                    state.BeginWrite(fromXd, app!, customer.SyncStamp);
+                    await store.SaveXdContactStatesAsync([state], ct);
+                    try
+                    {
+                        var result = await xd.WriteCustomerContactAsync(
+                            customer.Id,
+                            customer.Key,
+                            field,
+                            fromXd,
+                            app!,
+                            ct
+                        );
+                        switch (result.Outcome)
+                        {
+                            case XdContactWriteOutcome.Written:
+                                state.WriteConfirmed(result.Stamp);
+                                await store.AuditXdContactWriteAsync(context, link.PatientId, field, ct);
+                                written++;
+                                break;
+                            case XdContactWriteOutcome.NotWritable:
+                                state.WriteNotPossible(fromXd);
+                                break;
+                            default:
+                                state.WriteRefused();
+                                break;
+                        }
+                        await store.SaveXdContactStatesAsync([state], ct);
+                    }
+                    catch (XdUnavailableException)
+                    {
+                        // The outcome is unknown and recorded: the next pass reads the XD before doing anything.
+                        // Stop writing for now, without giving up on what can still be read.
+                        canWrite = false;
+                    }
+                    continue;
+                }
+                if (state.Fingerprint() != before)
+                    changed.Add(state);
+            }
+        }
+        await store.SaveXdContactStatesAsync(changed, ct);
+        issues = (await store.XdContactIssuesAsync(context.ClinicId, ct)).Count;
+        return (updated, written, issues);
     }
 
     private static string? SafeTaxNumber(string? value)
@@ -602,18 +757,16 @@ public sealed class ClinicApplication(
             throw new DomainException("Pesquisa ou página inválida.");
 
         var cleanQuery = query?.Trim() ?? "";
-        return (await store.SearchPatientsAsync(clinic, cleanQuery, page ?? 1, ct))
-            .Select(x => x.ToDto())
-            .ToList();
+        return await store.SearchPatientsAsync(clinic, cleanQuery, page ?? 1, ct);
     }
 
     public async Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
-        (await store.ListServicesAsync(clinic, ct)).Select(x => x.ToDto()).ToList();
+        await store.ListServicesAsync(clinic, ct);
 
     public async Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(
         Guid clinic,
         CancellationToken ct
-    ) => (await store.ListPractitionersAsync(clinic, ct)).Select(x => x.ToDto()).ToList();
+    ) => await store.ListPractitionersAsync(clinic, ct);
 
     public Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(
         Guid clinic,
@@ -1041,12 +1194,11 @@ public sealed class ClinicApplication(
         var patient =
             await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
 
-        var records = await store.ListClinicalRecordsByPatientAsync(
+        return await store.ListClinicalRecordsByPatientAsync(
             context.ClinicId,
             patientId,
             includeConfidential: true,
             ct
         );
-        return records.Select(r => r.ToDto()).ToList();
     }
 }

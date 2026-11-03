@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import {
   CatalogType,
   CashOpeningStatus,
+  CommunicationsHealth,
   Article,
   ArticleFamily,
   CreateSale,
@@ -24,6 +25,8 @@ import {
   CashReconciliationReport,
   CreateCashMovement,
   XdSyncResult,
+  XdSyncPreview,
+  XdContactIssue,
   ActivityReport,
   BlindCashCloseRequest,
   BlindCashCloseResult,
@@ -207,6 +210,20 @@ export class ClinicApi {
   syncXdCustomers() {
     return this.http.post<XdSyncResult>('/api/integrations/xd/sync', {});
   }
+  xdSyncPreview() {
+    return this.http.get<XdSyncPreview>('/api/integrations/xd/sync/preview');
+  }
+  patientsNotInXd(page: number, pageSize: number) {
+    return this.http.get<PagedResult<Patient>>('/api/integrations/xd/patients-not-in-xd', {
+      params: { page, pageSize },
+    });
+  }
+  xdContactIssues() {
+    return this.http.get<XdContactIssue[]>('/api/integrations/xd/contact-issues');
+  }
+  resolveXdContactIssue(id: string, useXd: boolean) {
+    return this.http.post<void>(`/api/integrations/xd/contact-issues/${id}/resolve`, { useXd });
+  }
   articles() {
     return this.http.get<Article[]>('/api/articles');
   }
@@ -231,8 +248,20 @@ export class ClinicApi {
   importXdArticles() {
     return this.http.post<XdArticleImportResult>('/api/articles/import-xd', {});
   }
+  sales(date: string) {
+    return this.http.get<Sale[]>('/api/sales', { params: { date } });
+  }
+  voidSale(id: string, reason: string) {
+    return this.http.post<Sale>(`/api/sales/${id}/void`, { reason });
+  }
+  patientSales(patientId: string) {
+    return this.http.get<Sale[]>(`/api/sales/by-patient/${patientId}`);
+  }
   sell(sale: CreateSale, key: string) {
     return this.http.post<Sale>('/api/sales', sale, { headers: { 'Idempotency-Key': key } });
+  }
+  communicationsHealth() {
+    return this.http.get<CommunicationsHealth>('/api/communications/health');
   }
   cashOpening() {
     return this.http.get<CashOpeningStatus>('/api/cash-register/opening');

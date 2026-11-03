@@ -24,6 +24,8 @@ dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-
 dotnet test backend/Tests/Infrastructure.Tests --artifacts-path .local/infrastructure-tests
 ```
 
+A escrita de contactos no XD é testada num MariaDB descartável (`GABINETEFLOW_TEST_XD_MARIADB`, com o `root` desse servidor, nunca o XD real), com a conta limitada que o produto exige. `Validar.ps1` cria-o; sem a variável, esses testes são ignorados.
+
 Para executar separadamente as integrações, configurar `GABINETEFLOW_TEST_POSTGRES` para um PostgreSQL de testes com permissão `CREATE DATABASE`:
 
 ```powershell

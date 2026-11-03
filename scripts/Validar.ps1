@@ -4,8 +4,9 @@ param([switch]$RequireClean)
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path $PSScriptRoot -Parent
 $ownedContainer = 'gf-validation-' + [Guid]::NewGuid().ToString('N')
+$ownedMariaDb = 'gf-validation-xd-' + [Guid]::NewGuid().ToString('N')
 $savedEnvironment = @{}
-foreach ($name in @('GABINETEFLOW_TEST_POSTGRES', 'DOTNET_PROCESSOR_COUNT', 'MSBUILDDISABLENODEREUSE')) {
+foreach ($name in @('GABINETEFLOW_TEST_POSTGRES', 'GABINETEFLOW_TEST_XD_MARIADB', 'DOTNET_PROCESSOR_COUNT', 'MSBUILDDISABLENODEREUSE')) {
     $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 $initialHead = $null
@@ -79,9 +80,32 @@ try {
         throw 'Nao foi possivel obter a porta do PostgreSQL descartavel.'
     }
     $env:GABINETEFLOW_TEST_POSTGRES = "Host=127.0.0.1;Port=$($Matches[1]);Database=postgres;Username=postgres;Password=$testPassword;Include Error Detail=false"
+
+    # The only write to the XD is proved here against MariaDB, with an empty disposable database; never the real XD.
+    Invoke-Check 'docker' @('run', '-d', '--name', $ownedMariaDb, '-p', '127.0.0.1::3306',
+        '-e', "MARIADB_ROOT_PASSWORD=$testPassword", 'mariadb:11.4')
+    $ready = $false
+    # While starting it writes to stderr, which Windows PowerShell would otherwise treat as a terminating error.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        for ($attempt = 0; $attempt -lt 90; $attempt++) {
+            & docker exec $ownedMariaDb healthcheck.sh --connect --innodb_initialized *> $null
+            if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+            Start-Sleep -Seconds 1
+        }
+    }
+    finally { $ErrorActionPreference = $previousPreference }
+    if (-not $ready) { throw 'O MariaDB descartavel nao ficou pronto.' }
+    $published = & docker port $ownedMariaDb '3306/tcp'
+    if ($LASTEXITCODE -ne 0 -or $published -notmatch '^127\.0\.0\.1:(\d+)\s*$') {
+        throw 'Nao foi possivel obter a porta do MariaDB descartavel.'
+    }
+    $env:GABINETEFLOW_TEST_XD_MARIADB = "Server=127.0.0.1;Port=$($Matches[1]);User ID=root;Password=$testPassword;SslMode=Preferred"
+
     & (Join-Path $PSScriptRoot 'Testes.ps1') -Configuration Release
 
-    foreach ($target in @('instalar', 'atualizar', 'publicar')) {
+    foreach ($target in @('instalar', 'atualizar', 'publicar', 'backup-agent')) {
         Invoke-Check 'docker' @('run', '--rm', '--network', 'none', '--entrypoint', 'bash',
             '-e', 'GF_PUBLISH_TEST_CONTAINER=1', '--mount', "type=bind,source=$taskRoot,target=/source,readonly",
             'postgres:18', "/source/deploy/vps/tests/$target-test.sh")
@@ -98,7 +122,7 @@ finally {
     $previousPreference = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        if ($containerRequested) { & docker rm -fv $ownedContainer *> $null }
+        if ($containerRequested) { & docker rm -fv $ownedContainer $ownedMariaDb *> $null }
     }
     finally { $ErrorActionPreference = $previousPreference }
     foreach ($name in $savedEnvironment.Keys) {

@@ -41,20 +41,29 @@ public sealed class SubscriptionLifecycleTests
         Assert.True(sub.IsOperational(_baseTime));
     }
 
-    [Fact]
-    public void ActiveSubscription_PastPeriodEnd_BeyondGracePeriod_IsNotOperational()
+    [Theory]
+    [InlineData(SubscriptionStatus.Active)]
+    [InlineData(SubscriptionStatus.Trial)]
+    [InlineData(SubscriptionStatus.PastDue)]
+    public void LegacyPeriodEnd_never_expires_an_operational_subscription(SubscriptionStatus status)
     {
         var sub = new Subscription(
             Guid.NewGuid(),
             Guid.NewGuid(),
-            SubscriptionStatus.Active,
+            status,
             _baseTime.AddDays(-30),
             _baseTime.AddDays(-6), // 6 days past due
             maxActiveUsers: 5,
             gracePeriodDays: 5 // 5 days grace period expired
         );
 
-        Assert.False(sub.IsOperational(_baseTime));
+        Assert.True(sub.IsOperational(_baseTime.AddYears(10)));
+        sub.Suspend("Manual suspension", _baseTime.AddYears(10));
+        Assert.False(sub.IsOperational(_baseTime.AddYears(10)));
+        sub.Reactivate();
+        Assert.True(sub.IsOperational(_baseTime.AddYears(10)));
+        sub.Cancel(_baseTime.AddYears(10));
+        Assert.False(sub.IsOperational(_baseTime.AddYears(10)));
     }
 
     [Fact]

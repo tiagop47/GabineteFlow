@@ -30,4 +30,6 @@ public sealed class ExternalCustomerReference : ClinicEntity
     public int CustomerId { get; private set; }
     public string CustomerKey { get; private set; } = "";
     public DateTimeOffset VerifiedAt { get; private set; }
+    public Patient Patient { get; private set; } = null!;
+    public List<XdContactState> ContactStates { get; private set; } = [];
 }

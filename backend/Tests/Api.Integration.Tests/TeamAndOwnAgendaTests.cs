@@ -1832,7 +1832,7 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task Expired_subscription_is_not_workspace_suspension_and_reactivation_is_observed_without_new_login()
+    public async Task Legacy_subscription_dates_allow_access_and_explicit_suspension_is_observed_without_new_login()
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
@@ -1842,23 +1842,38 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         var sub = await admin.Subscriptions.SingleAsync(x => x.OrganizationId == world.Organization);
         sub.Reactivate(DateTimeOffset.UtcNow.AddDays(-20));
         await admin.SaveChangesAsync();
+        using var allowed = await leader.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        var choices = await leader.GetFromJsonAsync<JsonElement>("/api/auth/establishments");
+        Assert.Contains(
+            choices.EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == world.Clinic && x.GetProperty("operational").GetBoolean()
+        );
+        sub.Suspend("Fixture suspension", DateTimeOffset.UtcNow);
+        await admin.SaveChangesAsync();
         using var blocked = await leader.GetAsync("/api/auth/me");
         Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
         var problem = await blocked.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("SubscriptionExpired", problem.GetProperty("reason").GetString());
+        Assert.Equal("SubscriptionSuspended", problem.GetProperty("reason").GetString());
         Assert.True((await admin.Establishments.SingleAsync(x => x.Id == world.Clinic)).Active);
-        var choices = await leader.GetFromJsonAsync<JsonElement>("/api/auth/establishments");
+        choices = await leader.GetFromJsonAsync<JsonElement>("/api/auth/establishments");
         Assert.All(
             choices
                 .EnumerateArray()
                 .Where(x => x.GetProperty("organizationId").GetGuid() == world.Organization),
             x => Assert.False(x.GetProperty("operational").GetBoolean())
         );
-        sub.Reactivate(DateTimeOffset.UtcNow.AddDays(30));
+        sub.Reactivate();
         await admin.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.OK, (await leader.GetAsync("/api/auth/me")).StatusCode);
         choices = await leader.GetFromJsonAsync<JsonElement>("/api/auth/establishments");
         Assert.Contains(choices.EnumerateArray(), x => x.GetProperty("id").GetGuid() == world.Clinic);
+        sub.Cancel(DateTimeOffset.UtcNow);
+        await admin.SaveChangesAsync();
+        using var cancelled = await leader.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.Forbidden, cancelled.StatusCode);
+        problem = await cancelled.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("SubscriptionCancelled", problem.GetProperty("reason").GetString());
     }
 
     [PostgresFact]

@@ -62,7 +62,7 @@ internal sealed class ReminderRecovery(
         if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
             return 0;
         var planned = 0;
-        DateTimeOffset? after = null;
+        Candidate? after = null;
         while (true)
         {
             var page = await CandidatesAsync(after, ct);
@@ -71,23 +71,27 @@ internal sealed class ReminderRecovery(
                     planned++;
             if (page.Count < Batch)
                 return planned;
-            // Ties at a page boundary wait for the next pass; never loops on the same page.
-            after = page[^1].StartsAt;
+            // Start and id together: appointments at the same time on a page boundary are not skipped.
+            after = page[^1];
         }
     }
 
     // System scope (no request): reads across organizations, in pages ordered by start.
-    private async Task<IReadOnlyList<Candidate>> CandidatesAsync(DateTimeOffset? after, CancellationToken ct)
+    private async Task<IReadOnlyList<Candidate>> CandidatesAsync(Candidate? after, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
-        var start = after ?? now;
+        var start = after?.StartsAt ?? now;
+        var id = after?.Id ?? Guid.Empty;
         return await db.Set<Appointment>()
             .AsNoTracking()
             .Where(appointment =>
                 appointment.StartsAt > now
-                && appointment.StartsAt > start
+                && (
+                    appointment.StartsAt > start
+                    || appointment.StartsAt == start && appointment.Id.CompareTo(id) > 0
+                )
                 && (
                     appointment.Status == AppointmentStatus.Scheduled
                     || appointment.Status == AppointmentStatus.Confirmed
@@ -126,9 +130,6 @@ internal sealed class ReminderRecovery(
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        using var tenant = services
-            .GetRequiredService<ICommunicationsTenantScope>()
-            .BeginOrganization(candidate.OrganizationId);
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var appointment = await db.Set<Appointment>()
             .AsNoTracking()

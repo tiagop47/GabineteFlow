@@ -36,6 +36,8 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await form.getByLabel('Família').selectOption({ label: `Rosto ${suffix}` });
   await shot(page, '1-novo-artigo');
   await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText(`Artigo «Creme ${suffix}» guardado.`)).toBeVisible();
+  await page.getByLabel('Procurar artigo').fill(`creme ${suffix}`);
   await expect(page.getByRole('cell', { name: `Creme ${suffix}` })).toBeVisible();
   await shot(page, '2-artigos');
 
@@ -59,13 +61,28 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await expect(basket.getByText('25,00')).toHaveCount(2);
   await shot(page, '4-venda');
   await basket.getByRole('button', { name: 'Finalizar' }).click();
-  const pay = page.getByRole('dialog');
+  const pay = page.getByRole('dialog').filter({
+    has: page.getByRole('heading', { name: 'Finalizar venda' }),
+  });
+  await expect(pay.getByText('Sem cliente (Cliente final)')).toBeVisible();
+  await pay.getByRole('button', { name: 'Indicar cliente' }).click();
+  const customer = page.getByRole('dialog').filter({
+    has: page.getByRole('heading', { name: 'Cliente da venda' }),
+  });
+  await customer.getByLabel('Nome, telefone ou NIF').fill(`Cliente ${suffix}`);
+  await customer.getByRole('button', { name: 'Novo cliente' }).click();
+  await expect(customer.getByLabel('Nome', { exact: true })).toHaveValue(`Cliente ${suffix}`);
+  await customer.getByLabel('Telemóvel').fill('912345678');
+  await shot(page, '4b-novo-cliente');
+  await customer.getByRole('button', { name: 'Criar e usar nesta venda' }).click();
+  await expect(pay.getByText(`Cliente ${suffix}`)).toBeVisible();
   await expect(pay.getByText('O talão não serve de fatura')).toBeVisible();
   await pay.getByRole('button', { name: 'Confirmar venda' }).click();
 
   const ticket = page.getByRole('dialog');
   await expect(ticket.getByText('ESTE DOCUMENTO NÃO SERVE DE FATURA')).toBeVisible();
   await expect(ticket.getByText(`Creme ${suffix}`)).toBeVisible();
+  await expect(ticket.getByText(`Cliente ${suffix}`)).toBeVisible();
   await shot(page, '5-talao');
   await ticket.getByRole('button', { name: 'Fechar' }).first().click();
   await expect(basket.getByText('Toque num artigo para o adicionar.')).toBeVisible();
@@ -75,6 +92,33 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await expect(page.getByText('Abertura de caixa', { exact: true })).toBeVisible();
   await expect(page.getByText('45,00').first()).toBeVisible();
   await shot(page, '6-caixa');
+
+  await page.goto('/pacientes');
+  await page
+    .getByLabel(/Pesquis|Procurar/)
+    .first()
+    .fill(`Cliente ${suffix}`);
+  await page.getByRole('link', { name: new RegExp(`Cliente ${suffix}`) }).click();
+  await page.getByRole('button', { name: /Compras/ }).click();
+  await expect(page.getByText(`2 x Creme ${suffix}`)).toBeVisible();
+  await shot(page, '6b-compras-na-ficha');
+
+  await page.goto('/vendas/historico');
+  await expect(page.getByText(`2 x Creme ${suffix}`)).toBeVisible();
+  await page.getByRole('button', { name: 'Reimprimir' }).first().click();
+  const reprint = page.getByRole('dialog');
+  await expect(reprint.getByText('ESTE DOCUMENTO NÃO SERVE DE FATURA')).toBeVisible();
+  await reprint.getByRole('button', { name: 'Fechar' }).first().click();
+  await page.getByRole('button', { name: 'Anular' }).first().click();
+  const voiding = page.getByRole('dialog');
+  await expect(voiding.getByRole('button', { name: 'Anular venda' })).toBeDisabled();
+  await voiding.getByLabel('Motivo').fill('Engano no teste');
+  await voiding.getByRole('button', { name: 'Anular venda' }).click();
+  await expect(page.getByText('Anulada: Engano no teste')).toBeVisible();
+  await shot(page, '6c-historico');
+  await page.goto('/caixa');
+  await expect(page.getByText(/Anulação da venda/)).toBeVisible();
+  await expect(page.getByText('20,00').first()).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/vendas');

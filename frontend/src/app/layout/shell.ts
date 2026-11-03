@@ -15,12 +15,14 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { filter } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
+import { Branding } from '../core/branding';
 import { Icon } from '../shared/icon';
+import { CommunicationAlerts } from './communication-alerts';
 import { ScreenLock } from '../core/screen-lock';
 
 @Component({
   selector: 'gf-shell',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon, CommunicationAlerts],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -28,6 +30,7 @@ import { ScreenLock } from '../core/screen-lock';
 export class Shell implements OnInit {
   private readonly screenLock = inject(ScreenLock);
   protected readonly session = inject(Session);
+  protected readonly branding = inject(Branding);
   protected readonly roleLabel = computed(() => {
     const user = this.session.user();
     if (user?.organizationRole === 'Leader') return 'Líder da organização';

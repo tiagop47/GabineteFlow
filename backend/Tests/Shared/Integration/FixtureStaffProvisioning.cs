@@ -1,6 +1,5 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +15,6 @@ internal static class FixtureStaffProvisioning
     )
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        using var system = scope.ServiceProvider.GetRequiredService<OrganizationDataScope>().BeginSystem();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var clinicId = clinic ?? fixture.ClinicId;
         var organization = await db

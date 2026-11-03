@@ -6,9 +6,44 @@ mkdir -p /tmp/update-tests/bin
 cat > /tmp/update-tests/bin/docker <<'DOCKER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+if [[ $1 == image ]]; then
+    shift
+    case "$1" in
+        inspect)
+            [[ ${FAIL_CLEANUP_INSPECT:-0} != 1 ]] || exit 1
+            [[ $* == *'pt.gabineteflow.revision'* ]] || exit 96
+            if [[ ${UNLABELED_IMAGES:-0} == 1 ]]; then printf '<no value>\n'; exit 0; fi
+            if [[ ${LOCAL_IMAGES:-0} == 1 ]]; then printf 'local\n'; exit 0; fi
+            if [[ ${@: -1} == "sha256:$(printf '%064d' 3)" ]]; then
+                printf '%040d\n' 3
+            else
+                printf '%040d\n' 1
+            fi
+            ;;
+        prune)
+            service="" revision=""
+            case "$*" in
+                *'label=pt.gabineteflow.service=app '*) service=app; revision=$(printf '%040d' 1) ;;
+                *'label=pt.gabineteflow.service=admin '*) service=admin; revision=$(printf '%040d' 3) ;;
+                *'label=pt.gabineteflow.service=backup '*) service=backup ;;
+                *) exit 97 ;;
+            esac
+            if [[ ${LOCAL_IMAGES:-0} == 1 && $service != backup ]]; then revision=local; fi
+            if [[ ${UNLABELED_IMAGES:-0} == 1 ]]; then revision=""; fi
+            expected="prune --all --force --filter label=pt.gabineteflow.project=gabineteflow-vps --filter label=pt.gabineteflow.service=$service --filter until=168h"
+            [[ -z $revision ]] || expected+=" --filter label!=pt.gabineteflow.revision=$revision"
+            [[ $* == "$expected" ]] || exit 97
+            grep -q '^stage=complete$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state || exit 98
+            echo "prune-$service" >> "$TEST_LOG"
+            [[ ${FAIL_PRUNE:-0} != 1 ]]
+            ;;
+        *) exit 99 ;;
+    esac
+    exit 0
+fi
 if [[ $1 == inspect ]]; then
     if [[ $3 == '{{.Image}}' ]]; then
-        printf 'sha256:%064d\n' 1
+        if [[ ${@: -1} == admin-id ]]; then printf 'sha256:%064d\n' 3; else printf 'sha256:%064d\n' 1; fi
     else
         printf 'Deployment__Revision=%040d\n' 1
     fi
@@ -124,20 +159,21 @@ BACKUP
         cat "$TEST_DIRECTORY/output" >&2
         echo "Unexpected result: $name ($status)" >&2; exit 1
     fi
+    if [[ $expected == failure ]]; then ! grep -q '^prune-' "$TEST_LOG"; fi
     [[ $(sha256sum "$TEST_DIRECTORY/data") == "$before" ]]
 }
 run_case patch success
 ! grep -Eq '^(stop-app|migrate|permissions|rollback)$' "$TEST_LOG"
 [[ $(grep -c '^backup$' "$TEST_LOG") == 1 ]]
 grep -q '^up-app$' "$TEST_LOG"
-[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,up-app,up-backup ]]
+[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,up-app,up-backup,prune-app,prune-admin,prune-backup ]]
 
 run_case migration success SCHEMA_STATUS=2
 [[ $(grep -c '^backup$' "$TEST_LOG") == 2 ]]
 grep -q '^stop-app$' "$TEST_LOG"
 grep -q '^migrate$' "$TEST_LOG"
 grep -q '^permissions$' "$TEST_LOG"
-[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,stop-app,backup,migrate,admin-migrate,permissions,up-app,up-backup ]]
+[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,stop-app,backup,migrate,admin-migrate,permissions,up-app,up-backup,prune-app,prune-admin,prune-backup ]]
 
 for case_name in build backup schema refuse-migrations; do
     case "$case_name" in
@@ -172,4 +208,15 @@ run_case rollout-after-migration failure SCHEMA_STATUS=2 FAIL_ROLLOUT=1
 ! grep -q '^rollback$' "$TEST_LOG"
 run_case locked failure
 [[ ! -s $TEST_LOG ]]
-echo 'Atualizador: 13 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+run_case failed-prune success FAIL_PRUNE=1
+grep -q '^prune-app$' "$TEST_LOG"
+grep -q '^stage=complete$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+grep -q 'Aviso: limpeza' "$TEST_DIRECTORY/output"
+run_case failed-cleanup-inspect success FAIL_CLEANUP_INSPECT=1
+! grep -q '^prune-' "$TEST_LOG"
+grep -q 'Aviso: limpeza' "$TEST_DIRECTORY/output"
+run_case local-images success LOCAL_IMAGES=1
+[[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
+run_case unlabeled-images success UNLABELED_IMAGES=1
+[[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
+echo 'Atualizador: 17 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'

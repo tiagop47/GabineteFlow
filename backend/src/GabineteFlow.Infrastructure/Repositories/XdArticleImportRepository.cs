@@ -35,8 +35,6 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
                     .ClinicOrganizations.AsTracking()
                     .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId, ct)
                 ?? throw new NotFoundException();
-            if (db.ScopedOrganizationId is { } organization && organization != ownership.OrganizationId)
-                throw new NotFoundException();
             var families = await db
                 .ArticleFamilies.Where(x => x.ClinicId == context.ClinicId)
                 .ToListAsync(ct);

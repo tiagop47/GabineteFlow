@@ -11,6 +11,7 @@ backups=${BACKUP_DIR:-/backups}
 keys_dir=${BACKUP_KEYS_DIR:-/data/keys}
 config_dir=${BACKUP_CONFIG_DIR:-/config}
 poll=${BACKUP_POLL_SECONDS:-30}
+retry_seconds=${BACKUP_RETRY_SECONDS:-3600}
 policy_id=6f1d2a8e-4b4c-4f0e-9d1a-0c2b6a7e5b01
 key=$state/id_ed25519
 sep=$'\x1f'
@@ -175,7 +176,10 @@ run_backup() { # run_id
     local run=$1 stamp name work final encrypted=false sha size restored="" status=Succeeded message="" results="" failed=0 sent=0
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
     name="gabineteflow-$stamp.tar.gz"
-    work=$(mktemp -d "$backups/.work.XXXXXX")
+    if ! work=$(mktemp -d "$backups/.work.XXXXXX"); then
+        finish "$run" Failed "Nao foi possivel escrever em $backups: verifique o espaco em disco." "" "" "" false ""
+        return
+    fi
     log "Backup $run iniciado."
     local extra_files=() certificate
     for certificate in admin-tls.pfx admin-tls.crt; do
@@ -210,10 +214,17 @@ run_backup() { # run_id
             return
         fi
     fi
-    mv -- "$work/$final" "$backups/$final.partial" && mv -- "$backups/$final.partial" "$backups/$final"
-    sha=$(sha256sum "$backups/$final" | awk '{ print $1 }')
-    size=$(stat -c %s "$backups/$final")
-    printf '%s  %s\n' "$sha" "$final" > "$backups/$final.sha256"
+    # A full disk must end as a failure, never as a success pointing at a file that does not exist.
+    if ! mv -- "$work/$final" "$backups/$final.partial" \
+        || ! mv -- "$backups/$final.partial" "$backups/$final" \
+        || ! sha=$(sha256sum "$backups/$final" | awk '{ print $1 }') || [[ -z $sha ]] \
+        || ! size=$(stat -c %s "$backups/$final") \
+        || ! printf '%s  %s\n' "$sha" "$final" > "$backups/$final.sha256"; then
+        rm -f -- "$backups/$final.partial" "$backups/$final" "$backups/$final.sha256"
+        finish "$run" Failed "Nao foi possivel guardar o arquivo em $backups: verifique o espaco em disco." "" "" "" false ""
+        rm -rf -- "$work"
+        return
+    fi
 
     if restore_due; then
         if verify_restore "$work/database.dump"; then restored=true; date +%s > "$state/last-restore-test"; else restored=false; status=PartiallySucceeded; message+="Teste de restauro falhou. "; fi
@@ -248,6 +259,7 @@ destinations() {
 }
 
 finish() { # run status message archive size sha encrypted restored results
+    last_status=$2
     log "Backup $1: $2 ${3:-} ${9:-}"
     [[ -n $1 ]] && $schema || return 0
     write -v id="$1" -v status="$2" -v msg="${3:-}" -v archive="${4:-}" -v size="${5:-}" -v sha="${6:-}" \
@@ -279,7 +291,24 @@ schedule_due() {
     [[ $enabled == t ]] || return 1
     local today now
     today=$(TZ=$zone date +%F) now=$(TZ=$zone date +%H:%M)
-    [[ ! $now < $daily_at && $(cat "$state/last-scheduled" 2>/dev/null) != "$today" ]]
+    [[ ! $now < $daily_at && $(cat "$state/last-scheduled" 2>/dev/null) != "$today" ]] || return 1
+    local retry_at
+    retry_at=$(cat "$state/retry-after" 2>/dev/null || echo 0)
+    [[ $retry_at =~ ^[0-9]+$ ]] || retry_at=0
+    (( $(date +%s) >= retry_at ))
+}
+
+# Only a backup that did not fail counts for today; a failed one tries again, spaced, until the day ends.
+run_scheduled() {
+    last_status=""
+    if $schema; then run_backup "$(start_scheduled)"; else run_backup ""; fi
+    if [[ $last_status == Failed ]]; then
+        printf '%s' "$(( $(date +%s) + retry_seconds ))" > "$state/retry-after"
+        log "Backup diario falhou; nova tentativa dentro de $retry_seconds segundos."
+    else
+        TZ=$zone date +%F > "$state/last-scheduled"
+        rm -f -- "$state/retry-after"
+    fi
 }
 
 main() {
@@ -318,10 +347,7 @@ SQL
             run=$(claim_manual 2>/dev/null || true)
             [[ -n $run ]] && run_backup "$run"
         fi
-        if schedule_due; then
-            TZ=$zone date +%F > "$state/last-scheduled"
-            if $schema; then run_backup "$(start_scheduled)"; else run_backup ""; fi
-        fi
+        if schedule_due; then run_scheduled; fi
         sleep "$poll"
     done
 }

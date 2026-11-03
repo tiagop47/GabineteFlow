@@ -152,7 +152,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (m of sum.movements; track m.id) {
+        @for (m of movementPages.items(); track m.id) {
         <tr>
           <td data-label="Hora">{{ m.createdAt | date: 'HH:mm' }}</td>
           <td data-label="Tipo">
@@ -195,6 +195,7 @@
         }
       </tbody>
     </table>
+    <gf-list-pages [list]="movementPages" label="Páginas de movimentos" />
   </div>
   }
 </div>

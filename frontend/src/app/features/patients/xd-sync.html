@@ -1,0 +1,47 @@
+<gf-dialog title="Sincronizar com o XD" [busy]="busy()" (closed)="closed.emit()">
+  @if (loading()) {
+  <p class="loading" role="status">A ler o XD, sem alterar nada…</p>
+  } @if (preview(); as result) {
+  <p class="subtle">Isto é o que vai acontecer. Nada foi alterado ainda.</p>
+  <ul>
+    <li><strong>{{ result.toImport }}</strong> novas fichas importadas do XD</li>
+    <li><strong>{{ result.toLink }}</strong> fichas ligadas por terem o mesmo NIF</li>
+    <li><strong>{{ result.alreadyLinked }}</strong> fichas já ligadas</li>
+    <li>
+      <strong>{{ result.needsReview }}</strong> casos duvidosos ficam por rever e não são importados
+    </li>
+  </ul>
+  @if (result.withoutMobile) {
+  <p class="help">
+    <strong>{{ result.withoutMobile }}</strong> dos {{ result.totalXd }} clientes do XD não têm
+    telemóvel nos campos «Móveis» nem em «Telefones» 2 e 3, por isso não recebem SMS. Um número
+    escrito só no 1.º «Telefones» não conta, porque pode ser de outra pessoa.
+  </p>
+  } @if (result.appOnly) {
+  <p class="help">
+    <strong>{{ result.appOnly }}</strong> fichas existem só na aplicação. Crie-as no XD com o mesmo
+    NIF, e ficam ligadas na próxima sincronização.
+    <button class="secondary" type="button" (click)="loadAppOnly(1)">Ver a lista</button>
+  </p>
+  } @if (showAppOnly()) {
+  <div class="patient-options">
+    @for (patient of appOnly(); track patient.id) {
+    <p class="help"><strong>{{ patient.name }}</strong> · {{ patient.taxNumber || 'Sem NIF' }}</p>
+    }
+  </div>
+  <gf-pagination
+    label="Paginação das fichas só na aplicação"
+    [page]="appOnlyPage()"
+    [totalCount]="appOnlyTotal()"
+    (pageChange)="loadAppOnly($event)"
+  />
+  } } @if (error()) {
+  <p class="alert" role="alert">{{ error() }}</p>
+  }
+  <div class="form-actions">
+    <button class="secondary" [disabled]="busy()" (click)="closed.emit()">Cancelar</button>
+    <button class="primary" [disabled]="!preview() || busy()" (click)="confirm()">
+      {{ busy() ? 'A sincronizar…' : 'Confirmar e sincronizar' }}
+    </button>
+  </div>
+</gf-dialog>

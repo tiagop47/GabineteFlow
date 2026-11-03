@@ -14,7 +14,11 @@
       <a class="brand" routerLink="/agenda"
         ><span class="brand-mark">+</span
         ><span
-          >gabinete<span class="brand-light">flow</span><small>Mais tempo para cuidar</small></span
+          >@if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span
+            class="brand-light"
+            >flow</span
+          >
+          }<small>Mais tempo para cuidar</small></span
         ></a
       >
       <button
@@ -32,6 +36,10 @@
       <a routerLink="/agenda" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="calendar" />{{ session.ownAgendaOnly() ? 'A minha agenda' : 'Agenda' }}</a
       >
+      } @if (session.can('Finance.Read')) {
+      <a routerLink="/vendas" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="bag" />POS</a
+      >
       }
       <a routerLink="/meu-gabinete" routerLinkActive="active" ariaCurrentWhenActive="page">
         <gf-icon name="settings" />O meu gabinete
@@ -44,16 +52,17 @@
       <a routerLink="/caixa" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="wallet" />Caixa</a
       >
-      <a routerLink="/vendas" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="bag" />POS</a
-      >
       <a routerLink="/relatorios" routerLinkActive="active" ariaCurrentWhenActive="page">
         <gf-icon name="chart" /><span>Relatórios</span>
         @if (!session.hasModule('Reports')) {
         <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
         }
       </a>
-      } @if (session.can('Communications.Manage')) {
+      @if (session.isAdmin()) {
+      <a routerLink="/artigos" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="tag" />Artigos</a
+      >
+      } } @if (session.can('Communications.Manage')) {
       <a routerLink="/comunicacoes" routerLinkActive="active" ariaCurrentWhenActive="page">
         <gf-icon name="message" /><span>Comunicações</span>
         @if (!session.hasModule('Communications')) {
@@ -235,12 +244,15 @@
       </div>
     </header>
     <main id="main" tabindex="-1">
+      <gf-communication-alerts />
       @if (error()) {
       <p class="alert" role="alert">{{ error() }}</p>
       } @for (slot of activeEstablishmentSlots(); track slot.id) {
       <router-outlet />
       }
     </main>
-    <footer class="app-footer">GabineteFlow <span>Organizar. Acompanhar. Cuidar.</span></footer>
+    <footer class="app-footer">
+      {{ branding.name() }} <span>Organizar. Acompanhar. Cuidar.</span>
+    </footer>
   </div>
 </div>

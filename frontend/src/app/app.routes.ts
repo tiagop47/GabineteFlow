@@ -137,6 +137,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/sales').then((m) => m.Sales),
       },
       {
+        path: 'vendas/historico',
+        canActivate: [permitted('Finance.Read')],
+        title: 'Histórico de vendas · GabineteFlow',
+        loadComponent: () => import('./features/sales/sales-history').then((m) => m.SalesHistory),
+      },
+      {
         path: 'artigos',
         canActivate: [administrator],
         title: 'Artigos · GabineteFlow',

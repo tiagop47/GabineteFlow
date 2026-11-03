@@ -363,11 +363,12 @@ session.user()?.roles?.includes('Reception'))) {
         </tr>
       </thead>
       <tbody>
-        @for (appointment of matching(); track appointment.id) {
+        @for (appointment of receptionPages.items(); track appointment.id) {
         <tr>
           <td class="whitespace-nowrap" data-label="Hora">
-            {{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{
-            timeLabel(appointment.endsAt, session.timeZone()) }}
+            @if (mode() === 'week') { {{ dateLabel(localDate(appointment.startsAt,
+            session.timeZone()), true) }} · } {{ timeLabel(appointment.startsAt, session.timeZone())
+            }} – {{ timeLabel(appointment.endsAt, session.timeZone()) }}
           </td>
           <td>
             <button gfButton variant="quiet" (click)="selectAppointment(appointment)">
@@ -388,6 +389,7 @@ session.user()?.roles?.includes('Reception'))) {
         }
       </tbody>
     </table>
+    <gf-list-pages [list]="receptionPages" label="Páginas da lista de marcações" />
   </div>
 </section>
 }

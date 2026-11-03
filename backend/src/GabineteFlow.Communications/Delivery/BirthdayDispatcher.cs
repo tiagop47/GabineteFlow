@@ -1,5 +1,6 @@
 using System.Globalization;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -116,9 +117,6 @@ internal sealed class BirthdayDispatcher(
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        using var tenant = services
-            .GetRequiredService<ICommunicationsTenantScope>()
-            .BeginOrganization(organizationId);
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var settings = await db.Set<CommunicationSettings>()
             .AsNoTracking()
@@ -219,6 +217,31 @@ internal sealed class BirthdayDispatcher(
                     ex.GetType().Name
                 );
             }
+            // A patient without an XD link signs with the clinic they last visited, not with whichever runs first,
+            // unless that clinic sends no birthdays: the message is mandatory, so another clinic still sends it.
+            var lastVisits = await db.Set<Appointment>()
+                .AsNoTracking()
+                .Where(x =>
+                    x.OrganizationId == organizationId
+                    && ids.Contains(x.PatientId)
+                    && !x.PendingApproval
+                    && x.Status != AppointmentStatus.Cancelled
+                )
+                .GroupBy(x => x.PatientId)
+                .Select(x => new
+                {
+                    PatientId = x.Key,
+                    ClinicId = x.OrderByDescending(a => a.StartsAt).Select(a => a.ClinicId).First(),
+                })
+                .ToDictionaryAsync(x => x.PatientId, x => x.ClinicId, ct);
+            var visitedClinics = lastVisits.Values.Distinct().ToArray();
+            var sendingClinics = (
+                await db.Set<CommunicationSettings>()
+                    .AsNoTracking()
+                    .Where(x => visitedClinics.Contains(x.ClinicId) && x.SmsEnabled && x.BirthdaySmsEnabled)
+                    .Select(x => x.ClinicId)
+                    .ToListAsync(ct)
+            ).ToHashSet();
             var preferences = await db.Set<CommunicationPreferences>()
                 .AsNoTracking()
                 .Where(x => x.OrganizationId == organizationId && ids.Contains(x.PatientId))
@@ -258,6 +281,15 @@ internal sealed class BirthdayDispatcher(
                             string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
                         )
                         ?.BirthDate;
+                }
+                else if (
+                    lastVisits.TryGetValue(patient.Id, out var lastClinic)
+                    && lastClinic != clinicId
+                    && sendingClinics.Contains(lastClinic)
+                )
+                {
+                    Count("A cargo de outro gabinete");
+                    continue;
                 }
                 if (birthday is null || birthday > window.Day)
                 {

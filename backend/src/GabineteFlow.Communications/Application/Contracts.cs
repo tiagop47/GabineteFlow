@@ -13,12 +13,6 @@ public interface ICommunicationsDatabase
     DbContext Context { get; }
 }
 
-/// <summary>Host port: restricts data access to one organization outside an HTTP request (the dispatcher).</summary>
-public interface ICommunicationsTenantScope
-{
-    IDisposable BeginOrganization(Guid organizationId);
-}
-
 /// <summary>Host port: whether an organization has the paid "Communications" module.</summary>
 public interface ICommunicationsLicensing
 {
@@ -38,6 +32,7 @@ public interface ICommunicationsService
 {
     Task<CommunicationsSummaryDto> GetSummaryAsync(Guid clinicId, CancellationToken ct);
     Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct);
+    Task<CommunicationsHealthDto> GetHealthAsync(Guid clinicId, CancellationToken ct);
 }
 
 public interface IMessageTemplateService
@@ -159,6 +154,23 @@ public sealed record CommunicationsSummaryDto(
 
 /// <summary>What one channel still needs before it can send: names of settings to configure, never their values.</summary>
 public sealed record DeliveryChannelStatus(string Channel, bool Ready, IReadOnlyList<string> Missing);
+
+/// <summary>What the clinic needs to know before patients are affected. Read from the database only: this
+/// never calls a provider, and an empty warning list means nothing needs attention.</summary>
+public sealed record CommunicationsHealthDto(
+    string Mode,
+    bool SendingEnabled,
+    int? SmsCredits,
+    DateTimeOffset? SmsCreditsReadAt,
+    int LowCreditsThreshold,
+    int OverdueMessages,
+    int UnknownMessages,
+    int FailedLast24Hours,
+    IReadOnlyList<CommunicationFailureCount> RecentFailures,
+    IReadOnlyList<string> Warnings
+);
+
+public sealed record CommunicationFailureCount(string Reason, int Count);
 
 public sealed record CommunicationLogDto(
     Guid Id,

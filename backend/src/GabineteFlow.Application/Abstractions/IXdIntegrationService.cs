@@ -1,4 +1,5 @@
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Application.Abstractions;
 
@@ -20,6 +21,17 @@ public interface IXdIntegrationService
     /// (ex.: leitura de entidades e consulta de totais diários).
     /// </summary>
     XdCapabilities Capabilities { get; }
+
+    /// <summary>The only write to the XD: the mobile or email of a customer already linked, and only if the XD still
+    /// holds <paramref name="expected"/>. Off unless enabled on the connection.</summary>
+    Task<XdContactWriteResult> WriteCustomerContactAsync(
+        int customerId,
+        string customerKey,
+        XdContactField field,
+        string? expected,
+        string value,
+        CancellationToken ct
+    );
 
     /// <summary>Complete read-only article catalog, including inactive families and discontinued items.</summary>
     Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct);

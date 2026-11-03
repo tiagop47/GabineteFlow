@@ -69,6 +69,26 @@ describe('Articles', () => {
     expect(fixture.nativeElement.textContent).toContain('Creme');
   });
 
+  it('finds articles across pages, ignoring accents, and goes back to the first page', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({
+      ...article,
+      id: `a${i}`,
+      name: i === 24 ? 'Máscara facial' : `Creme ${i}`,
+    }));
+    api.articles.mockReturnValue(of(many));
+    const fixture = await start();
+    const page = fixture.componentInstance as unknown as {
+      articleSearch: { set(value: string): void };
+      articlePages: { go(page: number): void; page(): number; items(): Article[] };
+    };
+    page.articlePages.go(2);
+    page.articleSearch.set('mascara');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.articlePages.page()).toBe(1);
+    expect(page.articlePages.items().map((x) => x.id)).toEqual(['a24']);
+  });
+
   it('sends the version it read when editing', async () => {
     api.updateArticle.mockReturnValue(of(article));
     const fixture = await start();

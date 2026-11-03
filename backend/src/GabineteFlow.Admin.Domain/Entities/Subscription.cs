@@ -56,10 +56,8 @@ public sealed class Subscription
         if (utcNow < startsAt)
             return false;
 
-        if (status is SubscriptionStatus.Active or SubscriptionStatus.Trial or SubscriptionStatus.PastDue)
-            return utcNow <= currentPeriodEnd.AddDays(gracePeriodDays);
-
-        return false;
+        // Legacy billing dates remain stored, but only an explicit suspension/cancellation stops service.
+        return status is SubscriptionStatus.Active or SubscriptionStatus.Trial or SubscriptionStatus.PastDue;
     }
 
     public void Suspend(string reason, DateTimeOffset now)

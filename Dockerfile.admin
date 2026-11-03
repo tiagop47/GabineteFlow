@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS assets
+FROM node:24.21.0-bookworm-slim AS assets
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +12,7 @@ COPY backend/ ./
 COPY --from=assets /backend/src/GabineteFlow.Admin.Api/wwwroot/css/admin.css ./src/GabineteFlow.Admin.Api/wwwroot/css/admin.css
 RUN dotnet publish src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj -c Release --no-self-contained -p:UseAppHost=false -o /publish --nologo
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=https://+:8443
 COPY --from=build --chown=app:app /publish/ ./

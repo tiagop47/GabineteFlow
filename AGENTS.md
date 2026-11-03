@@ -42,7 +42,7 @@ Lembrete 24 horas antes da consulta e SMS de aniversário são entrega obrigató
 ## Um único modelo operacional
 
 - A empresa e o **líder** são configurados uma vez no painel Admin; o líder gere os gabinetes e cria funcionários na app (`/api/team/members`). A API **não** cria utilizadores nem gabinetes ao arrancar e recusa os comandos antigos `--initialize`/`--bootstrap`.
-- Preservar os identificadores de propriedade, dados e chaves existentes. Os filtros EF e políticas PostgreSQL continuam a proteger dados; não são uma autorização para alojar várias empresas na mesma instalação. Uma base antiga com várias empresas exige separação explícita, sem escolher a primeira, fundir ou apagar dados automaticamente.
+- Preservar os identificadores de propriedade, dados e chaves existentes. O isolamento entre empresas (políticas RLS, filtros EF e escopos) foi retirado por decisão do utilizador de 02/11/2026: **não o voltar a introduzir**. Cada cliente tem o seu servidor e a sua base. A coluna `OrganizationId` continua a identificar a única empresa. As consultas filtram sempre por gabinete (`ClinicId`) ou empresa: isto continua a ser obrigatório, porque já nenhum filtro global o faz por elas. Uma base antiga com várias empresas continua a ser recusada (`InstallationCompany`) e exige separação explícita, sem escolher a primeira, fundir ou apagar dados automaticamente.
 - A seleção de gabinete continua necessária quando há vários acessos. Revalidar acessos, papéis, atividade e módulos no backend; a remoção de multiempresa não alarga permissões.
 
 Testar o percurso real de uma empresa com vários gabinetes, incluindo receção, profissionais e líder.

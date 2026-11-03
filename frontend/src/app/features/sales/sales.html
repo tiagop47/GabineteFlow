@@ -1,10 +1,10 @@
 <gf-page-header title="POS" description="Registe serviços ou produtos avulso e imprima o talão.">
   <div actions class="sales-actions">
-    @if (isAdmin()) {
-    <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/artigos"
-      ><gf-icon name="settings" /> Artigos</a
+    <a
+      class="secondary inline-flex items-center gap-1.5 no-underline"
+      routerLink="/vendas/historico"
+      ><gf-icon name="fileText" /> Histórico</a
     >
-    }
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/caixa"
       ><gf-icon name="wallet" /> Caixa</a
     >
@@ -125,13 +125,65 @@
   </aside>
 </div>
 } @if (choosingPatient()) {
-<gf-dialog title="Selecionar cliente" (closed)="choosingPatient.set(false)">
+<gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="closePatientDialog()">
+  @if (creatingPatient()) {
+  <form (submit)="$event.preventDefault(); createPatient()">
+    <label>
+      Nome
+      <input
+        type="text"
+        name="newPatientName"
+        maxlength="100"
+        required
+        [ngModel]="newPatient().name"
+        (ngModelChange)="changeNewPatient('name', $event)"
+      />
+    </label>
+    <label>
+      Telemóvel
+      <input
+        type="tel"
+        name="newPatientPhone"
+        maxlength="30"
+        [ngModel]="newPatient().phone"
+        (ngModelChange)="changeNewPatient('phone', $event)"
+      />
+    </label>
+    <label>
+      NIF
+      <input
+        type="text"
+        name="newPatientTax"
+        maxlength="30"
+        [ngModel]="newPatient().taxNumber"
+        (ngModelChange)="changeNewPatient('taxNumber', $event)"
+      />
+    </label>
+    <p class="sales-note">Com o NIF, a ficha liga-se sozinha quando o cliente existir no XD.</p>
+    @if (patientError()) {
+    <p class="alert" role="alert">{{ patientError() }}</p>
+    }
+    <div class="form-actions mt-6">
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy()"
+        (click)="creatingPatient.set(false)"
+      >
+        Voltar
+      </button>
+      <button type="submit" class="primary" [disabled]="busy() || !newPatient().name.trim()">
+        {{ busy() ? 'A criar…' : 'Criar e usar nesta venda' }}
+      </button>
+    </div>
+  </form>
+  } @else {
   <label>
     Nome, telefone ou NIF
     <input
       type="search"
       autocomplete="off"
-      [ngModel]="''"
+      [ngModel]="patientQuery()"
       (ngModelChange)="searchPatients($event)"
     />
   </label>
@@ -139,20 +191,37 @@
     @for (option of patientResults(); track option.id) {
     <li>
       <button type="button" class="secondary" (click)="choosePatient(option)">
-        {{ option.name }}
+        {{ option.name }} @if (option.phone) { · {{ option.phone }} } @if (option.taxNumber) { · NIF
+        {{ option.taxNumber }} }
       </button>
     </li>
     }
   </ul>
+  @if (patientError()) {
+  <p class="alert" role="alert">{{ patientError() }}</p>
+  }
   <div class="form-actions mt-6">
-    <button type="button" class="secondary" (click)="choosePatient(null)">Cliente final</button>
+    <button type="button" class="secondary" (click)="choosePatient(null)">Sem cliente</button>
+    <button type="button" class="primary" (click)="startNewPatient()">
+      <gf-icon name="plus" /> Novo cliente
+    </button>
   </div>
+  }
 </gf-dialog>
 } @if (paying()) {
 <gf-dialog title="Finalizar venda" [busy]="busy()" (closed)="paying.set(false)">
   <p class="sales-due">
     <span>A pagar</span>
     <strong>{{ euros(total()) }}</strong>
+  </p>
+  <p class="sales-customer">
+    <span class="sales-customer-name">
+      <small>Cliente</small>
+      {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
+    </span>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="choosingPatient.set(true)">
+      {{ patient() ? 'Trocar' : 'Indicar cliente' }}
+    </button>
   </p>
   <label>
     Método de pagamento

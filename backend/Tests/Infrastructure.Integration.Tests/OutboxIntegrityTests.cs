@@ -1,7 +1,6 @@
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -53,29 +52,6 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
             )
         );
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
-    }
-
-    [PostgresFact]
-    public async Task Outbox_query_filter_hides_foreign_messages_without_an_explicit_where()
-    {
-        var (organization, a, _, foreignOrganization, foreignClinic) = await SeedClinics();
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var own = Message(a, organization, Guid.NewGuid().ToString());
-        var foreign = Message(foreignClinic, foreignOrganization, Guid.NewGuid().ToString());
-        db.Set<OutboxMessage>().AddRange(own, foreign);
-        await db.SaveChangesAsync();
-        Assert.True(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == foreign.Id));
-        db.ChangeTracker.Clear();
-        using (
-            scope.ServiceProvider.GetRequiredService<OrganizationDataScope>().BeginOrganization(organization)
-        )
-        {
-            var visible = await db.Set<OutboxMessage>().AsNoTracking().ToListAsync();
-            Assert.Contains(visible, row => row.Id == own.Id);
-            Assert.DoesNotContain(visible, row => row.Id == foreign.Id);
-            Assert.All(visible, row => Assert.Equal(organization, row.OrganizationId));
-        }
     }
 
     private async Task<(

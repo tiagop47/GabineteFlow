@@ -52,7 +52,7 @@
     </button>
   </form>
   <ul class="sales-families">
-    @for (family of activeFamilies(); track family.id) {
+    @for (family of familyPages.items(); track family.id) {
     <li>
       <span>{{ family.label }}</span>
       @if (family.fromXd) {
@@ -71,6 +71,7 @@
     </li>
     }
   </ul>
+  <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
 </section>
 
 <section class="panel mt-6" aria-labelledby="articles-heading">
@@ -78,6 +79,20 @@
   @if (!articles().length) {
   <p class="sales-empty">Ainda não há artigos.</p>
   } @else {
+  <label class="sales-search">
+    Procurar artigo
+    <input
+      type="search"
+      name="articleSearch"
+      autocomplete="off"
+      placeholder="Nome ou código"
+      [ngModel]="articleSearch()"
+      (ngModelChange)="articleSearch.set($event)"
+    />
+  </label>
+  @if (!articlePages.total()) {
+  <p class="sales-empty">Nenhum artigo encontrado.</p>
+  }
   <div>
     <table class="report-table table-cards">
       <thead>
@@ -91,7 +106,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (article of articles(); track article.id) {
+        @for (article of articlePages.items(); track article.id) {
         <tr>
           <td data-label="Artigo">
             {{ article.name }} @if (article.fromXd) {
@@ -123,6 +138,7 @@
       </tbody>
     </table>
   </div>
+  <gf-list-pages [list]="articlePages" label="Páginas de artigos" />
   }
 </section>
 } @if (formOpen()) {

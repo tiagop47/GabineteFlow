@@ -29,6 +29,12 @@ public sealed class SalesController(SalesService service, ClinicContext context)
         CancellationToken ct
     ) => Ok(await service.ListSalesAsync(context.ClinicId, date, ct));
 
+    [HttpGet("by-patient/{patientId:guid}")]
+    public async Task<ActionResult<IReadOnlyList<SaleView>>> ByPatient(
+        Guid patientId,
+        CancellationToken ct
+    ) => Ok(await service.ListPatientSalesAsync(context.ClinicId, patientId, ct));
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<SaleView>> Get(Guid id, CancellationToken ct) =>
         Ok(await service.GetSaleAsync(context.ClinicId, id, ct));

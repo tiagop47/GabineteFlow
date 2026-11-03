@@ -417,6 +417,35 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
+        IReadOnlyCollection<Guid> integrationIds,
+        CancellationToken ct
+    ) =>
+        Task.FromResult<IReadOnlyList<IntegrationEstablishmentView>>(
+            (
+                from map in EstablishmentIntegrations
+                join establishment in Establishments on map.EstablishmentId equals establishment.Id
+                where integrationIds.Contains(map.IntegrationConnectionId)
+                orderby establishment.Name
+                select new IntegrationEstablishmentView(
+                    map.IntegrationConnectionId,
+                    map.EstablishmentId,
+                    establishment.Name
+                )
+            ).ToList()
+        );
+
+    public Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
+        IReadOnlyCollection<Guid> establishmentIds,
+        CancellationToken ct
+    ) =>
+        Task.FromResult<IReadOnlyList<EstablishmentOwnerView>>(
+            Establishments
+                .Where(x => establishmentIds.Contains(x.Id))
+                .Select(x => new EstablishmentOwnerView(x.Id, x.OrganizationId))
+                .ToList()
+        );
+
     public Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
         Guid integrationId,
         CancellationToken ct

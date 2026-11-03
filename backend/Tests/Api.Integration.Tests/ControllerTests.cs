@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Mappers;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -176,7 +177,7 @@ public sealed class ControllerTests
             .Repository.Setup(r =>
                 r.ServicesPageAsync(factory.ClinicId, "Consulta", 2, 10, It.IsAny<CancellationToken>())
             )
-            .ReturnsAsync(new PagedResult<Service>([item], 2, 10, 11));
+            .ReturnsAsync(new PagedResult<ServiceView>([item.ToDto()], 2, 10, 11));
         using var client = factory.Client();
         using var response = await client.GetAsync("/api/services/page?query=Consulta&page=2&pageSize=10");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

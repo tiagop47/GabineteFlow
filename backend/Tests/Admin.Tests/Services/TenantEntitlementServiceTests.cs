@@ -31,8 +31,8 @@ public sealed class EstablishmentAccessServiceTests
             Guid.NewGuid(),
             org.Id,
             SubscriptionStatus.Active,
-            _now.AddDays(-10),
-            _now.AddDays(20),
+            _now.AddYears(-2),
+            _now.AddYears(-1),
             5
         );
         var modCore = new SubscriptionModule(
@@ -70,7 +70,6 @@ public sealed class EstablishmentAccessServiceTests
     }
 
     [Theory]
-    [InlineData("expired", "SubscriptionExpired")]
     [InlineData("suspended", "SubscriptionSuspended")]
     [InlineData("cancelled", "SubscriptionCancelled")]
     [InlineData("future", "SubscriptionNotStarted")]
@@ -88,7 +87,7 @@ public sealed class EstablishmentAccessServiceTests
             org.Id,
             SubscriptionStatus.Active,
             scenario == "future" ? _now.AddDays(1) : _now.AddDays(-30),
-            scenario == "expired" ? _now.AddDays(-10) : _now.AddDays(30)
+            _now.AddYears(-1)
         );
         if (scenario == "suspended")
             sub.Suspend("Administrative suspension", _now);

@@ -81,8 +81,6 @@ public sealed class EstablishmentAccessService(IAdminRepository repository, Time
             { Status: SubscriptionStatus.Suspended } => "SubscriptionSuspended",
             { Status: SubscriptionStatus.Cancelled } => "SubscriptionCancelled",
             _ when now < subscription.StartsAt => "SubscriptionNotStarted",
-            _ when now > subscription.CurrentPeriodEnd.AddDays(subscription.GracePeriodDays) =>
-                "SubscriptionExpired",
             _ when !Subscription.IsOperational(
                     subscription.Status,
                     subscription.StartsAt,

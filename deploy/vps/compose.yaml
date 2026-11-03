@@ -5,6 +5,10 @@ x-application: &application
   build:
     context: ../..
     dockerfile: Dockerfile
+    labels:
+      pt.gabineteflow.project: gabineteflow-vps
+      pt.gabineteflow.service: app
+      pt.gabineteflow.revision: ${DEPLOY_REVISION:-local}
   environment: &environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
@@ -53,6 +57,10 @@ x-admin: &admin
   build:
     context: ../..
     dockerfile: Dockerfile.admin
+    labels:
+      pt.gabineteflow.project: gabineteflow-vps
+      pt.gabineteflow.service: admin
+      pt.gabineteflow.revision: ${DEPLOY_REVISION:-local}
   environment: &admin-environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: https://+:8443
@@ -69,6 +77,9 @@ x-admin: &admin
     Kestrel__Certificates__Default__Path: /run/secrets/admin-tls.pfx
     Kestrel__Certificates__Default__Password: ${ADMIN_TLS_PASSWORD:-}
     Communications__Delivery__Mode: "Off"
+    Retention__PlatformErrorDays: ${Retention__PlatformErrorDays:-90}
+    Retention__IntervalHours: ${Retention__IntervalHours:-6}
+    Retention__Enabled: ${Retention__Enabled:-true}
   volumes:
     - app-keys:/data/keys
     - ./secrets/data-protection.pfx:/run/secrets/data-protection.pfx:ro
@@ -82,7 +93,7 @@ x-admin: &admin
 
 services:
   postgres:
-    image: postgres:18
+    image: postgres:18.6
     restart: unless-stopped
     # Slow queries reach the log without their parameters: no personal data.
     command: ["postgres", "-c", "log_min_duration_statement=1000", "-c", "log_parameter_max_length=0"]
@@ -174,6 +185,10 @@ services:
     image: gabineteflow-backup:local
     build:
       context: ./backup
+      labels:
+        pt.gabineteflow.project: gabineteflow-vps
+        pt.gabineteflow.service: backup
+        pt.gabineteflow.revision: ${DEPLOY_REVISION:-local}
     restart: unless-stopped
     environment:
       PGHOST: postgres
@@ -197,7 +212,7 @@ services:
     logging: *logging
 
   proxy:
-    image: caddy:2
+    image: caddy:2.11.7
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?Defina DOMAIN}

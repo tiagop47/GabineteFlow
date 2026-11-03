@@ -68,6 +68,7 @@ public sealed class IntegrationAdminService(
             xd?.User ?? "",
             xd?.CustomerEntityType ?? 0,
             $"{xd?.Host ?? "127.0.0.1"}:{xd?.Port ?? 3308} ({xd?.Database ?? "xd"})"
+                + (xd?.ContactWriteEnabled == true ? " · escreve telemóvel e email no XD" : "")
         );
     }
 
@@ -79,19 +80,19 @@ public sealed class IntegrationAdminService(
         foreach (var org in orgs)
         {
             var connections = await repository.ListIntegrationsByOrganizationAsync(org.Id, ct);
+            var assigned = (
+                await repository.ListIntegrationEstablishmentsAsync(
+                    connections.Select(x => x.Id).ToList(),
+                    ct
+                )
+            ).ToLookup(x => x.IntegrationId);
             foreach (var conn in connections)
             {
                 var (host, port, database, user, customerEntityType, providerDetail) = ExtractConfigDetails(
                     conn
                 );
-                var estIds = await repository.ListEstablishmentIdsForIntegrationAsync(conn.Id, ct);
-                var estNames = new List<string>();
-                foreach (var estId in estIds)
-                {
-                    var est = await repository.GetEstablishmentAsync(estId, ct);
-                    if (est is not null)
-                        estNames.Add(est.Name);
-                }
+                var estIds = assigned[conn.Id].Select(x => x.EstablishmentId).ToList();
+                var estNames = assigned[conn.Id].Select(x => x.Name).ToList();
 
                 result.Add(
                     new IntegrationConnectionView(
@@ -128,14 +129,9 @@ public sealed class IntegrationAdminService(
 
         var org = await repository.GetOrganizationAsync(conn.OrganizationId, ct);
         var (host, port, database, user, customerEntityType, providerDetail) = ExtractConfigDetails(conn);
-        var estIds = await repository.ListEstablishmentIdsForIntegrationAsync(conn.Id, ct);
-        var estNames = new List<string>();
-        foreach (var estId in estIds)
-        {
-            var est = await repository.GetEstablishmentAsync(estId, ct);
-            if (est is not null)
-                estNames.Add(est.Name);
-        }
+        var assigned = await repository.ListIntegrationEstablishmentsAsync([conn.Id], ct);
+        var estIds = assigned.Select(x => x.EstablishmentId).ToList();
+        var estNames = assigned.Select(x => x.Name).ToList();
 
         return new IntegrationConnectionView(
             conn.Id,
@@ -190,14 +186,11 @@ public sealed class IntegrationAdminService(
                     throw new AdminConflictException("A integração não é uma ligação XD.");
 
                 var estIds = assignedEstablishmentIds.Distinct().ToList();
-                foreach (var estId in estIds)
-                {
-                    var establishment =
-                        await repository.GetEstablishmentAsync(estId, ct)
-                        ?? throw new AdminNotFoundException("Estabelecimento não encontrado.");
-                    if (establishment.OrganizationId != organizationId)
-                        throw new AdminConflictException("O estabelecimento não pertence à organização.");
-                }
+                var owners = await repository.ListEstablishmentOwnersAsync(estIds, ct);
+                if (owners.Count != estIds.Count)
+                    throw new AdminNotFoundException("Estabelecimento não encontrado.");
+                if (owners.Any(x => x.OrganizationId != organizationId))
+                    throw new AdminConflictException("O estabelecimento não pertence à organização.");
 
                 var password = request.Password;
                 if (string.IsNullOrEmpty(password) && existing is not null)
@@ -220,7 +213,8 @@ public sealed class IntegrationAdminService(
                     string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
                     request.User.Trim(),
                     password ?? "",
-                    request.CustomerEntityType
+                    request.CustomerEntityType,
+                    request.ContactWriteEnabled
                 );
 
                 var protection =

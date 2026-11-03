@@ -30,15 +30,8 @@ public static class DependencyInjection
         );
         // Ports of the communications module: same database and tenant scope as the rest of the clinic.
         services.AddScoped<ICommunicationsDatabase, CommunicationsDatabase>();
-        services.AddScoped<ICommunicationsTenantScope>(sp =>
-            sp.GetRequiredService<Access.OrganizationDataScope>()
-        );
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
-        services.AddScoped<Access.OrganizationDataScope>();
-        services.AddScoped<IOrganizationDataScope>(sp =>
-            sp.GetRequiredService<Access.OrganizationDataScope>()
-        );
         services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
         services.AddScoped<ITeamAdministrationService, Services.TeamAdministrationService>();
         services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
@@ -46,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         services.AddScoped<ISalesRepository, SalesRepository>();
+        services.AddScoped<IInstallationBranding, Integrations.InstallationBranding>();
         services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();
         services.AddScoped<IXdArticleImportRepository, XdArticleImportRepository>();
         services.AddScoped<Scheduling.Abstractions.ITeamAgendaReader, TeamAgendaReader>();

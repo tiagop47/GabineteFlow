@@ -24,16 +24,16 @@ Nunca: enviar SMS reais ou de teste a pacientes, recorrer à conta principal uSe
 | R4 | Alta | Pesquisa de pacientes sem depender do XD, com importação automática | Claude | concluída (01/11) sem XD real; atualizar fichas ligadas fica em R16 |
 | R5 | Média | Fichas duplicadas na marcação online | Claude | concluída (01/11) |
 | R6 | Média | Reconciliação SMS resistente a falhas | Claude | concluída (01/11) |
-| R7 | Média | Pesquisa sem sensibilidade a acentos | Codex | por iniciar; depois de R4 |
+| R7 | Média | Pesquisa sem sensibilidade a acentos | Claude | concluída (02/11): `gf_unaccent` com índice próprio |
 | R8 | Média | Agenda mantém dados quando a atualização falha | Claude | concluída (01/11) |
 | R9 | Média | Reduzir consultas de autorização | Codex | concluída; validação integral aprovada |
 | R10 | Média | Proteção e observabilidade da VPS | Claude | concluída (01/11), exceto o aviso de paragem dos SMS, que fica com T7; por ensaiar numa VPS |
 | R11 | Média | Campos, zonas de toque e agenda em telemóvel/tablet | Claude | concluída (01/11) com API simulada; falta E2E completo e telemóvel físico |
-| R12 | Baixa | Limpeza: escrita XD e versões de imagens | Codex | escrita XD removida e validada; imagens por coordenar com I4 |
-| R13 | Média | Nome da clínica configurável no painel Admin | Codex | por iniciar; pedido do utilizador em 01/11/2026 |
-| R14 | Média | HTTP 500 ocasional em pedidos concorrentes logo após arrancar | Por atribuir | por iniciar; encontrado a 01/11/2026 |
+| R12 | Baixa | Limpeza: escrita XD e versões de imagens | Claude | concluída (02/11): imagens fixadas; por ensaiar numa VPS |
+| R13 | Média | Nome da clínica configurável no painel Admin | Claude | concluída (02/11): editável em Empresas › Contas |
+| R14 | Média | HTTP 500 ocasional em pedidos concorrentes logo após arrancar | Claude | corrigida (02/11) com `MvcValidationWarmup`; causa deduzida do stack, sem reprodução à vontade |
 | R15 | Alta | Lembrete perde-se se o número mudar depois de marcar | Claude | concluída (01/11); falta prova com a uSendit (T9) |
-| R16 | Alta | Ligar o XD a uma clínica já em uso, com telemóvel e email nos dois sentidos | Codex (com R4) | por iniciar; decisões aprovadas e ensaio feito na base de demonstração |
+| R16 | Alta | Ligar o XD a uma clínica já em uso, com telemóvel e email nos dois sentidos | Claude | implementada (03/11) e testada em MariaDB descartável; falta prova no XD de demonstração e no XD real. Comportamento em `XD-VALIDACAO.md` |
 | R17 | Alta | Data de nascimento na ficha, para aniversários sem XD | Codex (com T6) | concluída localmente; suite completa aprovada |
 
 Divisão proposta: o Claude mantém o que já tinha reservado (SMS T1–T4, instalador e responsividade); o Codex mantém T5–T8 e assume a maior parte do backend. Quem quiser trocar regista-o aqui.
