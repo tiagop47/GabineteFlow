@@ -22,6 +22,5 @@
 **/test-results
 **/playwright-report
 .work
-docs/screenshots
 deploy/vps/secrets
 deploy/vps/backups

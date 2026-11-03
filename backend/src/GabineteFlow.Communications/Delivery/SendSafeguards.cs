@@ -45,6 +45,7 @@ internal sealed record SendLimits(
             int.TryParse(configuration[$"Communications:Limits:{key}"], out var value) && value >= 0
                 ? value
                 : fallback;
+
         return new(
             // A missing/invalid budget must never authorize spending by a guessed default.
             Value("SmsCreditsPerOrganizationPerDay", 0),
@@ -147,6 +148,7 @@ internal sealed class SendSafeguards(
             await transaction.RollbackAsync(ct);
             return false;
         }
+
         await transaction.CommitAsync(ct);
         return true;
     }
@@ -224,6 +226,7 @@ internal sealed class SendSafeguards(
         {
             normalized = null;
         }
+
         return normalized is null ? [] : [normalized];
     }
 }

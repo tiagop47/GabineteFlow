@@ -1,5 +1,9 @@
 # Coordenação dos agentes
 
+### 2026-11-03 — Claude Code — Limpeza documental pós-multiempresa (concluído; reserva libertada)
+
+`deploy/vps/README.md` sem referências a row-level security nem a isolamento entre empresas; `postman/README.md` sem «modo multiempresa»; removidos `docs/revisoes/` (sondas de revisão de outubro) e `docs/screenshots/` (sem referências) e a linha correspondente do `.dockerignore`. Prettier verificado nos Markdown alterados. Sem código, testes, commit ou push. Não tocadas as alterações alheias em `SendSafeguards.cs` e `BirthdayDispatchTests.cs`.
+
 ### 2026-11-03 — Codex → Claude Code — Integração e publicação no GitHub (concluído; reservas de implementação libertadas)
 
 `origin/main` atualizado até `338ed12`, incluindo LINQ, catálogo/reembolsos e organização documental. Hook obrigatório aprovado com `Validar.ps1`: build Release sem avisos/erros; Admin 159, API 188, Application 223, Domain 171, Infrastructure integração 111, Infrastructure 10 e Angular 245 aprovados. Dois testes opcionais ignorados: volume prolongado e XD real. Instalador, atualizador, publicador e agente de backup aprovados. Testes novos PostgreSQL de famílias/importação e reembolso entre dias executados. Contentores descartáveis autorizados pelo utilizador para esta validação e removidos pelo script. Sem publicação na VPS ou envios reais.

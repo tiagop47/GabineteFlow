@@ -46,13 +46,13 @@ A aplicacao fica sem contas ate criar a empresa, porque a API nao cria utilizado
 
 ## Contas PostgreSQL
 
-| Conta                                                    | Quem a usa                        | Acesso                                                                                                      |
-| -------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `gabineteflow` (`POSTGRES_PASSWORD`)                     | Migrations, painel Admin e backup | Proprietario, sem row-level security                                                                        |
-| `gabineteflow_app` (`APP_DB_PASSWORD`)                   | API em execucao                   | Dados operacionais sob row-level security; no schema `admin`, so o que esta em `app-runtime-admin-role.sql` |
-| `gabineteflow_entitlements` (`ENTITLEMENTS_DB_PASSWORD`) | Decisoes de acesso da API         | So leitura de empresas, gabinetes, acessos e subscricoes; nunca credenciais de integracao                   |
+| Conta                                                    | Quem a usa                        | Acesso                                                                                    |
+| -------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------- |
+| `gabineteflow` (`POSTGRES_PASSWORD`)                     | Migrations, painel Admin e backup | Proprietario da base                                                                      |
+| `gabineteflow_app` (`APP_DB_PASSWORD`)                   | API em execucao                   | Dados operacionais; no schema `admin`, so o que esta em `app-runtime-admin-role.sql`      |
+| `gabineteflow_entitlements` (`ENTITLEMENTS_DB_PASSWORD`) | Decisoes de acesso da API         | So leitura de empresas, gabinetes, acessos e subscricoes; nunca credenciais de integracao |
 
-O instalador gera as passwords no `.env` e executa `permissoes-runtime.sh` depois das migrations. Esse script e idempotente: volte a executa-lo depois de um restauro. O schema `admin` nao tem row-level security: uma VPS tem uma so empresa, e estas permissoes limitam o que a API pode ler e alterar.
+O instalador gera as passwords no `.env` e executa `permissoes-runtime.sh` depois das migrations. Esse script e idempotente: volte a executa-lo depois de um restauro. Nao ha row-level security nem filtros globais de empresa: uma VPS tem uma so empresa, as consultas filtram explicitamente por gabinete ou empresa e estas permissoes limitam o que a API pode ler e alterar.
 
 ## Atualizar e operar
 
@@ -136,7 +136,7 @@ A password PostgreSQL da VPS e gerada na instalacao e e diferente da password do
 sudo sed -n '/^POSTGRES_PASSWORD=/p' deploy/vps/.env
 ```
 
-Teste o tunel e depois a ligacao no DBeaver. Se a porta local da VPS estiver ocupada, defina `POSTGRES_LOCAL_PORT=55433` no `.env`, execute novamente o instalador e use essa porta no separador Principal. Conserve a validacao da identidade SSH do servidor. A conta `gabineteflow` indicada acima e o proprietario, com permissoes administrativas e sem row-level security; para investigacoes, prefira consultas de leitura e faca backup antes de correcoes.
+Teste o tunel e depois a ligacao no DBeaver. Se a porta local da VPS estiver ocupada, defina `POSTGRES_LOCAL_PORT=55433` no `.env`, execute novamente o instalador e use essa porta no separador Principal. Conserve a validacao da identidade SSH do servidor. A conta `gabineteflow` indicada acima e o proprietario, com permissoes administrativas; para investigacoes, prefira consultas de leitura e faca backup antes de correcoes.
 
 Referencias: [tunel SSH no DBeaver](https://github.com/dbeaver/dbeaver/wiki/SSH-Configuration) e [publicacao de portas apenas em localhost no Docker](https://docs.docker.com/engine/network/port-publishing/).
 
@@ -208,7 +208,7 @@ sudo bash permissoes-runtime.sh
 sudo docker compose up -d app admin proxy backup
 ```
 
-Não execute `admin-provision` para recuperar contas: os logins e os hashes já vêm do dump. Confirme login no painel pelo túnel, login dos líderes, empresas, gabinetes, pacientes e agenda, isolamento entre empresas e leitura das configurações de integração sem enviar mensagens. Credenciais ilegíveis devem impedir o envio, sem fallback. Só reative comunicações depois de confirmar o destino e a política do ambiente restaurado. Não execute `docker compose down -v`: elimina os volumes de dados.
+Não execute `admin-provision` para recuperar contas: os logins e os hashes já vêm do dump. Confirme login no painel pelo túnel, login dos líderes, a empresa, gabinetes, pacientes e agenda, acessos de cada funcionario aos seus gabinetes e leitura das configurações de integração sem enviar mensagens. Credenciais ilegíveis devem impedir o envio, sem fallback. Só reative comunicações depois de confirmar o destino e a política do ambiente restaurado. Não execute `docker compose down -v`: elimina os volumes de dados.
 
 O ensaio automatizado `bash deploy/vps/backup/testar.sh` usa contentores descartáveis e os serviços de provisionamento para criar a empresa de um cliente e o seu líder. Verifica cifra `age`, transferência SFTP, arquivo de chaves/certificados, restauro num PostgreSQL novo, hashes de login, leitura das credenciais cifradas pelo mesmo código usado pela API e permissões do grupo de entitlements. Requer Docker, SDK .NET e OpenSSL; não contacta a uSendit. O teste periódico do agente verifica o dump e os schemas; não substitui este ensaio completo nem o teste na VM (I7).
 
