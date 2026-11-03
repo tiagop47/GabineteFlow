@@ -7,7 +7,19 @@ public sealed record PatientExport(
     IReadOnlyList<PatientAppointmentHistoryItem> Appointments,
     IReadOnlyList<ClinicalRecordView> ClinicalRecords,
     GabineteFlow.Communications.PatientCommunicationPreferences CommunicationPreferences,
-    IReadOnlyList<SaleView> Sales
+    IReadOnlyList<SaleView> Sales,
+    IReadOnlyList<XdContactExport> XdContacts
+);
+
+/// <summary>Contact values kept to compare the record with the XD, including any conflicting XD value.</summary>
+public sealed record XdContactExport(
+    int XdCustomerId,
+    string Field,
+    string? LastSynced,
+    string Issue,
+    string? XdValueInConflict,
+    string? PendingWrite,
+    string? XdValueBeforeWrite
 );
 
 /// <summary>The operator retypes the patient's name, as with any destructive confirmation.</summary>

@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
@@ -297,14 +298,10 @@ public sealed class SmartSchedulingService(
     private async Task<WaitlistEntry> LockedEntry(Guid clinic, Guid id, int version, CancellationToken ct)
     {
         // Bound lock waits even when a client keeps a competing transaction open.
-        await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '3s'", ct);
-        var key = $"waitlist:{clinic}:{id}";
+        await db.Database.LockTimeoutAsync(TimeSpan.FromSeconds(3), ct);
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))",
-                ct
-            );
+            await db.Database.AdvisoryLockAsync($"waitlist:{clinic}:{id}", ct);
         }
         catch (PostgresException ex) when (ex.SqlState == "55P03")
         {

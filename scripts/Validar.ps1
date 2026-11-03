@@ -83,7 +83,7 @@ try {
 
     # The only write to the XD is proved here against MariaDB, with an empty disposable database; never the real XD.
     Invoke-Check 'docker' @('run', '-d', '--name', $ownedMariaDb, '-p', '127.0.0.1::3306',
-        '-e', "MARIADB_ROOT_PASSWORD=$testPassword", 'mariadb:11.4')
+        '-e', "MARIADB_ROOT_PASSWORD=$testPassword", 'mariadb:10.11')
     $ready = $false
     # While starting it writes to stderr, which Windows PowerShell would otherwise treat as a terminating error.
     $previousPreference = $ErrorActionPreference

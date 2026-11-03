@@ -20,7 +20,7 @@ Antes da ligação remota VPS → XD (I10), configurar e validar a política de 
 
 **Ao ligar a escrita pela primeira vez:** cada ficha ligada com telemóvel ou email e o XD vazio nesse campo é escrita no ciclo seguinte. Rever a pré-visualização antes de ligar.
 
-**Testado:** regras, decisões e percurso completo em PostgreSQL, e o adaptador em MariaDB 11.4 descartável, com a conta limitada. **Por provar:** XD de demonstração e XD real, com o programa aberto e fechado; vários terminais e nuvem do XD (risco aceite pelo utilizador); o valor no XD aparecer no ecrã depois de reabrir o programa com esta escrita. **Limite:** os valores em `XdContactStates` não entram na exportação RGPD; são cópias do telemóvel e do email do próprio, mas um valor em conflito pode não estar na ficha.
+**Testado:** regras, decisões e percurso completo em PostgreSQL, e o adaptador em MariaDB 10.11 descartável (a versão que o XD instala), com a conta limitada. **Por provar:** XD de demonstração e XD real, com o programa aberto e fechado; vários terminais e nuvem do XD (risco aceite pelo utilizador); o valor no XD aparecer no ecrã depois de reabrir o programa com esta escrita. A exportação RGPD inclui os valores guardados em `XdContactStates`, incluindo um valor do XD em conflito.
 
 ## Anonimização
 

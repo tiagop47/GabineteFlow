@@ -39,9 +39,8 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Serialize attempts across all instances, including the fifth failure and a concurrent valid login.
         var account = await db
-            .PlatformAdministrators.FromSqlInterpolated(
-                $"SELECT * FROM admin.platform_administrators WHERE \"NormalizedUsername\" = {normalized} FOR UPDATE"
-            )
+            .PlatformAdministrators.Where(x => x.NormalizedUsername == normalized)
+            .ForUpdate()
             .SingleOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
         if (account is null || !account.Active || account.LockoutEnd > now)
@@ -124,9 +123,8 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
             return null;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = await db
-            .PlatformAdministrators.FromSqlInterpolated(
-                $"SELECT * FROM admin.platform_administrators WHERE \"Id\" = {accountId} FOR UPDATE"
-            )
+            .PlatformAdministrators.Where(x => x.Id == accountId)
+            .ForUpdate()
             .SingleOrDefaultAsync(ct);
         var now = clock.GetUtcNow();
         if (account is null || !account.Active || account.LockoutEnd > now)
@@ -167,9 +165,8 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         var normalized = username.Trim().ToUpperInvariant();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = await db
-            .PlatformAdministrators.FromSqlInterpolated(
-                $"SELECT * FROM admin.platform_administrators WHERE \"NormalizedUsername\" = {normalized} FOR UPDATE"
-            )
+            .PlatformAdministrators.Where(x => x.NormalizedUsername == normalized)
+            .ForUpdate()
             .SingleOrDefaultAsync(ct);
         if (account is null)
             return false;
@@ -194,7 +191,7 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         // Validate the format without needing or exposing the original password.
         _ = hasher.VerifyHashedPassword(OwnerId, hash, Guid.NewGuid().ToString());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(714290039)", ct);
+        await db.Database.AdvisoryLockAsync(714290039L, ct);
         if (await db.PlatformAdministrators.AnyAsync(ct))
             return false;
         var now = clock.GetUtcNow();

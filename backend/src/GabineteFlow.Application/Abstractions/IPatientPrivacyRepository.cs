@@ -12,6 +12,7 @@ public interface IPatientPrivacyRepository
         Guid patientId,
         CancellationToken ct
     );
+    Task<IReadOnlyList<XdContactExport>> XdContactsAsync(Guid clinicId, Guid patientId, CancellationToken ct);
     Task<bool> HasUpcomingAppointmentsAsync(
         Guid organizationId,
         Guid patientId,

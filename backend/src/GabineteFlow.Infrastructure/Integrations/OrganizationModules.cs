@@ -21,7 +21,7 @@ public sealed class DatabaseOrganizationModules(string connectionString, TimePro
             IsolationLevel.RepeatableRead,
             ct
         );
-        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        await db.Database.ReadOnlyTransactionAsync(ct);
         var company = InstallationCompany.Resolve(await new AdminRepository(db).ListOrganizationsAsync(ct));
         var organizationActive = company?.Id == organizationId && company.Status == OrganizationStatus.Active;
         var subscription = await db.Subscriptions.FirstOrDefaultAsync(

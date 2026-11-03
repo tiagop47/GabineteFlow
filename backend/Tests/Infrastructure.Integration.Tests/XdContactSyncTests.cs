@@ -177,6 +177,25 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
     }
 
     [PostgresFact]
+    public async Task The_gdpr_export_includes_the_contact_values_kept_for_comparison()
+    {
+        await using var world = await WorldAsync();
+        var (patient, _) = await LinkedAsync(world, "912100032");
+        await world.App.SyncAllXdCustomersAsync(world.Context, default);
+
+        var exported = await world
+            .Scope.ServiceProvider.GetRequiredService<IPatientPrivacyRepository>()
+            .XdContactsAsync(world.Context.ClinicId, patient, default);
+
+        Assert.Contains(exported, x => x.LastSynced == "912100032");
+        Assert.Empty(
+            await world
+                .Scope.ServiceProvider.GetRequiredService<IPatientPrivacyRepository>()
+                .XdContactsAsync(Guid.NewGuid(), patient, default)
+        );
+    }
+
+    [PostgresFact]
     public async Task Anonymizing_erases_the_contact_values_kept_for_comparison()
     {
         await using var world = await WorldAsync();

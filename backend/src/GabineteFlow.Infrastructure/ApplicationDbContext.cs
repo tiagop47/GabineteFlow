@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure.Configuration;
@@ -108,6 +109,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     /// <summary>Translated to gf_unaccent: names are found with or without accents.</summary>
     public static string Unaccent(string value) => throw new NotSupportedException();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddRowLocking();
 
     protected override void OnModelCreating(ModelBuilder model)
     {

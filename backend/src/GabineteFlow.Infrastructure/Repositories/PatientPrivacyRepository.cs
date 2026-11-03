@@ -17,6 +17,29 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task<IReadOnlyList<XdContactExport>> XdContactsAsync(
+        Guid clinicId,
+        Guid patientId,
+        CancellationToken ct
+    ) => (
+            await db
+                .XdContactStates.AsNoTracking()
+                .Where(x => x.ClinicId == clinicId && x.Reference.PatientId == patientId)
+                .OrderBy(x => x.Reference.CustomerId)
+                .ThenBy(x => x.Field)
+                .Select(x => new
+                {
+                    x.Reference.CustomerId,
+                    x.Field,
+                    x.Synced,
+                    x.Issue,
+                    x.IssueXdValue,
+                    x.WrittenValue,
+                    x.PreviousXdValue,
+                })
+                .ToListAsync(ct)
+        ).Select(x => new XdContactExport(x.CustomerId, x.Field.ToString(), x.Synced, x.Issue.ToString(), x.IssueXdValue, x.WrittenValue, x.PreviousXdValue)).ToList();
+
     public Task<bool> PractitionerTreatsPatientAsync(
         Guid clinicId,
         Guid practitionerId,

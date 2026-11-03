@@ -1,4 +1,5 @@
 using System.Data;
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain;
@@ -24,11 +25,7 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
         );
         try
         {
-            var lockKey = $"article-import:{context.ClinicId:N}";
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
-                ct
-            );
+            await db.Database.AdvisoryLockAsync($"article-import:{context.ClinicId:N}", ct);
             // SaveChanges reuses this tracked ownership row for every imported entity and audit entry.
             var ownership =
                 await db

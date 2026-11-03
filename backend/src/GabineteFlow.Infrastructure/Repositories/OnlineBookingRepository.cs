@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
@@ -23,10 +24,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Serializes the per-clinic pending limit and patient creation, including across API instances.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({$"public-booking:{clinic}"}, 0))",
-            ct
-        );
+        await db.Database.AdvisoryLockAsync($"public-booking:{clinic}", ct);
         var replay = await db
             .PublicBookingSubmissions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Key == key, ct);
@@ -46,30 +44,54 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         return receipt;
     }
 
-    internal static Task<int> ExpireAsync(
+    internal static async Task<int> ExpireAsync(
         ApplicationDbContext db,
         Guid? clinic,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            WITH expired AS (
-                UPDATE "Appointments" SET "PendingApproval" = false, "Status" = 'Cancelled', "Version" = "Version" + 1
-                WHERE "Id" IN (
-                    SELECT "Id" FROM "Appointments"
-                    WHERE ({clinic}::uuid IS NULL OR "ClinicId" = {clinic}::uuid)
-                      AND "PendingApproval" AND "OnlineRequestExpiresAt" <= {now}
-                    LIMIT 5000 FOR UPDATE SKIP LOCKED
-                ) AND "PendingApproval" AND "OnlineRequestExpiresAt" <= {now}
-                RETURNING "Id", "ClinicId"
+    )
+    {
+        // Row locks must cover both the cancellation and its audit; another instance skips these rows.
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        var expired = await db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                (clinic == null || x.ClinicId == clinic)
+                && x.PendingApproval
+                && x.OnlineRequestExpiresAt <= now
             )
-            INSERT INTO "AuditEntries" ("Id", "ClinicId", "ActorId", "Action", "ResourceId", "At")
-              SELECT gen_random_uuid(), "ClinicId", 'online-booking-expiry', 'Appointment.OnlineExpired', "Id", {now}
-              FROM expired
-            """,
-            ct
+            .Select(x => new { x.Id, x.ClinicId })
+            .Take(5000)
+            .ForUpdateSkipLocked()
+            .ToListAsync(ct);
+        if (expired.Count == 0)
+            return 0;
+        var ids = expired.Select(x => x.Id).ToList();
+        var cancelled = await db
+            .Appointments.Where(x => ids.Contains(x.Id))
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.PendingApproval, false)
+                        .SetProperty(x => x.Status, AppointmentStatus.Cancelled)
+                        .SetProperty(x => x.Version, x => x.Version + 1),
+                ct
+            );
+        db.AuditEntries.AddRange(
+            expired.Select(x => new AuditEntry(
+                x.ClinicId,
+                "online-booking-expiry",
+                "Appointment.OnlineExpired",
+                x.Id,
+                now
+            ))
         );
+        await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return cancelled;
+    }
 
     public async Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct) =>
         await (

@@ -67,9 +67,8 @@ public sealed class TeamAdministrationService(
         var organizationId = Workspace.OrganizationId;
         var sub =
             await admin
-                .Subscriptions.FromSqlInterpolated(
-                    $"SELECT * FROM admin.subscriptions WHERE \"OrganizationId\" = {organizationId} FOR UPDATE"
-                )
+                .Subscriptions.Where(x => x.OrganizationId == organizationId)
+                .ForUpdate()
                 .SingleOrDefaultAsync(ct)
             ?? throw new UnauthorizedAccessException("A organização não tem subscrição.");
         if (!sub.IsOperational(clock.GetUtcNow()))
@@ -175,9 +174,8 @@ public sealed class TeamAdministrationService(
         await LockOrganizationAsync(admin, ct);
         var establishment =
             await admin
-                .Establishments.FromSqlInterpolated(
-                    $"SELECT * FROM admin.establishments WHERE \"Id\" = {id} AND \"OrganizationId\" = {Workspace.OrganizationId} FOR UPDATE"
-                )
+                .Establishments.Where(x => x.Id == id && x.OrganizationId == Workspace.OrganizationId)
+                .ForUpdate()
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (
@@ -435,10 +433,7 @@ public sealed class TeamAdministrationService(
             {
                 var normalized = users.NormalizeEmail(email);
                 var emailLock = "RecoveryEmail:" + normalized;
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT pg_advisory_xact_lock(hashtextextended({emailLock}, 0))",
-                    ct
-                );
+                await db.Database.AdvisoryLockAsync(emailLock, ct);
                 if (await db.Users.AnyAsync(x => x.NormalizedEmail == normalized, ct))
                     throw new ConflictException("O email não está disponível para esta conta.");
             }

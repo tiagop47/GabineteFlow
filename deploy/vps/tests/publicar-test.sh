@@ -40,4 +40,20 @@ if bash /source/deploy/vps/publicar.sh "$first"; then
     echo 'Falha: uma pasta de revisão existente foi reutilizada.' >&2
     exit 1
 fi
-echo 'Publicador: sucesso, revisão incorreta e repetição de pasta verificados.'
+# Old releases are pruned to RELEASE_KEEP; the current one and unrelated entries stay.
+mkdir -p "$base/.releases/notes"
+for n in 3 4 5 6; do
+    revision=$(printf '%040d' "$n")
+    tar -czf "$base/.releases/$revision.tar.gz" -C /tmp/release .
+    sleep 1
+    RELEASE_KEEP=2 bash /source/deploy/vps/publicar.sh "$revision"
+done
+mapfile -t kept < <(find "$base/.releases" -mindepth 1 -maxdepth 1 -type d -name '0*' -printf '%f
+' | sort)
+[[ ${kept[*]} == "$(printf '%040d' 5) $(printf '%040d' 6)" ]] || {
+    echo "Falha: releases mantidas inesperadas: ${kept[*]}" >&2
+    exit 1
+}
+[[ ! -e $base/.releases/$first.tar.gz && -f $base/.releases/$(printf '%040d' 6).tar.gz ]]
+[[ -d $base/.releases/notes && $(readlink "$base/.releases/current") == "$base/.releases/$(printf '%040d' 6)" ]]
+echo 'Publicador: sucesso, revisão incorreta, repetição de pasta e retenção de releases verificados.'

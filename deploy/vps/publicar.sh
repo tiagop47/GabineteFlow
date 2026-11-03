@@ -32,3 +32,12 @@ grep -Fq "\"revision\":\"$revision\"" <<< "$response" || {
 }
 ln -sfn "$target" "$releases/current"
 printf 'Publicação verificada: %s\n' "$revision"
+# Each release is a full source tree plus its archive: keep the newest few, never the current one.
+# Rollback uses the previous Docker images, not these folders, and a failed cleanup never fails a publish.
+keep=${RELEASE_KEEP:-5}
+[[ $keep =~ ^[1-9][0-9]*$ ]] || keep=5
+while IFS= read -r old; do
+    [[ $old == "$target" ]] && continue
+    rm -rf -- "$old" "$old.tar.gz" || echo "Aviso: não foi possível apagar a release antiga $old." >&2
+done < <(find "$releases" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{40}' \
+    -printf '%T@ %p\n' | sort -rn | tail -n "+$((keep + 1))" | cut -d' ' -f2-)

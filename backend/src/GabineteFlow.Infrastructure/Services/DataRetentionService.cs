@@ -60,49 +60,37 @@ public sealed class DataRetentionService(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var now = clock.GetUtcNow();
+        var idempotencyCutoff = now.AddDays(-IdempotencyDays);
         var idempotency = await DeleteAsync(
-            db,
-            """
-            DELETE FROM "IdempotencyRecords" WHERE "Id" IN
-              (SELECT "Id" FROM "IdempotencyRecords" WHERE "CreatedAt" < {0} LIMIT 5000)
-            """,
-            now.AddDays(-IdempotencyDays),
+            () => db.IdempotencyRecords.Where(x => x.CreatedAt < idempotencyCutoff).OrderBy(x => x.CreatedAt),
             ct
         );
         idempotency += await DeleteAsync(
-            db,
-            """DELETE FROM "PublicBookingSubmissions" WHERE "Id" IN (SELECT "Id" FROM "PublicBookingSubmissions" WHERE "CreatedAt" < {0} LIMIT 5000)""",
-            now.AddDays(-IdempotencyDays),
+            () =>
+                db
+                    .PublicBookingSubmissions.Where(x => x.CreatedAt < idempotencyCutoff)
+                    .OrderBy(x => x.CreatedAt),
             ct
         );
+        var auditCutoff = now.AddDays(-AuditDays);
         var audit =
             AuditDays <= 0
                 ? 0
                 : await DeleteAsync(
-                    db,
-                    """
-                    DELETE FROM "AuditEntries" WHERE "Id" IN
-                      (SELECT "Id" FROM "AuditEntries" WHERE "At" < {0} LIMIT 5000)
-                    """,
-                    now.AddDays(-AuditDays),
+                    () => db.AuditEntries.Where(x => x.At < auditCutoff).OrderBy(x => x.At),
                     ct
                 );
         return (idempotency, audit, idempotency + audit);
     }
 
     // Small batches keep locks and WAL bursts short on a busy database.
-    private static async Task<int> DeleteAsync(
-        ApplicationDbContext db,
-        string sql,
-        DateTimeOffset cutoff,
-        CancellationToken ct
-    )
+    private static async Task<int> DeleteAsync<T>(Func<IQueryable<T>> expired, CancellationToken ct)
     {
         var total = 0;
         int removed;
         do
         {
-            removed = await db.Database.ExecuteSqlRawAsync(sql, [cutoff], ct);
+            removed = await expired().Take(Batch).ExecuteDeleteAsync(ct);
             total += removed;
         } while (removed == Batch);
         return total;
