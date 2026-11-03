@@ -65,7 +65,7 @@ npm run test:api:check -- --write
 
 Valida o JSON, analisa a sintaxe dos scripts JavaScript, verifica asserções por pedido, procura segredos literais no ambiente e compara método/rota com os controllers da API clínica. A segunda variante atualiza [COVERAGE.md](COVERAGE.md). Uma operação nova sem representação faz o comando falhar.
 
-O inventário contém **212 pedidos e 94/94 operações dos controllers representadas**. Isto não é cobertura integral de comportamento: alguns endpoints são exercitados apenas no caso negativo, nomeadamente a criação direta de profissionais em modo multiempresa, reposição de password inexistente, password atual errada e integração sem fornecedor. A API do painel administrativo e os healthchecks não fazem parte desse denominador.
+O inventário contém **212 pedidos e 94/94 operações dos controllers representadas**. Isto não é cobertura integral de comportamento: alguns endpoints são exercitados apenas no caso negativo, nomeadamente a criação direta de perfis de profissional (sempre recusada), reposição de password inexistente, password atual errada e integração sem fornecedor. A API do painel administrativo e os healthchecks não fazem parte desse denominador.
 
 ## Execução manual numa instalação de testes existente
 

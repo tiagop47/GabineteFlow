@@ -183,6 +183,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
             await app.LinkPatientAsync(context, patient.Id, id, default);
             source.Dates[$"key-{id}"] = new(2000, 2, 29);
         }
+
         if (consent is { } choice)
         {
             var preferences = services.GetRequiredService<IRecipientPreferencesService>();
@@ -195,6 +196,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                 default
             );
         }
+
         var settings = services.GetRequiredService<ICommunicationSettingsService>();
         var current = await settings.GetAsync(fixture.ClinicId, default);
         await settings.SaveAsync(
@@ -379,6 +381,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                     default
                 );
         }
+
         var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
         await Task.WhenAll(dispatcher.RunOnceAsync(default), dispatcher.RunOnceAsync(default));
         var message = Assert.Single(
@@ -415,6 +418,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
             default
         );
         var settings = services.GetRequiredService<ICommunicationSettingsService>();
+
         async Task Birthdays(Guid clinic, bool enabled) =>
             await settings.SaveAsync(
                 clinic,
@@ -435,6 +439,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                 ),
                 default
             );
+
         foreach (var clinic in clinics)
             await Birthdays(clinic, clinic != last || lastClinicSends);
         var domainPatient = await db.Patients.SingleAsync(x => x.Id == patient.Id);
@@ -501,6 +506,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                 default
             );
         }
+
         await dispatcher.RunOnceAsync(default);
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         var worker = factory.Services.GetRequiredService<OutboxProcessor>();
@@ -534,6 +540,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
             );
             Assert.False(disabled.BirthdaySmsEnabled);
         }
+
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var settings = scope.ServiceProvider.GetRequiredService<ICommunicationSettingsService>();
@@ -547,6 +554,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
             );
             Assert.False(unchanged.BirthdaySmsEnabled);
         }
+
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
         Assert.Empty(await MessagesAsync(scenario));
     }
@@ -568,6 +576,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                 default
             );
         }
+
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
         Assert.Equal("+351912000799", Assert.Single(scenario.Sms.Sent).Recipient);
