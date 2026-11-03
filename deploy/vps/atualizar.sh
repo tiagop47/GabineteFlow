@@ -92,7 +92,7 @@ echo 'A preparar a nova versão com o serviço atual ligado...'
 stage=check-schema
 write_state
 schema_status=0
-"${compose[@]}" run --rm --no-deps --no-build migrate --check-migrations || schema_status=$?
+"${compose[@]}" run --rm --no-deps migrate --check-migrations || schema_status=$?
 [[ $schema_status == 0 || $schema_status == 2 ]] || { echo 'Não foi possível verificar o esquema.' >&2; false; }
 if [[ $schema_status == 2 && ${1:-} == --sem-migracoes ]]; then
     echo 'Há migrations pendentes; atualização recusada. O serviço atual continua ligado.' >&2
@@ -113,8 +113,8 @@ if [[ $schema_status == 2 ]]; then
     stage=migrate
     migration_started=true
     write_state
-    "${compose[@]}" run --rm --no-deps --no-build migrate
-    "${compose[@]}" run --rm --no-deps --no-build admin-migrate
+    "${compose[@]}" run --rm --no-deps migrate
+    "${compose[@]}" run --rm --no-deps admin-migrate
     bash "$directory/permissoes-runtime.sh"
 fi
 stage=rollout
