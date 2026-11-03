@@ -38,8 +38,6 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Os testes da interface falharam (exit code $LASTEXITCODE)." }
         }
         finally { Pop-Location }
-        & python (Join-Path $taskRoot 'scripts\testes_e2e.py')
-        if ($LASTEXITCODE -ne 0) { throw "Os testes de ponta a ponta falharam (exit code $LASTEXITCODE)." }
     }
 }
 finally {

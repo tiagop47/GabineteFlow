@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "12196ae0-f4e6-52a1-beda-99af64cbf237",
     "name": "GabineteFlow · Stress e volume",
-    "description": "Generates postman/GabineteFlow_Stress.postman_collection.json: load and invariants under volume.\n\nEach iteration creates a patient with plausible Portuguese data, books an appointment (past or future), runs one\nlifecycle (confirm/arrival/complete+payment, cancel, no-show, reschedule, untouched) and reads the screens that the\nclinic uses all day. Every response is checked for 5xx and for a response-time ceiling. The last iteration checks\nthe invariant that matters most under concurrency: no professional has two overlapping active appointments.\n\nRun it with scripts/stress_postman.py (parallel workers, latency summary, optional disposable database).\nKept apart from generate_postman_collection.py, which is the functional collection.",
+    "description": "Generates postman/GabineteFlow_Stress.postman_collection.json: load and invariants under volume.\n\nEach iteration creates a patient with plausible Portuguese data, books an appointment (past or future), runs one\nlifecycle (confirm/arrival/complete+payment, cancel, no-show, reschedule, untouched) and reads the screens that the\nclinic uses all day. Every response is checked for 5xx and for a response-time ceiling. The last iteration checks\nthe invariant that matters most under concurrency: no professional has two overlapping active appointments.\n\nThis legacy sequential collection is separate from the maintained functional collection.\nSee postman/README.md for the supported sandbox runner and verification limits.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
