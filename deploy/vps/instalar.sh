@@ -199,18 +199,18 @@ if [[ $first_install != true ]]; then
     bash "$directory/backup.sh"
 fi
 "${compose[@]}" stop proxy app admin backup
-"${compose[@]}" run --rm --no-deps --no-build migrate
-"${compose[@]}" run --rm --no-deps --no-build admin-migrate
+"${compose[@]}" run --rm --no-deps migrate
+"${compose[@]}" run --rm --no-deps admin-migrate
 bash "$directory/permissoes-runtime.sh"
 if [[ -z ${PLATFORM_ADMIN_PASSWORD_HASH:-} ]]; then
     # Through stdin: neither the password nor the hash appear in a process list.
     panel_hash=$(sed -n 's/^Password: //p' "$panel_credentials" \
-        | "${compose[@]}" run --rm -T --no-deps --no-build admin-migrate --hash-admin-password)
+        | "${compose[@]}" run --rm -T --no-deps admin-migrate --hash-admin-password)
     [[ -n $panel_hash ]] || { echo 'Nao foi possivel gerar o hash da password do painel.' >&2; false; }
     printf "PLATFORM_ADMIN_PASSWORD_HASH='%s'\n" "$panel_hash" >> .env
 fi
 # Idempotent: an existing account and its current password are left unchanged.
-"${compose[@]}" run --rm --no-deps --no-build admin-provision
+"${compose[@]}" run --rm --no-deps admin-provision
 "${compose[@]}" up -d --wait --wait-timeout 180 app admin proxy backup
 
 # Scheduled backups run in the backup service, configured in the Admin panel; remove the former cron entry.

@@ -201,9 +201,9 @@ sudo docker compose build app admin backup
 sudo docker compose stop proxy app admin backup
 sudo docker compose up -d --wait postgres
 sudo sh -c 'docker compose exec -T postgres pg_restore --clean --if-exists --no-owner --no-privileges -U gabineteflow -d gabineteflow < /root/restauro/database.dump'
-sudo sh -c 'docker compose run --rm -T --no-deps --no-build --entrypoint tar app -xzf - -C /data/keys < /root/restauro/data-protection-keys.tar.gz'
-sudo docker compose run --rm --no-deps --no-build migrate
-sudo docker compose run --rm --no-deps --no-build admin-migrate
+sudo sh -c 'docker compose run --rm -T --no-deps --entrypoint tar app -xzf - -C /data/keys < /root/restauro/data-protection-keys.tar.gz'
+sudo docker compose run --rm --no-deps migrate
+sudo docker compose run --rm --no-deps admin-migrate
 sudo bash permissoes-runtime.sh
 sudo docker compose up -d app admin proxy backup
 ```

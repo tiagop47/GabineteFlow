@@ -15,7 +15,7 @@ trap 'rm -rf -- "$work"' EXIT
 compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
 "${compose[@]}" exec -T postgres pg_dump --format=custom --no-owner -U gabineteflow gabineteflow > "$work/database.dump"
 "${compose[@]}" exec -T postgres pg_restore --list < "$work/database.dump" >/dev/null
-"${compose[@]}" run --rm --no-deps --no-build --entrypoint tar app -C /data/keys -czf - . > "$work/data-protection-keys.tar.gz"
+"${compose[@]}" run --rm --no-deps --entrypoint tar app -C /data/keys -czf - . > "$work/data-protection-keys.tar.gz"
 cp -- .env "$work/config.env"
 cp -- secrets/data-protection.pfx "$work/data-protection.pfx"
 extra_files=()
