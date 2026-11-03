@@ -5,6 +5,7 @@ using System.Text.Json;
 using GabineteFlow.Api.Controllers;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,6 +13,76 @@ namespace GabineteFlow.Api.Integration.Tests;
 
 public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2031, 1, 7, 12, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [PostgresFact]
+    public async Task Refunds_of_previous_day_electronic_sales_close_exactly_with_negative_net_totals()
+    {
+        var clock = new Clock();
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
+        );
+        using var saleClient = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        using (
+            var login = await Send(
+                saleClient,
+                HttpMethod.Post,
+                "/api/auth/login",
+                new { username = "admin", password = fixture.Password }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        var article = await Article(saleClient, 20m);
+        var card = await SaleId(saleClient, "Card", article);
+        var mbWay = await SaleId(saleClient, "MbWay", article);
+        clock.Now = clock.Now.AddDays(1);
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        using (
+            var login = await Send(
+                client,
+                HttpMethod.Post,
+                "/api/auth/login",
+                new { username = "admin", password = fixture.Password }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        using (var refunded = await Void(client, card, "Previous-day card refund"))
+            Assert.Equal(HttpStatusCode.OK, refunded.StatusCode);
+        using (var refunded = await Void(client, mbWay, "Previous-day MB WAY refund"))
+            Assert.Equal(HttpStatusCode.OK, refunded.StatusCode);
+        var summary = await Summary(client);
+        Assert.Equal(-20m, summary.GetProperty("totalCardIncome").GetDecimal());
+        Assert.Equal(-20m, summary.GetProperty("totalMbWayIncome").GetDecimal());
+        var day = summary.GetProperty("date").GetString();
+        using var closed = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/reports/blind-close",
+            new
+            {
+                date = day,
+                countedCash = 0m,
+                countedCard = -20m,
+                countedMbWay = -20m,
+            }
+        );
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        var saved = await client.GetFromJsonAsync<JsonElement>($"/api/reports/blind-close/{day}");
+        Assert.Equal("Exato", saved.GetProperty("status").GetString());
+        Assert.Equal(0m, saved.GetProperty("totalDifference").GetDecimal());
+        Assert.Equal(-20m, saved.GetProperty("countedCard").GetDecimal());
+        Assert.Equal(-20m, saved.GetProperty("countedMbWay").GetDecimal());
+    }
+
     [PostgresFact]
     public async Task A_sale_takes_prices_from_the_catalog_and_enters_the_cash_register()
     {

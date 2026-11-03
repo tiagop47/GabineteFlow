@@ -62,11 +62,14 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var family = new ArticleFamily(context.ClinicId, request.Name, request.SortOrder);
         family.MoveTo(request.ParentId, await FamilyParentsAsync(context.ClinicId, ct));
         db.ArticleFamilies.Add(family);
         Audit(context, "ArticleFamily.Created", family.Id);
         await Save(ct);
+        await transaction.CommitAsync(ct);
         return View(family);
     }
 
@@ -77,6 +80,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var family = await FamilyAsync(context.ClinicId, id, ct);
         if (family.Version != request.Version)
             throw new ConflictException(StaleRecord);
@@ -84,11 +89,14 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         family.MoveTo(request.ParentId, await FamilyParentsAsync(context.ClinicId, ct));
         Audit(context, "ArticleFamily.Updated", id);
         await Save(ct);
+        await transaction.CommitAsync(ct);
         return View(family);
     }
 
     public async Task DeactivateFamilyAsync(ClinicContext context, Guid id, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var family = await FamilyAsync(context.ClinicId, id, ct);
         var inUse =
             await db.ArticleFamilies.AnyAsync(
@@ -104,6 +112,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         family.Deactivate();
         Audit(context, "ArticleFamily.Deactivated", id);
         await Save(ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<ArticleView> AddArticleAsync(

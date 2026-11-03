@@ -42,7 +42,7 @@ backend/
 
 ## Responsabilidades
 
-- **SmartScheduling** é uma área dentro de Scheduling e contém o motor de correspondência de lista de espera da Agenda Inteligente. Partilha o assembly Scheduling; licença por organização e permissões individuais são verificadas separadamente. Esta entrega prepara a base, sem API pública, persistência de lista ou envios. Fronteiras, contratos e critérios para novos projetos em [MODULOS.md](MODULOS.md).
+- **SmartScheduling** é uma área dentro de Scheduling e contém o motor de correspondência de lista de espera da Agenda Inteligente. Partilha o assembly Scheduling; licença por organização e permissões individuais são verificadas separadamente. Inclui lista de espera persistente e fluxo de aprovação; consultar sugestões não envia mensagens nem reserva vagas. Fronteiras, contratos e critérios para novos projetos em [MODULOS.md](MODULOS.md).
 
 - **Domain** não referencia projetos nem pacotes externos. As entidades têm setters privados, construtores validados e métodos de alteração que preservam invariantes. Construtores privados sem parâmetros permitem materialização pelo EF. `DomainException` identifica entradas inválidas; as restantes exceções permitem distinguir ausência, conflito, versão obsoleta e indisponibilidade da integração.
 - **Scheduling** referencia apenas Domain. Coordena criação, reagendamento, estados e consultas de agenda através de `IAppointmentRepository`, e contém as regras semanais de disponibilidade e ausências. Não contém infraestrutura nem integrações XD. Contratos e garantias em [SCHEDULING.md](SCHEDULING.md).
@@ -54,19 +54,14 @@ Controllers e middleware consomem contratos/DTOs de Application, sem contextos, 
 
 O repositório agrega operações do gabinete para conservar a atomicidade entre marcações, referências externas, idempotência e auditoria. Os contratos HTTP mantêm os caminhos e nomes de campos existentes. As migrações conservam os identificadores e as operações SQL; os metadados CLR acompanham os namespaces e o novo nome do contexto.
 
+## Conservação e auditoria
+
+Contas, funcionários, pacientes, gabinetes, consultas, caixa, registos clínicos e entidades comerciais não são apagados nos fluxos normais. Desativar/revogar/suspender preserva IDs e histórico. `SaveChanges` síncrono/assíncrono rejeita hard delete de negócio e alterações à auditoria; a auditoria só admite inserção.
+
+Anonimização é a exceção explícita para dados identificadores e vínculos XD; conservar o histórico e impedir reidentificação. Integrações são arquivadas (`Status=Archived`), conservando associações/auditoria; não editar uma ligação arquivada. Estas garantias da aplicação não tornam a base imutável perante SQL administrativo. Purgas técnicas (idempotência, outbox, erros) não são purgas de negócio.
+
+Uma empresa por instalação; não há filtros globais de empresa/RLS. Queries filtram explicitamente por empresa/gabinete. Controllers delegam nos serviços; queries usam navegações e projeções LINQ. Primitivas PostgreSQL sem equivalente ficam em auxiliares nomeados: [API-TIPOS-E-CONSULTAS.md](API-TIPOS-E-CONSULTAS.md).
+
 ## Validação
 
-Executar na raiz do repositório:
-
-```powershell
-dotnet restore GabineteFlow.slnx -m:1
-dotnet build GabineteFlow.slnx --no-restore -m:1
-dotnet test GabineteFlow.slnx --no-build --no-restore -m:1
-dotnet csharpier check .
-```
-
-`Domain.Tests` só depende do domínio e testa entidades válidas, entradas inválidas e transições. `Application.Tests/Unitarios` usa xUnit e Moq, com Arrange/Act/Assert, `ReturnsAsync`, verificações `Times.Once` com argumentos específicos e `Times.Never` para impedir acesso a dados em pedidos inválidos.
-
-`Infrastructure.Tests` verifica modelo EF e parser XD sem ligação à base. `Api.Integration.Tests` exercita routing, controllers, serialização, CSRF, autorização e percursos completos HTTP, incluindo PostgreSQL. `Infrastructure.Integration.Tests` verifica persistência, migrations, SQL de autorização e comunicações/outbox em PostgreSQL. Fixtures em `Tests/Shared/Integration` são incluídas pelos dois projetos, sem referências entre assemblies de testes.
-
-Há testes HTTP com repositórios substituídos e testes com persistência real; os primeiros não substituem os segundos. Os testes PostgreSQL criam bases temporárias próprias, exigindo permissão `CREATE DATABASE`. `scripts/Validar.ps1` fornece um contentor PostgreSQL descartável e executa todos os projetos da solução. Não há GitHub Actions. Comandos e requisitos em [TESTES.md](TESTES.md).
+Suites, comandos, permissões de testes e limites: [TESTES.md](TESTES.md). Resultados vigentes e aceitação pendente: [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md). Compilar/testar para `--artifacts-path` para não bloquear a API em uso. Não há GitHub Actions; validação local e hook pre-push.

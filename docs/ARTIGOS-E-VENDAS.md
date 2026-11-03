@@ -13,10 +13,12 @@ Pedido do cliente (01/11/2026): carregar artigos, importá-los do XD quando houv
 - `Article`: nome, preço **com IVA**, taxa de IVA (0 a 100), produto ou serviço, família e código opcionais. Artigos desativam-se, nunca se apagam.
 - Preço 0 significa «sem preço», não «grátis»: o artigo existe, mas não se vende.
 - `ArticleFamily`: até 5 níveis, sem ciclos. Só se desativa sem artigos nem subfamílias ativos.
+- Criar, mover ou desativar famílias e importar o catálogo XD partilham um bloqueio transacional por gabinete. A árvore é lida e validada depois de obter esse bloqueio, já com as alterações anteriores confirmadas.
 - Um artigo ou família vindo do XD só muda pelo XD. A clínica só escolhe se o oferece: importar não reativa um artigo que ela desativou.
 - `Sale`: o preço vem sempre do artigo, nunca do pedido. Linhas guardam uma cópia do nome, preço e IVA. Entre 1 e 100 artigos, quantidade de 1 a 999, total até 999 999,99 €.
 - A venda, o movimento de caixa e a auditoria gravam-se juntos. Repetir o pedido com a mesma `Idempotency-Key` devolve a venda original, sem novo movimento.
 - Anular exige Admin e motivo, uma só vez, e devolve o dinheiro com um movimento próprio. No resumo da caixa e no fecho, esse movimento reduz o recebido nesse método.
+- O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
 - Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
 - RGPD: as vendas associadas a um paciente entram na exportação. Na anonimização, a venda fica sem nome, porque este vem da ficha.
@@ -25,15 +27,15 @@ Pedido do cliente (01/11/2026): carregar artigos, importá-los do XD quando houv
 
 Corpos e parâmetros usam tipos próprios (`docs/API-TIPOS-E-CONSULTAS.md`): o JSON converte enums, `Guid`, `DateOnly` e números antes da rota.
 
-| Operação | Endpoint | Acesso |
-| --- | --- | --- |
-| Listar artigos / famílias | `GET /api/articles`, `GET /api/articles/families` | Admin, Receção |
-| Criar / editar artigo | `POST /api/articles`, `PUT /api/articles/{id}` | Admin |
-| Ativar ou desativar | `PUT /api/articles/{id}/active` | Admin |
-| Criar / editar / desativar família | `POST`, `PUT`, `DELETE /api/articles/families/{id}` | Admin |
-| Vender (header `Idempotency-Key`) | `POST /api/sales` | Admin, Receção |
-| Listar por dia / consultar | `GET /api/sales?date=AAAA-MM-DD`, `GET /api/sales/{id}` | Admin, Receção |
-| Anular | `POST /api/sales/{id}/void` | Admin |
+| Operação                           | Endpoint                                                | Acesso         |
+| ---------------------------------- | ------------------------------------------------------- | -------------- |
+| Listar artigos / famílias          | `GET /api/articles`, `GET /api/articles/families`       | Admin, Receção |
+| Criar / editar artigo              | `POST /api/articles`, `PUT /api/articles/{id}`          | Admin          |
+| Ativar ou desativar                | `PUT /api/articles/{id}/active`                         | Admin          |
+| Criar / editar / desativar família | `POST`, `PUT`, `DELETE /api/articles/families/{id}`     | Admin          |
+| Vender (header `Idempotency-Key`)  | `POST /api/sales`                                       | Admin, Receção |
+| Listar por dia / consultar         | `GET /api/sales?date=AAAA-MM-DD`, `GET /api/sales/{id}` | Admin, Receção |
+| Anular                             | `POST /api/sales/{id}/void`                             | Admin          |
 
 ## Importação do XD (Codex)
 
@@ -41,20 +43,20 @@ Só leitura, em transação `READ ONLY`, sem linhas no log. Ação do Admin: `PO
 
 Esquema confirmado na base de demonstração (versão real do cliente por confirmar):
 
-| Tabela | Coluna | Tipo | Uso |
-| --- | --- | --- | --- |
-| `items` | `KeyId` | `varchar(25)` | Chave estável → `Article.XdItemKey` |
-| `items` | `Description` | `varchar(200)` | Nome |
-| `items` | `GroupId` | `int` | → `itemsgroups.Id` |
-| `items` | `RetailPrice1` | `decimal(18,6)` | Preço com IVA |
-| `items` | `NetPrice1` | `decimal(18,6)` | Sem IVA; não usar |
-| `items` | `Tax1` | `int` | → `xconfigtaxes.Id` |
-| `items` | `Discontinued` | `tinyint(1)` | Pode ser `NULL`: tratar como falso |
-| `items` | `ItemType` | `int` | 0 nos 62 artigos com grupo; 15 nos 12 sem grupo |
-| `itemsgroups` | `Id`, `IdParent`, `ParentOrder` | `int` | Árvore; `IdParent = 0` é a raiz |
-| `itemsgroups` | `Description` | `varchar(30)` | Nome da família |
-| `itemsgroups` | `Inactive` | `tinyint(1)` | Família inativa |
-| `xconfigtaxes` | `Id`, `Tax`, `TaxCode` | `int`, `decimal`, `varchar` | `Tax` é a taxa: 23 em `NOR`, 0 em `ISE` |
+| Tabela         | Coluna                          | Tipo                        | Uso                                             |
+| -------------- | ------------------------------- | --------------------------- | ----------------------------------------------- |
+| `items`        | `KeyId`                         | `varchar(25)`               | Chave estável → `Article.XdItemKey`             |
+| `items`        | `Description`                   | `varchar(200)`              | Nome                                            |
+| `items`        | `GroupId`                       | `int`                       | → `itemsgroups.Id`                              |
+| `items`        | `RetailPrice1`                  | `decimal(18,6)`             | Preço com IVA                                   |
+| `items`        | `NetPrice1`                     | `decimal(18,6)`             | Sem IVA; não usar                               |
+| `items`        | `Tax1`                          | `int`                       | → `xconfigtaxes.Id`                             |
+| `items`        | `Discontinued`                  | `tinyint(1)`                | Pode ser `NULL`: tratar como falso              |
+| `items`        | `ItemType`                      | `int`                       | 0 nos 62 artigos com grupo; 15 nos 12 sem grupo |
+| `itemsgroups`  | `Id`, `IdParent`, `ParentOrder` | `int`                       | Árvore; `IdParent = 0` é a raiz                 |
+| `itemsgroups`  | `Description`                   | `varchar(30)`               | Nome da família                                 |
+| `itemsgroups`  | `Inactive`                      | `tinyint(1)`                | Família inativa                                 |
+| `xconfigtaxes` | `Id`, `Tax`, `TaxCode`          | `int`, `decimal`, `varchar` | `Tax` é a taxa: 23 em `NOR`, 0 em `ISE`         |
 
 Observações que afetam o mapeamento:
 
@@ -82,3 +84,11 @@ O fecho de caixa lê os valores esperados antes de bloquear o dia. Uma venda con
 ## Fora desta versão
 
 Stock, descontos, alterar o preço na venda, pagamento repartido, emissão de faturas e acompanhamento de faturação.
+
+## Movimentos e abertura de caixa
+
+O resumo usa a data no fuso do gabinete; uma data fornecida inválida devolve 400. Numerário esperado inclui apenas fundos/entradas/despesas/sangrias em Cash; despesas eletrónicas não retiram dinheiro da gaveta. A comparação XD carrega separadamente e uma falha é indisponibilidade, não zero faturado.
+
+A abertura sugere o valor contado no último fecho não reaberto. A receção confirma/corrige; a diferença é guardada e visível. Uma abertura por gabinete/dia; fundo manual conta como abertura para não duplicar. Não abrir dia fechado. Abertura é opcional e não bloqueia vendas/movimentos.
+
+Há um fecho ativo por gabinete/dia. As diferenças só são apresentadas depois de guardar; reabrir exige Admin, motivo e auditoria, conservando a contagem anterior. Os totais eletrónicos são líquidos e podem ser negativos; numerário contado não é negativo.

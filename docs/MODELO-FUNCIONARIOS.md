@@ -1,30 +1,30 @@
 # Modelo de funcionários, equipa e agenda
 
-Movido sem alterações de `AGENTS.md`. Ler antes de tocar em equipa, permissões, horários ou perfis de agenda. Achados: `docs/SINCRONIZACAO-FUNCIONARIOS.md`.
+Ler antes de alterar equipa, permissões, horários ou perfis de agenda. Contratos HTTP em [EQUIPA-E-AGENDA-API.md](EQUIPA-E-AGENDA-API.md).
 
-O projeto divide um «funcionário» em **cinco entidades separadas** para gerir a equipa de uma empresa com vários gabinetes:
+| Entidade                | Responsabilidade                                                              |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `AspNetUsers`           | Conta de acesso: ID, username, password e contacto; não é o nome profissional |
+| `StaffMember`           | Pessoa na empresa: nome, atividade, permissões e deslocação                   |
+| `EstablishmentAccess`   | Acesso e papel no gabinete                                                    |
+| `Practitioner`          | Recurso de agenda de um gabinete                                              |
+| `PractitionerStaffLink` | Associação entre pessoa e recurso de agenda                                   |
 
-1. **Conta de Acesso (`AspNetUsers`)**: Utilizador e palavra-passe para autenticação (`Id`, `UserName`, `Email`). Não contém o nome completo da pessoa.
-2. **Colaborador da Organização (`StaffMember`)**: Registo de RH da pessoa a nível da **empresa** (`Id`, `UserId`, `Name`, `Active`, `TransferBufferMinutes`, `Permissions`). Pertence à organização, não ao gabinete.
-3. **Acesso ao Gabinete (`EstablishmentAccess`)**: Permissão de aceder a um estabelecimento com papel específico (`Leader`, `Reception`, `Practitioner`).
-4. **Perfil Clínico de Agenda (`Practitioner`)**: Recurso da agenda com horários e consultas (`Id`, `ClinicId`, `Name`, `Active`). Pertence a **um gabinete específico**, não à organização.
-5. **Ligação Colaborador-Perfil (`PractitionerStaffLink`)**: Tabela que liga `StaffMember` (empresa) a `Practitioner` (gabinete).
+Associar sempre por ID, nunca por nomes ou username. Um colaborador pode ter perfis distintos em vários gabinetes. `SessionView.Name` é usado como username no desbloqueio: antes de mudar o significado, introduzir um campo explícito e adaptar todos os consumidores.
 
-### Causas comuns de desfasamento ou aparente desincronização:
+## Contagens e atividade
 
-- **Líder sem agenda por omissão**: Ao criar uma organização no Admin, o líder (`LeaderUserName`) é criado apenas com conta de liderança e `StaffMember`. **Não tem `Practitioner` associado**. No ecrã Equipa aparece como `Líder da organização · Sem agenda neste gabinete` e **não aparece no dropdown nem nas colunas da Agenda**. Para realizar consultas, tem de clicar em «Ativar a minha agenda» no ecrã Equipa.
-- **Receção sem agenda**: Um colaborador com papel `Reception` (ex.: rececionista) existe na equipa, mas **não dá consultas nem tem perfil clínico**. Aparece na lista da Equipa como «Sem agenda neste gabinete» e **nunca deve aparecer na Agenda**.
-- **Divergência de contagem Equipa vs Agenda**: Na Equipa aparecem todos os membros da empresa (médicos, receção, líder). Na Agenda (`TeamPractitioners.Active`) aparecem **apenas** profissionais com perfil ativo associados àquele gabinete (ou com consultas no intervalo). Ter 6 pessoas na equipa e 4 na agenda é o comportamento correto quando 2 não dão consultas nesse gabinete.
-- **Âmbito por Gabinete**: Um médico com agenda no «Porto — Boavista» não tem agenda em «Lisboa — Chiado» até que lhe seja atribuído o gabinete no ecrã de Equipa.
-- **Nome vs Nome de Acesso (Username)**: O ecrã Equipa exibe `Nome Humano` em destaque (`<strong>`) e `username` em subtítulo (`<span>`). Se a conta foi criada pelo Admin sem nome humano, o username é usado como fallback inicial. Se um utilizador for criado com username genérico (ex.: `trabalhador`) ou o nome for editado para um identificador, os campos parecem trocados se não for lida a etiqueta.
-- **Perfis órfãos de legado**: Inserções antigas ou testes que criavam `Practitioners` sem conta nem colaborador deixavam perfis fantasma na BD com consultas. A regra atual é: novas marcações só para perfis com colaborador ativo ligado (`TeamPractitioners.Active`). Perfis órfãos só surgem na agenda para visualização histórica de consultas passadas.
+- Líder e receção não ganham perfil clínico automaticamente. O líder pode ativar a própria agenda; receção sem perfil não aparece como profissional marcável.
+- Equipa conta pessoas; agenda conta perfis. As contagens podem ser diferentes e corretas.
+- Perfil antigo sem ligação a pessoa ativa não é elegível para marcações novas, mas consultas e perfil históricos não são apagados.
+- Renomear a pessoa propaga aos perfis ligados; a API recusa nomes divergentes alterados só no perfil. Não duplicar pessoas para sincronizar nomes.
+- Revogar um acesso, desativar a pessoa, bloquear a conta e retirar o perfil são ações distintas. Preservar IDs/histórico e não alargar permissões para esconder falhas de associação.
+- Ao trocar gabinete, limpar seleção/listas anteriores e ignorar respostas tardias. Um resultado do gabinete anterior não pode substituir o atual.
 
+## Horários e permissões
 
-### Sincronização de funcionários — trabalho conjunto de 29/10/2026
+Horário habitual é opcional. Conta, acesso e perfil ativos bastam para trabalho manual; são permitidas horas extra, pausas e ausências, com auditoria. Sobreposição, deslocação, atividade e autorização continuam obrigatórias. Vagas e marcação pública usam disponibilidade publicada: [SCHEDULING.md](SCHEDULING.md).
 
-- AGY está a tratar da coerência dos funcionários na interface; Claude está a tratar de permissões. Codex apoia com diagnóstico transversal, contratos e testes de regressão. Consultar as reservas atuais em `docs/COORDENACAO-AGENTES.md` antes de editar.
-- Identidade de acesso (`AspNetUsers`), colaborador da organização (`StaffMember`), acesso ao gabinete (`EstablishmentAccess`) e perfil marcável (`Practitioner` ligado por `PractitionerStaffLink`) têm funções distintas. Associar sempre pelos identificadores, nunca pelo nome ou username.
-- A ausência de perfil de agenda não significa ausência de conta ou de colaborador. Um perfil histórico sem ligação não deve transformar-se automaticamente num funcionário ativo.
-- Ao corrigir sincronização, verificar o percurso completo: criar → atribuir gabinete → renomear → suspender/reativar → revogar acesso. Confirmar as leituras em Funcionários, Horários, Configuração, agenda e marcação online, preservando o histórico.
-- Não alargar permissões para esconder falhas de sincronização. Não recriar nem corrigir dados da demonstração por SQL; reproduzir e validar em base descartável usando os serviços/API.
-- Achados e verificação em `docs/SINCRONIZACAO-FUNCIONARIOS.md`. `SessionView.Name` ainda é o username e é usado no desbloqueio: separar username de nome apresentado antes de mudar esse contrato. Rever com Claude o percurso remover → reativar → atribuir → login, pois suspensão e remoção não têm os mesmos efeitos.
+Um funcionário gere as próprias consultas conforme as operações explícitas do backend. Licença ou capacidade anunciada na sessão não concede acesso à agenda de colegas, finanças ou dados clínicos globais. Novos endpoints ficam bloqueados por omissão.
+
+O percurso completo criar → atribuir → renomear → desativar/reativar → revogar → voltar a entrar faz parte da aceitação em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md); não dar a sincronização como provada apenas porque cada entidade existe.

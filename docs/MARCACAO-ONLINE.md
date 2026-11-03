@@ -31,3 +31,11 @@ As fronteiras do dia são calculadas no fuso do gabinete e convertidas para UTC 
 ## Validação
 
 Specs Angular para percurso/revisão, simultaneidade de profissionais, cancelamento de pesquisas antigas, limite e interrupção da procura, falha de ligação, duplo clique, conflito e validação dos contactos. E2E com API/PostgreSQL descartáveis cria um pedido anónimo real, verifica a fila da receção e o comprovativo, mede overflow móvel e acessibilidade. Teste PostgreSQL cobre explicitamente um dia de horário de verão.
+
+## Aprovação, expiração e repetição
+
+O POST público devolve 201 como pedido por verificar. Só a aprovação da receção reserva o horário; se estiver ocupado, devolve 409. A receção confirma o contacto e revê possíveis duplicados, escolhendo ficha existente ou nova, sem associação automática por nome/telefone.
+
+Pedidos expiram ao fim de 24 horas ou no início pedido, se anterior; aprovação expirada devolve 409. A expiração cancela e audita sem enviar comunicações para contactos não verificados. Há no máximo dois pedidos ativos por telefone e 200 por gabinete, além dos limites por IP; verificação e criação são serializadas por gabinete.
+
+Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclusive após aprovação; mesma chave com dados diferentes devolve 409. Conservação de comprovativos segue `Retention:IdempotencyDays` (30 por omissão). Página desativada ou sem licença responde 404. Não guardar contactos no localStorage.

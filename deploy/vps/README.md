@@ -46,17 +46,17 @@ A aplicacao fica sem contas ate criar a empresa, porque a API nao cria utilizado
 
 ## Contas PostgreSQL
 
-| Conta | Quem a usa | Acesso |
-|---|---|---|
-| `gabineteflow` (`POSTGRES_PASSWORD`) | Migrations, painel Admin e backup | Proprietario, sem row-level security |
-| `gabineteflow_app` (`APP_DB_PASSWORD`) | API em execucao | Dados operacionais sob row-level security; no schema `admin`, so o que esta em `app-runtime-admin-role.sql` |
-| `gabineteflow_entitlements` (`ENTITLEMENTS_DB_PASSWORD`) | Decisoes de acesso da API | So leitura de empresas, gabinetes, acessos e subscricoes; nunca credenciais de integracao |
+| Conta                                                    | Quem a usa                        | Acesso                                                                                                      |
+| -------------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `gabineteflow` (`POSTGRES_PASSWORD`)                     | Migrations, painel Admin e backup | Proprietario, sem row-level security                                                                        |
+| `gabineteflow_app` (`APP_DB_PASSWORD`)                   | API em execucao                   | Dados operacionais sob row-level security; no schema `admin`, so o que esta em `app-runtime-admin-role.sql` |
+| `gabineteflow_entitlements` (`ENTITLEMENTS_DB_PASSWORD`) | Decisoes de acesso da API         | So leitura de empresas, gabinetes, acessos e subscricoes; nunca credenciais de integracao                   |
 
 O instalador gera as passwords no `.env` e executa `permissoes-runtime.sh` depois das migrations. Esse script e idempotente: volte a executa-lo depois de um restauro. O schema `admin` nao tem row-level security: uma VPS tem uma so empresa, e estas permissoes limitam o que a API pode ler e alterar.
 
 ## Atualizar e operar
 
-O GitHub Actions foi retirado em 31/10/2026; push já não publica na VPS. Executar a validação local (`scripts/Validar.ps1`) antes de enviar código e atualizar a instalação explicitamente pelo procedimento abaixo. O publicador de revisões exatas continua disponível para operação manual; consulte [contratos e operação da revisão](../../docs/CONTRATOS-REVISAO-2026-10-19.md).
+O GitHub Actions foi retirado em 31/10/2026; push já não publica na VPS. Executar a validação local (`scripts/Validar.ps1`) antes de enviar código e atualizar a instalação explicitamente pelo procedimento abaixo. O publicador de revisões exatas continua disponível para operação manual, conforme o procedimento seguinte.
 
 Para aplicar patches numa instalação existente com checkout Git, obtenha a nova revisão e execute o atualizador dedicado:
 
@@ -96,7 +96,7 @@ Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na In
 
 ## Comunicações (SMS/email)
 
-Os envios ligam-se por configuração (guia completo em `docs/COMUNICACOES.md`, «Ligar SMS e email»): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres, gerado pelo instalador) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. A conta uSendit de cada empresa, com o preço por segmento e o modo de envio, configura-se no painel Admin, em **Integrações**; as variáveis `USendit__*` do `.env` não são lidas. O saldo é o da própria conta uSendit. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
+Os envios ligam-se por configuração (guias de [ativação](../../docs/SMS-ATIVACAO.md) e [implementação](../../docs/COMUNICACOES.md)): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres, gerado pelo instalador) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. A conta uSendit de cada empresa, com o preço por segmento e o modo de envio, configura-se no painel Admin, em **Integrações**; as variáveis `USendit__*` do `.env` não são lidas. O saldo é o da própria conta uSendit. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
 
 As variáveis já estão ligadas no Compose. Referência: [`comunicacoes.env.example`](comunicacoes.env.example).
 Acrescentar entradas em falta, conservando a RecipientHashKey. Verificação sem envio:
@@ -117,18 +117,18 @@ Use o tunel SSH incorporado do DBeaver. Nao abra as portas PostgreSQL no firewal
 
 Crie uma ligacao PostgreSQL no DBeaver, por campos de host/porta:
 
-| Separador | Campo | Valor |
-|---|---|---|
-| Principal | Host | `127.0.0.1` |
-| Principal | Porta | `55432` |
-| Principal | Base de dados | `gabineteflow` |
-| Principal | Utilizador | `gabineteflow` |
-| Principal | Password | Valor `POSTGRES_PASSWORD` do `.env` da VPS |
-| SSH | Usar tunel SSH | Ativado |
-| SSH | Host | IP ou dominio da VPS |
-| SSH | Porta | Porta SSH da VPS, normalmente `22` |
-| SSH | Utilizador | A sua conta SSH da VPS |
-| SSH | Autenticacao | A sua chave privada SSH, ou agente SSH |
+| Separador | Campo          | Valor                                      |
+| --------- | -------------- | ------------------------------------------ |
+| Principal | Host           | `127.0.0.1`                                |
+| Principal | Porta          | `55432`                                    |
+| Principal | Base de dados  | `gabineteflow`                             |
+| Principal | Utilizador     | `gabineteflow`                             |
+| Principal | Password       | Valor `POSTGRES_PASSWORD` do `.env` da VPS |
+| SSH       | Usar tunel SSH | Ativado                                    |
+| SSH       | Host           | IP ou dominio da VPS                       |
+| SSH       | Porta          | Porta SSH da VPS, normalmente `22`         |
+| SSH       | Utilizador     | A sua conta SSH da VPS                     |
+| SSH       | Autenticacao   | A sua chave privada SSH, ou agente SSH     |
 
 A password PostgreSQL da VPS e gerada na instalacao e e diferente da password do painel Admin. Para a consultar no servidor:
 
@@ -219,3 +219,15 @@ A instalacao simplifica o piloto, mas nao resolve as funcionalidades ainda pende
 A instalacao em VPS, emissao de certificado e backup/restauro completos precisam de validacao no servidor de destino. O ensaio `GF_BROWSER_CHANNEL=msedge bash deploy/vps/tests/multiempresa-test.sh` corre o instalador e o atualizador reais com contentores e um navegador, simulando so o systemd, e percorre empresa, lider, equipa e segundo gabinete; nao substitui o ensaio numa VM (I7).
 
 Referencias de implementacao: [repositorio apt oficial do Docker](https://docs.docker.com/engine/install/ubuntu/), [HTTPS automatico do Caddy](https://caddyserver.com/docs/automatic-https), [proxy e forwarded headers do ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
+
+## Publicação exata e healthchecks
+
+`publicar.sh` recebe um arquivo da revisão Git exata em `/opt/gabineteflow/.releases/<sha>.tar.gz`, extrai uma pasta nova e liga configuração/certificados/backups persistentes. A conta de publicação precisa de escrita nessa área e autorização `sudo -n`; é uma permissão para publicar código. Verificar host/utilizador e chave SSH por canal confiável, com known_hosts e verificação estrita. Não aceitar automaticamente uma chave lida da rede.
+
+Só há sucesso após `/health/live` devolver a revisão esperada (`Deployment:Revision`/`DEPLOY_REVISION`). `.releases/current` aponta à publicação verificada. Inspecionar uma extração falhada e publicar uma nova revisão; não reutilizar silenciosamente uma pasta parcial. A retenção usa `RELEASE_KEEP` (5 por omissão), preservando a publicação atual.
+
+`/health/internal-ready` é só HTTP em loopback interno, antes da autenticação/redirecionamento; 200 com BD acessível, 503 sem BD, 404 nos restantes acessos/métodos. Caddy bloqueia a rota pública. `/health/ready` exige autorização administrativa.
+
+A opção `--check-migrations` é de leitura: 0 para esquema atual, 2 para migrations pendentes e 3 para histórico desconhecido; reconhece o histórico partilhado com Admin. Uma falha depois de iniciar migrations não repõe automaticamente um esquema anterior.
+
+O CSS Admin é local (`/css/admin.css`, gerado por `npm run build:admin`). Scripts autorizados pelo servidor usam nonce por resposta/CSP; não acrescentar CDN ou handlers inline para contornar a política. Aceitação real em [ESTADO-PRODUTO.md](../../docs/ESTADO-PRODUTO.md).

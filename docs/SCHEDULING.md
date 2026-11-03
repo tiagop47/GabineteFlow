@@ -8,7 +8,7 @@ Se a consulta ainda decorre, a conclusão define `EndsAt` como a hora atual UTC 
 
 A resposta 200 devolve a marcação atualizada e o novo ETag. Mantêm-se 400 para transições inválidas (incluindo antes/no instante inicial e pedidos online pendentes), 401 sem sessão, 403 sem capacidade, 404 fora do âmbito e 412 para versão obsoleta. Na UI, durante a consulta, a ação «Terminar agora e libertar agenda» explica o efeito antes de confirmar; a agenda atualiza após sucesso.
 
-## Agenda partilhada e vista por funcionário (18/10/2026)
+## Agenda partilhada e vista por funcionário
 
 A vista diária apresenta todos os profissionais ativos do gabinete lado a lado, de 00:00 a 24:00 em passos de 15 minutos, com cabeçalho e horas fixos e scroll horizontal. Profissionais inativos com marcações no intervalo continuam visíveis como histórico. Contas sem perfil de agenda não representam um recurso marcável. Marcações canceladas e sobreposições apenas visuais usam faixas próprias dentro da coluna, sem ocultar consultas ativas. O resumo de receção identifica hora, cliente, serviço, funcionário e estado. Pesquisa por nome sem acentos ou telefone normalizado destaca a marcação e desloca a grelha até ao resultado; a tabela mostra os resultados correspondentes.
 
@@ -36,12 +36,12 @@ Alterar o horário habitual preserva todas as marcações existentes, mesmo que 
 
 ## Contrato HTTP
 
-Ambas as operações exigem a política Admin do gabinete selecionado. No modo multi-organização, o contexto vem da membership e de `X-Establishment-Id`; o corpo não aceita OrganizationId ou ClinicId. Não cria um papel de líder de organização nem concede acesso a outros gabinetes.
+Ambas as operações exigem a política Admin do gabinete selecionado. O contexto vem do acesso autorizado e de `X-Establishment-Id`; o corpo não aceita OrganizationId ou ClinicId. Não cria um papel de líder de organização nem concede acesso a outros gabinetes.
 
-| Método | Caminho | Contrato |
-| --- | --- | --- |
-| GET | `/api/practitioners/{id}/availability` | `{ practitionerId, timeZone, enforced, windows, closedDates, version }`; sem configuração, versão 0 |
-| PUT | `/api/practitioners/{id}/availability` | `{ enforced, windows, closedDates, version }`; devolve a versão incrementada |
+| Método | Caminho                                | Contrato                                                                                            |
+| ------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| GET    | `/api/practitioners/{id}/availability` | `{ practitionerId, timeZone, enforced, windows, closedDates, version }`; sem configuração, versão 0 |
+| PUT    | `/api/practitioners/{id}/availability` | `{ enforced, windows, closedDates, version }`; devolve a versão incrementada                        |
 
 Cada intervalo contém `{ dayOfWeek, startMinute, endMinute }`. Os dias usam 0=domingo até 6=sábado. Os minutos vão de 0 a 1440; início estritamente anterior ao fim. Máximo: 56 intervalos semanais e 400 ausências. `closedDates` contém datas ISO `YYYY-MM-DD`, entre 2000 e 2100. Intervalos do mesmo dia não se podem sobrepor; intervalos contíguos são permitidos.
 
@@ -63,4 +63,4 @@ Aplicar a migration operacional `PractitionerAvailability` antes de publicar est
 
 Os testes PostgreSQL usam bases descartáveis e verificam criação, reagendamento, versões, papéis, isolamento por gabinete e concorrência entre gravação de horário e criação de marcação. Os testes do módulo verificam limites, pausas, datas de ausência e mudança de hora. Os testes Angular verificam gravação, preservação do formulário perante conflitos e respostas antigas após troca de profissional.
 
-Validação local: 190 testes backend passaram, sem ignorados (36 Admin, 119 Application, 35 Domain); a suite Angular completa passou com 30 testes. TypeScript, compilação de templates, ESLint, formatação dos ficheiros verificados e build de produção Angular passaram. O editor foi inspecionado em desktop e a 390 px com respostas de API sintéticas, sem overflow horizontal. Esta verificação visual não usou dados de clientes nem substitui os testes HTTP/PostgreSQL.
+Resultados e aceitação atual em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md); suites em [TESTES.md](TESTES.md).

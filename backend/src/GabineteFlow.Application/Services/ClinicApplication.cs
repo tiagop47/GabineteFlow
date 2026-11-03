@@ -963,14 +963,16 @@ public sealed class ClinicApplication(
     {
         if (
             request.CountedCash < 0
-            || request.CountedCard < 0
-            || request.CountedMbWay < 0
+            || request.CountedCard < -999999999.99m
+            || request.CountedMbWay < -999999999.99m
             || request.CountedCash > 999999999.99m
             || request.CountedCard > 999999999.99m
             || request.CountedMbWay > 999999999.99m
             || request.Notes?.Length > 1000
         )
-            throw new DomainException("Indique contagens não negativas e observações até 1000 caracteres.");
+            throw new DomainException(
+                "Indique numerário não negativo, totais eletrónicos entre -999 999 999,99 e 999 999 999,99 e observações até 1000 caracteres."
+            );
         var recon = await GetCashReconciliationAsync(context.ClinicId, request.Date, ct);
         var sum = recon.GabineteSummary;
         var closureDate = DateOnly.ParseExact(sum.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);

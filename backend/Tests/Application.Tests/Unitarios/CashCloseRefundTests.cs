@@ -1,0 +1,137 @@
+using System.Globalization;
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
+using Moq;
+
+namespace GabineteFlow.Application.Tests.Unitarios;
+
+public sealed class CashCloseRefundTests
+{
+    [Theory]
+    [InlineData(PaymentMethod.Card)]
+    [InlineData(PaymentMethod.MbWay)]
+    public async Task Electronic_refunds_above_receipts_close_exactly_with_a_negative_net_total(
+        PaymentMethod method
+    )
+    {
+        var context = new ClinicContext(Guid.NewGuid(), "operator");
+        var now = new DateTimeOffset(2031, 1, 8, 12, 0, 0, TimeSpan.Zero);
+        var store = new Mock<IClinicRepository>(MockBehavior.Strict);
+        var xd = new Mock<IXdIntegrationService>(MockBehavior.Strict);
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
+        store
+            .Setup(x => x.GetWorkspaceAsync(context.ClinicId, default))
+            .ReturnsAsync(new WorkspaceView(context.ClinicId, "Fixture", "UTC"));
+        store
+            .Setup(x =>
+                x.ListCashMovementsAsync(
+                    context.ClinicId,
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    default
+                )
+            )
+            .ReturnsAsync(
+                new CashMovementView[]
+                {
+                    new(
+                        Guid.NewGuid(),
+                        null,
+                        null,
+                        null,
+                        CashMovementType.Income,
+                        method,
+                        20m,
+                        "Receipt",
+                        now,
+                        context.ActorId
+                    ),
+                    new(
+                        Guid.NewGuid(),
+                        null,
+                        null,
+                        null,
+                        CashMovementType.Expense,
+                        method,
+                        50m,
+                        "Refund of an earlier sale",
+                        now,
+                        context.ActorId,
+                        Guid.NewGuid()
+                    ),
+                }
+            );
+        store
+            .Setup(x => x.GetOpenCashClosureAsync(context.ClinicId, new DateOnly(2031, 1, 8), default))
+            .ReturnsAsync((CashClosure?)null);
+        CashClosure? saved = null;
+        store
+            .Setup(x =>
+                x.AddCashClosureAsync(It.IsAny<CashClosure>(), context.ActorId, It.IsAny<string>(), default)
+            )
+            .Callback<CashClosure, string, string, CancellationToken>((closure, _, _, _) => saved = closure)
+            .Returns(Task.CompletedTask);
+        var clock = new Mock<TimeProvider>();
+        clock.Setup(x => x.GetUtcNow()).Returns(now);
+
+        var result = await new ClinicApplication(
+            store.Object,
+            xd.Object,
+            clock.Object
+        ).PerformBlindCashCloseAsync(
+            context,
+            new(
+                "2031-01-08",
+                0,
+                method == PaymentMethod.Card ? -30 : 0,
+                method == PaymentMethod.MbWay ? -30 : 0,
+                null
+            ),
+            default
+        );
+
+        Assert.Equal("Exato", result.Status);
+        Assert.Equal(0m, result.TotalDifference);
+        Assert.Equal(-30m, result.TotalCounted);
+        Assert.NotNull(saved);
+        Assert.Equal(-30m, saved.CountedCard + saved.CountedMbWay);
+        Assert.Equal(-30m, saved.ExpectedCard + saved.ExpectedMbWay);
+    }
+
+    [Theory]
+    [InlineData("-0.01", "0", "0")]
+    [InlineData("1000000000", "0", "0")]
+    [InlineData("0", "-1000000000", "0")]
+    [InlineData("0", "0", "-1000000000")]
+    [InlineData("0", "1000000000", "0")]
+    [InlineData("0", "0", "1000000000")]
+    public async Task Invalid_counts_are_rejected_before_reading_or_saving(
+        string cash,
+        string card,
+        string mbWay
+    )
+    {
+        var store = new Mock<IClinicRepository>(MockBehavior.Strict);
+        var xd = new Mock<IXdIntegrationService>(MockBehavior.Strict);
+        var service = new ClinicApplication(store.Object, xd.Object, TimeProvider.System);
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.PerformBlindCashCloseAsync(
+                new(Guid.NewGuid(), "operator"),
+                new(
+                    "2031-01-08",
+                    decimal.Parse(cash, CultureInfo.InvariantCulture),
+                    decimal.Parse(card, CultureInfo.InvariantCulture),
+                    decimal.Parse(mbWay, CultureInfo.InvariantCulture),
+                    null
+                ),
+                default
+            )
+        );
+        store.VerifyNoOtherCalls();
+        xd.VerifyNoOtherCalls();
+    }
+}
