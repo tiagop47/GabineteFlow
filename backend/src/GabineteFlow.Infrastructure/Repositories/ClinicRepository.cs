@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
@@ -662,11 +663,7 @@ public sealed class ClinicRepository(
             : null;
         // Serialize retries of the same intention across API instances. Otherwise concurrent
         // inserts can deadlock between the exclusion constraints and the idempotency index.
-        var requestIdentity = $"{context.ClinicId}:{context.ActorId}:{key}";
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({requestIdentity}, 0))",
-            ct
-        );
+        await db.Database.AdvisoryLockAsync($"{context.ClinicId}:{context.ActorId}:{key}", ct);
         var existing = await ReplayAsync(context, key, hash, ct);
         if (existing is not null)
         {

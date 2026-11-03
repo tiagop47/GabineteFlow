@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -12,11 +13,7 @@ public static class StaffConcurrency
         Guid organizationId,
         Guid staffId,
         CancellationToken ct
-    ) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({$"staff:{organizationId}:{staffId}"}, 0))",
-            ct
-        );
+    ) => db.Database.AdvisoryLockAsync($"staff:{organizationId}:{staffId}", ct);
 
     // Caller already holds the practitioner lock, preventing the link changing during resolution.
     public static async Task<StaffMember?> ResolveAndLockAsync(

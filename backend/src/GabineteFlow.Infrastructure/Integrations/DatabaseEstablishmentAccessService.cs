@@ -30,7 +30,7 @@ public sealed class DatabaseEstablishmentAccessService(string connectionString, 
             IsolationLevel.RepeatableRead,
             ct
         );
-        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        await db.Database.ReadOnlyTransactionAsync(ct);
         var provider = new EstablishmentAccessService(new AdminRepository(db), clock);
         var result = await provider.ResolveContextAsync(userId, establishmentId, ct);
         await transaction.CommitAsync(ct);
@@ -51,7 +51,7 @@ public sealed class DatabaseEstablishmentAccessService(string connectionString, 
             IsolationLevel.RepeatableRead,
             ct
         );
-        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        await db.Database.ReadOnlyTransactionAsync(ct);
         var result = await new EstablishmentAccessService(new AdminRepository(db), clock).ResolveAllAsync(
             userId,
             ct
@@ -71,7 +71,7 @@ public sealed class DatabaseEstablishmentAccessService(string connectionString, 
             IsolationLevel.RepeatableRead,
             ct
         );
-        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        await db.Database.ReadOnlyTransactionAsync(ct);
 
         var company = InstallationCompany.Resolve(await new AdminRepository(db).ListOrganizationsAsync(ct));
         if (company is null || company.Status != OrganizationStatus.Active)

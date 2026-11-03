@@ -16,13 +16,6 @@ public sealed record ClinicAccountView(string UserId, string UserName, bool IsLe
 /// </summary>
 public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
 {
-    private sealed class AccountRow
-    {
-        public string UserId { get; set; } = "";
-        public string UserName { get; set; } = "";
-        public bool Locked { get; set; }
-    }
-
     public async Task<IReadOnlyList<ClinicAccountView>> ListAsync(Guid organizationId, CancellationToken ct)
     {
         var leaders = await db
@@ -38,14 +31,16 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
         var ids = leaders.Concat(members).Distinct().ToArray();
         if (ids.Length == 0)
             return [];
+        var now = clock.GetUtcNow();
         var rows = await db
-            .Database.SqlQuery<AccountRow>(
-                $"""
-                SELECT "Id" AS "UserId", COALESCE("UserName", '') AS "UserName",
-                       ("LockoutEnd" IS NOT NULL AND "LockoutEnd" > now()) AS "Locked"
-                FROM public."AspNetUsers" WHERE "Id" = ANY({ids})
-                """
-            )
+            .Accounts.AsNoTracking()
+            .Where(x => ids.Contains(x.Id))
+            .Select(x => new
+            {
+                UserId = x.Id,
+                UserName = x.UserName ?? "",
+                Locked = x.LockoutEnd != null && x.LockoutEnd > now,
+            })
             .ToListAsync(ct);
         return rows.OrderByDescending(x => leaders.Contains(x.UserId))
             .ThenBy(x => x.UserName, StringComparer.OrdinalIgnoreCase)
@@ -79,9 +74,8 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
             : null;
         var subscription =
             await db
-                .Subscriptions.FromSqlInterpolated(
-                    $"SELECT * FROM admin.subscriptions WHERE \"OrganizationId\" = {organizationId} FOR UPDATE"
-                )
+                .Subscriptions.Where(x => x.OrganizationId == organizationId)
+                .ForUpdate()
                 .SingleOrDefaultAsync(ct)
             ?? throw new AdminNotFoundException("Organização não encontrada.");
         if (await db.OrganizationLeaders.AnyAsync(x => x.OrganizationId == organizationId && x.Active, ct))
@@ -100,35 +94,35 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
                 .FirstOrDefaultAsync(ct)
             ?? throw new AdminConflictException("A empresa não tem nenhum gabinete ativo.");
         var normalized = name.ToUpperInvariant();
-        if (
-            await db
-                .Database.SqlQuery<string>(
-                    $"""SELECT "Id" AS "Value" FROM public."AspNetUsers" WHERE "NormalizedUserName" = {normalized}"""
-                )
-                .AnyAsync(ct)
-        )
+        if (await db.Accounts.AnyAsync(x => x.NormalizedUserName == normalized, ct))
             throw new AdminConflictException("Esse utilizador já existe. Escolha outro.");
 
         var userId = Guid.NewGuid().ToString();
         var temporary = PasswordPolicy.GenerateTemporary();
         var hash = new PasswordHasher<string>().HashPassword(userId, temporary);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO public."AspNetUsers" ("Id", "ClinicId", "UserName", "NormalizedUserName", "EmailConfirmed",
-                "PasswordHash", "SecurityStamp", "ConcurrencyStamp", "PhoneNumberConfirmed", "TwoFactorEnabled",
-                "LockoutEnabled", "AccessFailedCount")
-            VALUES ({userId}, {home}, {name}, {normalized}, false, {hash}, {Guid.NewGuid().ToString("N")},
-                {Guid.NewGuid().ToString()}, false, false, true, 0)
-            """,
-            ct
+        db.Accounts.Add(
+            new PlatformAccount
+            {
+                Id = userId,
+                ClinicId = home,
+                UserName = name,
+                NormalizedUserName = normalized,
+                PasswordHash = hash,
+                SecurityStamp = Guid.NewGuid().ToString("N"),
+                ConcurrencyStamp = Guid.NewGuid().ToString(),
+                LockoutEnabled = true,
+            }
         );
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO public."AspNetUserClaims" ("UserId", "ClaimType", "ClaimValue")
-            VALUES ({userId}, {PasswordPolicy.MustChangeClaim}, '1')
-            """,
-            ct
+        db.AccountClaims.Add(
+            new PlatformAccountClaim
+            {
+                UserId = userId,
+                ClaimType = PasswordPolicy.MustChangeClaim,
+                ClaimValue = "1",
+            }
         );
+        // The account exists before the leader row that points at it.
+        await db.SaveChangesAsync(ct);
         db.OrganizationLeaders.Add(new(organizationId, userId));
         db.CommercialAuditEntries.Add(
             new(
@@ -162,28 +156,25 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
             ?? throw new AdminNotFoundException("Conta não encontrada nesta organização.");
         var temporary = PasswordPolicy.GenerateTemporary();
         var hash = new PasswordHasher<string>().HashPassword(userId, temporary);
-        var stamp = Guid.NewGuid().ToString("N");
+        // Locked so that a concurrent sign-in cannot overwrite the reset.
+        var user = await db.Accounts.Where(x => x.Id == userId).ForUpdate().SingleAsync(ct);
+        user.PasswordHash = hash;
+        user.SecurityStamp = Guid.NewGuid().ToString("N");
+        user.ConcurrencyStamp = Guid.NewGuid().ToString();
+        user.AccessFailedCount = 0;
         // A long lockout is a deactivation by the leader: keep it. Only the failed-attempt lockout is lifted.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            UPDATE public."AspNetUsers"
-            SET "PasswordHash" = {hash}, "SecurityStamp" = {stamp}, "ConcurrencyStamp" = {Guid.NewGuid().ToString()},
-                "AccessFailedCount" = 0,
-                "LockoutEnd" = CASE WHEN "LockoutEnd" > now() + interval '1 day' THEN "LockoutEnd" ELSE NULL END
-            WHERE "Id" = {userId}
-            """,
-            ct
-        );
+        if (user.LockoutEnd is not { } end || end <= clock.GetUtcNow().AddDays(1))
+            user.LockoutEnd = null;
         var claim = PasswordPolicy.MustChangeClaim;
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO public."AspNetUserClaims" ("UserId", "ClaimType", "ClaimValue")
-            SELECT {userId}, {claim}, '1'
-            WHERE NOT EXISTS (
-                SELECT 1 FROM public."AspNetUserClaims" WHERE "UserId" = {userId} AND "ClaimType" = {claim})
-            """,
-            ct
-        );
+        if (!await db.AccountClaims.AnyAsync(x => x.UserId == userId && x.ClaimType == claim, ct))
+            db.AccountClaims.Add(
+                new PlatformAccountClaim
+                {
+                    UserId = userId,
+                    ClaimType = claim,
+                    ClaimValue = "1",
+                }
+            );
         db.CommercialAuditEntries.Add(
             new(
                 Guid.NewGuid(),

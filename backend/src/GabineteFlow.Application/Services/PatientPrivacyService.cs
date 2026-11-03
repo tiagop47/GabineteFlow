@@ -140,7 +140,8 @@ public sealed class PatientPrivacyService(
         await store.AuditAsync(context, "Patient.Exported", patientId, ct);
         var authorizations = await preferences.GetAsync(patient.OrganizationId, patientId, ct);
         var purchases = await sales.ListPatientSalesAsync(context.ClinicId, patientId, ct);
-        return new(clock.GetUtcNow(), patient, appointments, records, authorizations, purchases);
+        var xdContacts = await store.XdContactsAsync(context.ClinicId, patientId, ct);
+        return new(clock.GetUtcNow(), patient, appointments, records, authorizations, purchases, xdContacts);
     }
 
     public async Task AnonymizeAsync(

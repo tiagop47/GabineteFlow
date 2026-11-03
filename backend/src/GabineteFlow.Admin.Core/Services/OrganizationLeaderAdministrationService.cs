@@ -29,19 +29,13 @@ public sealed class OrganizationLeaderAdministrationService(AdminDbContext db, T
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var subscriptionId = await db
-            .Database.SqlQuery<Guid>(
-                $"SELECT \"Id\" AS \"Value\" FROM admin.subscriptions WHERE \"OrganizationId\" = {organizationId} FOR UPDATE"
-            )
+            .Subscriptions.Where(x => x.OrganizationId == organizationId)
+            .Select(x => x.Id)
+            .ForUpdate()
             .SingleOrDefaultAsync(ct);
         if (subscriptionId == Guid.Empty)
             throw new AdminNotFoundException("Organização não encontrada.");
-        if (
-            !await db
-                .Database.SqlQuery<string>(
-                    $"SELECT \"Id\" AS \"Value\" FROM public.\"AspNetUsers\" WHERE \"Id\" = {userId}"
-                )
-                .AnyAsync(ct)
-        )
+        if (!await db.Accounts.AnyAsync(x => x.Id == userId, ct))
             throw new AdminNotFoundException("Conta não encontrada.");
         var leader = await db.OrganizationLeaders.SingleOrDefaultAsync(
             x => x.OrganizationId == organizationId && x.UserId == userId,

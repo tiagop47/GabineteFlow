@@ -188,7 +188,7 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         // Serialize initial provisioning, including concurrent requests in separate Admin processes.
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Company provisioning requires a transaction.");
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(714290032)", ct);
+        await db.Database.AdvisoryLockAsync(714290032L, ct);
         if (await db.Organizations.AnyAsync(ct))
             throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
                 "A empresa desta instalação já está configurada."
@@ -243,25 +243,17 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             db.OperationalClinics.Add(new OperationalClinic(est.Id, est.Name, est.TimeZone));
         }
 
-        await db.SaveChangesAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO "ClinicOrganizations" ("ClinicId", "OrganizationId") VALUES ({est.Id}, {est.OrganizationId})
-            ON CONFLICT ("ClinicId") DO NOTHING
-            """,
-            ct
-        );
         var owner = await db
-            .Database.SqlQuery<Guid>(
-                $"""
-                SELECT "OrganizationId" AS "Value" FROM "ClinicOrganizations" WHERE "ClinicId" = {est.Id}
-                """
-            )
-            .SingleAsync(ct);
-        if (owner != est.OrganizationId)
+            .ClinicOwnerships.Where(x => x.ClinicId == est.Id)
+            .Select(x => (Guid?)x.OrganizationId)
+            .SingleOrDefaultAsync(ct);
+        if (owner is { } existing && existing != est.OrganizationId)
             throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
                 "O gabinete já pertence a outra organização operacional."
             );
+        if (owner is null)
+            db.ClinicOwnerships.Add(new ClinicOwnership(est.Id, est.OrganizationId));
+        await db.SaveChangesAsync(ct);
         if (ownTransaction is not null)
             await ownTransaction.CommitAsync(ct);
     }
@@ -291,16 +283,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
     public async Task<Subscription?> GetSubscriptionForUpdateAsync(Guid organizationId, CancellationToken ct)
     {
-        if (db.Database.IsRelational())
-        {
-            return await db
-                .Subscriptions.FromSqlInterpolated(
-                    $"SELECT * FROM admin.subscriptions WHERE \"OrganizationId\" = {organizationId} FOR UPDATE"
-                )
-                .FirstOrDefaultAsync(ct);
-        }
-
-        return await GetSubscriptionByOrganizationAsync(organizationId, ct);
+        // Providers without row locks (the in-memory one in tests) ignore the tag.
+        return await db
+            .Subscriptions.Where(s => s.OrganizationId == organizationId)
+            .ForUpdate()
+            .FirstOrDefaultAsync(ct);
     }
 
     public async Task<Subscription?> GetSubscriptionAsync(Guid id, CancellationToken ct)
@@ -597,20 +584,22 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         });
     }
 
+    // Server statistics have no LINQ form: these two system functions stay as SQL.
     public async Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(
         CancellationToken ct
     )
     {
-        await using var cmd = await CommandAsync(
-            """
-            SELECT COALESCE(pg_database_size(current_database()), 0)::bigint,
-                   (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database());
-            """,
-            ct
-        );
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        await reader.ReadAsync(ct);
-        return (reader.GetInt64(0), reader.GetInt32(1));
+        var size = await db
+            .Database.SqlQuery<long>(
+                $"SELECT COALESCE(pg_database_size(current_database()), 0)::bigint AS \"Value\""
+            )
+            .SingleAsync(ct);
+        var connections = await db
+            .Database.SqlQuery<int>(
+                $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database()"
+            )
+            .SingleAsync(ct);
+        return (size, connections);
     }
 
     // The clinic tables live in the same database as the admin schema. Errors are not swallowed:
@@ -625,54 +614,53 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         var first = today.AddDays(1 - days);
         var since = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var until = since.AddDays(days);
-        const string sql = """
-            WITH scope AS (SELECT "ClinicId", "OrganizationId" FROM "ClinicOrganizations"
-                           WHERE @org IS NULL OR "OrganizationId" = @org),
-            appts AS (SELECT ("StartsAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "Appointments"
-                      WHERE "StartsAt" >= @since AND "StartsAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
-            patients AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "Patients"
-                         WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
-            cash AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "CashMovements"
-                     WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
-            outbox AS (SELECT ("CreatedAt" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM communications.outbox_messages
-                       WHERE "CreatedAt" >= @since AND "CreatedAt" < @until AND (@org IS NULL OR "OrganizationId" = @org) GROUP BY 1),
-            audits AS (SELECT (a."At" AT TIME ZONE 'UTC')::date AS d, count(*)::int AS n FROM "AuditEntries" a
-                       JOIN scope s ON s."ClinicId" = a."ClinicId"
-                       WHERE a."At" >= @since AND a."At" < @until GROUP BY 1)
-            SELECT day::date, COALESCE(appts.n, 0), COALESCE(patients.n, 0), COALESCE(cash.n, 0), COALESCE(outbox.n, 0), COALESCE(audits.n, 0)
-            FROM generate_series(@first::date, @first::date + (@days - 1), interval '1 day') AS day
-            LEFT JOIN appts ON appts.d = day::date
-            LEFT JOIN patients ON patients.d = day::date
-            LEFT JOIN cash ON cash.d = day::date
-            LEFT JOIN outbox ON outbox.d = day::date
-            LEFT JOIN audits ON audits.d = day::date
-            ORDER BY 1;
-            """;
-        var points = new List<DailyMetricPointView>(days);
-        await using var command = await CommandAsync(sql, ct);
-        Add(
-            command,
-            "org",
-            organizationId is { } id && id != Guid.Empty ? id : null,
-            NpgsqlTypes.NpgsqlDbType.Uuid
+        Guid? org = organizationId is { } id && id != Guid.Empty ? id : null;
+
+        async Task<Dictionary<DateOnly, int>> PerDayAsync(IQueryable<DateTimeOffset> moments) =>
+            await moments
+                .Where(at => at >= since && at < until)
+                .GroupBy(at => DateOnly.FromDateTime(at.UtcDateTime))
+                .Select(g => new { Day = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.Day, x => x.Count, ct);
+
+        var appointments = await PerDayAsync(
+            db.Set<AppointmentActivity>()
+                .Where(x => org == null || x.OrganizationId == org)
+                .Select(x => x.StartsAt)
         );
-        Add(command, "since", since, NpgsqlTypes.NpgsqlDbType.TimestampTz);
-        Add(command, "until", until, NpgsqlTypes.NpgsqlDbType.TimestampTz);
-        Add(command, "first", first, NpgsqlTypes.NpgsqlDbType.Date);
-        Add(command, "days", days, NpgsqlTypes.NpgsqlDbType.Integer);
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-            points.Add(
-                new(
-                    DateOnly.FromDateTime(reader.GetDateTime(0)),
-                    reader.GetInt32(1),
-                    reader.GetInt32(2),
-                    reader.GetInt32(3),
-                    reader.GetInt32(4),
-                    reader.GetInt32(5)
-                )
-            );
-        return points;
+        var patients = await PerDayAsync(
+            db.Set<PatientActivity>()
+                .Where(x => org == null || x.OrganizationId == org)
+                .Select(x => x.CreatedAt)
+        );
+        var cash = await PerDayAsync(
+            db.Set<CashActivity>().Where(x => org == null || x.OrganizationId == org).Select(x => x.CreatedAt)
+        );
+        var messages = await PerDayAsync(
+            db.Set<MessageActivity>()
+                .Where(x => org == null || x.OrganizationId == org)
+                .Select(x => x.CreatedAt)
+        );
+        var audits = await PerDayAsync(
+            db.Set<AuditActivity>()
+                .Where(x => org == null || x.Clinic.OrganizationId == org)
+                .Select(x => x.At)
+        );
+        return Enumerable
+            .Range(0, days)
+            .Select(offset =>
+            {
+                var day = first.AddDays(offset);
+                return new DailyMetricPointView(
+                    day,
+                    appointments.GetValueOrDefault(day),
+                    patients.GetValueOrDefault(day),
+                    cash.GetValueOrDefault(day),
+                    messages.GetValueOrDefault(day),
+                    audits.GetValueOrDefault(day)
+                );
+            })
+            .ToList();
     }
 
     public async Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(
@@ -682,59 +670,50 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     {
         var utc = now.ToUniversalTime();
         var month = new DateTimeOffset(utc.Year, utc.Month, 1, 0, 0, 0, TimeSpan.Zero);
-        const string sql = """
-            WITH appts AS (SELECT "OrganizationId" AS o, count(*)::int AS n FROM "Appointments"
-                           WHERE "StartsAt" >= @month AND "StartsAt" < @nextMonth GROUP BY 1),
-            messages AS (SELECT "OrganizationId" AS o,
-                                count(*) FILTER (WHERE "Channel" = 'sms')::int AS sms,
-                                count(*) FILTER (WHERE "Channel" = 'email')::int AS email
-                         FROM communications.outbox_messages WHERE "Status" IN (2, 4) AND COALESCE("AcceptedAt", "DeliveredAt") >= @month GROUP BY 1),
-            audits AS (SELECT c."OrganizationId" AS o,
-                              count(DISTINCT (a."At" AT TIME ZONE 'UTC')::date)::int AS days,
-                              count(*) FILTER (WHERE a."At" >= @week)::int AS week,
-                              max(a."At") AS last
-                       FROM "AuditEntries" a JOIN "ClinicOrganizations" c ON c."ClinicId" = a."ClinicId"
-                       WHERE a."At" >= @month30 GROUP BY 1)
-            SELECT o, COALESCE(max(n), 0), COALESCE(max(sms), 0), COALESCE(max(email), 0), COALESCE(max(days), 0), COALESCE(max(week), 0), max(last)
-            FROM (SELECT o, n, NULL::int AS sms, NULL::int AS email, NULL::int AS days, NULL::int AS week, NULL::timestamptz AS last FROM appts
-                  UNION ALL SELECT o, NULL, sms, email, NULL, NULL, NULL FROM messages
-                  UNION ALL SELECT o, NULL, NULL, NULL, days, week, last FROM audits) per_source
-            GROUP BY o;
-            """;
-        var result = new Dictionary<Guid, OrganizationActivityView>();
-        await using var command = await CommandAsync(sql, ct);
-        Add(command, "month", month, NpgsqlTypes.NpgsqlDbType.TimestampTz);
-        Add(command, "nextMonth", month.AddMonths(1), NpgsqlTypes.NpgsqlDbType.TimestampTz);
-        Add(command, "week", utc.AddDays(-7), NpgsqlTypes.NpgsqlDbType.TimestampTz);
-        Add(command, "month30", utc.AddDays(-30), NpgsqlTypes.NpgsqlDbType.TimestampTz);
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-            result[reader.GetGuid(0)] = new(
-                reader.GetInt32(1),
-                reader.GetInt32(2),
-                reader.GetInt32(3),
-                reader.GetInt32(4),
-                reader.GetInt32(5),
-                reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6)
+        var nextMonth = month.AddMonths(1);
+        var week = utc.AddDays(-7);
+        var month30 = utc.AddDays(-30);
+        var appointments = await db.Set<AppointmentActivity>()
+            .Where(x => x.StartsAt >= month && x.StartsAt < nextMonth)
+            .GroupBy(x => x.OrganizationId)
+            .Select(g => new { Organization = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Organization, x => x.Count, ct);
+        var messages = await db.Set<MessageActivity>()
+            .Where(x =>
+                MessageActivity.SentStatuses.Contains(x.Status) && (x.AcceptedAt ?? x.DeliveredAt) >= month
+            )
+            .GroupBy(x => x.OrganizationId)
+            .Select(g => new
+            {
+                Organization = g.Key,
+                Sms = g.Count(x => x.Channel == "sms"),
+                Email = g.Count(x => x.Channel == "email"),
+            })
+            .ToDictionaryAsync(x => x.Organization, ct);
+        var audits = await db.Set<AuditActivity>()
+            .Where(x => x.At >= month30)
+            .GroupBy(x => x.Clinic.OrganizationId)
+            .Select(g => new
+            {
+                Organization = g.Key,
+                Days = g.Select(x => DateOnly.FromDateTime(x.At.UtcDateTime)).Distinct().Count(),
+                Week = g.Count(x => x.At >= week),
+                Last = g.Max(x => (DateTimeOffset?)x.At),
+            })
+            .ToDictionaryAsync(x => x.Organization, ct);
+        return appointments
+            .Keys.Union(messages.Keys)
+            .Union(audits.Keys)
+            .ToDictionary(
+                o => o,
+                o => new OrganizationActivityView(
+                    appointments.GetValueOrDefault(o),
+                    messages.GetValueOrDefault(o)?.Sms ?? 0,
+                    messages.GetValueOrDefault(o)?.Email ?? 0,
+                    audits.GetValueOrDefault(o)?.Days ?? 0,
+                    audits.GetValueOrDefault(o)?.Week ?? 0,
+                    audits.GetValueOrDefault(o)?.Last
+                )
             );
-        return result;
     }
-
-    private async Task<System.Data.Common.DbCommand> CommandAsync(string sql, CancellationToken ct)
-    {
-        var connection = db.Database.GetDbConnection();
-        if (connection.State != System.Data.ConnectionState.Open)
-            await db.Database.OpenConnectionAsync(ct);
-        var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
-        return command;
-    }
-
-    private static void Add(
-        System.Data.Common.DbCommand command,
-        string name,
-        object? value,
-        NpgsqlTypes.NpgsqlDbType type
-    ) => command.Parameters.Add(new Npgsql.NpgsqlParameter(name, type) { Value = value ?? DBNull.Value });
 }

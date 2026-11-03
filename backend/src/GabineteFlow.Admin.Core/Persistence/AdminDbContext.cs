@@ -29,6 +29,10 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
     public DbSet<BackupDestination> BackupDestinations => Set<BackupDestination>();
     public DbSet<BackupRun> BackupRuns => Set<BackupRun>();
     public DbSet<PlatformError> PlatformErrors => Set<PlatformError>();
+    public DbSet<PlatformAccount> Accounts => Set<PlatformAccount>();
+    public DbSet<PlatformAccountClaim> AccountClaims => Set<PlatformAccountClaim>();
+    public DbSet<ClinicOwnership> ClinicOwnerships => Set<ClinicOwnership>();
+    public DbSet<StaffSeat> StaffSeats => Set<StaffSeat>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -84,6 +88,8 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
         }
     }
 
+    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddRowLocking();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         base.OnModelCreating(model);
@@ -104,5 +110,6 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
         model.ApplyConfiguration(new BackupDestinationConfiguration());
         model.ApplyConfiguration(new BackupRunConfiguration());
         model.ApplyConfiguration(new PlatformErrorConfiguration());
+        OperationalReadModels.Map(model);
     }
 }

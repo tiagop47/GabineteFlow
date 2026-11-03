@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
@@ -15,11 +16,7 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         Guid clinic,
         Guid practitioner,
         CancellationToken ct
-    ) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({$"schedule:{clinic}:{practitioner}"}, 0))",
-            ct
-        );
+    ) => db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
 
     // Always acquire practitioner before patient; a fixed order avoids lock cycles.
     internal static Task LockPatientAsync(
@@ -27,11 +24,7 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         Guid clinic,
         Guid patient,
         CancellationToken ct
-    ) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({$"schedule-patient:{patient}"}, 0))",
-            ct
-        );
+    ) => db.Database.AdvisoryLockAsync($"schedule-patient:{patient}", ct);
 
     private async Task<string> ResolveTimeZoneAsync(
         Guid clinic,
