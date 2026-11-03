@@ -36,6 +36,15 @@ public sealed class TestXd : IXdIntegrationService
     public Dictionary<string, DateOnly?> Birthdays { get; } = [];
     public XdArticleCatalog? ArticleCatalog { get; set; }
 
+    public Task<XdContactWriteResult> WriteCustomerContactAsync(
+        int customerId,
+        string customerKey,
+        GabineteFlow.Domain.Entities.XdContactField field,
+        string? expected,
+        string value,
+        CancellationToken ct
+    ) => throw new NotSupportedException();
+
     public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
         Unavailable
             ? throw new XdUnavailableException()

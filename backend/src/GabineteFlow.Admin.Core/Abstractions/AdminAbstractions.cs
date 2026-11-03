@@ -283,6 +283,16 @@ public interface IAdminRepository
     Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
     Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
     Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct);
+    Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
+        IReadOnlyCollection<Guid> integrationIds,
+        CancellationToken ct
+    );
+
+    Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
+        IReadOnlyCollection<Guid> establishmentIds,
+        CancellationToken ct
+    );
+
     Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
         Guid integrationId,
         CancellationToken ct

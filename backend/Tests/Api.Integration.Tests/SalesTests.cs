@@ -5,7 +5,6 @@ using System.Text.Json;
 using GabineteFlow.Api.Controllers;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -155,7 +154,6 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        using var system = scope.ServiceProvider.GetRequiredService<OrganizationDataScope>().BeginSystem();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(2, await db.CashMovements.CountAsync(x => x.SaleId == sale));
     }
@@ -391,6 +389,11 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             Guid.NewGuid().ToString()
         );
         Assert.Equal(HttpStatusCode.NotFound, unknownPatient.StatusCode);
+
+        var history = await client.GetFromJsonAsync<JsonElement[]>($"/api/sales/by-patient/{patient}");
+        Assert.Equal(sale.GetProperty("id").GetGuid(), Assert.Single(history!).GetProperty("id").GetGuid());
+        using (var missing = await client.GetAsync($"/api/sales/by-patient/{Guid.NewGuid()}"))
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 
         var export = await client.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}/export");
         Assert.Equal(

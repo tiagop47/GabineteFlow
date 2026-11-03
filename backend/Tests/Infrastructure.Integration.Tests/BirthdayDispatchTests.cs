@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
@@ -385,6 +386,86 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         );
         Assert.Contains(message.ClinicId, new[] { first.Id, second.Id });
         Assert.Equal(BirthdaySchedule.Key(company.Id, patient.Id, 2031), message.EventKey);
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unlinked_patient_is_greeted_by_the_clinic_of_their_last_visit_if_it_sends_birthdays(
+        bool lastClinicSends
+    )
+    {
+        var scenario = await SetupAsync(linked: false);
+        await using var factory = scenario.Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<ApplicationDbContext>();
+        var branch = new Clinic(Guid.NewGuid(), "Filial");
+        db.Clinics.Add(branch);
+        db.ClinicOrganizations.Add(new ClinicOrganization(branch.Id, scenario.Organization));
+        await db.SaveChangesAsync();
+        var clinics = new[] { fixture.ClinicId, branch.Id };
+        // Whichever clinic the dispatcher visits last is the one the patient belongs to.
+        var first = clinics.Min();
+        var last = clinics.Max();
+        var app = services.GetRequiredService<IClinicApplicationService>();
+        var patient = await app.CreatePatientAsync(
+            new(first, "birthday-test"),
+            new("Paciente da filial", Phone: "912000703", BirthDate: new(2000, 2, 28)),
+            default
+        );
+        var settings = services.GetRequiredService<ICommunicationSettingsService>();
+        async Task Birthdays(Guid clinic, bool enabled) =>
+            await settings.SaveAsync(
+                clinic,
+                "birthday-test",
+                new(
+                    true,
+                    false,
+                    "Gabinete",
+                    null,
+                    null,
+                    24,
+                    null,
+                    null,
+                    null,
+                    null,
+                    (await settings.GetAsync(clinic, default)).Version,
+                    enabled
+                ),
+                default
+            );
+        foreach (var clinic in clinics)
+            await Birthdays(clinic, clinic != last || lastClinicSends);
+        var domainPatient = await db.Patients.SingleAsync(x => x.Id == patient.Id);
+        var service = new Service(last, "Consulta", 30, 10);
+        var practitioner = new Practitioner(last, "Profissional");
+        db.AddRange(service, practitioner);
+        db.Add(
+            Appointment.Schedule(
+                last,
+                domainPatient,
+                service,
+                practitioner,
+                scenario.Clock.Now.AddDays(-30),
+                null,
+                null,
+                null
+            )
+        );
+        await db.SaveChangesAsync();
+
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+
+        var message = Assert.Single(await MessagesAsync(scenario with { Patient = patient.Id }));
+        Assert.Equal(lastClinicSends ? last : first, message.ClinicId);
+
+        // This database is shared: other scenarios run on the same day and must not see any of this.
+        await Birthdays(branch.Id, false);
+        await db.Set<OutboxMessage>().Where(x => x.BirthdayPatientId == patient.Id).ExecuteDeleteAsync();
+        await db
+            .Patients.Where(x => x.Id == patient.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Active, false));
     }
 
     [PostgresFact]

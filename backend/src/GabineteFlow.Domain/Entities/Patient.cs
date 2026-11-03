@@ -59,6 +59,17 @@ public sealed class Patient
         Version++;
     }
 
+    public void ApplyXdContact(XdContactField field, string value)
+    {
+        if (IsAnonymized)
+            throw new DomainException("Não é possível voltar a identificar um paciente anonimizado.");
+        if (field == XdContactField.Phone)
+            Phone = Rules.Optional(value, 30, "Telefone");
+        else
+            Email = Rules.Email(value);
+        Version++;
+    }
+
     public void Deactivate() => Active = false;
 
     public void ChangeBirthDate(DateOnly? birthDate, DateOnly today)

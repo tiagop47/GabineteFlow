@@ -24,8 +24,8 @@ Seguro e a preservar — não regredir:
 | T4 | Marcação a menos de 24h | Claude | concluída (01/11): o planeador já cumpre D1 e tem teste |
 | T5 | Leitura da data de nascimento no XD | Codex | concluída (01/11): adaptador executado na base XD de demonstração, com 502 chaves e 484 datas válidas |
 | T6 | Rotina diária de aniversários + automação por defeito | Codex | concluída localmente com R17; falta T9 |
-| T7 | Estado visível: painel Admin e Comunicações | Codex | por iniciar |
-| T8 | Saldo uSendit esgotado | Codex | falha terminal do saldo interno corrigida; aviso completo no painel pendente |
+| T7 | Estado visível: painel Admin e Comunicações | Claude | concluída (02/11) na aplicação: aviso persistente, saldo lido de hora a hora, limiar `Communications__LowSmsCredits`, atrasos e falhas. Falta a prova com a uSendit real; o painel Admin só mostra o saldo ao validar credenciais |
+| T8 | Saldo uSendit esgotado | Claude | aviso no painel concluído (02/11). Falta confirmar na uSendit real o código de saldo esgotado; até lá, qualquer rejeição é terminal e aparece com o motivo |
 | T9 | Teste ponta a ponta em Sandbox e envio controlado | Claude + Codex | no fim |
 
 ### T1 — Gabinete único volta a enviar (Claude)

@@ -9,7 +9,6 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
-using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -24,8 +23,7 @@ public sealed class TeamAdministrationService(
     ApplicationDbContext db,
     UserManager<AppUser> users,
     IHttpContextAccessor http,
-    TimeProvider clock,
-    OrganizationDataScope dataScope
+    TimeProvider clock
 ) : ITeamAdministrationService
 {
     private EstablishmentExecutionContext Workspace =>
@@ -942,7 +940,6 @@ public sealed class TeamAdministrationService(
 
     private async Task<bool> IsOutsideInstallationAsync(AppUser user, CancellationToken ct)
     {
-        using var system = dataScope.BeginSystem();
         return !await db.ClinicOrganizations.AnyAsync(
             x => x.ClinicId == user.ClinicId && x.OrganizationId == Workspace.OrganizationId,
             ct

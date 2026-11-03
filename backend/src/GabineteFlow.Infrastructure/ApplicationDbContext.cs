@@ -1,7 +1,5 @@
-using System.Reflection;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -9,19 +7,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure;
 
-public sealed class ApplicationDbContext(
-    DbContextOptions<ApplicationDbContext> options,
-    OrganizationDataScope? tenantScope = null
-) : IdentityDbContext<AppUser>(options)
+public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+    : IdentityDbContext<AppUser>(options)
 {
-    public const string OrganizationFilter = "Tenant";
-
-    /// <summary>Organization whose rows this context may see; null = system (no tenant filter),
-    /// Guid.Empty = no tenant. A context created without a scope (CLI, design time) is system.</summary>
-    public Guid? ScopedOrganizationId => tenantScope is null ? null : tenantScope.OrganizationId;
-
-    internal string? AppliedOrganizationSession { get; set; }
-
     public DbSet<CatalogType> CatalogTypes => Set<CatalogType>();
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
     public DbSet<ClinicOrganization> ClinicOrganizations => Set<ClinicOrganization>();
@@ -34,6 +22,8 @@ public sealed class ApplicationDbContext(
     public DbSet<Practitioner> Practitioners => Set<Practitioner>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<ExternalCustomerReference> CustomerReferences => Set<ExternalCustomerReference>();
+    public DbSet<ErasedXdCustomer> ErasedXdCustomers => Set<ErasedXdCustomer>();
+    public DbSet<XdContactState> XdContactStates => Set<XdContactState>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
@@ -116,11 +106,15 @@ public sealed class ApplicationDbContext(
         }
     }
 
-    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
-        options.AddInterceptors(OrganizationSessionInterceptor.Instance);
+    /// <summary>Translated to gf_unaccent: names are found with or without accents.</summary>
+    public static string Unaccent(string value) => throw new NotSupportedException();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model
+            .HasDbFunction(typeof(ApplicationDbContext).GetMethod(nameof(Unaccent))!)
+            .HasName("gf_unaccent")
+            .HasSchema("public");
         base.OnModelCreating(model);
         model.HasPostgresExtension("btree_gist");
         // Substring search of patients ("%ana%") by name, phone and NIF.
@@ -146,88 +140,14 @@ public sealed class ApplicationDbContext(
         model.ApplyConfiguration(new SaleConfiguration());
         model.ApplyConfiguration(new SaleLineConfiguration());
         model.ApplyConfiguration(new ExternalCustomerReferenceConfiguration());
+        model.ApplyConfiguration(new ErasedXdCustomerConfiguration());
+        model.ApplyConfiguration(new XdContactStateConfiguration());
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
 
-        ApplyOrganizationFilters(model);
-        // Communications module: its tables live in schema "communications"; the tenant filters stay the host's.
-        model.ApplyCommunications(
-            type => Filter(nameof(OrganizationOwned), type, model),
-            type => Filter(nameof(ClinicOwned), type, model)
-        );
+        model.ApplyCommunications();
     }
-
-    // Every tenant-owned entity must be listed here; ModelTests fails when one is missing.
-    // The same scope is enforced by PostgreSQL row-level security (migration TenantRowLevelSecurity).
-    private void ApplyOrganizationFilters(ModelBuilder model)
-    {
-        model
-            .Entity<ClinicOrganization>()
-            .HasQueryFilter(
-                OrganizationFilter,
-                x => ScopedOrganizationId == null || x.OrganizationId == ScopedOrganizationId
-            );
-        model
-            .Entity<Clinic>()
-            .HasQueryFilter(
-                OrganizationFilter,
-                x => ScopedOrganizationId == null || ClinicOrganizations.Any(o => o.ClinicId == x.Id)
-            );
-
-        OrganizationOwned<Patient>(model);
-        OrganizationOwned<StaffMember>(model);
-        OrganizationOwned<PractitionerStaffLink>(model);
-        OrganizationOwned<Appointment>(model);
-        OrganizationOwned<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>(model);
-        OrganizationOwned<CashMovement>(model);
-        OrganizationOwned<CashClosure>(model);
-        OrganizationOwned<CashOpening>(model);
-        OrganizationOwned<ArticleFamily>(model);
-        OrganizationOwned<Article>(model);
-        OrganizationOwned<Sale>(model);
-        OrganizationOwned<SaleLine>(model);
-        OrganizationOwned<ClinicalRecord>(model);
-        OrganizationOwned<ExternalCustomerReference>(model);
-
-        ClinicOwned<Service>(model);
-        ClinicOwned<Practitioner>(model);
-        ClinicOwned<CatalogType>(model);
-        ClinicOwned<AuditEntry>(model);
-        ClinicOwned<IdempotencyRecord>(model);
-        ClinicOwned<OnlineBookingSettings>(model);
-        ClinicOwned<PublicBookingSubmission>(model);
-        ClinicOwned<GabineteFlow.Scheduling.Availability.PractitionerAvailability>(model);
-    }
-
-    private void Filter(string method, Type entity, ModelBuilder model) =>
-        GetType()
-            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
-            .MakeGenericMethod(entity)
-            .Invoke(this, [model]);
-
-    private void OrganizationOwned<T>(ModelBuilder model)
-        where T : class =>
-        model
-            .Entity<T>()
-            .HasQueryFilter(
-                OrganizationFilter,
-                x =>
-                    ScopedOrganizationId == null
-                    || EF.Property<Guid>(x, "OrganizationId") == ScopedOrganizationId
-            );
-
-    // ClinicOrganizations is itself filtered, so this only matches clinics of the current organization.
-    private void ClinicOwned<T>(ModelBuilder model)
-        where T : class =>
-        model
-            .Entity<T>()
-            .HasQueryFilter(
-                OrganizationFilter,
-                x =>
-                    ScopedOrganizationId == null
-                    || ClinicOrganizations.Any(o => o.ClinicId == EF.Property<Guid>(x, "ClinicId"))
-            );
 }

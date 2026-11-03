@@ -60,6 +60,7 @@ internal sealed class OutboxMessage : ClinicEntity
     public DateTimeOffset? AcceptedAt { get; private set; }
     public DateTimeOffset? DeliveredAt { get; private set; }
     public string? LastError { get; private set; }
+    public DateTimeOffset? FailedAt { get; private set; }
     public string? ExternalMessageId { get; private set; }
 
     private OutboxMessage() { }
@@ -166,6 +167,7 @@ internal sealed class OutboxMessage : ClinicEntity
     {
         AttemptCount++;
         Status = OutboxMessageStatus.Failed;
+        FailedAt = DateTimeOffset.UtcNow;
         LastError = Error(error);
     }
 
@@ -224,6 +226,7 @@ internal sealed class OutboxMessage : ClinicEntity
         if (AttemptCount >= MaxAttempts)
         {
             Status = OutboxMessageStatus.Failed;
+            FailedAt = DateTimeOffset.UtcNow;
         }
         else
         {

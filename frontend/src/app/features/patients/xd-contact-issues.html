@@ -1,0 +1,32 @@
+@if (issues().length) {
+<section class="panel mb-4" aria-label="Contactos por rever">
+  <h2>Contactos do XD por rever ({{ issues().length }})</h2>
+  @for (issue of issues(); track issue.id) {
+  <div class="mb-4">
+    <p class="m-0">
+      <a [routerLink]="['/pacientes', issue.patientId]"><strong>{{ issue.patientName }}</strong></a>
+      · {{ fieldName(issue) }}
+    </p>
+    <p class="help">{{ explanation(issue) }}</p>
+    <p class="m-0">
+      Na ficha: <strong>{{ issue.appValue || 'vazio' }}</strong> · No XD:
+      <strong>{{ issue.xdValue || 'vazio' }}</strong>
+    </p>
+    <div class="form-actions">
+      <button class="secondary" [disabled]="busy()" (click)="resolve(issue, false)">
+        Manter o da ficha
+      </button>
+      <button
+        class="secondary"
+        [disabled]="busy() || !issue.xdValue"
+        (click)="resolve(issue, true)"
+      >
+        Usar o do XD
+      </button>
+    </div>
+  </div>
+  } @if (error()) {
+  <p class="alert" role="alert">{{ error() }}</p>
+  }
+</section>
+}

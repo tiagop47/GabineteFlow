@@ -13,7 +13,7 @@ namespace GabineteFlow.Communications;
 /// <item><see cref="UseCommunications"/> — its SaveChanges hook, so appointment changes queue notifications in the same
 /// transaction.</item>
 /// </list>
-/// The host provides <see cref="ICommunicationsDatabase"/>, <see cref="ICommunicationsTenantScope"/> and
+/// The host provides <see cref="ICommunicationsDatabase"/> and
 /// <see cref="ICommunicationsLicensing"/>.</summary>
 public static class CommunicationsModule
 {
@@ -134,6 +134,8 @@ public static class CommunicationsModule
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
         services.AddSingleton<ReminderRecovery>();
         services.AddHostedService(sp => sp.GetRequiredService<ReminderRecovery>());
+        services.AddSingleton<SmsBalanceMonitor>();
+        services.AddHostedService(sp => sp.GetRequiredService<SmsBalanceMonitor>());
         services.AddSingleton<BirthdayDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<BirthdayDispatcher>());
         services.AddSingleton<OutboxRetention>();
@@ -141,13 +143,8 @@ public static class CommunicationsModule
         return services;
     }
 
-    /// <summary>Adds the module's tables to the application model. The host applies its tenant filters to the
-    /// organization-owned and clinic-owned entity types it is given.</summary>
-    public static ModelBuilder ApplyCommunications(
-        this ModelBuilder model,
-        Action<Type> organizationOwned,
-        Action<Type> clinicOwned
-    )
+    /// <summary>Adds the module's tables to the application model.</summary>
+    public static ModelBuilder ApplyCommunications(this ModelBuilder model)
     {
         model.ApplyConfiguration(new MessageTemplateConfiguration());
         model.ApplyConfiguration(new CommunicationSettingsConfiguration());
@@ -159,6 +156,7 @@ public static class CommunicationsModule
         model.ApplyConfiguration(new SendQuotaConfiguration());
         model.ApplyConfiguration(new SendQuotaUsageConfiguration());
         model.ApplyConfiguration(new ProviderHealthConfiguration());
+        model.ApplyConfiguration(new SmsBalanceReadingConfiguration());
         model.Entity<WebhookReceipt>(builder =>
         {
             builder.ToTable("webhook_receipts", CommunicationsSchema.Name);
@@ -167,10 +165,6 @@ public static class CommunicationsModule
             builder.Property(x => x.PayloadHash).HasMaxLength(64);
             builder.HasIndex(x => x.ReceivedAt);
         });
-        organizationOwned(typeof(OutboxMessage));
-        organizationOwned(typeof(CommunicationPreferences));
-        clinicOwned(typeof(MessageTemplate));
-        clinicOwned(typeof(CommunicationSettings));
         return model;
     }
 

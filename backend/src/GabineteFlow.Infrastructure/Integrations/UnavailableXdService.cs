@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Infrastructure.Integrations;
@@ -12,6 +13,15 @@ public sealed class UnavailableXdService : IXdIntegrationService
 
     public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
         throw new XdNotConfiguredException();
+
+    public Task<XdContactWriteResult> WriteCustomerContactAsync(
+        int customerId,
+        string customerKey,
+        XdContactField field,
+        string? expected,
+        string value,
+        CancellationToken ct
+    ) => throw new XdNotConfiguredException();
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,

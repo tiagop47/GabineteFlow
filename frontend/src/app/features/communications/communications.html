@@ -363,7 +363,7 @@
         </tr>
       </thead>
       <tbody>
-        @for (log of logs(); track log.id) {
+        @for (log of logPages.items(); track log.id) {
         <tr>
           <td class="whitespace-nowrap" data-label="Data">{{ log.sentAt | date: 'short' }}</td>
           <td data-label="Destinatário">{{ log.recipientName }}</td>
@@ -379,6 +379,7 @@
         }
       </tbody>
     </table>
+    <gf-list-pages [list]="logPages" label="Páginas de envios" />
     } @else {
     <gf-empty-state
       title="Sem envios registados"

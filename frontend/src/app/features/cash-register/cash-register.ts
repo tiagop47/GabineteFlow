@@ -22,11 +22,21 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHOD_OPTIONS,
 } from '../../core/models';
+import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
 
 @Component({
   selector: 'gf-cash-register',
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, Dialog, Icon, ThermalTicket, PageHeader],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    RouterLink,
+    Dialog,
+    Icon,
+    ListPages,
+    ThermalTicket,
+    PageHeader,
+  ],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -49,6 +59,9 @@ export class CashRegister {
   // Data
   protected readonly summary = signal<CashRegisterSummary | null>(null);
   protected readonly reconciliation = signal<CashReconciliationReport | null>(null);
+  protected readonly movementPages = paged(() => this.summary()?.movements ?? [], {
+    resetWhen: () => this.selectedDate(),
+  });
   protected readonly opening = signal<CashOpeningStatus | null>(null);
   protected readonly showOpening = signal(false);
   protected readonly openingAmount = signal(0);

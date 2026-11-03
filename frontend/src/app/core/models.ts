@@ -155,6 +155,19 @@ export const PAYMENT_METHOD_OPTIONS: { value: PaymentMethod; label: string }[] =
   { value: 'Other', label: 'Outro' },
 ];
 
+export interface CommunicationsHealth {
+  mode: string;
+  sendingEnabled: boolean;
+  smsCredits?: number | null;
+  smsCreditsReadAt?: string | null;
+  lowCreditsThreshold: number;
+  overdueMessages: number;
+  unknownMessages: number;
+  failedLast24Hours: number;
+  recentFailures: { reason: string; count: number }[];
+  warnings: string[];
+}
+
 export interface CashOpeningStatus {
   date: string;
   opened: boolean;
@@ -316,6 +329,28 @@ export interface XdSyncResult {
   totalXd: number;
   linked: number;
   needsReview: number;
+  withoutMobile: number;
+  contactsUpdated: number;
+  contactsWritten: number;
+  contactIssues: number;
+}
+export interface XdSyncPreview {
+  toImport: number;
+  toLink: number;
+  needsReview: number;
+  alreadyLinked: number;
+  totalXd: number;
+  withoutMobile: number;
+  appOnly: number;
+}
+export interface XdContactIssue {
+  id: string;
+  patientId: string;
+  patientName: string;
+  field: 'Phone' | 'Email';
+  issue: 'Conflict' | 'WriteLost' | 'NotWritable';
+  appValue: string | null;
+  xdValue: string | null;
 }
 
 export interface BlindCashCloseRequest {

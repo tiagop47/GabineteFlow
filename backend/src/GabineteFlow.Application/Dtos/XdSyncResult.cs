@@ -1,3 +1,5 @@
+using GabineteFlow.Domain.Entities;
+
 namespace GabineteFlow.Application.Dtos;
 
 public sealed record XdSyncResult(
@@ -5,7 +7,22 @@ public sealed record XdSyncResult(
     int TotalExisting,
     int TotalXd,
     int Linked = 0,
-    int NeedsReview = 0
+    int NeedsReview = 0,
+    int WithoutMobile = 0,
+    int ContactsUpdated = 0,
+    int ContactsWritten = 0,
+    int ContactIssues = 0
+);
+
+/// <summary>What importing would do, without writing anything.</summary>
+public sealed record XdSyncPreview(
+    int ToImport,
+    int ToLink,
+    int NeedsReview,
+    int AlreadyLinked,
+    int TotalXd,
+    int WithoutMobile,
+    int AppOnly
 );
 
 public sealed record XdMatchCandidate(
@@ -15,3 +32,35 @@ public sealed record XdMatchCandidate(
     bool Active,
     bool Linked
 );
+
+/// <summary>A linked patient with what is needed to compare contacts. States are detached copies.</summary>
+public sealed record XdContactLink(
+    Guid ReferenceId,
+    Guid PatientId,
+    int CustomerId,
+    string CustomerKey,
+    string? Phone,
+    string? Email,
+    IReadOnlyList<XdContactState> States
+);
+
+public sealed record XdContactIssueView(
+    Guid Id,
+    Guid PatientId,
+    string PatientName,
+    XdContactField Field,
+    XdContactIssue Issue,
+    string? AppValue,
+    string? XdValue
+);
+
+public sealed record ResolveXdContactIssue(bool UseXd);
+
+public enum XdContactWriteOutcome
+{
+    Written,
+    Changed,
+    NotWritable,
+}
+
+public sealed record XdContactWriteResult(XdContactWriteOutcome Outcome, string? Stamp = null);

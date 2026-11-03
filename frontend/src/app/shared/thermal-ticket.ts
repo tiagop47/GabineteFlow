@@ -1,3 +1,4 @@
+import { Branding } from '../core/branding';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -199,7 +200,7 @@ import { Icon } from './icon';
               Fatura fiscal emitida à parte.
             </div>
             <div class="receipt-divider">--------------------------------</div>
-            <div>GabineteFlow · Gestão Clínica</div>
+            <div>{{ branding.name() }}</div>
             <div>Obrigado pela preferência</div>
           </div>
         </div>
@@ -392,6 +393,7 @@ export class ThermalTicket implements OnInit {
   readonly summary = input<CashRegisterSummary | null>(null);
   readonly reconciliation = input<CashReconciliationReport | null>(null);
 
+  protected readonly branding = inject(Branding);
   readonly closed = output<void>();
 
   ticketTitle() {

@@ -18,6 +18,7 @@ import { Appointment, Practitioner, STATUS_LABELS } from '../../core/models';
 import {
   addDays,
   dateLabel,
+  localDate,
   dayRange,
   localInput,
   timeLabel,
@@ -29,6 +30,7 @@ import { Icon } from '../../shared/icon';
 import { StatusBadge } from '../../shared/status-badge';
 import { BookingEditor } from './booking-editor';
 import { AppointmentDetail } from './appointment-detail';
+import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { arrangeAgendaEntries } from './agenda-layout';
@@ -42,6 +44,7 @@ import { ReceptionActions } from './reception-actions';
     BookingEditor,
     AppointmentDetail,
     Dialog,
+    ListPages,
     OnlineRequests,
     ReceptionActions,
     ...UI_PRIMITIVES,
@@ -81,6 +84,7 @@ export class Agenda {
   protected readonly detail = signal<string | null>(null);
   protected readonly statusLabels = STATUS_LABELS;
   protected readonly dateLabel = dateLabel;
+  protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;
   protected readonly start = computed(() =>
     this.mode() === 'week' ? weekStart(this.date()) : this.date(),
@@ -122,6 +126,9 @@ export class Agenda {
     return [...all.values()].filter((p) => !this.practitioner() || p.id === this.practitioner());
   });
   protected readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
+  protected readonly receptionPages = paged(() => this.matching(), {
+    resetWhen: () => [this.date(), this.mode(), this.search()].join('|'),
+  });
   /** Ticks every minute (with the refresh timer) so the "now" line moves. */
   protected readonly now = signal(Date.now());
   /** Appointments that still occupy each professional on the selected day (cancelled ones free the slot). */

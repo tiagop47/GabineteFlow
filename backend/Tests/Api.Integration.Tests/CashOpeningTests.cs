@@ -215,9 +215,6 @@ public sealed class CashOpeningStaleSuggestionTests(PostgresFixture fixture) : I
 
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
-            using var system = scope
-                .ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.Access.OrganizationDataScope>()
-                .BeginSystem();
             var db =
                 scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
             db.CashMovements.Add(

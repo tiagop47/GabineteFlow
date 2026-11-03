@@ -10,6 +10,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { timeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
+import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
 
@@ -19,7 +20,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
  */
 @Component({
   selector: 'gf-online-requests',
-  imports: [...UI_PRIMITIVES],
+  imports: [ListPages, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (requests().length > 0 || error()) {
@@ -38,7 +39,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
           por aceitar expiram em 24 horas.
         </p>
         <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-          @for (r of requests(); track r.id) {
+          @for (r of requestPages.items(); track r.id) {
             <li class="flex flex-col gap-3 py-3 md:flex-row md:items-center md:justify-between">
               <div class="min-w-0">
                 <p class="m-0 font-medium">
@@ -112,6 +113,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
             </li>
           }
         </ul>
+        <gf-list-pages [list]="requestPages" label="Páginas de pedidos online" />
       </section>
     }
   `,
@@ -122,6 +124,7 @@ export class OnlineRequests implements OnInit {
   readonly changed = output<void>();
   private readonly api = inject(OnlineBookingApi);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
+  protected readonly requestPages = paged(() => this.requests());
   protected readonly busy = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Record<string, string | null>>({});

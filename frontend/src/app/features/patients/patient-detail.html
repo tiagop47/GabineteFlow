@@ -97,7 +97,56 @@
         <gf-icon name="calendar" />
         Consultas & Agenda
       </button>
+      @if (session.can('Finance.Read')) {
+      <button
+        type="button"
+        class="tab-btn"
+        [class.active]="activeTab() === 'purchases'"
+        (click)="openPurchases()"
+      >
+        <gf-icon name="bag" />
+        Compras @if (purchases().length > 0) {
+        <span class="tab-badge">{{ purchases().length }}</span>
+        }
+      </button>
+      }
     </nav>
+
+    @if (activeTab() === 'purchases') {
+    <div class="section-title">
+      <div>
+        <span class="eyebrow">HISTÓRICO DE COMPRAS</span>
+        <h2>Compras no POS</h2>
+      </div>
+    </div>
+    @if (purchasesLoading()) {
+    <p class="loading" role="status">A carregar compras…</p>
+    } @else if (purchasesError()) {
+    <p class="alert" role="alert">{{ purchasesError() }}</p>
+    <button class="secondary" (click)="loadPurchases()">Tentar novamente</button>
+    } @else {
+    <div class="clinical-list">
+      @for (sale of purchasePages.items(); track sale.id) {
+      <article class="clinical-card">
+        <header class="clinical-card-header">
+          <strong>{{ purchaseDate(sale.createdAt) }} · Venda {{ sale.reference }}</strong>
+          <strong>{{ euros(sale.total) }}</strong>
+        </header>
+        <ul>
+          @for (line of sale.lines; track line.articleId) {
+          <li>{{ line.quantity }} x {{ line.name }} · {{ euros(line.lineTotal) }}</li>
+          }
+        </ul>
+        @if (sale.voidedAt) {
+        <p class="alert">Anulada: {{ sale.voidReason }}</p>
+        }
+      </article>
+      } @empty {
+      <p class="help">Este cliente ainda não tem compras neste gabinete.</p>
+      }
+    </div>
+    <gf-list-pages [list]="purchasePages" label="Páginas de compras" />
+    } }
 
     <!-- Tab 1: Clinical Records -->
     @if (activeTab() === 'clinical') {
@@ -120,7 +169,7 @@
     <button class="secondary" (click)="reloadRecords()">Tentar novamente</button>
     } @else {
     <div class="clinical-list">
-      @for (rec of records(); track rec.id) {
+      @for (rec of recordPages.items(); track rec.id) {
       <article class="clinical-card">
         <header class="clinical-card-header">
           <div class="clinical-title-group">
@@ -191,6 +240,7 @@
       </div>
       }
     </div>
+    <gf-list-pages [list]="recordPages" label="Páginas de registos clínicos" />
     } }
 
     <!-- Tab 2: Appointments -->

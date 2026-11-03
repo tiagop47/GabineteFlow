@@ -144,6 +144,21 @@ public interface IClinicApplicationService
     /// <returns>Estatísticas do processo de sincronização (novos, atualizados, erros).</returns>
     Task<XdSyncResult> SyncAllXdCustomersAsync(ClinicContext context, CancellationToken ct);
 
+    /// <summary>What importing would do, without writing anything.</summary>
+    Task<XdSyncPreview> PreviewXdSyncAsync(ClinicContext context, CancellationToken ct);
+
+    /// <summary>Records still missing from the XD, for the clinic to create them there.</summary>
+    Task<PagedResult<PatientView>> PatientsNotInXdAsync(
+        ClinicContext context,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    );
+
+    Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(Guid clinic, CancellationToken ct);
+
+    Task ResolveXdContactIssueAsync(ClinicContext context, Guid id, bool useXd, CancellationToken ct);
+
     // =========================================================================
     // Catálogo de Serviços e Tratamentos
     // =========================================================================

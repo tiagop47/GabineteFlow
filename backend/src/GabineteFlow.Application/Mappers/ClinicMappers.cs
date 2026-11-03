@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 
@@ -13,6 +14,56 @@ public static class ClinicMappers
 
     public static Practitioner ToEntity(this CreatePractitioner dto, Guid clinic) =>
         new(clinic, dto.Name, dto.TypeId);
+
+    // Used inside Select: list reads ask the database for what the API returns and load no entities.
+    public static readonly Expression<Func<Patient, PatientView>> AsPatientView = x => new PatientView(
+        x.Id,
+        x.OrganizationId,
+        x.Name,
+        x.Email,
+        x.Phone,
+        x.TaxNumber,
+        x.Active,
+        x.CreatedAt,
+        x.Version,
+        x.IsAnonymized,
+        x.BirthDate,
+        false,
+        null
+    );
+
+    public static readonly Expression<Func<Service, ServiceView>> AsServiceView = x => new ServiceView(
+        x.Id,
+        x.ClinicId,
+        x.Name,
+        x.DurationMinutes,
+        x.Price,
+        x.Active,
+        x.TypeId,
+        x.Version
+    );
+
+    public static readonly Expression<Func<Practitioner, PractitionerView>> AsPractitionerView =
+        x => new PractitionerView(x.Id, x.ClinicId, x.Name, x.Active, x.TypeId, x.Version);
+
+    public static readonly Expression<Func<ClinicalRecord, ClinicalRecordView>> AsClinicalRecordView =
+        x => new ClinicalRecordView(
+            x.Id,
+            x.PatientId,
+            x.AppointmentId,
+            x.PractitionerId,
+            x.PractitionerName,
+            x.Type,
+            x.Title,
+            x.Notes,
+            x.Diagnosis,
+            x.Prescription,
+            x.IsConfidential,
+            x.RecordedAt,
+            x.CreatedAt,
+            x.UpdatedAt,
+            x.Version
+        );
 
     public static PatientView ToDto(this Patient entity) =>
         new(

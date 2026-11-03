@@ -14,7 +14,7 @@ internal sealed class UsenditSmsGateway(
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
     ILogger<UsenditSmsGateway> logger
-) : ISmsGateway
+) : ISmsGateway, ISmsBalanceReader
 {
     public const string HttpClientName = "USendit";
     public const string SandboxEndpoint = "https://apitest.usendit.pt/v2/remoteusendit.asmx";
@@ -48,6 +48,45 @@ internal sealed class UsenditSmsGateway(
         if (outcome is not null)
             return outcome;
         return Interpret(ParseQueryStringResult(body!));
+    }
+
+    /// <summary>AuthenticateUser returns the credits of the account and sends nothing.</summary>
+    public async Task<(int? Credits, string? Error)> ReadBalanceAsync(CancellationToken ct)
+    {
+        if (Credentials() is not { } account)
+            return (null, "usendit_not_configured");
+        var (outcome, body) = await PostAsync(
+            "AuthenticateUser",
+            new Dictionary<string, string>
+            {
+                ["username"] = account.Username,
+                ["password"] = account.Password,
+            },
+            ct
+        );
+        if (outcome is not null)
+            return (null, outcome.ErrorCode ?? "usendit_unavailable");
+        try
+        {
+            var xml = XDocument.Parse(body!);
+            var state = xml.Descendants()
+                .SingleOrDefault(x => x.Name.LocalName == "AuthenticateResultStatus");
+            if (state?.Value.Trim() is not ("0" or "SUCCESS"))
+                return (null, "usendit_authentication_refused");
+            var credits = xml.Descendants().SingleOrDefault(x => x.Name.LocalName == "UserCredits");
+            return int.TryParse(
+                credits?.Value,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var value
+            )
+                ? (value, null)
+                : (null, "usendit_invalid_balance");
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException)
+        {
+            return (null, "usendit_invalid_response");
+        }
     }
 
     public async Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct)

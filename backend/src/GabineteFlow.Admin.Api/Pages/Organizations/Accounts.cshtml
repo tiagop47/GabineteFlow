@@ -15,6 +15,16 @@
         </p>
     </div>
 
+    <form method="post" asp-page-handler="Rename" asp-route-orgId="@RouteData.Values["orgId"]"
+          class="bg-white border border-zinc-200 rounded-xl p-4 space-y-2">
+        @Html.AntiForgeryToken()
+        <label for="displayName" class="block text-sm font-semibold text-zinc-950">Nome apresentado na aplicação</label>
+        <p class="text-xs text-zinc-500">Aparece no menu, no ecrã de entrada e no separador do browser. Vazio, usa a denominação legal.</p>
+        <input id="displayName" name="displayName" type="text" maxlength="150" value="@Model.DisplayName"
+               class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
+        <button type="submit" class="text-xs font-mono font-semibold text-black hover:underline">GUARDAR NOME</button>
+    </form>
+
     @if (Model.TemporaryPassword is not null)
     {
         <div role="alert" class="p-4 rounded-xl bg-zinc-100 border border-zinc-950 space-y-2">

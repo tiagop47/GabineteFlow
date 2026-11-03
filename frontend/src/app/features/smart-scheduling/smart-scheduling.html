@@ -95,7 +95,7 @@
         o paciente antes de aprovar.
       </p>
       <button gfButton [disabled]="busy()" (click)="reload()">Atualizar vagas</button>
-      @for (vacancy of vacancies(); track vacancy.id) {
+      @for (vacancy of vacancyPages.items(); track vacancy.id) {
       <button
         gfButton
         layout="stack"
@@ -112,11 +112,13 @@
         title="Sem vagas por preencher"
         description="As vagas de consultas canceladas aparecem aqui quando ainda estão livres."
       />
-      } @if (selectedVacancy()) {
+      }
+      <gf-list-pages [list]="vacancyPages" label="Páginas de vagas" />
+      @if (selectedVacancy()) {
       <h3 class="font-semibold">Pacientes compatíveis · ordem de entrada</h3>
       @if (loadingSuggestions()) {
       <p role="status">A procurar sugestões…</p>
-      } @else { @for (suggestion of suggestions(); track suggestion.entryId) {
+      } @else { @for (suggestion of suggestionPages.items(); track suggestion.entryId) {
       <div class="space-y-2 border-t border-line pt-3">
         <strong>{{ suggestion.patientName }}</strong>
         <p>{{ label(suggestion.startsAt) }} — {{ label(suggestion.endsAt) }}</p>
@@ -127,7 +129,9 @@
       </div>
       } @empty {
       <p>Não há pacientes compatíveis com esta vaga.</p>
-      } } } @if (selectedSuggestion(); as suggestion) {
+      }
+      <gf-list-pages [list]="suggestionPages" label="Páginas de sugestões" />
+      } } @if (selectedSuggestion(); as suggestion) {
       <gf-alert tone="warning"
         >Confirmou com {{ suggestion.patientName }} a disponibilidade para este horário? Aprovar
         cria uma consulta.</gf-alert

@@ -427,6 +427,7 @@ public static class DependencyInjection
         }
 
         app.MapControllers();
+        MvcValidationWarmup.Run(app.Services);
         app.Map("/api/{**path}", () => Results.NotFound()).RequireAuthorization("Clinic");
         app.MapFallbackToFile("index.html");
 

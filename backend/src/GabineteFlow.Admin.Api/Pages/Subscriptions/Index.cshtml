@@ -9,7 +9,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-black font-mono">SUBSCRIÇÕES & LICENCIAMENTO MODULAR</h1>
-            <p class="text-xs text-zinc-500 font-sans mt-0.5">Um contrato por empresa cliente. Os módulos e limites de utilizadores aplicam-se uniformemente a todos os seus gabinetes.</p>
+            <p class="text-xs text-zinc-500 font-sans mt-0.5">Subscrição sem prazo e utilizadores ilimitados. Os módulos aplicam-se a todos os gabinetes; a suspensão e o cancelamento são geridos no painel.</p>
         </div>
     </div>
 
@@ -20,8 +20,8 @@
                     <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                         <th class="py-3 px-4">CLIENTE / ORGANIZAÇÃO</th>
                         <th class="py-3 px-4">ESTADO</th>
-                        <th class="py-3 px-4">VALIDADE / PERÍODO</th>
-                        <th class="py-3 px-4">UTILIZADORES ATIVOS</th>
+                        <th class="py-3 px-4">VALIDADE</th>
+                        <th class="py-3 px-4">UTILIZADORES</th>
                         <th class="py-3 px-4">MÓDULOS LICENCIADOS</th>
                     </tr>
                 </thead>
@@ -68,10 +68,10 @@
                                 }
                             </td>
                             <td class="py-3 px-4 text-zinc-600">
-                                @item.Subscription.CurrentPeriodEnd.ToString("dd/MM/yyyy")
+                                Sem prazo
                             </td>
                             <td class="py-3 px-4 text-zinc-600">
-                                ATÉ @item.Subscription.MaxActiveUsers USERS
+                                Ilimitados
                             </td>
                             <td class="py-3 px-4">
                                 <div class="flex items-center flex-wrap gap-1.5">

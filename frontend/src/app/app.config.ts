@@ -3,8 +3,10 @@ import {
   LOCALE_ID,
   provideBrowserGlobalErrorListeners,
   provideZonelessChangeDetection,
+  provideAppInitializer,
 } from '@angular/core';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideRouter, TitleStrategy, withComponentInputBinding } from '@angular/router';
+import { BrandedTitleStrategy, loadBranding } from './core/branding';
 import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt-PT';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
@@ -20,6 +22,8 @@ export const appConfig: ApplicationConfig = {
     { provide: LOCALE_ID, useValue: 'pt-PT' },
     provideZonelessChangeDetection(),
     provideRouter(routes, withComponentInputBinding()),
+    { provide: TitleStrategy, useClass: BrandedTitleStrategy },
+    provideAppInitializer(loadBranding),
     provideHttpClient(withNoXsrfProtection(), withInterceptors([apiInterceptor])),
   ],
 };

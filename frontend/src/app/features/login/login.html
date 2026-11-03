@@ -1,6 +1,8 @@
 <main class="login-layout">
   <section class="intro">
-    <a class="login-brand" href="/">+ gabinete<span>flow</span></a>
+    <a class="login-brand" href="/"
+      >+ @if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span>flow</span> }</a
+    >
     <div>
       <span class="eyebrow">O SEU DIA, COM MAIS ESPAÇO.</span>
       <h1>Menos gestão.<br />Mais tempo <br /><em>para cuidar.</em></h1>

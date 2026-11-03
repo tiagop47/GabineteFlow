@@ -2,6 +2,8 @@ using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Dtos;
 
+public sealed record BrandingView(string? Name);
+
 public sealed record ArticleFamilyView(
     Guid Id,
     int Version,

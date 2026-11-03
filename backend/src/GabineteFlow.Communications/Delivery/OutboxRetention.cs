@@ -54,38 +54,64 @@ internal sealed class OutboxRetention(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>().Context;
-        var cutoff = clock.GetUtcNow().AddDays(-OutboxDays);
+        var now = clock.GetUtcNow();
+        var cutoff = now.AddDays(-OutboxDays);
+        var birthdayCutoff = now.AddDays(-370);
+        var reservationCutoff = now.AddDays(-Math.Max(OutboxDays, 370));
         var total = 0;
         int removed;
         do
         {
             // Accepted, Delivered, Failed and Cancelled; never Pending, Processing or Unknown.
-            removed = await db.Database.ExecuteSqlRawAsync(
-                """
-                DELETE FROM communications.outbox_messages WHERE "Id" IN
-                  (SELECT "Id" FROM communications.outbox_messages WHERE "CreatedAt" < {0} AND "Status" IN (2, 3, 4, 6)
-                   AND ("MessageType" <> 'birthday' OR "CreatedAt" < {1}) LIMIT 5000)
-                """,
-                [cutoff, clock.GetUtcNow().AddDays(-370)],
-                ct
-            );
+            removed = await db.Set<OutboxMessage>()
+                .Where(m =>
+                    m.CreatedAt < cutoff
+                    && (
+                        m.Status == OutboxMessageStatus.Delivered
+                        || m.Status == OutboxMessageStatus.Failed
+                        || m.Status == OutboxMessageStatus.Accepted
+                        || m.Status == OutboxMessageStatus.Cancelled
+                    )
+                    && (m.MessageType != BirthdaySchedule.MessageType || m.CreatedAt < birthdayCutoff)
+                )
+                .OrderBy(m => m.CreatedAt)
+                .ThenBy(m => m.Id)
+                .Take(Batch)
+                .ExecuteDeleteAsync(ct);
             total += removed;
         } while (removed == Batch);
         // Daily limit counters only matter for their own day; a month is kept for analysis.
-        var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-35);
-        await db.Database.ExecuteSqlRawAsync(
-            """
-            DELETE FROM communications.send_quota_usage WHERE "Day" < {0};
-            DELETE FROM communications.send_quotas WHERE "Day" < {0};
-            """,
-            [day],
-            ct
-        );
-        await db.Database.ExecuteSqlRawAsync(
-            "DELETE FROM communications.webhook_receipts WHERE \"ReceivedAt\" < {0}",
-            [clock.GetUtcNow().AddDays(-2)],
-            ct
-        );
+        var day = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-35);
+        await db.Set<SendQuotaUsage>().Where(x => x.Day < day).ExecuteDeleteAsync(ct);
+        await db.Set<SendQuota>().Where(x => x.Day < day).ExecuteDeleteAsync(ct);
+        var webhookCutoff = now.AddDays(-2);
+        await db.Set<WebhookReceipt>().Where(x => x.ReceivedAt < webhookCutoff).ExecuteDeleteAsync(ct);
+        do
+        {
+            // Event keys are HMACs: without a reversible mapping, keep reservations conservatively when an
+            // older message in the same company/channel can still be processed or reconciled. Birthdays
+            // need the same minimum deduplication window as their outbox records.
+            removed = await db.Set<CommunicationReservation>()
+                .Where(r =>
+                    r.ReservedAt < reservationCutoff
+                    && r.BlockedUntil < now
+                    && !db.Set<OutboxMessage>()
+                        .Any(m =>
+                            m.OrganizationId == r.OrganizationId
+                            && m.Channel == r.Channel
+                            && (
+                                m.Status == OutboxMessageStatus.Pending
+                                || m.Status == OutboxMessageStatus.Processing
+                                || m.Status == OutboxMessageStatus.Unknown
+                            )
+                            && m.CreatedAt <= r.ReservedAt
+                        )
+                )
+                .OrderBy(r => r.ReservedAt)
+                .ThenBy(r => r.Id)
+                .Take(Batch)
+                .ExecuteDeleteAsync(ct);
+        } while (removed == Batch);
         return total;
     }
 

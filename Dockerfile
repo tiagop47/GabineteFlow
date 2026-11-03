@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS frontend
+FROM node:24.21.0-bookworm-slim AS frontend
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +12,7 @@ COPY backend/ ./
 RUN dotnet publish src/GabineteFlow.Api/GabineteFlow.Api.csproj -c Release --no-self-contained -p:UseAppHost=false -o /publish --nologo
 COPY --from=frontend /web/dist/web/browser/ /publish/wwwroot/
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_HTTP_PORTS=8080
 COPY --from=build --chown=app:app /publish/ ./

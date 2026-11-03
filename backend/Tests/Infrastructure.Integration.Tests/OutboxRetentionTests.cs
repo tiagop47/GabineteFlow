@@ -1,0 +1,144 @@
+using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace GabineteFlow.Infrastructure.Integration.Tests;
+
+public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+{
+    private static readonly DateTimeOffset Now = new(2031, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private OutboxRetention Service(int days)
+    {
+        var clock = new Mock<TimeProvider>();
+        clock.Setup(x => x.GetUtcNow()).Returns(Now);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Retention:OutboxDays"] = days.ToString() }
+            )
+            .Build();
+        return new(
+            fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            config,
+            clock.Object,
+            NullLogger<OutboxRetention>.Instance
+        );
+    }
+
+    [PostgresTheory]
+    [InlineData(0)]
+    [InlineData(180)]
+    [InlineData(400)]
+    public async Task Purge_respects_outbox_and_annual_deduplication_windows_and_batch_limit(int days)
+    {
+        var organization = Guid.NewGuid();
+        var cutoff = Now.AddDays(-Math.Max(days, 370));
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        // Technical fixtures only; distinct synthetic HMAC values avoid recipient cooldown conflicts.
+        for (var i = 0; i < 5001; i++)
+            AddReservation(db, organization, "sms", cutoff.AddDays(-1));
+        var boundary = await Reserve(db, organization, "sms", cutoff);
+        var recent = await Reserve(db, organization, "sms", Now.AddDays(-2));
+        var blocked = await Reserve(db, organization, "sms", cutoff.AddDays(-1), Now.AddMinutes(1));
+        await Service(days).RunOnceAsync(default);
+        var remaining = await db.Set<CommunicationReservation>()
+            .AsNoTracking()
+            .Where(x => x.OrganizationId == organization)
+            .Select(x => x.Id)
+            .ToListAsync();
+        Assert.Equal(3, remaining.Count);
+        Assert.Contains(boundary, remaining);
+        Assert.Contains(recent, remaining);
+        Assert.Contains(blocked, remaining);
+    }
+
+    [PostgresTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task Unfinished_messages_preserve_reservations_without_blocking_other_companies_or_channels(
+        int state
+    )
+    {
+        var status = (OutboxMessageStatus)state;
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var organization = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var clinic = new Clinic(Guid.NewGuid(), "Retention fixture");
+        db.Clinics.Add(clinic);
+        db.ClinicOrganizations.Add(new(clinic.Id, organization));
+        await db.SaveChangesAsync();
+        var message = OutboxMessage.Create(
+            clinic.Id,
+            organization,
+            "sms",
+            "+351900000000",
+            null,
+            null,
+            "Fixture only",
+            Guid.NewGuid().ToString(),
+            createdAt: Now.AddDays(-500)
+        );
+        if (status == OutboxMessageStatus.Processing)
+            message.MarkProcessing();
+        if (status == OutboxMessageStatus.Unknown)
+            message.MarkUnknown("Fixture timeout");
+        db.Set<OutboxMessage>().Add(message);
+        await db.SaveChangesAsync();
+        var kept = await Reserve(db, organization, "sms", Now.AddDays(-450));
+        var otherChannel = await Reserve(db, organization, "email", Now.AddDays(-450));
+        var otherCompany = await Reserve(db, other, "sms", Now.AddDays(-450));
+        await Service(180).RunOnceAsync(default);
+        Assert.True(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == kept));
+        Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == otherChannel));
+        Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == otherCompany));
+        db.ChangeTracker.Clear();
+        var persisted = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == message.Id);
+        Assert.Equal(status, persisted.Status);
+        persisted.MarkRejected("Fixture resolved without sending");
+        await db.SaveChangesAsync();
+        await Service(180).RunOnceAsync(default);
+        Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == kept));
+    }
+
+    private static async Task<Guid> Reserve(
+        ApplicationDbContext db,
+        Guid organization,
+        string channel,
+        DateTimeOffset at,
+        DateTimeOffset? until = null
+    )
+    {
+        var reservation = AddReservation(db, organization, channel, at, until);
+        await db.SaveChangesAsync();
+        return reservation.Id;
+    }
+
+    private static CommunicationReservation AddReservation(
+        ApplicationDbContext db,
+        Guid organization,
+        string channel,
+        DateTimeOffset at,
+        DateTimeOffset? until = null
+    )
+    {
+        var entry = db.Entry(new CommunicationReservation());
+        var key = Guid.NewGuid().ToString("N");
+        entry.Property(x => x.Id).CurrentValue = Guid.NewGuid();
+        entry.Property(x => x.OrganizationId).CurrentValue = organization;
+        entry.Property(x => x.Channel).CurrentValue = channel;
+        entry.Property(x => x.RecipientKey).CurrentValue = key;
+        entry.Property(x => x.EventKey).CurrentValue = key;
+        entry.Property(x => x.ReservedAt).CurrentValue = at;
+        entry.Property(x => x.BlockedUntil).CurrentValue = until ?? at.AddSeconds(60);
+        entry.State = EntityState.Added;
+        return entry.Entity;
+    }
+}

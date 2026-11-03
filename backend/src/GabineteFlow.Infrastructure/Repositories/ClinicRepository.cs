@@ -70,7 +70,7 @@ public sealed class ClinicRepository(
             .ToArray();
     }
 
-    public Task<PagedResult<Patient>> PatientsPageAsync(
+    public Task<PagedResult<PatientView>> PatientsPageAsync(
         Guid clinic,
         string query,
         int page,
@@ -83,19 +83,23 @@ public sealed class ClinicRepository(
                 .Where(x =>
                     (
                         query == ""
-                        || EF.Functions.ILike(x.Name, $"%{query}%")
+                        || EF.Functions.ILike(
+                            ApplicationDbContext.Unaccent(x.Name),
+                            ApplicationDbContext.Unaccent($"%{query}%")
+                        )
                         || (x.TaxNumber != null && x.TaxNumber.Contains(TaxSearch(query)))
                         || (x.Phone != null && x.Phone.Contains(query))
                     )
                 )
                 .OrderBy(x => x.Name)
-                .ThenBy(x => x.Id),
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsPatientView),
             page,
             pageSize,
             ct
         );
 
-    public Task<PagedResult<Service>> ServicesPageAsync(
+    public Task<PagedResult<ServiceView>> ServicesPageAsync(
         Guid clinic,
         string query,
         int page,
@@ -104,15 +108,25 @@ public sealed class ClinicRepository(
     ) =>
         PageAsync(
             db.Services.AsNoTracking()
-                .Where(x => x.ClinicId == clinic && (query == "" || EF.Functions.ILike(x.Name, $"%{query}%")))
+                .Where(x =>
+                    x.ClinicId == clinic
+                    && (
+                        query == ""
+                        || EF.Functions.ILike(
+                            ApplicationDbContext.Unaccent(x.Name),
+                            ApplicationDbContext.Unaccent($"%{query}%")
+                        )
+                    )
+                )
                 .OrderBy(x => x.Name)
-                .ThenBy(x => x.Id),
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsServiceView),
             page,
             pageSize,
             ct
         );
 
-    public Task<PagedResult<Practitioner>> PractitionersPageAsync(
+    public Task<PagedResult<PractitionerView>> PractitionersPageAsync(
         Guid clinic,
         string query,
         int page,
@@ -121,16 +135,27 @@ public sealed class ClinicRepository(
     ) =>
         PageAsync(
             db.Practitioners.AsNoTracking()
-                .Where(x => x.ClinicId == clinic && (query == "" || EF.Functions.ILike(x.Name, $"%{query}%")))
+                .Where(x =>
+                    x.ClinicId == clinic
+                    && (
+                        query == ""
+                        || EF.Functions.ILike(
+                            ApplicationDbContext.Unaccent(x.Name),
+                            ApplicationDbContext.Unaccent($"%{query}%")
+                        )
+                    )
+                )
                 .OrderBy(x => x.Name)
-                .ThenBy(x => x.Id),
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsPractitionerView),
             page,
             pageSize,
             ct
         );
 
+    // The caller orders the query before projecting: pages must be stable.
     private static async Task<PagedResult<T>> PageAsync<T>(
-        IOrderedQueryable<T> query,
+        IQueryable<T> query,
         int page,
         int pageSize,
         CancellationToken ct
@@ -199,7 +224,7 @@ public sealed class ClinicRepository(
             ct
         );
 
-    public async Task<IReadOnlyList<Patient>> SearchPatientsAsync(
+    public async Task<IReadOnlyList<PatientView>> SearchPatientsAsync(
         Guid clinic,
         string query,
         int page,
@@ -210,13 +235,17 @@ public sealed class ClinicRepository(
             .Where(x =>
                 (
                     query == ""
-                    || EF.Functions.ILike(x.Name, $"%{query}%")
+                    || EF.Functions.ILike(
+                        ApplicationDbContext.Unaccent(x.Name),
+                        ApplicationDbContext.Unaccent($"%{query}%")
+                    )
                     || (x.TaxNumber != null && x.TaxNumber.Contains(TaxSearch(query)))
                     || (x.Phone != null && x.Phone.Contains(query))
                 )
             )
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
+            .Select(ClinicMappers.AsPatientView)
             .Skip((page - 1) * 30)
             .Take(30)
             .ToListAsync(ct);
@@ -266,6 +295,192 @@ public sealed class ClinicRepository(
             await db
                 .CustomerReferences.AsNoTracking()
                 .Where(x => x.ClinicId == clinic && x.ConnectionId == connectionId)
+                .Select(x => x.CustomerId)
+                .ToListAsync(ct)
+        ).ToHashSet();
+
+    public async Task<IReadOnlyList<XdContactLink>> GetXdContactLinksAsync(
+        Guid clinic,
+        Guid connectionId,
+        CancellationToken ct
+    ) =>
+        await db
+            .CustomerReferences.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.ConnectionId == connectionId
+                && x.Patient.Active
+                && !x.Patient.IsAnonymized
+            )
+            .Select(x => new XdContactLink(
+                x.Id,
+                x.PatientId,
+                x.CustomerId,
+                x.CustomerKey,
+                x.Patient.Phone,
+                x.Patient.Email,
+                x.ContactStates.ToList()
+            ))
+            .ToListAsync(ct);
+
+    public async Task SaveXdContactStatesAsync(
+        IReadOnlyCollection<XdContactState> states,
+        CancellationToken ct
+    )
+    {
+        if (states.Count == 0)
+            return;
+        try
+        {
+            await TrackXdContactStates(states, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    public async Task<bool> ApplyXdContactAsync(
+        ClinicContext context,
+        Guid patientId,
+        XdContactField field,
+        string? expectedAppValue,
+        string value,
+        XdContactState state,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            var patient = await OrganizationPatients(context.ClinicId)
+                .SingleOrDefaultAsync(x => x.Id == patientId && x.Active && !x.IsAnonymized, ct);
+            var current = field == XdContactField.Phone ? patient?.Phone : patient?.Email;
+            if (patient is null || !XdContactRules.Same(field, current, expectedAppValue))
+                return false;
+            patient.ApplyXdContact(field, value);
+            await TrackXdContactStates([state], ct);
+            Audit(context.ClinicId, context.ActorId, "Patient.ContactFromXd", patientId);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    public async Task AuditXdContactWriteAsync(
+        ClinicContext context,
+        Guid patientId,
+        XdContactField field,
+        CancellationToken ct
+    )
+    {
+        // Which field and whose record; never the value.
+        Audit(context.ClinicId, context.ActorId, $"Patient.{field}WrittenToXd", patientId);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+
+    private async Task TrackXdContactStates(IReadOnlyCollection<XdContactState> states, CancellationToken ct)
+    {
+        var ids = states.Select(x => x.Id).ToArray();
+        var known = await db.XdContactStates.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
+        foreach (var state in states)
+            if (known.Contains(state.Id))
+                db.XdContactStates.Update(state);
+            else
+                db.XdContactStates.Add(state);
+    }
+
+    public async Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        await db
+            .XdContactStates.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Issue != XdContactIssue.None)
+            .OrderBy(x => x.ReferenceId)
+            .Take(100)
+            .Select(x => new XdContactIssueView(
+                x.Id,
+                x.Reference.PatientId,
+                x.Reference.Patient.Name,
+                x.Field,
+                x.Issue,
+                x.Field == XdContactField.Phone ? x.Reference.Patient.Phone : x.Reference.Patient.Email,
+                x.IssueXdValue
+            ))
+            .ToListAsync(ct);
+
+    public async Task ResolveXdContactIssueAsync(
+        ClinicContext context,
+        Guid id,
+        bool useXd,
+        CancellationToken ct
+    )
+    {
+        var found =
+            await db
+                .XdContactStates.Where(x => x.Id == id && x.ClinicId == context.ClinicId)
+                .Select(x => new { State = x, x.Reference.Patient })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        var value = found.State.IssueXdValue;
+        found.State.Resolve(useXd);
+        if (useXd)
+            found.Patient.ApplyXdContact(found.State.Field, value!);
+        Audit(context.ClinicId, context.ActorId, "Patient.XdContactIssueResolved", found.Patient.Id);
+        await Save(ct);
+    }
+
+    public async Task<PagedResult<PatientView>> PatientsNotInXdAsync(
+        Guid clinic,
+        Guid connectionId,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    )
+    {
+        var query = OrganizationPatients(clinic)
+            .AsNoTracking()
+            .Where(p =>
+                p.Active
+                && !p.IsAnonymized
+                && !db.CustomerReferences.Any(r =>
+                    r.ClinicId == clinic && r.ConnectionId == connectionId && r.PatientId == p.Id
+                )
+            );
+        return new(
+            await query
+                .OrderBy(x => x.Name)
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsPatientView)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct),
+            page,
+            pageSize,
+            await query.CountAsync(ct)
+        );
+    }
+
+    public async Task<IReadOnlySet<int>> GetErasedCustomerIdsAsync(
+        Guid clinic,
+        Guid connectionId,
+        CancellationToken ct
+    ) =>
+        (
+            await db
+                .ErasedXdCustomers.AsNoTracking()
+                .Where(x =>
+                    x.ConnectionId == connectionId && OrganizationScope(clinic).Contains(x.OrganizationId)
+                )
                 .Select(x => x.CustomerId)
                 .ToListAsync(ct)
         ).ToHashSet();
@@ -327,6 +542,22 @@ public sealed class ClinicRepository(
             ))
             .ToListAsync(ct);
 
+    public async Task LinkCustomersAsync(
+        IReadOnlyCollection<ExternalCustomerReference> references,
+        string actor,
+        CancellationToken ct
+    )
+    {
+        if (references.Count == 0)
+            return;
+        foreach (var reference in references)
+        {
+            db.CustomerReferences.Add(reference);
+            Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
+        }
+        await Save(ct);
+    }
+
     public async Task LinkCustomerAsync(
         ExternalCustomerReference reference,
         string actor,
@@ -355,14 +586,15 @@ public sealed class ClinicRepository(
     public Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct) =>
         db.Practitioners.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
 
-    public async Task<IReadOnlyList<Service>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
+    public async Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
         await db
             .Services.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
             .OrderBy(x => x.Name)
+            .Select(ClinicMappers.AsServiceView)
             .ToListAsync(ct);
 
-    public async Task<IReadOnlyList<Practitioner>> ListPractitionersAsync(
+    public async Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(
         Guid clinic,
         CancellationToken ct
     ) =>
@@ -373,6 +605,7 @@ public sealed class ClinicRepository(
                 && (access == null || !access.OwnAgendaOnly || x.Id == access.PractitionerId)
             )
             .OrderBy(x => x.Name)
+            .Select(ClinicMappers.AsPractitionerView)
             .ToListAsync(ct);
 
     public async Task AddServiceAsync(Service service, string actor, CancellationToken ct)
@@ -815,7 +1048,7 @@ public sealed class ClinicRepository(
                 ct
             );
 
-    public async Task<IReadOnlyList<ClinicalRecord>> ListClinicalRecordsByPatientAsync(
+    public async Task<IReadOnlyList<ClinicalRecordView>> ListClinicalRecordsByPatientAsync(
         Guid clinic,
         Guid patientId,
         bool includeConfidential,
@@ -837,6 +1070,7 @@ public sealed class ClinicRepository(
         return await query
             .OrderByDescending(x => x.RecordedAt)
             .ThenByDescending(x => x.CreatedAt)
+            .Select(ClinicMappers.AsClinicalRecordView)
             .ToListAsync(ct);
     }
 
@@ -960,12 +1194,16 @@ public sealed class ClinicRepository(
         return entity;
     }
 
-    public async Task<IReadOnlyList<CatalogType>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct) =>
+    public async Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
         await db
             .CatalogTypes.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
             .OrderBy(x => x.Kind)
             .ThenBy(x => x.Name)
+            .Select(x => new CatalogTypeView(x.Id, x.Kind, x.Name, x.Version))
             .ToListAsync(ct);
 
     public Task<CatalogType?> GetCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct) =>

@@ -282,6 +282,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTimeOffset?>("FailedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -410,6 +413,29 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasIndex("Day");
 
                     b.ToTable("send_quota_usage", "communications");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Communications.SmsBalanceReading", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("Credits")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OrganizationId");
+
+                    b.ToTable("sms_balance_readings", "communications");
                 });
 
             modelBuilder.Entity("GabineteFlow.Communications.SmsLedgerEntry", b =>
@@ -1137,6 +1163,25 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("ClinicalRecords");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.ErasedXdCustomer", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ErasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OrganizationId", "ConnectionId", "CustomerId");
+
+                    b.ToTable("ErasedXdCustomers");
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.ExternalCustomerReference", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1668,6 +1713,64 @@ namespace GabineteFlow.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("staff_transfer_buffer", "\"TransferBufferMinutes\" BETWEEN 0 AND 180");
                         });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.XdContactState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Issue")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("IssueXdValue")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("PreviousXdValue")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("ReferenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StampBefore")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Synced")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("WrittenStamp")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("WrittenValue")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "Issue");
+
+                    b.HasIndex("ReferenceId", "Field")
+                        .IsUnique();
+
+                    b.ToTable("XdContactStates");
                 });
 
             modelBuilder.Entity("GabineteFlow.Infrastructure.AppUser", b =>
@@ -2396,6 +2499,23 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.XdContactState", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.ExternalCustomerReference", "Reference")
+                        .WithMany()
+                        .HasForeignKey("ReferenceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Reference");
                 });
 
             modelBuilder.Entity("GabineteFlow.Infrastructure.AppUser", b =>

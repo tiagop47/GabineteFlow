@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { ClinicalRecord } from '../../core/models';
+import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
 
@@ -11,7 +12,7 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
  * the practitioner treats and hides colleagues' confidential notes; only the practitioner's records are editable. */
 @Component({
   selector: 'gf-own-clinical-records',
-  imports: [DatePipe, ClinicalRecordEditor, ...UI_PRIMITIVES],
+  imports: [DatePipe, ClinicalRecordEditor, ListPages, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -25,7 +26,7 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
       @if (error()) {
         <gf-alert tone="danger">{{ error() }}</gf-alert>
       }
-      @for (record of records(); track record.id) {
+      @for (record of recordPages.items(); track record.id) {
         <article class="rounded-sm border border-line p-3 text-sm">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <strong>{{ record.title }}</strong>
@@ -42,6 +43,7 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
       } @empty {
         <gf-empty-state title="Sem registos clínicos" />
       }
+      <gf-list-pages [list]="recordPages" label="Páginas de registos" />
     </section>
     @if (editing() !== undefined) {
       <gf-clinical-record-editor
@@ -58,6 +60,7 @@ export class OwnClinicalRecords {
   readonly patientId = input.required<string>();
   readonly practitionerId = input.required<string>();
   protected readonly records = signal<ClinicalRecord[]>([]);
+  protected readonly recordPages = paged(() => this.records());
   protected readonly error = signal<string | null>(null);
   /** undefined = closed; null = new record. */
   protected readonly editing = signal<ClinicalRecord | null | undefined>(undefined);

@@ -30,4 +30,30 @@ public sealed class XdController(IClinicApplicationService service, ClinicContex
     [HttpPost("sync")]
     public async Task<ActionResult<XdSyncResult>> Sync(CancellationToken ct) =>
         Ok(await service.SyncAllXdCustomersAsync(context, ct));
+
+    [HttpGet("sync/preview")]
+    public async Task<ActionResult<XdSyncPreview>> Preview(CancellationToken ct) =>
+        Ok(await service.PreviewXdSyncAsync(context, ct));
+
+    [HttpGet("patients-not-in-xd")]
+    public async Task<ActionResult<PagedResult<PatientView>>> PatientsNotInXd(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken ct = default
+    ) => Ok(await service.PatientsNotInXdAsync(context, page, pageSize, ct));
+
+    [HttpGet("contact-issues")]
+    public async Task<ActionResult<IReadOnlyList<XdContactIssueView>>> ContactIssues(CancellationToken ct) =>
+        Ok(await service.XdContactIssuesAsync(context.ClinicId, ct));
+
+    [HttpPost("contact-issues/{id:guid}/resolve")]
+    public async Task<IActionResult> ResolveContactIssue(
+        Guid id,
+        ResolveXdContactIssue request,
+        CancellationToken ct
+    )
+    {
+        await service.ResolveXdContactIssueAsync(context, id, request.UseXd, ct);
+        return NoContent();
+    }
 }

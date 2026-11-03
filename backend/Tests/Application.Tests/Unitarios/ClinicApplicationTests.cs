@@ -545,6 +545,9 @@ public sealed class ClinicApplicationTests
         xd.Setup(x => x.GetCustomerAsync(42, default))
             .ReturnsAsync(new XdCustomer(42, "key", "Ana", null, null, null, false));
         repository
+            .Setup(r => r.GetErasedCustomerIdsAsync(context.ClinicId, connection, default))
+            .ReturnsAsync(new HashSet<int>());
+        repository
             .Setup(r =>
                 r.AddPatientAsync(
                     It.IsAny<Patient>(),
@@ -763,7 +766,7 @@ public sealed class ClinicApplicationTests
         repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default)).ReturnsAsync(patient);
         repository
             .Setup(r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default))
-            .ReturnsAsync(new List<ClinicalRecord> { record });
+            .ReturnsAsync(new List<ClinicalRecordView> { record.ToDto() });
 
         var timeline = await service.GetPatientClinicalTimelineAsync(context, patientId, default);
 

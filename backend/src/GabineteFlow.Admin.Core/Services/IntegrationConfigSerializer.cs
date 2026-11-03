@@ -9,7 +9,8 @@ public sealed record XdConnectionConfig(
     string Database,
     string User,
     string? Password,
-    int CustomerEntityType
+    int CustomerEntityType,
+    bool ContactWriteEnabled = false
 );
 
 public sealed record USenditConnectionConfig(

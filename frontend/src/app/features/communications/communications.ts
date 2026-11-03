@@ -13,6 +13,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { estimateSms } from './sms-segments';
@@ -118,7 +119,7 @@ const STATUS: Record<
 
 @Component({
   selector: 'gf-communications',
-  imports: [DatePipe, ReactiveFormsModule, PageHeader, ...UI_PRIMITIVES],
+  imports: [DatePipe, ReactiveFormsModule, ListPages, PageHeader, ...UI_PRIMITIVES],
   templateUrl: './communications.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -147,6 +148,7 @@ export class Communications implements OnInit {
   protected readonly summary = signal<CommunicationsSummary | null>(null);
   protected readonly templates = signal<MessageTemplate[]>([]);
   protected readonly logs = signal<CommunicationLog[]>([]);
+  protected readonly logPages = paged(() => this.logs());
   protected readonly settings = signal<CommunicationSettings | null>(null);
   protected readonly events = AUTOMATIC_EVENTS;
   protected readonly settingsForm = inject(FormBuilder).nonNullable.group({

@@ -139,4 +139,26 @@ done
 "${compose[@]}" up -d --no-deps --no-build backup
 stage=complete
 write_state
+cleanup_images() {
+    local service revision app_revision admin_revision
+    # Build labels are explicit in compose.yaml; never assume container labels exist on images.
+    app_revision=$(docker image inspect --format '{{index .Config.Labels "pt.gabineteflow.revision"}}' "$previous_image") || return 1
+    admin_revision=$(docker image inspect --format '{{index .Config.Labels "pt.gabineteflow.revision"}}' "$previous_admin_image") || return 1
+    for service in app admin backup; do
+        local prune=(image prune --all --force --filter label=pt.gabineteflow.project=gabineteflow-vps --filter "label=pt.gabineteflow.service=$service" --filter until=168h)
+        case "$service" in
+            app) revision=$app_revision ;;
+            admin) revision=$admin_revision ;;
+            backup) revision="" ;;
+        esac
+        # Multiple negated label filters would protect only images matching all of them.
+        if [[ $revision =~ ^[a-zA-Z0-9._-]+$ ]]; then
+            prune+=(--filter "label!=pt.gabineteflow.revision=$revision")
+        fi
+        # Keep each previous revision even when built more than a week ago; Docker also keeps images in use.
+        docker "${prune[@]}" || return 1
+    done
+}
+# Cache pruning is daemon-wide, without a reliable project label filter: leave other builds untouched.
+cleanup_images || echo 'Aviso: limpeza de imagens não concluída; a atualização continua verificada.' >&2
 printf 'Atualização verificada: %s. Dados e configuração conservados.\n' "$DEPLOY_REVISION"

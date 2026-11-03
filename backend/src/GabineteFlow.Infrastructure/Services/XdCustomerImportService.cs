@@ -1,7 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
-using GabineteFlow.Infrastructure.Access;
 using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -31,9 +30,6 @@ public sealed class XdCustomerImportService(
         List<(Guid ClinicId, Guid OrganizationId)> clinics;
         await using (var scope = scopes.CreateAsyncScope())
         {
-            using var system = scope
-                .ServiceProvider.GetRequiredService<OrganizationDataScope>()
-                .BeginSystem();
             var rows = await scope
                 .ServiceProvider.GetRequiredService<ApplicationDbContext>()
                 .ClinicOrganizations.AsNoTracking()
@@ -62,9 +58,6 @@ public sealed class XdCustomerImportService(
     {
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
-        using var tenant = services
-            .GetRequiredService<OrganizationDataScope>()
-            .BeginOrganization(organization);
         if (
             !await services
                 .GetRequiredService<IOrganizationModules>()
@@ -80,7 +73,11 @@ public sealed class XdCustomerImportService(
         );
         if (!xd.Capabilities.CustomerRead)
             return false;
-        var application = new ClinicApplication(services.GetRequiredService<IClinicRepository>(), xd, clock);
+        var store = services.GetRequiredService<IClinicRepository>();
+        // The first import is a person's decision, after seeing the preview: until a record is linked, wait.
+        if ((await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
+            return false;
+        var application = new ClinicApplication(store, xd, clock);
         await application.SyncAllXdCustomersAsync(context, ct);
         return true;
     }
@@ -94,7 +91,20 @@ public sealed class XdCustomerImportService(
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
-                await RunOnceAsync(stoppingToken);
+            {
+                try
+                {
+                    await RunOnceAsync(stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Reading the clinics can fail too (database restart): an unhandled error here stops the host.
+                    logger.LogWarning(
+                        "Falhou a importação automática do XD: {ErrorType}; nova tentativa no próximo ciclo.",
+                        ex.GetType().Name
+                    );
+                }
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }

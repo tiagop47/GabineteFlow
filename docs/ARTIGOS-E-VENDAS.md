@@ -75,6 +75,10 @@ Regras:
 
 O fecho de caixa lê os valores esperados antes de bloquear o dia. Uma venda confirmada nesse instante não se perde, mas aparece como diferença nesse fecho.
 
+## Histórico e clientes
+
+`/vendas/historico` mostra as vendas do dia, permite reimprimir e, ao Admin, anular com motivo. O total do dia não conta as anuladas. No POS, o cliente procura-se ou cria-se sem sair da venda; sem cliente, a venda fica como «Cliente final». A ficha do paciente tem o separador Compras (`GET /api/sales/by-patient/{id}`), com as compras do gabinete atual. A app não cria clientes no XD: com NIF, a importação liga a ficha quando o cliente existir lá; sem NIF, um telefone igual fica por rever.
+
 ## Fora desta versão
 
 Stock, descontos, alterar o preço na venda, pagamento repartido, emissão de faturas e acompanhamento de faturação.

@@ -13,6 +13,12 @@ public sealed class ExternalCustomerReferenceConfiguration
         builder.Property(x => x.CustomerKey).HasMaxLength(50);
         OrganizationPatientConfiguration.Configure(builder);
         builder
+            .HasOne(x => x.Patient)
+            .WithMany()
+            .HasForeignKey("OrganizationId", "PatientId")
+            .HasPrincipalKey(nameof(Patient.OrganizationId), nameof(Patient.Id))
+            .OnDelete(DeleteBehavior.Restrict);
+        builder
             .HasIndex(x => new
             {
                 x.ClinicId,

@@ -115,6 +115,95 @@ internal sealed class CommunicationsService(
         );
     }
 
+    public async Task<CommunicationsHealthDto> GetHealthAsync(Guid clinicId, CancellationToken ct)
+    {
+        var orgId = await OrganizationAsync(clinicId, ct);
+        var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
+        using var account = accountConfiguration?.Begin(accountSettings);
+        var now = DateTimeOffset.UtcNow;
+        var messages = Db.Set<OutboxMessage>().Where(m => m.OrganizationId == orgId);
+        var overdueBefore = now - OverdueAfter;
+        var overdue = await messages.CountAsync(
+            m => m.Status == OutboxMessageStatus.Pending && m.NextAttemptAt < overdueBefore,
+            ct
+        );
+        var unknown = await messages.CountAsync(m => m.Status == OutboxMessageStatus.Unknown, ct);
+        var since = now.AddHours(-24);
+        var failures = await messages
+            .Where(m => m.Status == OutboxMessageStatus.Failed && m.FailedAt >= since)
+            .GroupBy(m => m.LastError ?? "Motivo não registado")
+            .Select(g => new CommunicationFailureCount(g.Key, g.Count()))
+            .OrderByDescending(x => x.Count)
+            .Take(5)
+            .ToListAsync(ct);
+        var failed = await messages.CountAsync(
+            m => m.Status == OutboxMessageStatus.Failed && m.FailedAt >= since,
+            ct
+        );
+
+        var providerBalance = accountConfiguration is { ProviderBalance: true };
+        var reading = providerBalance
+            ? await Db.Set<SmsBalanceReading>()
+                .AsNoTracking()
+                .Where(x => x.OrganizationId == orgId)
+                .Select(x => new { x.Credits, x.ReadAt })
+                .SingleOrDefaultAsync(ct)
+            : null;
+        var smsCredits =
+            providerBalance ? reading?.Credits
+            : credits is null ? null
+            : await credits.BalanceAsync(orgId, ct);
+        var threshold = int.TryParse(
+            accountConfiguration?["Communications:LowSmsCredits"],
+            out var configured
+        )
+            ? configured
+            : DefaultLowCredits;
+        var smsReady = delivery?.Sms.Ready == true;
+        var live = (delivery?.Mode ?? DeliveryMode.Off) == DeliveryMode.Live;
+
+        var warnings = new List<string>();
+        if (smsReady && smsCredits <= 0)
+            warnings.Add("O saldo de SMS acabou: os lembretes e aniversários vão falhar até carregar.");
+        else if (smsReady && smsCredits <= threshold)
+            warnings.Add($"Saldo de SMS baixo: restam {smsCredits} créditos.");
+        if (
+            smsReady
+            && providerBalance
+            && (reading?.ReadAt is null || reading.ReadAt < now - StaleBalanceAfter)
+        )
+            warnings.Add(
+                reading?.ReadAt is null
+                    ? "Ainda não foi possível ler o saldo de SMS na uSendit."
+                    : "Não foi possível atualizar o saldo de SMS: o valor mostrado pode estar desatualizado."
+            );
+        if (overdue > 0)
+            warnings.Add($"{overdue} mensagens estão atrasadas: o envio pode estar parado.");
+        if (unknown > 0)
+            warnings.Add($"{unknown} mensagens aguardam confirmação do fornecedor.");
+        if (failed > 0)
+            warnings.Add($"{failed} mensagens falharam nas últimas 24 horas: avise estes pacientes à mão.");
+        if (live && accountConfiguration?["Communications:RestrictRecipients"] != "false")
+            warnings.Add("Só os números de teste autorizados recebem SMS: os pacientes não estão a receber.");
+
+        return new(
+            (delivery?.Mode ?? DeliveryMode.Off).ToString(),
+            gate.SendingEnabled,
+            smsCredits,
+            reading?.ReadAt,
+            threshold,
+            overdue,
+            unknown,
+            failed,
+            failures,
+            warnings
+        );
+    }
+
+    private const int DefaultLowCredits = 100;
+    private static readonly TimeSpan OverdueAfter = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan StaleBalanceAfter = TimeSpan.FromHours(3);
+
     private static DeliveryChannelStatus Status(ChannelReadiness channel) =>
         new(channel.Channel, channel.Ready, channel.Missing);
 

@@ -10,6 +10,7 @@ namespace GabineteFlow.Admin.Api.Pages.Organizations;
 public sealed class AccountsModel(ClinicAccountService accounts, IAdminRepository repository) : PageModel
 {
     public string OrganizationName { get; private set; } = "";
+    public string DisplayName { get; private set; } = "";
     public IReadOnlyList<ClinicAccountView> Accounts { get; private set; } = [];
 
     /// <summary>Shown once, in the response of the reset; never stored or redirected through TempData.</summary>
@@ -34,12 +35,43 @@ public sealed class AccountsModel(ClinicAccountService accounts, IAdminRepositor
         return await LoadAsync(orgId, ct);
     }
 
+    public async Task<IActionResult> OnPostRenameAsync(Guid orgId, string? displayName, CancellationToken ct)
+    {
+        var organization = await repository.GetOrganizationAsync(orgId, ct);
+        if (organization is null)
+            return NotFound();
+        try
+        {
+            organization.UpdateDetails(organization.LegalName, displayName, organization.VatNumber);
+            await repository.UpdateOrganizationAsync(organization, ct);
+            await repository.AddAuditEntryAsync(
+                new(
+                    Guid.NewGuid(),
+                    User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner",
+                    "Organization.DisplayNameChanged",
+                    "Organization",
+                    organization.Id,
+                    $"TradeName={organization.TradeName}",
+                    DateTimeOffset.UtcNow
+                ),
+                ct
+            );
+            TempData["Success"] = "Nome guardado. Aparece na aplicação ao recarregar a página.";
+        }
+        catch (AdminDomainException ex)
+        {
+            TempData["Error"] = ex.Message;
+        }
+        return await LoadAsync(orgId, ct);
+    }
+
     private async Task<IActionResult> LoadAsync(Guid orgId, CancellationToken ct)
     {
         var organization = (await repository.ListOrganizationsAsync(ct)).FirstOrDefault(x => x.Id == orgId);
         if (organization is null)
             return NotFound();
         OrganizationName = organization.TradeName ?? organization.LegalName;
+        DisplayName = organization.TradeName ?? "";
         Accounts = await accounts.ListAsync(orgId, ct);
         return Page();
     }

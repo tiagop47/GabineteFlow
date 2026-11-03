@@ -183,6 +183,17 @@ internal sealed class SendQuotaUsageConfiguration : IEntityTypeConfiguration<Sen
     }
 }
 
+internal sealed class SmsBalanceReadingConfiguration : IEntityTypeConfiguration<SmsBalanceReading>
+{
+    public void Configure(EntityTypeBuilder<SmsBalanceReading> builder)
+    {
+        builder.ToTable("sms_balance_readings", CommunicationsSchema.Name);
+        builder.HasKey(x => x.OrganizationId);
+        builder.Property(x => x.OrganizationId).ValueGeneratedNever();
+        builder.Property(x => x.LastError).HasMaxLength(200);
+    }
+}
+
 internal sealed class ProviderHealthConfiguration : IEntityTypeConfiguration<ProviderHealth>
 {
     public void Configure(EntityTypeBuilder<ProviderHealth> builder)

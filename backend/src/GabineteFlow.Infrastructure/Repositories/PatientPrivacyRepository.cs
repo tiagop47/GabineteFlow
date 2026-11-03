@@ -66,6 +66,31 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
         if (patient.Version != version)
             throw new StaleVersionException();
         patient.Anonymize(PatientPrivacyService.AnonymizedName);
+        // The XD keeps this person's data: remember which customers not to import again, unlinked from the patient.
+        var customers = await db
+            .CustomerReferences.Where(x =>
+                x.PatientId == patientId && EF.Property<Guid>(x, "OrganizationId") == organizationId
+            )
+            .Select(x => new { x.ConnectionId, x.CustomerId })
+            .Distinct()
+            .ToListAsync(ct);
+        var customerIds = customers.Select(x => x.CustomerId).ToArray();
+        var alreadyErased = await db
+            .ErasedXdCustomers.Where(x =>
+                x.OrganizationId == organizationId && customerIds.Contains(x.CustomerId)
+            )
+            .Select(x => new { x.ConnectionId, x.CustomerId })
+            .ToListAsync(ct);
+        db.ErasedXdCustomers.AddRange(
+            customers
+                .Except(alreadyErased)
+                .Select(x => new ErasedXdCustomer(
+                    organizationId,
+                    x.ConnectionId,
+                    x.CustomerId,
+                    clock.GetUtcNow()
+                ))
+        );
         // Explicit erasure exception to immutable history: remove the identifying XD mapping in every
         // workspace of this organization, while preserving appointments, clinical records and audit.
         await db

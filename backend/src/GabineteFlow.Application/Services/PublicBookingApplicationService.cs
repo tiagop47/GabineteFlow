@@ -8,15 +8,13 @@ namespace GabineteFlow.Application.Services;
 public sealed class PublicBookingApplicationService(
     IOnlineBookingRepository repository,
     IOrganizationModules modules,
-    OnlineBookingService booking,
-    IOrganizationDataScope scope
+    OnlineBookingService booking
 )
 {
     public async Task<PublicBookingPage> GetPageAsync(string slug, CancellationToken ct)
     {
         var target = await ResolveAsync(slug, ct);
-        using (scope.BeginOrganization(target.OrganizationId))
-            return await booking.GetPageAsync(target, ct);
+        return await booking.GetPageAsync(target, ct);
     }
 
     public async Task<IReadOnlyList<PublicSlot>> GetSlotsAsync(
@@ -28,8 +26,7 @@ public sealed class PublicBookingApplicationService(
     )
     {
         var target = await ResolveAsync(slug, ct);
-        using (scope.BeginOrganization(target.OrganizationId))
-            return await booking.GetSlotsAsync(target, serviceId, practitionerId, date, ct);
+        return await booking.GetSlotsAsync(target, serviceId, practitionerId, date, ct);
     }
 
     public async Task<OnlineBookingReceipt> RequestAsync(
@@ -40,8 +37,7 @@ public sealed class PublicBookingApplicationService(
     )
     {
         var target = await ResolveAsync(slug, ct);
-        using (scope.BeginOrganization(target.OrganizationId))
-            return await booking.RequestAsync(target, request, key, ct);
+        return await booking.RequestAsync(target, request, key, ct);
     }
 
     private async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct)
@@ -55,9 +51,7 @@ public sealed class PublicBookingApplicationService(
         {
             throw new NotFoundException();
         }
-        PublicBookingTarget? target;
-        using (scope.BeginSystem())
-            target = await repository.FindEnabledBySlugAsync(valid, ct);
+        var target = await repository.FindEnabledBySlugAsync(valid, ct);
         if (
             target is null
             || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct)

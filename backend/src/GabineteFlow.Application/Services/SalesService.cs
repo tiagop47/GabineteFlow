@@ -122,6 +122,16 @@ public sealed class SalesService(ISalesRepository store, IClinicRepository clini
         );
     }
 
+    public async Task<IReadOnlyList<SaleView>> ListPatientSalesAsync(
+        Guid clinic,
+        Guid patient,
+        CancellationToken ct
+    )
+    {
+        await store.EnsurePatientAsync(clinic, patient, ct);
+        return await store.ListPatientSalesAsync(clinic, patient, ct);
+    }
+
     public async Task<SaleView> VoidAsync(
         ClinicContext context,
         Guid id,

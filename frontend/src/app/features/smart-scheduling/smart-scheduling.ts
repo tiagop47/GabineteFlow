@@ -16,13 +16,14 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { toInstant } from '../../core/clinic-time';
+import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import { SmartSchedulingApi, Suggestion, Vacancy, WaitlistEntry } from './smart-scheduling-api';
 
 @Component({
   selector: 'gf-smart-scheduling',
-  imports: [FormsModule, RouterLink, WhatsappContact, ...UI_PRIMITIVES],
+  imports: [FormsModule, RouterLink, WhatsappContact, ListPages, ...UI_PRIMITIVES],
   templateUrl: './smart-scheduling.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -34,6 +35,10 @@ export class SmartScheduling {
   protected readonly entries = signal<WaitlistEntry[]>([]);
   protected readonly vacancies = signal<Vacancy[]>([]);
   protected readonly suggestions = signal<Suggestion[]>([]);
+  protected readonly vacancyPages = paged(() => this.vacancies());
+  protected readonly suggestionPages = paged(() => this.suggestions(), {
+    resetWhen: () => this.selectedVacancy()?.id,
+  });
   protected readonly selectedVacancy = signal<Vacancy | null>(null);
   protected readonly selectedSuggestion = signal<Suggestion | null>(null);
   protected readonly patients = signal<Patient[]>([]);

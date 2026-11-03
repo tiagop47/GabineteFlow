@@ -56,6 +56,10 @@ public sealed class CommunicationsController(
     public async Task<ActionResult<CommunicationsSummaryDto>> GetSummary(CancellationToken ct) =>
         Ok(await communications.GetSummaryAsync(context.ClinicId, ct));
 
+    [HttpGet("health")]
+    public async Task<ActionResult<CommunicationsHealthDto>> GetHealth(CancellationToken ct) =>
+        Ok(await communications.GetHealthAsync(context.ClinicId, ct));
+
     [HttpGet("logs")]
     public async Task<ActionResult<IReadOnlyList<CommunicationLogDto>>> GetLogs(CancellationToken ct) =>
         Ok(await communications.GetLogsAsync(context.ClinicId, ct));

@@ -599,9 +599,6 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         );
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        using var system = scope
-            .ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.Access.OrganizationDataScope>()
-            .BeginSystem();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.False((await db.Patients.SingleAsync(x => x.Id == unverified)).Active);
         Assert.True((await db.Patients.SingleAsync(x => x.Id == existing)).Active);

@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import { whatsappContactUrl } from '../../core/contact-links';
 import {
   ChangeDetectionStrategy,
@@ -11,6 +12,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
+import { ListPages, paged } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { PatientPrivacy } from './patient-privacy';
 import { Session } from '../../core/auth';
@@ -19,6 +21,7 @@ import {
   CLINICAL_RECORD_TYPE_LABELS,
   Patient,
   PatientAppointmentHistoryItem,
+  Sale,
 } from '../../core/models';
 import { addDays, dateLabel, euros, localDate, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -33,6 +36,7 @@ import { ClinicalRecordEditor } from './clinical-record-editor';
   selector: 'gf-patient-detail',
   imports: [
     PatientPrivacy,
+    ListPages,
     Pagination,
     RouterLink,
     Icon,
@@ -57,8 +61,14 @@ export class PatientDetail {
   protected readonly historyPageSize = 20;
   protected readonly appointmentHistory = signal<PatientAppointmentHistoryItem[]>([]);
   protected readonly records = signal<ClinicalRecord[]>([]);
+  protected readonly recordPages = paged(() => this.records());
 
-  protected readonly activeTab = signal<'clinical' | 'appointments'>('clinical');
+  protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>('clinical');
+  protected readonly purchases = signal<Sale[]>([]);
+  protected readonly purchasesLoading = signal(false);
+  protected readonly purchasesError = signal('');
+  protected readonly purchasePages = paged(() => this.purchases());
+  private purchasesLoadedFor = '';
   protected readonly loading = signal(true);
   protected readonly recordsLoading = signal(true);
   protected readonly error = signal('');
@@ -88,7 +98,6 @@ export class PatientDetail {
   protected readonly dateLabel = dateLabel;
   protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;
-  protected readonly euros = euros;
   protected readonly typeLabels = CLINICAL_RECORD_TYPE_LABELS;
   protected readonly bookingTime = `${addDays(today(this.session.timeZone()), 1)}T09:00`;
 
@@ -165,6 +174,30 @@ export class PatientDetail {
 
   protected reload(): void {
     this.refresh.update((v) => v + 1);
+  }
+
+  protected readonly euros = euros;
+
+  protected openPurchases(): void {
+    this.activeTab.set('purchases');
+    if (this.purchasesLoadedFor !== this.id()) void this.loadPurchases();
+  }
+
+  protected async loadPurchases(): Promise<void> {
+    this.purchasesLoading.set(true);
+    this.purchasesError.set('');
+    try {
+      this.purchases.set(await firstValueFrom(this.api.patientSales(this.id())));
+      this.purchasesLoadedFor = this.id();
+    } catch (error) {
+      this.purchasesError.set(errorMessage(error));
+    } finally {
+      this.purchasesLoading.set(false);
+    }
+  }
+
+  protected purchaseDate(instant: string): string {
+    return new Date(instant).toLocaleString('pt-PT', { timeZone: this.session.timeZone() });
   }
 
   protected reloadRecords(): void {

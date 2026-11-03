@@ -279,6 +279,15 @@
                                 </select>
                             </div>
                         </div>
+
+                        <label class="flex items-start gap-2 mt-4 text-xs text-black">
+                            <input asp-for="ContactWriteEnabled" type="checkbox" class="mt-0.5" />
+                            <span>
+                                <strong>Escrever telemóvel e email no XD</strong> (desligado por omissão; volte a marcar sempre que guardar esta ligação).
+                                Só em clientes já ligados. Use uma conta só com <code>SELECT</code> e <code>UPDATE (MobilePhone1, ContactEmail, SyncStamp)</code> em <code>entities</code>, nunca <code>root</code>.
+                                Com a ficha aberta no XD, gravar repõe o valor antigo: a receção é avisada. Não provado com vários terminais ou nuvem do XD.
+                            </span>
+                        </label>
                     </div>
 
                     <div class="border-t border-zinc-200 pt-5 flex items-center justify-between flex-wrap gap-3">

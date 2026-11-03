@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -68,6 +69,7 @@ public sealed class EstablishmentXdService(
                                 User = config.User,
                                 Password = config.Password,
                                 CustomerEntityType = config.CustomerEntityType.ToString(),
+                                ContactWriteEnabled = config.ContactWriteEnabled,
                             };
                             return resolvedService = new XdReadAdapter(
                                 Options.Create(xdOpts),
@@ -96,6 +98,15 @@ public sealed class EstablishmentXdService(
 
     public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
         GetService().GetArticleCatalogAsync(ct);
+
+    public Task<XdContactWriteResult> WriteCustomerContactAsync(
+        int customerId,
+        string customerKey,
+        XdContactField field,
+        string? expected,
+        string value,
+        CancellationToken ct
+    ) => GetService().WriteCustomerContactAsync(customerId, customerKey, field, expected, value, ct);
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,

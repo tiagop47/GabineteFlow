@@ -125,9 +125,6 @@ internal sealed class OutboxProcessor(
         var handled = 0;
         foreach (var item in due)
         {
-            using var tenant = services
-                .GetRequiredService<ICommunicationsTenantScope>()
-                .BeginOrganization(item.OrganizationId);
             try
             {
                 await ReconcileOneAsync(services, db, item, ct);
@@ -213,10 +210,6 @@ internal sealed class OutboxProcessor(
     private async Task DispatchAsync(IServiceProvider services, Claimed item, CancellationToken ct)
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        // Every read and write of this message happens inside its organization (EF filters + RLS).
-        using var tenant = services
-            .GetRequiredService<ICommunicationsTenantScope>()
-            .BeginOrganization(item.OrganizationId);
         db.ChangeTracker.Clear();
         var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
         var credits = services.GetRequiredService<ISmsCredits>();

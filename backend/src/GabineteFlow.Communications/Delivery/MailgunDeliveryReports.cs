@@ -116,15 +116,6 @@ internal sealed class MailgunDeliveryReports(
         var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload.GetRawText())));
         await using var connection = await source.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        // Authenticated provider callback only: locate exactly one outbox row independently of browser tenancy.
-        await using (
-            var bypass = new NpgsqlCommand(
-                "SELECT set_config('app.tenant_bypass', 'on', true)",
-                connection,
-                transaction
-            )
-        )
-            await bypass.ExecuteNonQueryAsync(ct);
         await using (
             var receipt = new NpgsqlCommand(
                 """

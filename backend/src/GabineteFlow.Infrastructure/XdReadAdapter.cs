@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,7 @@ public sealed class XdOptions
     public string? Password { get; init; }
     public string? CustomerEntityType { get; init; }
     public string? SslMode { get; init; }
+    public bool ContactWriteEnabled { get; init; }
 
     public string BuildConnectionString()
     {
@@ -66,6 +68,7 @@ public sealed class XdOptions
 /// <summary>
 /// Adaptador de integração com MariaDB/XD.
 /// Todas as consultas operam estritamente em transações READ ONLY com colunas nomeadas e mapeamento tipado.
+/// A única escrita está em XdReadAdapter.ContactWrite.cs.
 /// </summary>
 public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAdapter> logger)
     : IXdIntegrationService
@@ -81,7 +84,8 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
             ? id
             : (Configured ? DeterministicGuid(EffectiveConnectionString) : Guid.Empty);
 
-    public XdCapabilities Capabilities => new(Configured, Configured, false, Configured, false);
+    public XdCapabilities Capabilities =>
+        new(Configured, Configured, Configured && settings.ContactWriteEnabled, Configured, false);
 
     private bool Configured =>
         !string.IsNullOrWhiteSpace(settings.ConnectionString)
@@ -94,7 +98,7 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
     }
 
     private const string CustomerColumns =
-        "Id, KeyId, COALESCE(NULLIF(Name, ''), BusinessName, KeyId) AS CustomerName, Vat, Email1, COALESCE(NULLIF(MobilePhone1, ''), Phone1) AS Phone, Inactive";
+        "Id, KeyId, COALESCE(NULLIF(Name, ''), BusinessName, KeyId) AS CustomerName, Vat, ContactEmail, Email1, MobilePhone1, MobilePhone2, Phone1, Phone2, Inactive, CAST(SyncStamp AS CHAR) AS SyncStampValue";
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,
@@ -402,15 +406,35 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
         var vatOrdinal = reader.GetOrdinal("Vat");
         var vat = reader.IsDBNull(vatOrdinal) ? null : reader.GetString(vatOrdinal);
 
-        var emailOrdinal = reader.GetOrdinal("Email1");
-        var email = reader.IsDBNull(emailOrdinal) ? null : reader.GetString(emailOrdinal);
-
-        var phoneOrdinal = reader.GetOrdinal("Phone");
-        var phone = reader.IsDBNull(phoneOrdinal) ? null : reader.GetString(phoneOrdinal);
+        var email = XdContactRules.FirstEmail(
+            OptionalText(reader, "ContactEmail"),
+            OptionalText(reader, "Email1")
+        );
+        var phone = XdContactRules.FirstMobile(
+            OptionalText(reader, "MobilePhone1"),
+            OptionalText(reader, "MobilePhone2"),
+            OptionalText(reader, "Phone1"),
+            OptionalText(reader, "Phone2")
+        );
 
         var inactive = reader.GetBoolean(reader.GetOrdinal("Inactive"));
 
-        return new XdCustomer(id, keyId, name, vat, email, phone, inactive);
+        return new XdCustomer(
+            id,
+            keyId,
+            name,
+            vat,
+            email,
+            phone,
+            inactive,
+            OptionalText(reader, "SyncStampValue")
+        );
+    }
+
+    private static string? OptionalText(MySqlDataReader reader, string column)
+    {
+        var ordinal = reader.GetOrdinal(column);
+        return reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
     }
 
     private static XdMethodTotal MapMethodTotal(MySqlDataReader reader)

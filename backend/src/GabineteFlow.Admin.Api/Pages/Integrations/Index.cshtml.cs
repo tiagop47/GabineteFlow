@@ -59,6 +59,9 @@ public sealed class IndexModel(
     public int CustomerEntityType { get; set; } = 0;
 
     [BindProperty]
+    public bool ContactWriteEnabled { get; set; }
+
+    [BindProperty]
     public List<Guid> SelectedEstablishmentIds { get; set; } = [];
 
     // --- uSendit Properties ---
@@ -129,7 +132,8 @@ public sealed class IndexModel(
                 Database,
                 DbUser,
                 Password,
-                CustomerEntityType
+                CustomerEntityType,
+                ContactWriteEnabled
             );
 
             await applicationService.ConfigureXdIntegrationAsync(

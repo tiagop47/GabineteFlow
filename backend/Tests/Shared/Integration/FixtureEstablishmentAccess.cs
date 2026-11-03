@@ -34,8 +34,7 @@ internal sealed class FixtureEstablishmentAccess(
         if (user is null || user.ClinicId != clinic || establishmentId is { } selected && selected != clinic)
             return new(EstablishmentAccessStatus.Forbidden);
         var company = await db
-            .ClinicOrganizations.IgnoreQueryFilters()
-            .Where(x => x.ClinicId == clinic)
+            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
             .Select(x => x.OrganizationId)
             .SingleOrDefaultAsync(ct);
         if (company == Guid.Empty)

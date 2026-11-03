@@ -3,7 +3,6 @@ import {
   Component,
   OnInit,
   computed,
-  DestroyRef,
   inject,
   signal,
 } from '@angular/core';
@@ -24,6 +23,7 @@ import {
 } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
+import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
@@ -37,7 +37,6 @@ const MAX_QUANTITY = 999;
 // Few enough on a phone to stay within a screen or two, above the basket.
 const TILES_PER_PAGE_COMPACT = 8;
 const TILES_PER_PAGE_WIDE = 24;
-const COMPACT_SCREEN = '(max-width: 1023px)';
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 @Component({
@@ -64,11 +63,15 @@ export class Sales implements OnInit {
   protected readonly patient = signal<Patient | null>(null);
   protected readonly choosingPatient = signal(false);
   protected readonly patientResults = signal<Patient[]>([]);
+  protected readonly patientQuery = signal('');
+  protected readonly patientError = signal('');
+  protected readonly creatingPatient = signal(false);
+  protected readonly newPatient = signal({ name: '', phone: '', taxNumber: '' });
   protected readonly paying = signal(false);
   protected readonly method = signal<PaymentMethod>('Cash');
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly cashClosedToday = signal(false);
-  private readonly compact = signal(false);
+  private readonly compact = compactScreen();
   private readonly requestedPage = signal(1);
   // The page each open family was left on, so that going back returns to it.
   private readonly pagesLeft: number[] = [];
@@ -138,16 +141,6 @@ export class Sales implements OnInit {
     };
   });
 
-  constructor() {
-    const screen =
-      typeof window.matchMedia === 'function' ? window.matchMedia(COMPACT_SCREEN) : null;
-    if (!screen) return;
-    this.compact.set(screen.matches);
-    const update = (change: MediaQueryListEvent) => this.compact.set(change.matches);
-    screen.addEventListener('change', update);
-    inject(DestroyRef).onDestroy(() => screen.removeEventListener('change', update));
-  }
-
   ngOnInit(): void {
     void this.load();
   }
@@ -215,21 +208,75 @@ export class Sales implements OnInit {
   }
 
   protected async searchPatients(query: string): Promise<void> {
+    this.patientQuery.set(query);
+    this.patientError.set('');
     if (query.trim().length < 2) {
       this.patientResults.set([]);
       return;
     }
     try {
-      this.patientResults.set(await firstValueFrom(this.api.patients(query.trim())));
+      const found = await firstValueFrom(this.api.patients(query.trim()));
+      if (this.patientQuery() === query) this.patientResults.set(found.filter((x) => x.active));
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.patientError.set(errorMessage(error));
     }
+  }
+
+  /** What was typed in the search becomes the new record, so nothing is typed twice. */
+  protected startNewPatient(): void {
+    const typed = this.patientQuery().trim();
+    const digits = typed.replace(/\D/g, '');
+    this.newPatient.set(
+      digits.length >= 9 && digits.length === typed.replace(/[\s+-]/g, '').length
+        ? { name: '', phone: typed, taxNumber: '' }
+        : { name: typed, phone: '', taxNumber: '' },
+    );
+    this.patientError.set('');
+    this.creatingPatient.set(true);
+  }
+
+  protected changeNewPatient(field: 'name' | 'phone' | 'taxNumber', value: string): void {
+    this.newPatient.update((current) => ({ ...current, [field]: value }));
+  }
+
+  protected async createPatient(): Promise<void> {
+    const { name, phone, taxNumber } = this.newPatient();
+    if (this.busy() || !name.trim()) return;
+    this.busy.set(true);
+    this.patientError.set('');
+    try {
+      this.choosePatient(
+        await firstValueFrom(
+          this.api.createPatient({
+            name: name.trim(),
+            email: null,
+            phone: phone.trim() || null,
+            taxNumber: taxNumber.trim() || null,
+            birthDate: null,
+          }),
+        ),
+      );
+    } catch (error) {
+      this.patientError.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected closePatientDialog(): void {
+    if (this.busy()) return;
+    this.choosingPatient.set(false);
+    this.creatingPatient.set(false);
+    this.patientQuery.set('');
+    this.patientResults.set([]);
+    this.patientError.set('');
   }
 
   protected choosePatient(patient: Patient | null): void {
     this.patient.set(patient);
+    this.closePatientDialog();
     this.choosingPatient.set(false);
-    this.patientResults.set([]);
+    this.creatingPatient.set(false);
     this.saleKey = crypto.randomUUID();
   }
 

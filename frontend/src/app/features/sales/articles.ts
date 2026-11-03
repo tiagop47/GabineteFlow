@@ -15,11 +15,14 @@ import { errorMessage } from '../../core/errors';
 import { Article, ArticleFamily, ArticleKind } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
+import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
+
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 @Component({
   selector: 'gf-articles',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, Dialog, Icon, PageHeader],
+  imports: [ReactiveFormsModule, FormsModule, RouterLink, Dialog, Icon, ListPages, PageHeader],
   templateUrl: './articles.html',
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -51,6 +54,18 @@ export class Articles implements OnInit {
       .map((x) => ({ ...x, label: label(x) }))
       .sort((a, b) => a.label.localeCompare(b.label, 'pt'));
   });
+
+  protected readonly articleSearch = signal('');
+  private readonly matchingArticles = computed(() => {
+    const query = plain(this.articleSearch().trim());
+    return query
+      ? this.articles().filter((x) => plain(`${x.name} ${x.code ?? ''}`).includes(query))
+      : this.articles();
+  });
+  protected readonly articlePages = paged(() => this.matchingArticles(), {
+    resetWhen: () => this.articleSearch(),
+  });
+  protected readonly familyPages = paged(() => this.activeFamilies());
 
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(200)]],
@@ -120,6 +135,7 @@ export class Articles implements OnInit {
     );
     if (saved) {
       this.formOpen.set(false);
+      this.notice.set(`Artigo «${saved.name}» guardado.`);
       await this.load();
     }
   }

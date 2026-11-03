@@ -766,6 +766,62 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
     }
 
     [PostgresFact]
+    public async Task Recovery_plans_every_appointment_at_the_same_time_across_a_page_boundary_in_one_pass()
+    {
+        var (factory, _, booked) = await BookedAsync(new FakeSms(), "+351 912 000 450");
+        await using var _ = factory;
+        var startsAt = new DateTimeOffset(2041, 1, 1, 9, 0, 0, TimeSpan.Zero);
+        Guid[] tied;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var template = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == booked);
+            var service = await db.Services.SingleAsync(x => x.Id == template.ServiceId);
+            var appointments = Enumerable
+                .Range(0, 205)
+                .Select(i =>
+                {
+                    var patient = new Patient(
+                        template.OrganizationId,
+                        $"Empate {i}",
+                        DateTimeOffset.UtcNow,
+                        phone: "+351912000450"
+                    );
+                    var practitioner = new Practitioner(template.ClinicId, $"Empate {i}");
+                    db.AddRange(patient, practitioner);
+                    return Appointment.Schedule(
+                        template.ClinicId,
+                        patient,
+                        service,
+                        practitioner,
+                        startsAt,
+                        null,
+                        null,
+                        null
+                    );
+                })
+                .ToArray();
+            db.AddRange(appointments);
+            await db.SaveChangesAsync();
+            tied = appointments.Select(x => x.Id).ToArray();
+        }
+
+        await factory.Services.GetRequiredService<ReminderRecovery>().RunOnceAsync(default);
+
+        await using var verification = factory.Services.CreateAsyncScope();
+        var planned = await verification
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .CountAsync(x =>
+                x.AppointmentId != null
+                && tied.Contains(x.AppointmentId.Value)
+                && x.MessageType == AppointmentNotificationPlanner.Reminder
+            );
+        Assert.Equal(tied.Length, planned);
+    }
+
+    [PostgresFact]
     public async Task Recovery_never_duplicates_a_reminder_planned_at_booking()
     {
         var (factory, _, appointment) = await BookedAsync(new FakeSms(), "+351 912 000 446");
