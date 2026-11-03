@@ -1,70 +1,41 @@
 # Interface GabineteFlow
 
-Angular 21, standalone, OnPush, signals, formulários reativos tipados e rotas carregadas por funcionalidade. A interface usa a API real e cookies de sessão; não guarda credenciais ou dados de pacientes no localStorage.
+Angular 21, componentes standalone, OnPush, signals, formulários reativos e rotas por funcionalidade. A interface usa a API real com cookies/CSRF; não guarda credenciais ou dados de pacientes no localStorage.
 
 ## Executar
 
-Requer Node.js 24 e a API configurada conforme o README da raiz, em `https://localhost:7240`.
+Requer Node.js 24 e API configurada em `https://localhost:7240`, com empresa/líder provisionados pelo Admin conforme o [README da raiz](../README.md).
 
 ```powershell
-cd C:\projects\GabineteFlow\frontend
+cd frontend
 npm ci
 npm start
 ```
 
-Abrir `https://localhost:4200`. O proxy de desenvolvimento encaminha `/api` para a API; a exceção ao certificado autoassinado aplica-se apenas a esse proxy. Usar a conta criada pelo bootstrap da API. Serviços e profissionais começam vazios e são configurados pelo administrador.
+Abrir `https://localhost:4200`. O proxy de desenvolvimento encaminha `/api` para a API; a exceção do certificado local aplica-se apenas a esse proxy. Não existe bootstrap operacional nem password padrão da API.
 
-Para servir a interface na mesma origem HTTPS da API:
+Para interface na mesma origem da API: `npm run publish:api` em `frontend/`, seguido de publish .NET. Rotas da interface têm fallback para `index.html`; caminhos API desconhecidos continuam a devolver 404.
 
-```powershell
-npm run publish:api
-cd ..\backend
-dotnet publish src/GabineteFlow.Api -c Release
-```
+## Organização e contratos
 
-O build Angular deve preceder o publish .NET. `publish:api` copia os ficheiros estáticos para `wwwroot`; as rotas da interface têm fallback para index.html. Endpoints desconhecidos `/api` continuam a devolver 404. O alojamento final necessita de certificado e configuração de produção próprios.
+- `core`: contratos HTTP, sessão, erros e conversão temporal.
+- `features`: páginas/casos de uso; `shared`: componentes reutilizados.
+- Signals para estado local e RxJS para cancelar pesquisas e ignorar respostas antigas. Não repetir mutações automaticamente; conservar a chave idempotente da intenção e versões/ETags.
+- Guards/capacidades organizam a UI; a autorização é repetida no backend. Trocar gabinete limpa contexto/vistas; conta, pessoa e perfil clínico são entidades diferentes.
+- Datas no fuso do gabinete; Temporal rejeita horas ambíguas/inexistentes. Tipos e números mantêm o contrato da API.
 
-## Incluído
+Guias: [UI/componentes](../docs/UI-GUIDELINES.md), [modelo de funcionários](../docs/MODELO-FUNCIONARIOS.md), [contratos API](../docs/API-TIPOS-E-CONSULTAS.md) e [documentação por área](../docs/README.md).
 
-- Login, sessão, logout e navegação conforme o papel.
-- Hoje, próxima consulta, contadores operacionais e agenda diária/semanal com filtro por profissional; lista compacta em telemóvel.
-- Criação, confirmação, conclusão, cancelamento, falta e reagendamento, com feedback de conflitos.
-- Pesquisa/criação de pacientes, contactos e histórico de consultas por mês.
-- Pesquisa/importação XD quando a integração está configurada; detalhes da marcação com estado de enriquecimento XD.
-- Configuração do espaço de trabalho atual (nome e fuso horário) para Admin, com passos para preparar profissionais, serviços e pacientes.
-- Criação e listagem de serviços/profissionais para Admin.
-
-Ainda não inclui edição completa de fichas/configurações, timeline fiscal agregada, faturas/PDF, email/SMS, tarefas administrativas ou gestão visual de contas. A integração XD necessita de validação na instalação do gabinete.
-
-## Decisões de implementação
-
-`core` concentra contratos HTTP, sessão, erros e conversão temporal; `features` contém páginas e casos de uso; `shared` contém apenas elementos reutilizados. Estado local com signals, pesquisa com cancelamento RxJS, sem biblioteca de estado global adicional. ESLint verifica TypeScript, templates, OnPush e regras de acessibilidade.
-
-O interceptor renova CSRF antes de cada mutação. Não repete escritas automaticamente. A criação conserva a chave de idempotência para a mesma intenção; alterações usam If-Match. Guards organizam navegação, enquanto a API aplica a autorização. O fuso do gabinete vem da sessão e Temporal rejeita horas ambíguas/inexistentes na mudança de hora.
-
-## Verificação
+## Validação
 
 ```powershell
+npm run format:check
 npm run lint
-npm test
+npm run lint:ui
 npm run build
+npm test
 ```
 
-O E2E usa Edge instalado, API com interface publicada e PostgreSQL de teste. Para preparar e limpar automaticamente uma base e API descartáveis com credenciais geradas, execute na raiz `python scripts/testes_e2e.py` (ou `scripts/Testes.ps1 -Todos` para todas as suites). Requer Python, Node, Edge e o PostgreSQL local do compose, com POSTGRES_PASSWORD no .env; não altera contas ou dados da aplicação local.
+O build também gera o CSS local do Admin. Não há CI GitHub Actions; a validação é local. E2E usa Playwright/Edge e uma API/base de testes preparadas; nunca apontar a produção. Antes de usar os auxiliares antigos de preparação E2E, confirmar que suportam o provisionamento Admin atual e não dependem de `--bootstrap`.
 
-Também é possível usar manualmente um ambiente de testes existente. Nesse modo os dados ficam nessa base; nunca executar numa base de produção. Preparar uma conta Admin de teste pelo bootstrap e configurar:
-
-```powershell
-$env:GF_E2E_URL = 'https://localhost:7247'
-$env:GF_E2E_USER = 'utilizador-de-teste'
-$credential = Read-Host 'Password de teste' -AsSecureString
-$env:GF_E2E_PASSWORD = [System.Net.NetworkCredential]::new('', $credential).Password
-try { npm run e2e }
-finally { Remove-Item Env:GF_E2E_PASSWORD; $credential = $null }
-```
-
-Playwright aceita o certificado de desenvolvimento apenas neste teste. O fluxo testa sessão, configurações, paciente, marcação, confirmação, reagendamento, cancelamento e logout, incluindo agenda móvel e análise axe. Screenshots e traces podem conter os dados de teste: não publicar artefactos obtidos com dados reais. O workflow CI executa lint, testes unitários e build Angular; E2E requer o ambiente completo descrito acima.
-
-Referências: [Angular signals](https://angular.dev/guide/signals), [Reactive forms](https://angular.dev/guide/forms/reactive-forms), [HTTP interceptors](https://angular.dev/guide/http/interceptors).
-
-O espaço de trabalho corresponde ao gabinete atual: esta entrega não cria nem alterna entre vários gabinetes. A alteração do fuso conserva os instantes das marcações e muda a sua apresentação. Alterações concorrentes são rejeitadas para permitir rever a configuração antes de guardar.
+`GF_E2E_URL`, `GF_E2E_USER` e `GF_E2E_PASSWORD` permitem apontar os E2E a um ambiente de testes existente. Introduzir a password só no processo e removê-la ao terminar. Traces/screenshots podem conter dados: não publicar artefactos de pacientes reais. Requisitos em [TESTES.md](../docs/TESTES.md); limitações de browser/telemóvel em [ESTADO-PRODUTO.md](../docs/ESTADO-PRODUTO.md).

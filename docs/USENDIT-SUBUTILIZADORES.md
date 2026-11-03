@@ -1,12 +1,12 @@
 # Contrato de subutilizadores uSendit — guia fornecido pelo utilizador
 
-## Ligação ao Admin implementada em 29/10/2026
+## Configuração no Admin e isolamento
 
 Selecionar a empresa carrega a sua configuração. Para uma empresa já configurada, basta substituir username/password; remetente, modo e limites ficam preservados. A primeira configuração exige remetente autorizado e parâmetros da empresa. O teste AuthenticateUser mostra saldo sem enviar SMS. O binding HTTP POST foi confirmado na [descrição pública oficial](https://api.usendit.pt/v2/remoteusendit.asmx?op=AuthenticateUser), sem autenticar uma conta real.
 
 A API resolve a conta por organização no planeamento, envio e reconciliação. Conta ausente/inválida adia mensagens já planeadas, sem fallback global ou para uma ligação antiga inválida. O modo SMS da empresa não ativa email. O saldo uSendit é a autoridade neste percurso: não exige atribuir também créditos na carteira interna do GabineteFlow. Mantém quotas, cooldown e proteção contra reenvios ambíguos. A primeira utilização desta versão requer reiniciar API/Admin; trocas posteriores de credenciais são lidas sem reiniciar.
 
-AuthenticateUser não prova o tipo Básico nem a autorização do remetente. Antes de trocar a conta de uma empresa, reconciliar os envios Unknown na conta original. Não houve teste real de receção nem ativação de automáticos.
+AuthenticateUser não prova o tipo Básico nem a autorização do remetente. Antes de trocar a conta de uma empresa, reconciliar os envios Unknown na conta original. A prova real de receção fica no estado de aceitação, não é inferida do teste de credenciais.
 
 **Cifragem implementada:** gravações uSendit no Admin cifram a configuração completa com ASP.NET Core Data Protection, vinculada à organização. A API e o Admin usam o mesmo diretório de chaves e uma aplicação de proteção dedicada, sem alterar as sessões. Ciphertext corrompido, chaves erradas ou outra organização impedem a leitura, sem fallback para a conta principal. O formulário continua sem devolver a password.
 
@@ -29,14 +29,14 @@ Referência de implementação recebida em 29/10/2026, identificada como API v2.
 
 Operação informada: `AuthenticateUser(username, password)`, resultado `AuthenticateResultStatus`, `AuthenticateResultMessage`, `UserCredits`.
 
-| Estado informado | Significado |
-|---|---|
-| SUCCESS / 0 | Autenticado; ler UserCredits |
-| USER_UNKNOWN / 1 | Credenciais inválidas |
-| PENDING_SMS_CONFIRMATION_CODE / 2 | Confirmação pendente |
-| GENERIC_ERROR / 3 | Falha do fornecedor |
+| Estado informado                  | Significado                  |
+| --------------------------------- | ---------------------------- |
+| SUCCESS / 0                       | Autenticado; ler UserCredits |
+| USER_UNKNOWN / 1                  | Credenciais inválidas        |
+| PENDING_SMS_CONFIRMATION_CODE / 2 | Confirmação pendente         |
+| GENERIC_ERROR / 3                 | Falha do fornecedor          |
 
-Confirmar o binding/WSDL de AuthenticateUser antes de implementar o pedido; o guia garante HTTP form para SendMessage, não necessariamente para todas as operações. Usar esta operação para o teste de saldo, não GetPartnerEvents com um identificador inventado. Uma resposta HTTP 200 ou a presença de um elemento XML não comprova sucesso.
+O binding HTTP POST de AuthenticateUser foi confirmado na descrição pública indicada acima. Usar esta operação para o teste de saldo, não GetPartnerEvents com um identificador inventado. Uma resposta HTTP 200 ou a presença de um elemento XML não comprova sucesso.
 
 ## Envio único
 

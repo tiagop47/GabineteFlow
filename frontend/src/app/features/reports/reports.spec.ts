@@ -232,6 +232,40 @@ describe('Operador na conferência de caixa', () => {
     expect(page.querySelector('.diff-banner')?.textContent).toContain('Contagens conferidas');
   });
 
+  it('aceita totais eletrónicos negativos para reconciliar reembolsos', async () => {
+    api.blindCashClose.mockReturnValue(of(result));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    for (const [name, value] of Object.entries({ countedCard: '-40', countedMbWay: '-5' })) {
+      const input = page.querySelector(`[formControlName="${name}"]`) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    await fixture.componentInstance.submitBlindClose();
+    expect(api.blindCashClose).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ countedCash: 0, countedCard: -40, countedMbWay: -5 }),
+    );
+  });
+
+  it.each([
+    ['countedCash', '-1'],
+    ['countedCard', '-1000000000'],
+    ['countedMbWay', '-1000000000'],
+    ['countedCard', '1000000000'],
+    ['countedMbWay', '1000000000'],
+  ])('recusa uma contagem fora dos limites em %s', async (name, value) => {
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector(
+      `[formControlName="${name}"]`,
+    ) as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    await fixture.componentInstance.submitBlindClose();
+    expect(api.blindCashClose).not.toHaveBeenCalled();
+  });
+
   it('limpa o resultado, a impressão e a contagem anterior quando muda a data', async () => {
     api.blindCashClose.mockReturnValue(of(result));
     const fixture = TestBed.createComponent(Reports);

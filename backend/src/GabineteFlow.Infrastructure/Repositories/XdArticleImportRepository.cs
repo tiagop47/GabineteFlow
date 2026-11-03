@@ -19,13 +19,14 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
         CancellationToken ct
     )
     {
+        // A waiter must read the tree committed by the previous lock holder, not a pre-lock snapshot.
         await using var transaction = await db.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
+            IsolationLevel.ReadCommitted,
             ct
         );
         try
         {
-            await db.Database.AdvisoryLockAsync($"article-import:{context.ClinicId:N}", ct);
+            await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
             // SaveChanges reuses this tracked ownership row for every imported entity and audit entry.
             var ownership =
                 await db

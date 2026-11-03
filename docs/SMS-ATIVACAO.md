@@ -1,98 +1,63 @@
-# Ativar os SMS — lista para o dia do teste
+# Ativar e validar os SMS
 
-Passos para ligar os lembretes depois de criar o subutilizador uSendit. Regras: `SMS-REGRAS-PRODUTO.md`. Referência técnica: `COMUNICACOES.md`.
+Seguir as [regras do produto](SMS-REGRAS-PRODUTO.md). Usar apenas uma instalação de testes ou destinatário próprio autorizado; nunca pacientes reais. Introduzir passwords diretamente no painel, sem as partilhar em conversas, Git ou logs.
 
-Nunca usar pacientes reais em testes. Nunca passar palavras-passe em conversas, no Git ou em logs: são introduzidas diretamente no painel.
+## Preparação
 
-## O que precisa de ter à mão
+- Subutilizador uSendit do tipo Utilizador Básico, com username/password próprios e saldo atribuído no portal.
+- Remetente autorizado e custo por segmento para Portugal/estrangeiro confirmados para essa conta. Ver [contrato recebido](USENDIT-SUBUTILIZADORES.md).
+- Licenças Communications e Sms, definições e modelos ativos no gabinete.
+- Destinatário próprio de teste, limites diários explícitos e chave estável `Communications__RecipientHashKey` já gerada pelo instalador. Não trocar essa chave.
 
-- Utilizador e palavra-passe do subutilizador uSendit (tipo «Utilizador Básico»).
-- Remetente autorizado pela uSendit: até 11 letras ou números, sem espaços.
-- Custo em créditos por segmento, para Portugal e para o estrangeiro, confirmado com a uSendit.
-- Limite diário de créditos da empresa. Conte com pelo menos 2 SMS por consulta, por causa da confirmação e do lembrete. Atingido o limite, os envios só voltam a sair no dia seguinte (UTC), o que pode atrasar lembretes.
-- O seu número de telemóvel de teste.
+Na primeira configuração, **Admin → Integrações → uSendit** exige credenciais, remetente, preços, limites e modo. Escolher Sandbox, testar autenticação/saldo e guardar. Numa conta já configurada, substituir só username/password conserva o resto. O teste de credenciais não envia e não prova autorização do remetente nem entrega.
 
-## 1. Preparar a VPS
+## Restringir o destinatário
 
-Em `deploy/vps/.env`:
+Na configuração da API da instalação:
 
 ```text
 Communications__RestrictRecipients=true
 Communications__AllowedRecipients__0=+351XXXXXXXXX
 ```
 
-O número da lista tem de levar o indicativo `+351`. Confirme também que `Communications__RecipientHashKey` já existe (o instalador gera-a) e nunca a substitua.
+O número tem de ser o de teste autorizado. Por omissão a restrição está ligada; lista vazia não permite nenhum envio. Alterar `.env` exige recriar a API pelo procedimento operacional; `restart` não carrega variáveis novas. Não criar/arrancar contentores automaticamente para esta verificação sem pedido do utilizador.
 
-Depois, recrie a API (um simples `restart` não lê o `.env`) e verifique sem enviar nada:
+Os comandos `--check-communications`, `--check-sms` e `--check-email` verificam configuração sem enviar. Código 0 indica canal configurado; 2 indica canal pedido incompleto. Não provam autenticação, saldo, modelos, licenças ou receção. Execução na VPS conforme o [manual](../deploy/vps/README.md).
 
-```bash
-docker compose up -d --no-deps --force-recreate app
-docker compose run --rm --no-deps app --check-sms
+## Modelos e automáticos
+
+Em **Comunicações → Modelos**, criar modelos SMS ativos para confirmação, lembrete, reagendamento e cancelamento. Exemplo de lembrete:
+
+```text
+{{nome_gabinete}}: lembramos a sua consulta amanha, {{data_consulta}} as {{hora_consulta}}.
 ```
 
-## 2. Configurar a conta no painel Admin
+Caracteres fora do GSM-7 aumentam a segmentação; confirmar a estimativa antes do envio. Em **Envios automáticos**, ligar SMS, escolher modelos e manter lembrete a 24 horas. Fazer a configuração por gabinete. Aniversários usam a automação própria e uma data válida na ficha ou no XD, conforme as regras.
 
-Em **Integrações & Gateways → uSendit**, com a empresa selecionada:
+Os avisos de saldo baixo/esgotado/desatualizado e de mensagens atrasadas/falhadas estão implementados. A prova com a conta uSendit real e o código real de saldo esgotado continua pendente.
 
-1. Preencha utilizador, palavra-passe, remetente, custos e limites diários. Os custos têm de ser números inteiros.
-2. Escolha o modo **Sandbox** e deixe o endpoint vazio.
-3. Carregue em **testar**: valida as credenciais e o saldo, sem enviar SMS.
-4. Guarde.
+## Aceitação
 
-## 3. Criar os modelos e ligar os envios automáticos
+| Ensaio                         | Resultado a comprovar                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| Consulta daqui a mais de 24 h  | Confirmação e um lembrete persistente para 24 h antes                               |
+| Consulta daqui a menos de 24 h | Só confirmação                                                                      |
+| Reagendar/cancelar             | Mensagem antiga retirada; nenhum lembrete com a hora anterior ou após cancelamento  |
+| Recusa registada               | Nenhum envio ao paciente                                                            |
+| Corrigir contacto              | Segue para o contacto atual elegível, sem enviar para o antigo                      |
+| Reiniciar a API                | Agendamento conservado, sem duplicação                                              |
+| Aniversário                    | 12:00 locais, data válida, uma vez por ano/empresa/paciente; 29/02 conforme a regra |
+| Saldo/timeout                  | Sem fallback principal nem reenvio cego; estado e aviso corretos                    |
 
-Na app, em **Comunicações → Modelos**, crie estes modelos de SMS. O texto está sem acentos de propósito: com «á» ou «ç», cada SMS só leva 70 caracteres e os segmentos gastam mais créditos.
+1. Confirmar a validação local da versão em teste.
+2. Executar o percurso em Sandbox; segundo o contrato recebido, Sandbox não entrega ao telemóvel e não serve de prova de receção.
+3. **Só com autorização explícita**, mudar para Live mantendo a lista restrita ao número de teste. Provar confirmação, lembrete real de uma consulta marcada com mais de 24 h e aniversário.
+4. Guardar os identificadores uSendit e a confirmação de receção, sem contactos/segredos nos relatórios. «Aceite» não significa «entregue».
 
-| Modelo | Texto sugerido |
-|---|---|
-| Confirmacao | `{{nome_gabinete}}: consulta marcada para {{data_consulta}} as {{hora_consulta}}.` |
-| Lembrete | `{{nome_gabinete}}: lembramos a sua consulta amanha, {{data_consulta}} as {{hora_consulta}}.` |
-| Reagendamento | `{{nome_gabinete}}: a sua consulta passou para {{data_consulta}} as {{hora_consulta}}.` |
-| Cancelamento | `{{nome_gabinete}}: a sua consulta de {{data_consulta}} foi cancelada.` |
+## Abrir aos pacientes
 
-Evite `{{nome_paciente}}` se os nomes tiverem acentos, pelo mesmo motivo.
+Só após a aceitação e confirmação da base legal. Rever recusas antes de alterar `Communications__RestrictRecipients=false` e aplicar a configuração à API.
 
-Em **Comunicações → Envios automáticos**, faça isto em cada gabinete:
+Ativar o canal também recupera lembretes elegíveis de consultas já marcadas, em ciclos de cerca de 15 minutos. Mensagens recusadas durante testes por estarem fora da lista não são reenviadas automaticamente; rever as consultas próximas e combinar o contacto manual com a receção. Não testar a abertura numa instalação com pacientes reais.
 
-1. Ligue **SMS**.
-2. Escolha o modelo de cada evento.
-3. Mantenha **Lembrete (horas antes)** em `24`.
-4. Guarde e confirme em **Estado dos envios** que o SMS aparece como **Pronto**.
-
-## 4. Testar em Sandbox
-
-No modo Sandbox nada chega aos telemóveis: serve para provar o agendamento e a resposta do fornecedor.
-
-Crie um paciente de teste com o seu número e faça estes testes:
-
-| Teste | Resultado esperado |
-|---|---|
-| Marcar para daqui a 3 dias | Confirmação enviada; lembrete «Pendente» para 24 h antes da consulta |
-| Marcar para daqui a 5 horas | Só a confirmação, sem lembrete |
-| Reagendar a primeira consulta | Aviso de reagendamento; lembrete antigo cancelado e lembrete novo pendente |
-| Cancelar a consulta | Aviso de cancelamento; lembrete cancelado |
-| Na ficha, desmarcar «Permitir SMS sobre consultas» e marcar outra consulta | Nada planeado |
-| Reiniciar a API com um lembrete pendente | O lembrete continua pendente e não é duplicado |
-
-Entre SMS para o mesmo número existe um intervalo mínimo: uma segunda mensagem pode ficar a aguardar e sair depois. Não é uma falha.
-
-## 5. Teste real, só com a sua autorização
-
-1. No painel Admin, mude o modo para **Live** e guarde.
-2. Mantenha `Communications__RestrictRecipients=true`: só o seu número recebe.
-3. Marque uma consulta para o paciente de teste e confirme que recebeu o SMS no telemóvel.
-4. Para testar o lembrete real, marque uma consulta para daqui a pouco mais de 24 horas e confirme no dia seguinte.
-5. Registe o identificador uSendit de cada envio. «Aceite» pelo fornecedor não significa «entregue».
-
-## 6. Abrir a todos os pacientes
-
-Só depois do passo 5. Antes de abrir, confirme a base legal (RGPD).
-
-Em `deploy/vps/.env`, defina `Communications__RestrictRecipients=false` e recrie a API. A partir deste momento recebem todos os pacientes com telemóvel, exceto quem recusou, **incluindo as consultas já marcadas**: em até 15 minutos, cada consulta futura ainda sem lembrete recebe o seu, se faltarem mais de 24 horas. Reveja os pacientes que recusaram antes deste passo.
-
-**Atenção à fase de teste:** com a lista de números ligada, os pacientes reais não recebem nada, mas as mensagens que venceram nesse período ficam recusadas e não voltam a sair. Isto inclui os lembretes de consultas nas 24 horas seguintes. Faça os testes numa instalação de teste ou reduza este período ao mínimo, e avise a receção para confirmar essas consultas à mão.
-
-## O que ainda não está feito
-
-- **SMS de aniversário (T5/T6/R17):** implementação local validada, ainda sem prova com o fornecedor. A clínica pode começar sem XD: preencha a data de nascimento opcional na ficha. Com ligação, prevalece `entities.DateOfBirth` do XD e a data fica só de leitura; falta executar o adaptador contra o XD real. Antes de considerar pronto, aplicar as migrations pelo fluxo normal de atualização e executar T9. Em Comunicações → Automáticos aparece «SMS de aniversário», ativa por defeito; continua a exigir canal SMS configurado, licença e créditos. Às 12:00, 29/02 a 28/02 nos anos comuns, sem envios fora do próprio dia.
-- **Avisos de saldo e falhas no painel (T7/T8):** por implementar. Até lá, as mensagens sem saldo perdem-se sem aviso no painel, por isso acompanhe o saldo na uSendit.
+Provas ainda em falta: [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).

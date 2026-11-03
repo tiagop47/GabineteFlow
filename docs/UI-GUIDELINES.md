@@ -4,65 +4,17 @@ Fonte única de verdade para o aspeto e o comportamento da interface. Qualquer e
 
 Objetivo de produto: um gabinete deve sentir que o GabineteFlow é **calmo, claro e fiável**. A receção trabalha depressa, com interrupções, muitas vezes num portátil pequeno ou no telemóvel. Consistência não é estética: é a pessoa saber onde está o botão principal em qualquer ecrã.
 
-## 1. Diagnóstico (auditoria de 18/10/2026)
+## 1. Âmbito
 
-Capturas de todas as rotas em 1440×900 e 390×844 com dados locais. Problemas observados, por ordem de impacto:
+As regras seguintes aplicam-se à interface atual. Tokens, componentes e validação vivem no repositório; não são um plano de migração pendente.
 
-| Problema | Evidência | Efeito |
-|---|---|---|
-| Três linguagens visuais diferentes | Agenda/Pacientes/Configuração usam o tema verde "papel"; Comunicações e Relatórios usam paleta slate e títulos pesados; cartões da Agenda e Login usam `Georgia, serif` | Parece software de equipas diferentes; reduz confiança na venda |
-| Cores e tamanhos soltos | 8 tokens em `styles.css`, mas `#64748b`, `#0f172a`, `#e2e8f0`… repetidos dezenas de vezes nos CSS das features; mais de 20 tamanhos de letra distintos (`9px` a `0.95rem`) | Cada ecrã evolui sozinho; mudanças de marca impossíveis |
-| Letra demasiado pequena | `font-size: 9px/10px/11px` em 69 regras | Falha de legibilidade/acessibilidade, sobretudo em ecrãs de receção |
-| Fonte não carregada | `Inter` declarada mas não incluída; cai em Segoe UI/Arial conforme o sistema | Aspeto diferente em cada computador |
-| Números em formato inglês | `\| number` sem `LOCALE_ID` → `0.00 €`, `89.7%` | Erro visível para qualquer cliente português |
-| Navegação móvel | Em 390px o menu completo (10 entradas) aparece antes do conteúdo | A agenda fica abaixo da dobra no telemóvel |
-| Barra lateral curta | Fundo da sidebar termina aos 900px em páginas longas | Defeito visual evidente |
-| Estados vazios repetidos | Agenda vazia mostra três mensagens diferentes ao mesmo tempo | Ruído; parece improvisado |
-| Linguagem inconsistente | "Templates & Live Mockup", "Anti-No-Show", "Módulo de Relatórios" vs "A sua agenda" | Mistura PT/EN e tons diferentes |
-| Ações em sítios diferentes | "Guardar espaço de trabalho" acima dos campos; "Adicionar tipo" sozinho entre secções | O utilizador procura o botão |
-| Promessas não verdadeiras | Comunicações mostra "Módulo ativo" e "Enviar teste agora" com envios bloqueados | Risco comercial e de confiança (ver COORDENACAO-AGENTES.md) |
+## 2. Tailwind CSS v4 e componentes partilhados
 
-## 2. Decisão técnica: Tailwind CSS v4 + componentes partilhados
+Tailwind v4 usa os tokens de `src/tokens.css` e o plugin de `frontend/.postcssrc.json`. As páginas compõem as primitivas de `src/app/shared/ui/`; diálogos, menus e foco usam Angular CDK. Não acrescentar outra biblioteca visual nem variantes locais para controlos repetidos.
 
-**Decisão:** adotar **Tailwind CSS v4** com os tokens deste guia em `@theme`, e um conjunto pequeno de componentes Angular em `src/app/shared/ui/` que todas as páginas usam. Diálogos, menus e foco usam **Angular CDK** (overlay, a11y), sem biblioteca visual.
+`frontend/src/styles.css` e `tailwind.css` fixam a ordem `theme`, `base`, `legacy`, `components`, `utilities`. O preflight está integrado; o CSS global existente fica na camada `legacy`, abaixo dos utilitários. Não alterar a ordem nem apagar essa camada sem rever os percursos visuais.
 
-Porquê:
-- **Custo baixo e previsível:** sem licenças nem tema de terceiros para lutar contra; o CSS gerado contém só as classes usadas.
-- **Coesão por construção:** com tokens no `@theme`, só existem as cores, tamanhos e espaçamentos aprovados. Uma classe fora da escala nota-se na revisão.
-- **Coerente com o resto do produto:** o painel Admin já usa Tailwind; ambos passam a partilhar a mesma paleta.
-- **Angular 21 suporta Tailwind v4 oficialmente** (PostCSS), sem alterações ao build.
-
-O que Tailwind **não** resolve sozinho: consistência de comportamento. Por isso a regra é **utilitários para layout dentro da página, componentes para tudo o que se repete** (botão, campo, cartão, tabela, estado vazio). Uma página não reescreve um botão com 15 classes.
-
-Rejeitado:
-- **Angular Material / PrimeNG:** aspeto genérico, temas pesados de personalizar, mais peso no bundle; não diferencia o produto.
-- **Continuar com CSS por componente sem tokens:** é o que produziu o diagnóstico acima.
-
-### Instalação (fase 0)
-
-```bash
-npm install -D tailwindcss @tailwindcss/postcss postcss @fontsource-variable/inter prettier-plugin-tailwindcss
-```
-
-`frontend/.postcssrc.json`:
-
-```json
-{ "plugins": { "@tailwindcss/postcss": {} } }
-```
-
-**Atenção ao preflight:** o reset do Tailwind altera margens de títulos, botões e listas. Enquanto houver CSS antigo, importar sem preflight e ativá-lo quando a última página migrar:
-
-```css
-/* src/styles.css — durante a migração */
-@layer theme, base, components, utilities;
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities);
-@import '@fontsource-variable/inter';
-@import './tokens.css';
-/* No fim da migração: substituir as duas linhas tailwindcss por @import 'tailwindcss'; */
-```
-
-Fonte servida pelo próprio site (`@fontsource`), nunca Google Fonts: evita pedidos a terceiros com o IP dos utilizadores (RGPD) e garante o mesmo aspeto em todos os sistemas.
+A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fonts.
 
 ## 3. Tokens (`src/tokens.css`)
 
@@ -70,7 +22,7 @@ Fonte servida pelo próprio site (`@fontsource`), nunca Google Fonts: evita pedi
 
 ```css
 @theme {
-  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
 
   /* Marca: verde atual (#285548) como 700 */
   --color-brand-50: #f1f6f3;
@@ -83,13 +35,13 @@ Fonte servida pelo próprio site (`@fontsource`), nunca Google Fonts: evita pedi
   --color-brand-900: #16322b;
 
   /* Neutros quentes (substituem slate e as variáveis antigas) */
-  --color-canvas: #f6f7f1;   /* fundo da aplicação */
-  --color-surface: #fffefa;  /* cartões, painéis */
-  --color-subtle: #eef1e8;   /* hover, cabeçalhos de tabela */
-  --color-line: #e3e7dc;     /* bordas de cartões e separadores (decorativas) */
+  --color-canvas: #f6f7f1; /* fundo da aplicação */
+  --color-surface: #fffefa; /* cartões, painéis */
+  --color-subtle: #eef1e8; /* hover, cabeçalhos de tabela */
+  --color-line: #e3e7dc; /* bordas de cartões e separadores (decorativas) */
   --color-line-strong: #848f85; /* contorno de controlos: 3,3:1 (WCAG 1.4.11) */
-  --color-ink: #243b32;      /* texto principal */
-  --color-muted: #5b685d;    /* texto secundário (AA sobre surface) */
+  --color-ink: #243b32; /* texto principal */
+  --color-muted: #5b685d; /* texto secundário (AA sobre surface) */
 
   /* Estados */
   --color-success: #16735a;
@@ -102,8 +54,8 @@ Fonte servida pelo próprio site (`@fontsource`), nunca Google Fonts: evita pedi
   --color-info-soft: #e8f0f7;
 
   --radius-sm: 6px;
-  --radius-md: 10px;  /* campos, botões */
-  --radius-lg: 14px;  /* cartões */
+  --radius-md: 10px; /* campos, botões */
+  --radius-lg: 14px; /* cartões */
 
   --shadow-card: 0 1px 2px rgb(36 59 50 / 0.06);
   --shadow-overlay: 0 12px 32px rgb(36 59 50 / 0.18);
@@ -119,11 +71,13 @@ Fonte servida pelo próprio site (`@fontsource`), nunca Google Fonts: evita pedi
 ## 4. Layout
 
 **Shell**
+
 - Desktop (≥1024px): barra lateral fixa de 256px, altura total do ecrã, com scroll próprio; cabeçalho superior com seletor de gabinete à esquerda e utilizador à direita.
 - Tablet/telemóvel (<1024px): barra superior com logótipo, gabinete e botão de menu; o menu abre como gaveta (CDK overlay) e fecha ao navegar. O conteúdo começa logo abaixo da barra.
 - Conteúdo com largura máxima `max-w-7xl`, padding `px-4 md:px-8`, `py-6 md:py-8`.
 
 **Cabeçalho de página** (componente `gf-page-header`, igual em todas as rotas):
+
 - Título (`text-2xl md:text-3xl font-semibold`), uma linha de descrição opcional (`text-muted`), e **uma** ação principal à direita (no telemóvel, abaixo e em largura total).
 - Sem "eyebrow" decorativo nem slogans. O título diz o que o ecrã é: "Agenda", "Pacientes", "Caixa", "Relatórios", "Comunicações", "Configuração".
 - Separadores (tabs) logo abaixo do cabeçalho quando o ecrã tem secções.
@@ -132,24 +86,22 @@ Fonte servida pelo próprio site (`@fontsource`), nunca Google Fonts: evita pedi
 
 ## 5. Componentes (`src/app/shared/ui/`)
 
-Cada componente é standalone, `OnPush`, com inputs tipados e testes de acessibilidade básicos. Lista mínima e regras:
+Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_PRIMITIVES` para componentes standalone. Usa exclusivamente tokens de `src/tokens.css` e Tailwind v4; sem biblioteca, pedidos externos ou CSS por feature. Controlos mantêm semântica HTML nativa. Fonte mínima 12px; foco visível nos controlos.
 
-| Componente | Regras |
-|---|---|
-| `gf-button` | Variantes `primary` (fundo brand-700), `secondary` (contorno), `ghost`, `danger`. Tamanhos `md` (40px de altura) e `sm` (32px). **Uma ação primária por vista.** Estado `loading` com spinner e texto mantido; desativado só com motivo visível. Texto: verbo + objeto ("Guardar alterações", "Nova marcação"). |
-| `gf-field` | Borda `line-strong` (a `line` tem 1,24:1 e não identifica o controlo); texto 16px. Rótulo sempre visível acima, ajuda abaixo em `text-sm text-muted`, erro abaixo em `text-danger` com `aria-describedby`. Placeholder é exemplo, nunca rótulo. Obrigatório marcado no rótulo. Envolve `input`, `select`, `textarea`, data e hora. |
-| `gf-card` | `bg-surface border border-line rounded-lg shadow-card`; título opcional `text-lg font-semibold`; ações do cartão no rodapé, alinhadas à direita. |
-| `gf-form-actions` | Rodapé de formulário: secundária à esquerda da primária, ambas à direita; no telemóvel em coluna, primária em cima. Nunca botões de guardar acima dos campos. |
-| `gf-table` | Cabeçalho `text-xs font-medium uppercase text-muted bg-subtle`; linhas de 48px; números e datas alinhados à direita com `tabular-nums`; linha clicável com seta e foco por teclado. Em <768px passa a lista de cartões. Paginação sempre no fundo. |
-| `gf-badge` / `gf-status` | Estados de marcação com cor **e** texto (nunca só cor): Agendada (info), Confirmada (brand), Concluída (success), Cancelada (muted), Falta (danger). |
-| `gf-tabs` | Sublinhado brand-700 no ativo; rótulos curtos, sem ícones decorativos; acessível por setas (`role="tablist"`). |
-| `gf-empty-state` | **Um** por área: ícone, frase curta do que falta e ação para resolver ("Ainda não há serviços. **Criar serviço**"). |
-| `gf-skeleton` | Carregamento com a forma do conteúdo; texto "A carregar…" só para leitores de ecrã. Não mostrar "0 registos" enquanto carrega. |
-| `gf-alert` | Mensagens na página: info/success/warning/danger com ícone; erros de servidor em linguagem humana com o que fazer a seguir. |
-| `gf-toast` | Confirmações de ações concluídas (canto inferior direito, 4s, `aria-live="polite"`). |
-| `gf-dialog` | CDK Dialog com foco preso, `Esc` fecha, título obrigatório, ações no rodapé; confirmação destrutiva repete o nome do que se apaga/arquiva. |
-| `gf-stat` | Indicador: rótulo `text-sm text-muted`, valor `text-3xl font-semibold tabular-nums`, variação opcional. Sem ícones decorativos coloridos diferentes por cartão. |
-| `gf-icon` | Ícones de traço 1.5px, 20px (16px em `sm`); já existe em `shared/icon.ts` — manter e acrescentar lá. |
+| Primitiva  | Utilização                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; type=button por omissão, type=submit explícito em formulários                |
+| Campo      | `<label>Nome<input gfField required /></label>`; também select/textarea; validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
+| Cartão     | `<section gfCard class="p-4">...</section>`; conteúdo e espaçamento compostos com utilitários                                                                          |
+| Badge      | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva                                                |
+| Vazio      | `<gf-empty-state title="Sem registos" description="Escolha outra data." />`                                                                                            |
+| Alerta     | `<gf-alert tone="danger">Falha ao guardar</gf-alert>`; danger anuncia alert, restantes status                                                                          |
+| Tabela     | `<table gfTable>` com caption, thead, th scope, tbody; colocar em contentor overflow-x-auto                                                                            |
+| Grelha     | `<div gfGrid class="grid-cols-2 gap-3">...</div>`; linhas/colunas de calendários dinâmicos podem ser vinculadas pelo template                                          |
+
+Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõem estas primitivas; alterações de linguagem visual fazem-se aqui e nos tokens. Campos não substituem ReactiveForms/validação de domínio. Tabelas não acrescentam roles ARIA que substituam a semântica nativa. As badges incluem texto para não depender apenas da cor.
+
+`gfButton` dispõe ícone/texto em linha por omissão. Para cartões de ação com vários campos, usar `layout="stack"`: disposição vertical, alinhamento à esquerda e quebra normal, sem competir com as classes de layout do host. O conteúdo continua a precisar de largura limitada/quebra de palavras quando pode conter identificadores ou nomes sem espaços.
 
 ## 6. Conteúdo e linguagem
 
@@ -176,28 +128,17 @@ Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeir
 
 - Componentes standalone, `ChangeDetectionStrategy.OnPush`, signals para estado local; templates sem lógica de formatação (pipes/funções de `core`).
 - Estilos de página em classes Tailwind no template; ficheiro `.css` da feature só para o que Tailwind não exprime (ex.: grelha da agenda, impressão térmica) e só com `var(--color-…)`/tokens.
-- Ordem de classes automática com `prettier-plugin-tailwindcss` (já usamos Prettier no CI).
-- Guarda no CI (script `npm run lint:ui`): falha se aparecer em `src/app/features/**` um hexadecimal, `font-size: …px`, `font-family` ou valor arbitrário Tailwind `-[`.
+- Ordem de classes automática com `prettier-plugin-tailwindcss` (verificado localmente por Prettier).
+- Guarda local (script `npm run lint:ui`): falha se aparecer em `src/app/features/**` um hexadecimal, `font-size: …px`, `font-family` ou valor arbitrário Tailwind `-[`.
 - Componentes novos em `shared/ui` exigem: teste unitário, exemplo de uso no topo do ficheiro e entrada na tabela da secção 5.
 
-## 10. Plano de migração
+## 10. Verificação
 
-Por fases, cada uma com capturas antes/depois em 390px e 1440px e o E2E verde. Nenhuma fase muda regras de negócio.
+`npm run format:check`, `npm run lint`, `npm run lint:ui`, `npm run build` e `npm test` são validações locais. `lint:ui` é estrito; não atualizar a baseline para esconder violações. Não há GitHub Actions.
 
-0. **Base:** Tailwind sem preflight, `tokens.css`, Inter local, `LOCALE_ID pt-PT`, guarda `lint:ui` (só avisos no início).
-1. **Shell e cabeçalho de página:** sidebar de altura total, navegação móvel em gaveta, `gf-page-header` em todas as rotas. Maior ganho visual com menor risco.
-2. **Componentes base:** `gf-button`, `gf-field`, `gf-card`, `gf-form-actions`, `gf-empty-state`, `gf-skeleton`, `gf-alert`, `gf-toast`.
-3. **Ecrãs por ordem de uso diário:** Agenda → Pacientes/ficha → Caixa → Configuração/Serviços → Funcionários/Horários → Relatórios → Comunicações (esta por último e alinhada com o estado real dos envios).
-4. **Fecho:** remover CSS antigo e variáveis duplicadas, ativar preflight, `lint:ui` passa a erro, alinhar o painel Admin à mesma paleta.
+Rever os percursos alterados em 390px, 1024px e 1440px, incluindo erro/vazio/carregamento. A revisão responsiva e axe está em `frontend/e2e/responsive.spec.ts`; acrescentar rotas novas. Usar só dados sintéticos e ambiente de testes autorizado. Não criar contentores nem executar auxiliares de preparação sem confirmar o seu efeito.
 
-**Estado (2026-10-19): fase 4 concluída.**
-- **Camadas:** o CSS antigo vive na camada `legacy` (`@layer theme, base, legacy, components, utilities`), abaixo das utilities e acima do reset. Por isso as utilities já não usam `!important` e o CSS de cada componente volta a ter precedência normal.
-- **Preflight:** ativo. Em `legacy`, com especificidade zero (`:where`), ficam só o peso dos títulos (600) e o sublinhado dos links de texto, de que os ecrãs dependiam.
-- **Tokens:** zero hexadecimais, `px` de letra ou `font-family` nas features. As variáveis antigas (`--green`, `--ink`, `--line`…) foram substituídas pelos tokens e removidas, e `lint:ui` corre em modo estrito.
-- **Templates:** sem estilos inline estáticos (só ligações dinâmicas `[style.x]`).
-- **Revisão visual:** com `GF_VISUAL_SWEEP=1 GF_SWEEP_LABEL=<nome> python scripts/testes_e2e.py` (capturas de todas as rotas em 1440 e 390 px em `.local/sweep/<nome>`) e `node scripts/compare-sweep.mjs <antes> <depois>` em `frontend/`.
-
-**Coordenação:** o AGY é responsável pela UI; antes de cada fase registar em `COORDENACAO-AGENTES.md` os ficheiros reservados. Não migrar ficheiros reservados por outro agente (ex.: horários, marcação/reagendamento, definições e talão térmico em curso pelo Codex).
+Camadas de CSS (`theme`, `base`, `legacy`, `components`, `utilities`) e preflight seguem a implementação atual. O nome técnico da camada `legacy` não significa que o respetivo CSS possa ser apagado sem revisão visual.
 
 ## 11. Checklist de revisão de UI (copiar para cada PR)
 

@@ -43,8 +43,14 @@ export class Reports {
 
   protected readonly blindForm = inject(FormBuilder).nonNullable.group({
     countedCash: [0, [Validators.required, Validators.min(0)]],
-    countedCard: [0, [Validators.required, Validators.min(0)]],
-    countedMbWay: [0, [Validators.required, Validators.min(0)]],
+    countedCard: [
+      0,
+      [Validators.required, Validators.min(-999999999.99), Validators.max(999999999.99)],
+    ],
+    countedMbWay: [
+      0,
+      [Validators.required, Validators.min(-999999999.99), Validators.max(999999999.99)],
+    ],
     notes: [''],
   });
 

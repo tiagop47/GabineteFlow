@@ -1,26 +1,59 @@
-# Fronteiras técnicas e módulos comerciais
+# Módulos e licenciamento
 
-Um módulo comercial é uma capacidade licenciada por organização. Um projeto `.csproj` é uma fronteira de código e dependências; não cria por si só uma licença, uma aplicação ou um serviço independente.
+O catálogo de produto é `GabineteFlow.Domain/Commercial/ModuleCatalog.cs`. O Admin e a API usam a mesma definição. As licenças pertencem à organização inteira; as permissões individuais continuam a limitar quem pode utilizar cada operação.
 
-Criar um projeto quando há regras próprias, casos de uso que evoluem em conjunto e uma interface pequena com o resto do sistema. A quantidade de linhas ou de ecrãs não determina esta decisão. Uma melhoria de pesquisa, um filtro, um campo ou uma exportação pontual pode ficar numa pasta do projeto responsável. Um conjunto grande de alterações à agenda básica também pode continuar em `Scheduling` se pertencer às mesmas regras. Uma capacidade pequena e vendida separadamente não precisa obrigatoriamente de assembly próprio.
+## Contrato comercial
 
-Não criar quatro projetos de camadas por funcionalidade. Nesta fase usamos uma aplicação, a mesma API e a mesma base de dados. Os módulos não referenciam a API nem Infrastructure. O host regista serviços; Infrastructure implementa os acessos a dados e mantém as migrations. Evitar referências circulares e escritas diretas nas tabelas de outro módulo: as marcações continuam a passar pelo fluxo transacional de Scheduling.
+| Código          | Dependências         |
+| --------------- | -------------------- |
+| Core            | Nenhuma              |
+| Communications  | Core                 |
+| Sms             | Core, Communications |
+| Email           | Core, Communications |
+| Reports         | Core                 |
+| XdSync          | Core                 |
+| OnlineBooking   | Core                 |
+| SmartScheduling | Core                 |
 
-## Agenda Inteligente — base implementada
+Ativações desconhecidas ou com dependências em falta são recusadas. A revogação de um módulo com dependentes ativos é recusada até os dependentes serem desativados. A avaliação de direitos recusa configurações incompletas, incluindo dados antigos; não atribui automaticamente licenças em falta. Não há prazo nem limite de utilizadores. Suspensão, cancelamento e início futuro da subscrição continuam a impedir o acesso operacional.
 
-- Localização: `backend/src/GabineteFlow.Scheduling/SmartScheduling`, namespace `GabineteFlow.Scheduling.SmartScheduling`. Faz parte do assembly Scheduling, que referencia apenas Domain; Application continua a referenciar Scheduling e o host regista `WaitlistMatcher`. O módulo comercial não exige outro `.csproj`.
-- Código comercial estável: `SmartScheduling`. Nome: Agenda Inteligente. O painel central permite atribuir/revogar uma licença piloto por organização, sem licença automática em novas empresas nem alterações a subscrições existentes.
-- Licenciamento usa `SubscriptionModule` existente, com `Scope=Organization` e sem `EstablishmentId`. Não precisa de nova tabela/migration para o código comercial. Todos os gabinetes recebem o módulo; as permissões individuais continuam separadas.
-- Motor puro `WaitlistMatcher.FindMatches`: recebe contexto autorizado do servidor, vaga, candidatos, instante atual e limite (1–100). Bloqueia sem licença ou fora da organização/gabinetes/profissional autorizados antes de enumerar candidatos. Só sugere entradas ativas da organização, com serviço, gabinete, profissional, duração e disponibilidade compatíveis. Ordena pelo pedido mais antigo e devolve cada paciente uma vez. Não devolve contactos.
-- As datas são instantes com offset. A conversão de preferências semanais/fusos fica no adaptador futuro. Os serviços atuais pertencem ao gabinete: não assumir equivalência de serviços de gabinetes diferentes pelo nome.
-- Uma sugestão não reserva nem cria uma marcação, não garante que o horário continua livre e não envia comunicações.
+`GET /api/modules` fornece o catálogo e as licenças efetivas da sessão. O frontend não concede módulos quando a sessão omite essa informação. Rotas opcionais redirecionam para a página de módulos quando falta a licença; a API mantém a decisão autoritativa. Os códigos em rotas/contratos são identificadores estáveis, não dados fictícios.
 
-`SmartSchedulingContext` é interno ao fluxo de aplicação: construir a partir de entitlements atuais e permissões de agenda, nunca desserializar de um corpo HTTP. Revalidar em cada operação. Para funcionários, preencher obrigatoriamente `RestrictedPractitionerId` com o perfil obtido no servidor; se não houver perfil, recusar acesso. Uma licença não concede acesso às agendas dos colegas. Sem contexto comercial válido, falhar fechado, incluindo modo standalone.
+Planeamento e processamento da outbox verificam Communications e a licença do canal concreto. Uma licença SMS não ativa email nem o inverso. As barreiras globais de transporte continuam desligadas; esta entrega não autoriza nem executa SMS/email real.
 
-## Trabalho necessário para o MVP operacional
+## Agenda Inteligente
 
-Esta base não é um módulo acabado para vender. Falta persistência da lista de espera com auditoria/arquivo, API e UI, obtenção de vagas reais, reservas temporárias concorrentes e métricas de resultados. O motor e o licenciamento podem ser desenvolvidos/testados já; a licença piloto não apresenta essas funcionalidades como entregues.
+Mantida dentro de Scheduling, sem novo projeto ou microserviço. A interface encontra-se em `/agenda-inteligente`; acesso exclusivo a Admin/Reception com licença SmartScheduling. Funcionários conservam a agenda partilhada e a receção de clientes, sem ganhar gestão de listas de outros profissionais.
 
-Antes de expor endpoints, obter os candidatos e preferências no servidor com filtros EF/RLS por organização e restringir gabinetes/profissional à sessão. Proteger endpoints com licença e permissões; a guarda de HTTP tem de recusar a ausência de tenant (não confiar apenas no comportamento standalone atual de `RequireModule`). Traduzir `SmartSchedulingAccessException` para 403 e nunca devolver detalhes dos candidatos recusados. Desativação preserva dados/histórico e impede operações novas; definir a política de reservas em curso antes do MVP.
+1. A receção regista paciente da organização, serviço do gabinete, preferência opcional de profissional e intervalo futuro de disponibilidade. Uma entrada em espera por paciente/serviço/gabinete é permitida de cada vez.
+2. O módulo apresenta até 100 vagas de consultas canceladas nos próximos 90 dias, com profissional ativo e horário livre.
+3. O matcher existente avalia até 200 candidatos por ordem de entrada e devolve até 20 sugestões compatíveis com serviço, duração, profissional e disponibilidade. Pacientes com consultas simultâneas na organização são excluídos na consulta SQL.
+4. A receção contacta o paciente manualmente, escolhe uma sugestão e confirma explicitamente antes de criar a consulta. Consultar/escolher sugestões não reserva nem envia mensagens.
+5. Aprovação verifica novamente licença e disponibilidade. A criação usa as validações, locks, constraints e idempotência existentes. Consulta, estado da entrada e auditoria são persistidos na mesma transação. Conflitos deixam a entrada em espera.
 
-A confirmação deve voltar a validar disponibilidade, suspensão, licença e autorização dentro da transação existente de marcações. As métricas distinguem valor estimado de marcações de pagamentos recebidos. Email/SMS são opcionais e continuam bloqueados pelo contrato de [segurança de comunicações](SEGURANCA-COMUNICACOES.md).
+Lista paginada em 30 entradas; arquivo por estado, sem eliminação física. Estados persistidos: Waiting, Booked, Cancelled. Prazo terminado é uma apresentação derivada das datas. Revogar a licença bloqueia a funcionalidade e mantém entradas e consultas existentes.
+
+## API
+
+Todos os endpoints seguintes exigem sessão, gabinete autorizado, papel Admin/Reception e licença SmartScheduling. Limite de 60 pedidos por utilizador/minuto, sem fila. Mutações exigem CSRF.
+
+| Método | Caminho                                            | Contrato                                                                                                             |
+| ------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/smart-scheduling/waitlist?page=1`            | Lista e histórico paginados                                                                                          |
+| POST   | `/api/smart-scheduling/waitlist`                   | PatientId, ServiceId, PreferredPractitionerId opcional, EarliestStart e LatestEnd ISO com offset; devolve Id/Version |
+| GET    | `/api/smart-scheduling/vacancies`                  | Cancelamentos futuros ainda livres                                                                                   |
+| GET    | `/api/smart-scheduling/vacancies/{id}/suggestions` | Sugestões, contacto e versão da entrada                                                                              |
+| POST   | `/api/smart-scheduling/waitlist/{id}/approve`      | VacancyId e Version; devolve consulta criada                                                                         |
+| POST   | `/api/smart-scheduling/waitlist/{id}/cancel`       | Version; arquiva a entrada                                                                                           |
+
+412 significa versão desatualizada; 409 significa entrada/vaga já tratada ou concorrência. Não existem retries automáticos de mutações. Espera por locks na aprovação/retirada limitada a 3 segundos. Toda a rota filtra explicitamente por gabinete/empresa; não existem filtros globais de empresa nem RLS.
+
+Aplicar migrations e permissões pelo procedimento de atualização, com backup validado antes de alterar a base em uso.
+
+Os E2E compilam frontend/API e utilizam uma base descartável. O executor já não substitui o wwwroot da instância em uso durante os testes.
+
+## Fronteiras de código
+
+Licença comercial e assembly são conceitos distintos. Um `.csproj` só se justifica por regras coesas e uma interface pequena; não criar quatro camadas por funcionalidade. Usamos a mesma API e base de dados. Agenda Inteligente pertence a `GabineteFlow.Scheduling/SmartScheduling`; marcações continuam a passar pelo fluxo transacional de Scheduling.
+
+`SmartSchedulingContext` é construído no servidor a partir de acessos/licenças atuais, nunca desserializado do pedido. Uma sugestão não reserva, não cria consulta e não envia mensagens. A confirmação revalida disponibilidade, autorização e licença na transação. Revogar preserva dados e impede operações novas. Serviços de gabinetes diferentes não são equivalentes só por terem o mesmo nome.

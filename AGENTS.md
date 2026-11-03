@@ -4,7 +4,7 @@ Instruções para agentes de código (Codex/ChatGPT, Claude Code, Antigravity) q
 
 ## O produto
 
-Plataforma operacional para gabinetes/clínicas (agenda, pacientes, equipa, caixa, comunicações SMS/email, marcação online). Integração XD **só de leitura, exceto telemóvel e email de clientes já ligados** (decisão do utilizador de 01/11/2026; condições em `docs/REVISAO-PROJETO-2026-11-01.md`, R16): nunca criar nem apagar clientes, nem tocar em dados fiscais. O XD continua responsável pela faturação, e a aplicação funciona sem XD até o cliente o comprar. Dados de saúde de pacientes — RGPD aplica-se; nunca registe telefones, emails, NIF ou passwords em logs.
+Plataforma operacional para gabinetes/clínicas (agenda, pacientes, equipa, caixa, comunicações SMS/email, marcação online). Integração XD **só de leitura, exceto telemóvel e email de clientes já ligados** (decisão do utilizador de 01/11/2026; condições em `docs/XD-VALIDACAO.md`): nunca criar nem apagar clientes, nem tocar em dados fiscais. O XD continua responsável pela faturação, e a aplicação funciona sem XD até o cliente o comprar. Dados de saúde de pacientes — RGPD aplica-se; nunca registe telefones, emails, NIF ou passwords em logs.
 
 Stack: ASP.NET Core 10 (SDK em `backend/global.json`), EF Core 10, PostgreSQL 18, Angular 21, Caddy/Docker na VPS.
 
@@ -25,7 +25,7 @@ docs/                           documentação funcional e de contratos (portugu
 
 ## SMS: prioridade crítica
 
-Lembrete 24 horas antes da consulta e SMS de aniversário são entrega obrigatória. **Antes de tocar em SMS, créditos ou uSendit, ler `docs/SMS-REGRAS-PRODUTO.md`** (regras) e `docs/SMS-EXECUCAO-CLAUDE-CODEX.md` (tarefas T1–T9, decisões D1–D4). Nunca, em nenhum caso:
+Lembrete 24 horas antes da consulta e SMS de aniversário são entrega obrigatória. **Antes de tocar em SMS, créditos ou uSendit, ler `docs/SMS-REGRAS-PRODUTO.md`** (regras) e `docs/SMS-ATIVACAO.md` (configuração e aceitação). Nunca, em nenhum caso:
 
 - enviar mensagens de teste a pacientes reais ou a quem recusou;
 - recorrer à conta ou ao saldo principal quando o de uma empresa acaba ou não pode ser lido;
@@ -35,7 +35,7 @@ Lembrete 24 horas antes da consulta e SMS de aniversário são entrega obrigató
 
 ## Uma empresa por instalação (decisão de 31/10/2026)
 
-- Decisão do utilizador: **uma VPS por cliente, uma empresa por instalação e vários gabinetes**. Retirar suporte multiempresa e os modos `Tenancy__Enabled`; não voltar a introduzir seleção/encaminhamento entre empresas. A instalação deve resumir-se a um comando, com o DNS já apontado. Plano e verificação: `docs/INSTALADOR-EXECUCAO-CLAUDE-CODEX.md` e `docs/COORDENACAO-AGENTES.md`.
+- Decisão do utilizador: **uma VPS por cliente, uma empresa por instalação e vários gabinetes**. Retirar suporte multiempresa e os modos `Tenancy__Enabled`; não voltar a introduzir seleção/encaminhamento entre empresas. A instalação deve resumir-se a um comando, com o DNS já apontado. Contrato e aceitação: `docs/INSTALACAO-EMPRESA-UNICA.md` e `docs/ESTADO-PRODUTO.md`.
 - Há um único cliente, em fase de validação: trabalho de escala (I11) só com um segundo cliente.
 - O painel Admin nunca é publicado na Internet: corre na VPS só em loopback e abre-se por túnel SSH. Não pôr credenciais SMS de produção no painel que corre no PC com `scripts/Painel-Admin-VPS.ps1`: a API da VPS não partilha essas chaves.
 
@@ -102,7 +102,6 @@ dotnet tool restore; dotnet csharpier check .
 - As clínicas não devem ser bloqueadas ao criar, atribuir ou reativar funcionários por tetos de subscrição (`subscription.MaxActiveUsers`).
 - O painel Admin deve apresentar o número de utilizadores ativos sem impor ou exibir limites restritivos (ex.: mostrar apenas utilizadores ativos ou «Ilimitado» em vez de `6 / 10`).
 
-
 ### Regras gerais
 
 - Texto visível ao utilizador e documentação em **português de Portugal**. Código, identificadores e comentários em inglês, curtos e só quando explicam o porquê.
@@ -124,3 +123,11 @@ O Claude Code pode pedir ajuda ao **Codex (ChatGPT)** e ao **Gemini (Antigravity
 3. Respeite ficheiros reservados por outros. Não reverta trabalho alheio; se a árvore não compila por causa do trabalho de outro agente, valide numa `git worktree` isolada.
 4. No fim, marque `(concluído)` com o que foi verificado (testes, contagens) e o que **não** foi verificado.
 5. Antes de apagar ou reescrever dados da base de dev, confirme que nenhum outro agente está a trabalhar nela.
+
+## Documentação
+
+- Começar por `docs/README.md`; atualizar o contrato existente da área. Não criar outro plano/relatório para repetir decisões e estados já documentados.
+- `docs/ESTADO-PRODUTO.md` concentra a aceitação pendente; `docs/COORDENACAO-AGENTES.md` contém reservas/pedidos úteis atuais. Histórico concluído fica no Git.
+- Antes de apagar ou renomear documentos, preservar decisões/pendências válidas e atualizar referências. Remover afirmações substituídas, não as repetir como recomendações atuais.
+- Queries usam LINQ, navegações e projeção com `Select`, sem `Include`. SQL apenas para primitivas sem equivalente seguro em EF e no adaptador XD; preservar locks e atomicidade. Contrato em `docs/API-TIPOS-E-CONSULTAS.md`.
+- Não criar/arrancar contentores sem pedido do utilizador. `Validar.ps1` faz ambas as operações; quando não estiver autorizado, executar os checks disponíveis e reportar a validação integral pendente.

@@ -17,10 +17,20 @@ Os controllers tratam HTTP e chamam serviços ou contratos de Application; não 
 
 **Regra para código novo (utilizador, 01/11/2026):** as entidades declaram propriedades de navegação para as tabelas relacionadas, e as leituras usam essas navegações num `Select` com só os campos que a API devolve, em vez de `join` manuais. Exemplo: `SalesRepository` (`x.Patient.Name`, `x.Lines`). O código existente muda quando for tocado, sem migração em massa. Não se aplica às tabelas do XD, que continuam isoladas no adaptador.
 
-Não há lazy loading configurado. `Include`/eager loading só deve ser usado quando são necessárias entidades relacionadas completas; numa leitura para apresentação, preferir `Select` com os campos necessários, `AsNoTracking`, limites/paginação e execução assíncrona com cancelamento. Um DTO criado depois de carregar entidades não reduz, por si só, o SQL executado.
+Não há lazy loading. Não usar `Include`: leituras projetam navegações com `Select`, só com os campos necessários, `AsNoTracking`, limites/paginação e cancelamento. Um DTO criado depois de carregar entidades não reduz, por si só, o SQL executado.
 
 A autorização projeta empresa, acessos ativos, estado operacional da subscrição e módulos ativos. Usa quatro SELECTs, independentemente de haver um ou dez gabinetes. O histórico pede todos os contextos autorizados em lote. A decisão usa uma ligação de leitura com snapshot consistente e não tem cache entre pedidos: suspensões e revogações são reavaliadas.
 
 O planeador de aniversários lê pacientes e ligações por lotes de 200, com projeções tipadas, e procura as chaves anuais existentes numa consulta por lote. A restrição única da outbox continua a resolver concorrência entre execuções; os agendamentos continuam a ser persistidos antes de qualquer envio.
 
 Os testes `AuthorizationQueryTests` contam comandos SQL reais em PostgreSQL descartável e verificam revogação imediata. Os testes HTTP de `ControllerTests` verificam campos desconhecidos, enums numéricos, números recebidos como string e os tipos JSON devolvidos. Estas verificações não constituem um ensaio de carga nem garantem latência para todos os endpoints.
+
+## Escritas, versões e registos clínicos
+
+Mutações exigem sessão/autorização e CSRF; não repetir automaticamente. Usar ETag/If-Match ou a versão no DTO conforme o endpoint. Conflitos preservam os dados atuais e o formulário local. Erros comuns: 400 inválido, 401 sem sessão, 403 sem capacidade, 404 fora do âmbito, 409 conflito e 412 versão obsoleta.
+
+Registos clínicos devolvem `version` desde a criação; o PUT exige a versão lida. Versão ausente/inválida/obsoleta devolve 412. Limites: título 150, notas 4000, diagnóstico 250 e prescrição 1000 caracteres. O cliente conserva a nova versão após guardar.
+
+## Primitivas PostgreSQL
+
+Consultas e alterações de conjuntos usam LINQ, navegações, `ExecuteUpdate`/`ExecuteDelete`, sem SQL manual quando EF tem equivalente. Não remover atomicidade para obter LINQ. `pg_advisory_xact_lock`, read-only transacional, lock timeout, `FOR UPDATE`/`SKIP LOCKED` e reclamações `UPDATE … RETURNING` podem exigir SQL, concentrado em auxiliares que expliquem o propósito. `PostgresLocks` fornece as primitivas e operadores `ForUpdate()`/`ForUpdateSkipLocked()`. O adaptador XD por MySqlConnector é a exceção técnica.
