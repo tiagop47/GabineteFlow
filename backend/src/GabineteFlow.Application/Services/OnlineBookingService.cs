@@ -323,6 +323,6 @@ public sealed partial class OnlineBookingService(
         return text;
     }
 
-    [GeneratedRegex(@"^(\+\d{9,15}|\d{9})$")]
+    [GeneratedRegex(@"^(\+[1-9][0-9]{8,14}|[0-9]{9})$")]
     private static partial Regex PhonePattern();
 }

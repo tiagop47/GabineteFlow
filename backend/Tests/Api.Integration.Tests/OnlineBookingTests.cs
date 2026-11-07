@@ -28,6 +28,48 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     );
 
     [PostgresFact]
+    public async Task Equivalent_phone_formats_share_one_pending_limit_under_concurrency()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        var slot = (await Slots(visitor, s, null))[0];
+        using var initial = await Request(visitor, s, slot, null, "918000071");
+        Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
+        var attempts = await Task.WhenAll(
+            Request(visitor, s, slot, null, "+351918000071"),
+            Request(visitor, s, slot, null, "918 000 071")
+        );
+        try
+        {
+            Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.Created);
+            Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.Conflict);
+        }
+        finally
+        {
+            foreach (var attempt in attempts)
+                attempt.Dispose();
+        }
+        Assert.Equal(2, (await PendingFrom(s, "918000071", "+351918000071")).Length);
+    }
+
+    [PostgresFact]
+    public async Task Foreign_contacts_with_the_same_suffix_do_not_share_a_limit_or_duplicate_suggestion()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        await NewPatient(s.Staff, "Contacto estrangeiro fictício", "+33918000072");
+        var slot = (await Slots(visitor, s, null))[0];
+        using var first = await Request(visitor, s, slot, null, "+33918000072");
+        using var second = await Request(visitor, s, slot, null, "+33918000072");
+        using var domestic = await Request(visitor, s, slot, null, "918000072");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, domestic.StatusCode);
+        var pending = Assert.Single(await PendingFrom(s, "918000072"));
+        Assert.Empty(pending.GetProperty("possibleDuplicates").EnumerateArray());
+    }
+
+    [PostgresFact]
     public async Task Page_offers_working_hours_and_only_approval_reserves_the_slot()
     {
         var s = await Configure(practitioners: 1);

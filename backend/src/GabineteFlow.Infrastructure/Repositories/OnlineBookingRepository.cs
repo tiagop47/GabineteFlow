@@ -376,11 +376,19 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
 
     private static string[] PhoneForms(string? phone)
     {
-        var digits = string.Concat((phone ?? "").Where(char.IsAsciiDigit));
-        if (digits.Length < 9)
-            return [];
-        var local = digits[^9..];
-        return [local, "+351" + local, "351" + local, "00351" + local];
+        var compact = string.Concat((phone ?? "").Where(c => char.IsAsciiDigit(c) || c == '+'));
+        if (compact.StartsWith("00", StringComparison.Ordinal))
+            compact = "+" + compact[2..];
+        var local =
+            compact.Length == 9 && compact.All(char.IsAsciiDigit) ? compact
+            : compact.StartsWith("+351", StringComparison.Ordinal) && compact.Length == 13 ? compact[4..]
+            : null;
+        if (local is not null)
+            return [local, "+351" + local, "351" + local, "00351" + local];
+        // Never match an international contact by its last nine digits alone.
+        return compact.StartsWith('+') && compact.Length is >= 10 and <= 16
+            ? [compact, "00" + compact[1..]]
+            : [];
     }
 
     public Task<int> CountPendingByPhoneAsync(
@@ -388,8 +396,10 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         string phone,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        var forms = PhoneForms(phone);
+        return (
             from appointment in db.Appointments.AsNoTracking()
             join patient in db.Patients.AsNoTracking()
                 on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
@@ -403,8 +413,10 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
                 && appointment.OnlineRequestExpiresAt > now
                 && appointment.Status == AppointmentStatus.Scheduled
                 && appointment.EndsAt > now
-                && patient.Phone == phone
+                && patient.Phone != null
+                && forms.Contains(patient.Phone)
                 && appointment.StartsAt > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
             select appointment.Id
         ).CountAsync(ct);
+    }
 }

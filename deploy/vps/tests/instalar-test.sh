@@ -24,7 +24,10 @@ mock_command apt-get 'echo "$*" >> /tmp/apt.log'
 mock_command systemctl 'exit 0'
 mock_command cron 'exit 0'
 mock_command docker 'if [[ ${1:-} == ps ]]; then cat /tmp/docker-ps 2>/dev/null; fi
-if [[ ${1:-} == compose ]]; then echo "$*" >> /tmp/docker.log; fi
+if [[ ${1:-} == compose ]]; then
+  if [[ $* == *to_regclass*backup_policy* ]]; then echo f; exit 0; fi
+  echo "$*" >> /tmp/docker.log
+fi
 if [[ $* == *--hash-admin-password* ]]; then cat > /tmp/hashed-password; [[ ${MOCK_NO_HASH:-} == 1 ]] || echo fake-hash+/=; fi
 exit 0'
 mock_command dig 'case " $* " in *" A "*) cat /tmp/dig-a 2>/dev/null ;; *" AAAA "*) cat /tmp/dig-aaaa 2>/dev/null ;; esac; exit 0'

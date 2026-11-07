@@ -42,8 +42,14 @@ try {
     if ($RequireClean) { Assert-Clean }
     $initialHead = & git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel obter a revisao Git.' }
-    Write-Host 'Validacao local: formatacao, lint, builds, testes e scripts VPS.'
+    Write-Host 'Validacao local: dependencias, formatacao, lint, builds, testes e scripts VPS.'
     Invoke-Check 'git' @('diff', '--check')
+
+    # Runs before any container; exit 1 = known vulnerabilities, 2 = query failed or report incomplete.
+    & (Join-Path (Join-Path $PSScriptRoot 'tests') 'Auditar-Dependencias.Tests.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "Falhou: testes da auditoria de dependencias (codigo $LASTEXITCODE)." }
+    & (Join-Path $PSScriptRoot 'Auditar-Dependencias.ps1')
+    if ($LASTEXITCODE -ne 0) { throw "Falhou: auditoria de dependencias (codigo $LASTEXITCODE). Relatorios em .local/dependency-audit." }
 
     Push-Location (Join-Path $taskRoot 'backend')
     try {
