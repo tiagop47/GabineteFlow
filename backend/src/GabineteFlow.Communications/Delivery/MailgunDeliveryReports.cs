@@ -146,7 +146,8 @@ internal sealed class MailgunDeliveryReports(
             var find = new NpgsqlCommand(
                 """
                 SELECT "Status" FROM communications.outbox_messages
-                WHERE "Id" = $1 AND "Channel" = 'email' AND lower("Recipient") = lower($2)
+                WHERE "Id" = $1 AND "Channel" = 'email'
+                AND (lower("Recipient") = lower($2) OR "Recipient" = $4)
                 AND "CreatedAt" <= $3 FOR UPDATE
                 """,
                 connection,
@@ -157,6 +158,9 @@ internal sealed class MailgunDeliveryReports(
             find.Parameters.AddWithValue(messageId);
             find.Parameters.AddWithValue(recipient);
             find.Parameters.AddWithValue(at);
+            find.Parameters.AddWithValue(
+                ErasedRecipient.Fingerprint(messageId, recipient, configuration) ?? ""
+            );
             status = (int?)await find.ExecuteScalarAsync(ct);
         }
         if (

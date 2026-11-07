@@ -4,7 +4,8 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Communications;
 
 /// <summary>What one patient chose, kept by the communications module (not on the patient record).
-/// Without a row, notices about the patient's appointments go and promotion does not; in a row, off means refused.</summary>
+/// Without a row, notices about the patient's appointments and the birthday SMS go and promotion does not; in a row,
+/// off means refused. The birthday has its own choice: an unticked campaign box is not a refusal of it.</summary>
 internal sealed class CommunicationPreferences
 {
     private CommunicationPreferences() { }
@@ -21,6 +22,7 @@ internal sealed class CommunicationPreferences
     public bool TransactionalEmailAllowed { get; private set; }
     public bool PromotionalSmsConsent { get; private set; }
     public bool PromotionalEmailConsent { get; private set; }
+    public bool BirthdaySmsAllowed { get; private set; } = true;
     public DateTimeOffset? UpdatedAt { get; private set; }
     public string? UpdatedBy { get; private set; }
     public int Version { get; private set; } = 1;
@@ -30,17 +32,22 @@ internal sealed class CommunicationPreferences
         bool transactionalEmail,
         bool promotionalSms,
         bool promotionalEmail,
+        bool birthdaySms,
         bool patientActive,
         DateTimeOffset at,
         string actorId
     )
     {
-        if (!patientActive && (transactionalSms || transactionalEmail || promotionalSms || promotionalEmail))
+        if (
+            !patientActive
+            && (transactionalSms || transactionalEmail || promotionalSms || promotionalEmail || birthdaySms)
+        )
             throw new DomainException("Não é possível autorizar comunicações para um paciente inativo.");
         TransactionalSmsAllowed = transactionalSms;
         TransactionalEmailAllowed = transactionalEmail;
         PromotionalSmsConsent = promotionalSms;
         PromotionalEmailConsent = promotionalEmail;
+        BirthdaySmsAllowed = birthdaySms;
         UpdatedAt = at.ToUniversalTime();
         UpdatedBy = Rules.Text(actorId, 450, "Utilizador");
         Version++;
@@ -48,5 +55,5 @@ internal sealed class CommunicationPreferences
 
     /// <summary>Erasure or opposition: every authorization withdrawn.</summary>
     public void WithdrawAll(DateTimeOffset at, string actorId) =>
-        Change(false, false, false, false, true, at, actorId);
+        Change(false, false, false, false, false, true, at, actorId);
 }

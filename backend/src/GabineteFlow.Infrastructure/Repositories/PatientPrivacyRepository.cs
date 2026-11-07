@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -8,8 +9,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvider clock)
-    : IPatientPrivacyRepository
+public sealed class PatientPrivacyRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    ICommunicationPrivacyService communications
+) : IPatientPrivacyRepository
 {
     public async Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct)
     {
@@ -81,6 +85,7 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockPatientMessagesAsync(organizationId, patientId, ct);
         var patient =
             await db.Patients.SingleOrDefaultAsync(
                 x => x.OrganizationId == organizationId && x.Id == patientId,
@@ -88,7 +93,10 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
             ) ?? throw new NotFoundException();
         if (patient.Version != version)
             throw new StaleVersionException();
-        patient.Anonymize(PatientPrivacyService.AnonymizedName);
+        var alreadyAnonymized = patient.IsAnonymized;
+        if (!alreadyAnonymized)
+            patient.Anonymize(PatientPrivacyService.AnonymizedName);
+        await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
         // The XD keeps this person's data: remember which customers not to import again, unlinked from the patient.
         var customers = await db
             .CustomerReferences.Where(x =>
@@ -121,9 +129,10 @@ public sealed class PatientPrivacyRepository(ApplicationDbContext db, TimeProvid
                 x.PatientId == patientId && EF.Property<Guid>(x, "OrganizationId") == organizationId
             )
             .ExecuteDeleteAsync(ct);
-        db.AuditEntries.Add(
-            new(context.ClinicId, context.ActorId, "Patient.Anonymized", patientId, clock.GetUtcNow())
-        );
+        if (!alreadyAnonymized)
+            db.AuditEntries.Add(
+                new(context.ClinicId, context.ActorId, "Patient.Anonymized", patientId, clock.GetUtcNow())
+            );
         try
         {
             await db.SaveChangesAsync(ct);

@@ -143,6 +143,15 @@ internal sealed class OutboxMessage : ClinicEntity
         Status = OutboxMessageStatus.Processing;
     }
 
+    internal void ErasePersonalData(string recipient)
+    {
+        Recipient = recipient;
+        RecipientName = null;
+        Subject = null;
+        Content = "";
+        LastError = null;
+    }
+
     /// <summary>Provider queued the message. Not a delivery confirmation.</summary>
     public void MarkAccepted(string? externalMessageId, DateTimeOffset acceptedAt)
     {

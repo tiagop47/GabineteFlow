@@ -37,6 +37,17 @@ internal static class BirthdaySchedule
         return (day, Utc(day, new(12, 0)), Utc(day.AddDays(1), TimeOnly.MinValue));
     }
 
+    /// <summary>First name and GSM-7 letters: "Maria da Conceição Simões" would make it two UCS-2 segments.</summary>
+    public static string Content(string patientName, string clinicName)
+    {
+        var first = patientName.Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+        );
+        var name = SmsSegmentEstimator.ToGsm(first.Length > 0 ? first[0] : patientName.Trim());
+        return $"Parabens, {name}! A equipa de {SmsSegmentEstimator.ToGsm(clinicName)} deseja-lhe um feliz aniversario.";
+    }
+
     public static string Key(Guid organization, Guid patient, int year) =>
         $"birthday:{organization:N}:{patient:N}:{year.ToString(CultureInfo.InvariantCulture)}";
 }
@@ -63,7 +74,7 @@ internal sealed class BirthdayDispatcher(
 
     private sealed record BirthdayClinic(string Name, string TimeZone);
 
-    private sealed record BirthdayConsent(Guid PatientId, bool PromotionalSmsConsent);
+    private sealed record BirthdayConsent(Guid PatientId, bool BirthdaySmsAllowed);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -245,7 +256,7 @@ internal sealed class BirthdayDispatcher(
             var preferences = await db.Set<CommunicationPreferences>()
                 .AsNoTracking()
                 .Where(x => x.OrganizationId == organizationId && ids.Contains(x.PatientId))
-                .Select(x => new BirthdayConsent(x.PatientId, x.PromotionalSmsConsent))
+                .Select(x => new BirthdayConsent(x.PatientId, x.BirthdaySmsAllowed))
                 .ToDictionaryAsync(x => x.PatientId, ct);
             var keys = ids.Select(id => BirthdaySchedule.Key(organizationId, id, window.Day.Year)).ToArray();
             var existingKeys = (
@@ -301,7 +312,7 @@ internal sealed class BirthdayDispatcher(
                     Count("Aniversário noutro dia");
                     continue;
                 }
-                if (preferences.TryGetValue(patient.Id, out var choice) && !choice.PromotionalSmsConsent)
+                if (preferences.TryGetValue(patient.Id, out var choice) && !choice.BirthdaySmsAllowed)
                 {
                     Count("Recusas");
                     continue;
@@ -322,8 +333,7 @@ internal sealed class BirthdayDispatcher(
                     Count("Já agendados neste ano");
                     continue;
                 }
-                var content =
-                    $"Parabens, {patient.Name}! A equipa de {clinic.Name} deseja-lhe um feliz aniversario.";
+                var content = BirthdaySchedule.Content(patient.Name, clinic.Name);
                 SmsEstimate estimate;
                 try
                 {

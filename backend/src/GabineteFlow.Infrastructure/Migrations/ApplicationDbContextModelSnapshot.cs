@@ -33,6 +33,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid>("PatientId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("BirthdaySmsAllowed")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("PromotionalEmailConsent")
                         .HasColumnType("boolean");
 
@@ -2342,12 +2345,14 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("GabineteFlow.Domain.Entities.Patient", null)
+                    b.HasOne("GabineteFlow.Domain.Entities.Patient", "Patient")
                         .WithMany()
                         .HasForeignKey("OrganizationId", "PatientId")
                         .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.IdempotencyRecord", b =>
@@ -2510,7 +2515,7 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired();
 
                     b.HasOne("GabineteFlow.Domain.Entities.ExternalCustomerReference", "Reference")
-                        .WithMany()
+                        .WithMany("ContactStates")
                         .HasForeignKey("ReferenceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -2620,6 +2625,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.ExternalCustomerReference", b =>
+                {
+                    b.Navigation("ContactStates");
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Sale", b =>

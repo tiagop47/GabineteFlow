@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Communications;
@@ -61,5 +63,39 @@ internal static class SmsSegmentEstimator
             }
         }
         return new SmsEstimate(gsm ? SmsEncoding.Gsm7 : SmsEncoding.Ucs2, units, segments);
+    }
+
+    /// <summary>Data inserted into an SMS (names, clinic, service): one letter outside GSM-7 (ã, ç, õ, á…) turns the
+    /// whole message into UCS-2, 70 characters per segment, doubling its cost. Letters with a GSM-7 base lose only the
+    /// accent; anything else is kept, so the estimate still sees it.</summary>
+    public static string ToGsm(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text ?? "";
+        var result = new StringBuilder(text.Length);
+        foreach (var character in text)
+        {
+            // Half of a pair (emoji) cannot be normalized alone: kept, so the estimate refuses the text as before.
+            if (
+                char.IsSurrogate(character)
+                || BasicAlphabet.Contains(character)
+                || ExtendedAlphabet.Contains(character)
+            )
+            {
+                result.Append(character);
+                continue;
+            }
+            var basic = character.ToString().Normalize(NormalizationForm.FormD)[0];
+            result.Append(
+                char.IsAsciiLetter(basic) ? basic
+                : character is 'ª' ? 'a'
+                : character is 'º' ? 'o'
+                : character is '‘' or '’' ? '\''
+                : character is '“' or '”' ? '"'
+                : character is '–' or '—' ? '-'
+                : character
+            );
+        }
+        return result.ToString();
     }
 }

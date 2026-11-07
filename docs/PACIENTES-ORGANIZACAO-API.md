@@ -11,6 +11,14 @@
 - Timeline clínica global exige acesso clínico adequado e agrega só os gabinetes autorizados. Não alargar permissões da receção/funcionário. Alterações conservam o gabinete de origem.
 - Exportação RGPD inclui dados próprios, compras e estados de contactos XD. Anonimização remove identidade/contactos e vínculos identificadores, revoga preferências e impede reimportação através do registo de supressão XD. Preserva histórico operacional. Limites da supressão em [XD-VALIDACAO.md](XD-VALIDACAO.md#anonimização-e-exportação).
 
+### Alcance da anonimização
+
+`POST /api/patients/{id}/anonymize` retira também nome, contacto, assunto, conteúdo e erro livre das mensagens ligadas às consultas ou aniversários desse paciente, em todos os gabinetes da empresa, na mesma transação da ficha e das preferências. Não procura por telefone/email: pessoas diferentes podem partilhar um contacto. Repetir o pedido de uma ficha já anonimizada remove cópias que tenham ficado de versões anteriores, sem voltar a identificá-la.
+
+Estados de envio, datas, chaves de evento e identificadores do fornecedor são conservados para auditoria e reconciliação; um envio desconhecido não é apagado nem repetido. Mensagens pendentes sem tentativas ou reserva de créditos são canceladas; as restantes conservam o percurso de reconciliação/devolução, sem recuperar dados identificadores. No email, guarda-se apenas uma impressão HMAC por mensagem para validar o destinatário dos relatórios assinados, usando a chave estável `Communications:RecipientHashKey`. Sem essa chave, a remoção de mensagens de email é recusada e a transação não altera a ficha nem as preferências. O histórico de comunicações apresenta «Paciente anonimizado», sem contacto ou impressão HMAC.
+
+Um planeamento atrasado não pode voltar a gravar contactos do paciente anonimizado e um worker antigo não pode repô-los ao guardar o resultado. Uma chamada já efetuada ao fornecedor não pode ser retirada pela anonimização. Notas clínicas/administrativas, documentos financeiros e arquivos de backup anteriores podem conter dados pessoais escritos livremente: não são reescritos nem apagados automaticamente. A conservação e eventual remoção desses elementos exige revisão autorizada; retirar os campos identificadores da ficha não garante anonimato de todo o histórico.
+
 ## Edição e tipos
 
 Paciente: `PUT /api/patients/{id}` com nome, contactos, NIF, data opcional e versão. Serviços e profissionais têm PUT próprio com versão e `typeId` opcional. `GET /api/catalog-types`, POST e PUT por Admin gerem tipos Service/Practitioner; rejeitar tipos de outro gabinete/catálogo. Marcações existentes conservam o nome/preço registados.

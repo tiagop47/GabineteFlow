@@ -49,7 +49,13 @@ internal sealed class OutboxProcessor(
             catch (Exception ex)
             {
                 // The loop survives a database outage; the error is logged, never hidden.
-                logger.LogError(ex, "Outbox: ciclo de envio falhou.");
+                var (errorType, errorCode) = DescribeFailure(ex);
+                logger.LogError(
+                    "Outbox: ciclo de envio falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                    errorType,
+                    errorCode,
+                    ex.StackTrace
+                );
             }
             try
             {
@@ -295,10 +301,9 @@ internal sealed class OutboxProcessor(
                 )
             )
             {
-                // Daily limit of the organization or of the platform reached: next UTC day, no attempt counted.
-                message.Postpone(
-                    new DateTimeOffset(clock.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero)
-                );
+                // Daily limit of the organization or of the platform reached: no attempt counted, it waits for the
+                // next UTC day, but never goes out to the patient in the middle of the night.
+                message.Postpone(AfterDailyLimit(clock.GetUtcNow(), context.TimeZone));
                 message.Note("Limite diário de envios atingido; adiada para amanhã.");
                 return;
             }
@@ -350,6 +355,22 @@ internal sealed class OutboxProcessor(
                 await cooldown.ReleaseAsync(message.OrganizationId, message.Channel, message.EventKey, ct);
                 if (sms)
                     await TryRefundAsync(credits, message, "SMS de aniversário expirado antes do pedido");
+                return;
+            }
+            // Persist the actual destination before HTTP, so erasure can retain only its callback fingerprint.
+            // If erasure already won the row, no identifying payload may leave this worker's stale snapshot.
+            var ready = await db.Set<OutboxMessage>()
+                .Where(x =>
+                    x.Id == message.Id
+                    && x.Status == OutboxMessageStatus.Processing
+                    && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
+                )
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
+            if (ready == 0)
+            {
+                message.MarkRejected("Não enviado: mensagem retirada antes do pedido ao fornecedor.");
+                if (sms)
+                    await TryRefundAsync(credits, message, "Mensagem retirada antes do pedido");
                 return;
             }
             attempted = true;
@@ -431,11 +452,16 @@ internal sealed class OutboxProcessor(
             // Failed before any provider call (database error, shutdown): nothing left. One message never stops
             // the batch nor stays stuck in Processing. A shutdown postpones without counting an attempt.
             if (ex is not OperationCanceledException)
+            {
+                var (errorType, errorCode) = DescribeFailure(ex);
                 logger.LogError(
-                    ex,
-                    "Outbox: mensagem {Id} falhou antes do envio; nova tentativa.",
-                    message.Id
+                    "Outbox: mensagem {Id} falhou antes do envio ({ErrorType}, {ErrorCode}); nova tentativa. stack={StackTrace}",
+                    message.Id,
+                    errorType,
+                    errorCode,
+                    ex.StackTrace
                 );
+            }
             if (message.Status == OutboxMessageStatus.Processing)
             {
                 if (ct.IsCancellationRequested)
@@ -452,7 +478,14 @@ internal sealed class OutboxProcessor(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // After the provider call the request may have arrived: never repeated, reconciled instead.
-            logger.LogError(ex, "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor.", message.Id);
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                message.Id,
+                errorType,
+                errorCode,
+                ex.StackTrace
+            );
             if (message.Status == OutboxMessageStatus.Processing)
                 message.MarkUnknown("Erro depois do pedido ao fornecedor; resultado por confirmar.");
         }
@@ -477,8 +510,38 @@ internal sealed class OutboxProcessor(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Outbox: devolução de créditos da mensagem {Id} falhou.", message.Id);
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: devolução de créditos da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                message.Id,
+                errorType,
+                errorCode,
+                ex.StackTrace
+            );
         }
+    }
+
+    /// <summary>Type chain and SQLSTATE of a failure, for logs of the delivery workers. Never the message: provider
+    /// and database errors may quote recipients, message text or credentials. Stack frames carry no message.</summary>
+    internal static (string Types, string? Code) DescribeFailure(Exception exception)
+    {
+        var types = new List<string>(4);
+        string? code = null;
+        for (
+            var current = exception;
+            current is not null && types.Count < 4;
+            current = current.InnerException
+        )
+        {
+            types.Add(current.GetType().Name);
+            if (
+                code is null
+                && current is System.Data.Common.DbException { SqlState: { Length: 5 } state }
+                && state.All(char.IsAsciiLetterOrDigit)
+            )
+                code = state;
+        }
+        return (string.Join('>', types), code);
     }
 
     // A delivery callback can arrive before the send HTTP call returns. Never overwrite its terminal result.
@@ -494,13 +557,22 @@ internal sealed class OutboxProcessor(
             .ExecuteUpdateAsync(
                 set =>
                     set.SetProperty(x => x.Status, message.Status)
-                        .SetProperty(x => x.Recipient, message.Recipient)
+                        .SetProperty(
+                            x => x.Recipient,
+                            x =>
+                                x.Recipient.StartsWith(ErasedRecipient.Prefix)
+                                    ? x.Recipient
+                                    : message.Recipient
+                        )
                         .SetProperty(x => x.AttemptCount, message.AttemptCount)
                         .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
                         .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
                         .SetProperty(x => x.DeliveredAt, message.DeliveredAt)
                         .SetProperty(x => x.ExternalMessageId, message.ExternalMessageId)
-                        .SetProperty(x => x.LastError, message.LastError),
+                        .SetProperty(
+                            x => x.LastError,
+                            x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? null : message.LastError
+                        ),
                 ct
             );
         db.Entry(message).State = EntityState.Detached;
@@ -522,8 +594,30 @@ internal sealed class OutboxProcessor(
         string ClinicName,
         string? SmsSender,
         Guid? PatientId = null,
-        string? CurrentRecipient = null
+        string? CurrentRecipient = null,
+        string? TimeZone = null
     );
+
+    /// <summary>The daily limits reset at midnight UTC; the message waits for that, and if it falls outside 08:00–21:00
+    /// at the clinic (midnight in Lisbon, 23:00 in the Azores), for the next 08:00 there.</summary>
+    internal static DateTimeOffset AfterDailyLimit(DateTimeOffset now, string? timeZone)
+    {
+        var reset = new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
+        TimeZoneInfo zone;
+        try
+        {
+            zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone ?? "Europe/Lisbon");
+        }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            zone = TimeZoneInfo.Utc;
+        }
+        var local = TimeZoneInfo.ConvertTime(reset, zone);
+        if (local.Hour is >= 8 and < 21)
+            return reset;
+        var morning = (local.Hour < 8 ? local.Date : local.Date.AddDays(1)).AddHours(8);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(morning, zone), TimeSpan.Zero);
+    }
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
     /// preferences, licence and appointment state.</summary>
@@ -548,7 +642,7 @@ internal sealed class OutboxProcessor(
         var sender = accountConfiguration is { StoredAccounts: true }
             ? accountConfiguration["USendit:Sender"]
             : settings?.SmsSender;
-        DispatchContext Deny(string code) => new(code, clinic.Name, sender);
+        DispatchContext Deny(string code) => new(code, clinic.Name, sender, TimeZone: clinic.TimeZone);
         if (settings is null)
             return Deny("comunicações não configuradas");
         if (
@@ -731,7 +825,8 @@ internal sealed class OutboxProcessor(
                     x => x.OrganizationId == message.OrganizationId && x.PatientId == birthdayPatient,
                     ct
                 );
-            preferences = new(false, new(false, granted?.PromotionalSmsConsent ?? true), new(false, false));
+            // Its own choice, not the campaign consent: only a recorded birthday refusal stops it.
+            preferences = new(false, new(false, granted?.BirthdaySmsAllowed ?? true), new(false, false));
             patientId = birthdayPatient;
         }
 
@@ -759,7 +854,7 @@ internal sealed class OutboxProcessor(
             )
         );
         return decision.Allowed
-            ? new(null, clinic.Name, sender, patientId, currentRecipient)
+            ? new(null, clinic.Name, sender, patientId, currentRecipient, clinic.TimeZone)
             : Deny(decision.Code);
     }
 }

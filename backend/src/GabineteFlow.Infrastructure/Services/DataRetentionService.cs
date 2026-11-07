@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Safety;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,8 +47,16 @@ public sealed class DataRetentionService(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // The loop must survive a database outage; the failure is logged, never hidden.
-                    logger.LogError(ex, "Retenção de dados falhou; nova tentativa em {Interval}.", interval);
+                    // The loop must survive a database outage; the failure is logged, never hidden. Type, code
+                    // and frames only: database messages may quote the values of the rows involved.
+                    var (errorType, errorCode) = PlatformErrorSanitizer.Describe(ex);
+                    logger.LogError(
+                        "Retenção de dados falhou ({ErrorType}, {ErrorCode}); nova tentativa em {Interval}. stack={StackTrace}",
+                        errorType,
+                        errorCode,
+                        interval,
+                        PlatformErrorSanitizer.SanitizeText(ex.StackTrace)
+                    );
                 }
                 await Task.Delay(interval, stoppingToken);
             }

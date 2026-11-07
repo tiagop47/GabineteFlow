@@ -218,17 +218,11 @@ internal sealed class UsenditSmsGateway(
             if (response.IsSuccessStatusCode)
                 return (null, body);
             logger.LogWarning("uSendit {Operation}: HTTP {Status}.", operation, (int)response.StatusCode);
-            // 4xx: the request was refused before processing. 5xx: it may have been processed (spec section 7).
             return (
-                (int)response.StatusCode is >= 400 and < 500
-                    ? new GatewayResult(
-                        DeliveryOutcome.Rejected,
-                        ErrorCode: $"usendit_http_{(int)response.StatusCode}"
-                    )
-                    : new GatewayResult(
-                        DeliveryOutcome.Unknown,
-                        ErrorCode: $"usendit_http_{(int)response.StatusCode}"
-                    ),
+                new GatewayResult(
+                    HttpOutcome((int)response.StatusCode),
+                    ErrorCode: $"usendit_http_{(int)response.StatusCode}"
+                ),
                 null
             );
         }
@@ -262,6 +256,19 @@ internal sealed class UsenditSmsGateway(
             return (new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"), null);
         }
     }
+
+    /// <summary>An HTTP error without a readable body. Throttling (429) and refused credentials (401/403) are
+    /// answered before processing: nothing was scheduled and a later attempt may succeed, so a mandatory reminder
+    /// is not lost to them. Other 4xx are final. A request timeout (408) or 5xx may have been processed (spec
+    /// section 7): reconciled, never repeated.</summary>
+    internal static DeliveryOutcome HttpOutcome(int status) =>
+        status switch
+        {
+            401 or 403 or 429 => DeliveryOutcome.NotAttempted,
+            408 => DeliveryOutcome.Unknown,
+            >= 400 and < 500 => DeliveryOutcome.Rejected,
+            _ => DeliveryOutcome.Unknown,
+        };
 
     private (string Username, string Password)? Credentials()
     {

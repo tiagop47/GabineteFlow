@@ -44,6 +44,12 @@ internal sealed class AppointmentNotificationInterceptor(
                 planning = false;
             }
         }
+        if (eventData.Context is { } context && Composed(context))
+            await CommunicationPrivacyService.ProtectNewMessagesAsync(
+                context,
+                services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(),
+                cancellationToken
+            );
         return result;
     }
 

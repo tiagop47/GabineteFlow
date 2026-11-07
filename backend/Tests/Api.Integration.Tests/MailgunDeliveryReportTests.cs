@@ -20,6 +20,67 @@ public sealed class MailgunDeliveryReportTests(PostgresFixture fixture) : IClass
 {
     private const string Key = "local-test-webhook-signing-key";
 
+    [PostgresFact]
+    public async Task Erased_email_keeps_signed_recipient_verification_without_retaining_the_address()
+    {
+        await using var host = fixture.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Mailgun:WebhookSigningKey", Key);
+            b.UseSetting("Mailgun:Domain", "mg.example.invalid");
+            b.UseSetting("Communications:RecipientHashKey", "test-only-erasure-key-at-least-32-characters");
+        });
+        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        Guid id;
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var patient = new Patient(organization, "Pessoa fictícia callback", DateTimeOffset.UtcNow);
+            var message = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "email",
+                "receiver@example.invalid",
+                patient.Name,
+                "Assunto pessoal",
+                "Conteúdo pessoal",
+                Guid.NewGuid().ToString(),
+                birthdayPatientId: patient.Id
+            );
+            message.MarkUnknown("timeout");
+            db.AddRange(patient, message);
+            await db.SaveChangesAsync();
+            id = message.Id;
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await scope
+                .ServiceProvider.GetRequiredService<ICommunicationPrivacyService>()
+                .ErasePatientMessagesAsync(organization, patient.Id, default);
+            await transaction.CommitAsync();
+        }
+        using var wrongContact = await client.PostAsJsonAsync(
+            "/webhooks/communications/mailgun",
+            Event(id, recipient: "other@example.invalid")
+        );
+        Assert.Equal(HttpStatusCode.OK, wrongContact.StatusCode);
+        Assert.Equal(OutboxMessageStatus.Unknown, await StatusAsync(id));
+        using var valid = await client.PostAsJsonAsync("/webhooks/communications/mailgun", Event(id));
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        Assert.Equal(OutboxMessageStatus.Delivered, await StatusAsync(id));
+        await using var check = host.Services.CreateAsyncScope();
+        var stored = await check
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .SingleAsync(x => x.Id == id);
+        Assert.StartsWith(ErasedRecipient.Prefix, stored.Recipient);
+        Assert.DoesNotContain("receiver", stored.Recipient);
+        Assert.Null(stored.RecipientName);
+        Assert.Empty(stored.Content);
+    }
+
     private static JsonElement Event(
         Guid id,
         string type = "delivered",

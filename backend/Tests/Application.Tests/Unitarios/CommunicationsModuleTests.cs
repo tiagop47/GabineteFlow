@@ -99,10 +99,11 @@ public sealed class CommunicationsModuleTests
         var sms = plan.Messages[0];
         Assert.Equal("+351912345678", sms.Recipient);
         Assert.Equal(
-            "Olá Ana Costa, Fisioterapia a 04/03/2031 às 09:00 com Dra. Marta (Clínica Centro).",
+            "Olá Ana Costa, Fisioterapia a 04/03/2031 às 09:00 com Dra. Marta (Clinica Centro).",
             sms.Content
         );
-        // "á"/"í" are outside GSM-7: the text goes as UCS-2 (70 per SMS), so these 83 characters cost 2 SMS.
+        // The inserted clinic name loses its "í"; the "á" the clinic wrote in its template is kept and is outside
+        // GSM-7, so the text still goes as UCS-2 (70 per SMS) and these 83 characters cost 2 SMS.
         Assert.Equal(2, sms.Segments);
         Assert.NotEqual(plan.Messages[0].EventKey, plan.Messages[1].EventKey);
     }

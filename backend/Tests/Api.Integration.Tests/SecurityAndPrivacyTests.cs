@@ -5,6 +5,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,277 @@ namespace GabineteFlow.Api.Integration.Tests;
 // Browser hardening, audited clinical reads, GDPR export/erasure and retention of technical rows.
 public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
+    [PostgresFact]
+    public async Task Erasure_removes_message_copies_across_clinics_without_losing_delivery_evidence()
+    {
+        await using var host = fixture.Factory.WithWebHostBuilder(b =>
+            b.UseSetting(
+                "Communications:RecipientHashKey",
+                "test-only-erasure-key-with-at-least-32-characters"
+            )
+        );
+        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        var (_, service, practitioner) = await Seed(client);
+        const string name = "Pessoa fictícia privacidade";
+        var patient = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/patients",
+                new
+                {
+                    name,
+                    phone = "912000081",
+                    email = "erasure@example.invalid",
+                }
+            )
+        );
+        var appointment = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/appointments",
+                new
+                {
+                    patientId = patient,
+                    serviceId = service,
+                    practitionerId = practitioner,
+                    startsAt = DateTimeOffset.UtcNow.AddDays(-2).ToString("O"),
+                },
+                Guid.NewGuid().ToString()
+            )
+        );
+        var ids = new List<Guid>();
+        Guid otherId;
+        Guid processingId;
+        Guid organization;
+        await using (var seed = host.Services.CreateAsyncScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var otherClinic = new Clinic(Guid.NewGuid(), "Gabinete de privacidade");
+            db.Clinics.Add(otherClinic);
+            db.ClinicOrganizations.Add(new(otherClinic.Id, organization));
+            var pending = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "sms",
+                "+351912000081",
+                name,
+                null,
+                "Consulta de " + name,
+                Guid.NewGuid().ToString(),
+                appointmentId: appointment
+            );
+            var delivered = OutboxMessage.Create(
+                otherClinic.Id,
+                organization,
+                "sms",
+                "+351912000081",
+                name,
+                null,
+                "Parabéns " + name,
+                Guid.NewGuid().ToString(),
+                birthdayPatientId: patient
+            );
+            delivered.MarkDelivered("delivered-evidence", DateTimeOffset.UtcNow);
+            var unknown = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "email",
+                "erasure@example.invalid",
+                name,
+                "Consulta de " + name,
+                "Texto de " + name,
+                Guid.NewGuid().ToString(),
+                appointmentId: appointment
+            );
+            unknown.MarkUnknown("Falha com contacto erasure@example.invalid");
+            var processing = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "sms",
+                "+351912000081",
+                name,
+                null,
+                "Consulta de " + name,
+                Guid.NewGuid().ToString(),
+                appointmentId: appointment
+            );
+            processing.MarkProcessing();
+            var unrelated = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "sms",
+                "+351912000081",
+                "Outra pessoa",
+                null,
+                "Mensagem de outra pessoa",
+                Guid.NewGuid().ToString()
+            );
+            db.AddRange(pending, delivered, unknown, processing, unrelated);
+            await db.SaveChangesAsync();
+            ids.AddRange([pending.Id, delivered.Id, unknown.Id, processing.Id]);
+            processingId = processing.Id;
+            otherId = unrelated.Id;
+        }
+        await using var staleScope = host.Services.CreateAsyncScope();
+        var staleDb = staleScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var inFlight = await staleDb.Set<OutboxMessage>().SingleAsync(x => x.Id == processingId);
+
+        using var erased = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/patients/{patient}/anonymize",
+            new { confirmName = name, version = 1 }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, erased.StatusCode);
+        await using (var check = host.Services.CreateAsyncScope())
+        {
+            var db = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var messages = await db.Set<OutboxMessage>()
+                .AsNoTracking()
+                .Where(x => ids.Contains(x.Id))
+                .ToListAsync();
+            Assert.Equal(4, messages.Count);
+            Assert.All(
+                messages,
+                message =>
+                {
+                    Assert.StartsWith(ErasedRecipient.Prefix, message.Recipient);
+                    Assert.Null(message.RecipientName);
+                    Assert.Null(message.Subject);
+                    Assert.Empty(message.Content);
+                    Assert.Null(message.LastError);
+                }
+            );
+            Assert.Contains(messages, x => x.Status == OutboxMessageStatus.Unknown);
+            Assert.Contains(messages, x => x.Status == OutboxMessageStatus.Cancelled);
+            Assert.Contains(messages, x => x.Status == OutboxMessageStatus.Processing);
+            Assert.Contains(
+                messages,
+                x => x.Status == OutboxMessageStatus.Delivered && x.ExternalMessageId == "delivered-evidence"
+            );
+            Assert.Equal(
+                "+351912000081",
+                (await db.Set<OutboxMessage>().SingleAsync(x => x.Id == otherId)).Recipient
+            );
+        }
+        var logs = await client.GetFromJsonAsync<CommunicationLogDto[]>("/api/communications/logs");
+        var erasedLogs = logs!.Where(x => ids.Contains(x.Id)).ToList();
+        Assert.NotEmpty(erasedLogs);
+        Assert.All(
+            erasedLogs,
+            log =>
+            {
+                Assert.Equal(ErasedRecipient.DisplayName, log.RecipientName);
+                Assert.Empty(log.RecipientContact);
+            }
+        );
+
+        // A worker that read the old contact must not restore it when its HTTP call finishes.
+        inFlight.RedirectTo("+351912000082");
+        inFlight.MarkAccepted("accepted-after-erasure", DateTimeOffset.UtcNow);
+        inFlight.Note("contacto antigo 912000081");
+        await OutboxProcessor.PersistAsync(staleDb, inFlight, OutboxMessageStatus.Processing, default);
+        staleDb.ChangeTracker.Clear();
+        var after = await staleDb.Set<OutboxMessage>().SingleAsync(x => x.Id == processingId);
+        Assert.StartsWith(ErasedRecipient.Prefix, after.Recipient);
+        Assert.Null(after.LastError);
+        Assert.Equal("accepted-after-erasure", after.ExternalMessageId);
+        Assert.Equal(OutboxMessageStatus.Accepted, after.Status);
+
+        // A planner holding an earlier snapshot cannot introduce a new identifying copy after erasure.
+        var late = OutboxMessage.Create(
+            fixture.ClinicId,
+            organization,
+            "sms",
+            "+351912000081",
+            name,
+            null,
+            "Parabéns " + name,
+            Guid.NewGuid().ToString(),
+            birthdayPatientId: patient
+        );
+        staleDb.Add(late);
+        await staleDb.SaveChangesAsync();
+        Assert.StartsWith(ErasedRecipient.Prefix, late.Recipient);
+        Assert.Empty(late.Content);
+        Assert.Equal(OutboxMessageStatus.Cancelled, late.Status);
+
+        // Upgrade compatibility: an already erased patient can have copies left by the previous version.
+        await Sql(
+            $"UPDATE communications.outbox_messages SET \"Recipient\" = '+351912000081', \"Content\" = 'Copia antiga' WHERE \"Id\" = '{late.Id}'"
+        );
+        using var repeated = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/patients/{patient}/anonymize",
+            new { confirmName = "já anonimizado", version = 1 }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
+        staleDb.ChangeTracker.Clear();
+        var cleaned = await staleDb.Set<OutboxMessage>().SingleAsync(x => x.Id == late.Id);
+        Assert.StartsWith(ErasedRecipient.Prefix, cleaned.Recipient);
+        Assert.Empty(cleaned.Content);
+    }
+
+    [PostgresFact]
+    public async Task Missing_email_fingerprint_key_rolls_back_patient_preferences_and_message_erasure()
+    {
+        await using var host = fixture.Factory.WithWebHostBuilder(b =>
+            b.UseSetting("Communications:RecipientHashKey", "")
+        );
+        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        await Seed(client);
+        const string name = "Pessoa fictícia falha atómica";
+        var patient = await Created(await Send(client, HttpMethod.Post, "/api/patients", new { name }));
+        Guid messageId;
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var message = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "email",
+                "rollback@example.invalid",
+                name,
+                "Assunto fictício",
+                "Conteúdo fictício",
+                Guid.NewGuid().ToString(),
+                birthdayPatientId: patient
+            );
+            db.Add(message);
+            await db.SaveChangesAsync();
+            messageId = message.Id;
+        }
+        using var erased = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/patients/{patient}/anonymize",
+            new { confirmName = name, version = 1 }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, erased.StatusCode);
+        await using var check = host.Services.CreateAsyncScope();
+        var stored = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var record = await stored.Patients.SingleAsync(x => x.Id == patient);
+        Assert.False(record.IsAnonymized);
+        Assert.True(record.Active);
+        Assert.Equal(name, record.Name);
+        Assert.False(await stored.Set<CommunicationPreferences>().AnyAsync(x => x.PatientId == patient));
+        Assert.Equal(
+            "rollback@example.invalid",
+            (await stored.Set<OutboxMessage>().SingleAsync(x => x.Id == messageId)).Recipient
+        );
+    }
+
     [PostgresFact]
     public async Task Anonymization_removes_xd_links_in_all_organization_workspaces_and_blocks_reidentification()
     {
@@ -361,9 +633,9 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         Assert.Equal("—", LogMask.Contact(null));
     }
 
-    private async Task<(HttpClient Client, Guid Service, Guid Practitioner)> Seed()
+    private async Task<(HttpClient Client, Guid Service, Guid Practitioner)> Seed(HttpClient? client = null)
     {
-        var client = fixture.Client();
+        client ??= fixture.Client();
         using var login = await Send(
             client,
             HttpMethod.Post,

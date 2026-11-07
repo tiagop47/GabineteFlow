@@ -38,10 +38,14 @@ internal sealed class OutboxRetention(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // Type, code and frames only: database errors may quote the values of the rows involved.
+                    var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
                     logger.LogError(
-                        ex,
-                        "Retenção de mensagens falhou; nova tentativa em {Interval}.",
-                        interval
+                        "Retenção de mensagens falhou ({ErrorType}, {ErrorCode}); nova tentativa em {Interval}. stack={StackTrace}",
+                        errorType,
+                        errorCode,
+                        interval,
+                        ex.StackTrace
                     );
                 }
                 await Task.Delay(interval, stoppingToken);
