@@ -29,6 +29,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(CommunicationsPreviewContextDto),
         nameof(CommunicationsSummaryDto),
         nameof(ICommunicationSettingsService),
+        nameof(ICommunicationPrivacyService),
         nameof(ICommunicationsDatabase),
         nameof(ICommunicationsLicensing),
         nameof(ICommunicationsService),

@@ -11,6 +11,7 @@ interface CommunicationPreferences {
   transactionalEmailAllowed: boolean;
   promotionalSmsConsent: boolean;
   promotionalEmailConsent: boolean;
+  birthdaySmsAllowed: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
   version: number;
@@ -43,7 +44,7 @@ interface CommunicationPreferences {
       @if (preferences(); as prefs) {
         <form class="flex flex-col gap-3" (ngSubmit)="savePreferences()">
           <fieldset class="flex flex-col gap-2" [disabled]="busy() || !patient().active">
-            <legend class="text-sm font-semibold">Consultas e lembretes</legend>
+            <legend class="text-sm font-semibold">Consultas, lembretes e aniversário</legend>
             <label class="flex items-center gap-2 text-sm"
               ><input
                 type="checkbox"
@@ -59,6 +60,10 @@ interface CommunicationPreferences {
                 [(ngModel)]="prefs.transactionalEmailAllowed"
               />
               Permitir email sobre consultas</label
+            >
+            <label class="flex items-center gap-2 text-sm"
+              ><input type="checkbox" name="birthdaySms" [(ngModel)]="prefs.birthdaySmsAllowed" />
+              Permitir SMS de aniversário</label
             >
           </fieldset>
           <fieldset class="flex flex-col gap-2" [disabled]="busy() || !patient().active">
@@ -98,8 +103,9 @@ interface CommunicationPreferences {
     <section gfCard class="mt-6 flex flex-col gap-3 p-4" aria-labelledby="privacy-title">
       <h2 id="privacy-title" class="m-0 text-sm font-semibold">Dados pessoais (RGPD)</h2>
       <p class="m-0 text-sm text-muted">
-        Exportar entrega ao paciente tudo o que o gabinete guarda. Anonimizar apaga nome e
-        contactos; os registos clínicos e financeiros ficam, sem identificação.
+        Exportar reúne os dados disponíveis para o seu acesso. Anonimizar remove os dados da ficha e
+        as cópias nas mensagens. O histórico clínico e financeiro é conservado; dados pessoais
+        escritos em notas e cópias de segurança anteriores exigem revisão própria.
       </p>
       <div class="flex flex-wrap gap-2">
         <button gfButton variant="secondary" [disabled]="busy()" (click)="export()">
@@ -168,6 +174,7 @@ export class PatientPrivacy {
             transactionalEmailAllowed: preferences.transactionalEmailAllowed,
             promotionalSmsConsent: preferences.promotionalSmsConsent,
             promotionalEmailConsent: preferences.promotionalEmailConsent,
+            birthdaySmsAllowed: preferences.birthdaySmsAllowed,
             version: preferences.version,
           },
         ),

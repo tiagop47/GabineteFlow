@@ -83,9 +83,8 @@ public sealed class Patient
     private static DateOnly? ValidBirthDate(DateOnly? value, DateOnly today) =>
         value > today ? throw new DomainException("A data de nascimento não pode ser futura.") : value;
 
-    /// <summary>Right to erasure: identifying data removed; the row stays so legally retained clinical and
-    /// financial records keep a (now anonymous) owner. Communication authorizations are withdrawn by the
-    /// communications module in the same transaction.</summary>
+    /// <summary>Removes direct identifiers while retaining the owner of clinical and financial history.
+    /// The caller also erases linked message copies and withdraws communication authorizations.</summary>
     public void Anonymize(string placeholderName)
     {
         Name = Rules.Text(placeholderName, 100, "Nome");

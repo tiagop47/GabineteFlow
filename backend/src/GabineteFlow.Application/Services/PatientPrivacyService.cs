@@ -5,9 +5,8 @@ using GabineteFlow.Scheduling.Abstractions;
 
 namespace GabineteFlow.Application.Services;
 
-/// <summary>Clinical-data access with an audit trail, and the patient's GDPR rights: access/portability
-/// (export) and erasure (anonymization). Clinical and financial records are kept on erasure because the law
-/// requires their retention (GDPR art. 17(3)(b)); they stop being linked to an identifiable person.</summary>
+/// <summary>Audited clinical access, export and removal of direct identifiers and linked message copies.
+/// Clinical/financial history is retained; identifying free text and older backups require separate review.</summary>
 public sealed class PatientPrivacyService(
     IClinicApplicationService clinic,
     IPatientPrivacyRepository store,
@@ -153,7 +152,11 @@ public sealed class PatientPrivacyService(
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
         if (patient.IsAnonymized)
+        {
+            // Repeating erasure also clears message copies left by older application versions.
+            await store.AnonymizeAsync(context, patient.OrganizationId, patientId, patient.Version, ct);
             return;
+        }
         if (
             !string.Equals(
                 request.ConfirmName?.Trim(),

@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Communications;
 
-/// <summary>Choices of each patient, kept by the module. A patient without a row refused nothing and gave no
-/// promotional consent.</summary>
+/// <summary>Choices of each patient, kept by the module. A patient without a row refused nothing (birthday
+/// included) and gave no promotional consent.</summary>
 internal sealed class PreferencesService(ICommunicationsDatabase database, TimeProvider clock)
     : IRecipientPreferencesService
 {
@@ -46,6 +46,9 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             Db.Set<CommunicationPreferences>().Add(row);
         }
         var at = clock.GetUtcNow();
+        // Omitted by an older client (or a cached app): keep what applies, never read it as a refusal. An inactive
+        // patient can authorize nothing, so there the omission is off rather than a refused save.
+        var birthdaySms = request.BirthdaySmsAllowed ?? (active && previous.BirthdaySmsAllowed);
         var changes = new[]
         {
             ("TransactionalSmsAllowed", previous.TransactionalSmsAllowed, request.TransactionalSmsAllowed),
@@ -56,12 +59,14 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             ),
             ("PromotionalSmsConsent", previous.PromotionalSmsConsent, request.PromotionalSmsConsent),
             ("PromotionalEmailConsent", previous.PromotionalEmailConsent, request.PromotionalEmailConsent),
+            ("BirthdaySmsAllowed", previous.BirthdaySmsAllowed, birthdaySms),
         };
         row.Change(
             request.TransactionalSmsAllowed,
             request.TransactionalEmailAllowed,
             request.PromotionalSmsConsent,
             request.PromotionalEmailConsent,
+            birthdaySms,
             active,
             at,
             actorId
@@ -123,7 +128,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
     /// <summary>No row yet: nothing refused, no promotional consent, version 1 (the first save creates it).</summary>
     private static PatientCommunicationPreferences View(CommunicationPreferences? x) =>
         x is null
-            ? new(true, true, false, false, null, null, 1)
+            ? new(true, true, false, false, null, null, 1, BirthdaySmsAllowed: true)
             : new(
                 x.TransactionalSmsAllowed,
                 x.TransactionalEmailAllowed,
@@ -131,6 +136,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
                 x.PromotionalEmailConsent,
                 x.UpdatedAt,
                 x.UpdatedBy,
-                x.Version
+                x.Version,
+                x.BirthdaySmsAllowed
             );
 }

@@ -174,16 +174,19 @@ internal static class AppointmentNotificationPlanner
 
         var local = TimeZoneInfo.ConvertTime(context.Appointment.StartsAt, context.ClinicTimeZone);
         var portuguese = CultureInfo.GetCultureInfo("pt-PT");
+        var email = channel == CommunicationChannel.Email;
+        // The template text is the clinic's choice (its segments are shown when editing it); only the inserted
+        // data is adapted, so an accented name never doubles the SMS cost behind the clinic's back.
+        string? Data(string? value) => email ? value : SmsSegmentEstimator.ToGsm(value);
         var values = new Dictionary<string, string?>
         {
-            ["nome_paciente"] = patient.Name,
+            ["nome_paciente"] = Data(patient.Name),
             ["data_consulta"] = local.ToString("dd/MM/yyyy", portuguese),
             ["hora_consulta"] = local.ToString("HH:mm", portuguese),
-            ["profissional"] = context.PractitionerName,
-            ["servico"] = context.Appointment.ServiceName,
-            ["nome_gabinete"] = context.ClinicName,
+            ["profissional"] = Data(context.PractitionerName),
+            ["servico"] = Data(context.Appointment.ServiceName),
+            ["nome_gabinete"] = Data(context.ClinicName),
         };
-        var email = channel == CommunicationChannel.Email;
         var content = TemplateRenderer.Render(template.Body, values);
         var subject = email ? TemplateRenderer.Render(template.Subject ?? "", values) : null;
         var segments = email ? 0 : SmsSegmentEstimator.Estimate(content).Segments;
@@ -219,7 +222,8 @@ internal static class AppointmentNotificationPlanner
             value = value[1..];
         else if (value.Length == 9 && value[0] == '9')
             value = "351" + value;
-        else
+        // A Portuguese mobile stored with its country code but without "+" or "00" is still unambiguous.
+        else if (!(value.Length == 12 && value.StartsWith("3519", StringComparison.Ordinal)))
             return null;
         return value.Length is >= 8 and <= 15 && value.All(char.IsAsciiDigit) && value[0] != '0'
             ? "+" + value

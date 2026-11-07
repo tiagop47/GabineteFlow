@@ -72,12 +72,17 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                 );
             property.CurrentValue = organization;
         }
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
+        return await this.SaveWithMessagePrivacyAsync(
+            () => base.SaveChangesAsync(acceptAllChangesOnSuccess, ct),
+            ct
+        );
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ProtectHistory();
+        if (this.HasPendingCommunicationWrites())
+            throw new InvalidOperationException("Use SaveChangesAsync para alterações com notificações.");
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 

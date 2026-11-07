@@ -217,8 +217,10 @@ internal sealed class CommunicationsService(
             .Select(m => new CommunicationLogDto(
                 m.Id,
                 m.DeliveredAt ?? m.AcceptedAt ?? m.CreatedAt,
-                m.RecipientName ?? m.Recipient,
-                m.Recipient,
+                m.Recipient.StartsWith(ErasedRecipient.Prefix)
+                    ? ErasedRecipient.DisplayName
+                    : m.RecipientName ?? m.Recipient,
+                m.Recipient.StartsWith(ErasedRecipient.Prefix) ? "" : m.Recipient,
                 m.Channel,
                 m.MessageType,
                 m.Status.ToString()

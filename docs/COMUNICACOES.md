@@ -58,6 +58,7 @@ A carteira interna mantém ledger imutável, unicidade por mensagem/tipo e reser
 - Envio desligado/incompleto não produz sucesso nem identificadores simulados. `ExternalHttpSafety` só permite HTTPS para o fornecedor de um canal explicitamente pronto, nos clientes criados por `IHttpClientFactory`. Não acrescentar transportes alternativos com `new HttpClient`, SMTP ou sockets para contornar a barreira.
 - Gerir modelos/definições exige Admin, sessão, CSRF, módulo e âmbito do gabinete. Novos endpoints de funcionário ficam bloqueados por omissão. Não há endpoint de envio manual/campanhas que possa contornar este percurso.
 - Preferências têm versão, autor e auditoria. Anonimização retira autorizações na mesma transação. Campanhas mantêm consentimento próprio; lembretes/aniversários aplicam as decisões do produto, incluindo a recusa.
+- A anonimização remove as cópias identificadoras das mensagens de consultas/aniversários, preservando estados e identificadores de reconciliação. Inserção e remoção partilham um lock transacional por paciente; antes do HTTP, o dispatcher confirma que a mensagem ainda não foi anonimizada e persiste o destinatário efetivo. Resultados de workers antigos não repõem contactos. O email conserva apenas HMAC por mensagem para validar relatórios assinados; não é exposto no histórico. Alcance e limitações em [Pacientes](PACIENTES-ORGANIZACAO-API.md#alcance-da-anonimização).
 - Números são normalizados para E.164; um móvel português de nove dígitos pode ser reconhecido como `+351`. Não adivinhar outros países. O guard recebe um contacto internacional explícito já resolvido.
 - Logs, auditoria e callbacks não expõem conteúdo clínico, contactos ou segredos. O mecanismo evita repetição indevida; não promete entrega exatamente uma vez numa rede externa.
 
@@ -65,7 +66,7 @@ A carteira interna mantém ledger imutável, unicidade por mensagem/tipo e reser
 
 Eventos Delivered e Permanent failure: `https://<dominio>/webhooks/communications/mailgun`. HMAC-SHA256 com `Mailgun__WebhookSigningKey`, diferente da API key; sem cookies/CSRF. Correlação por `v:gf-message`. Referências: [assinaturas](https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks) e [payloads](https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/webhook-payloads).
 
-Assinatura inválida devolve 401, signing key ausente 503, envelope inválido 400; evento válido aplicado/ignorado 200. Validam-se domínio, contacto e ID. Processing/Accepted/Unknown podem avançar; eventos atrasados não regridem estados terminais nem são sobrescritos pelo dispatcher. Test mode não conta como entrega real; falhas temporárias não geram outro envio pela aplicação.
+Assinatura inválida devolve 401, signing key ausente 503, envelope inválido 400; evento válido aplicado/ignorado 200. Validam-se domínio, contacto (ou a sua impressão HMAC após anonimização) e ID. Processing/Accepted/Unknown podem avançar; eventos atrasados não regridem estados terminais nem são sobrescritos pelo dispatcher. Test mode não conta como entrega real; falhas temporárias não geram outro envio pela aplicação.
 
 Recibos persistem hashes de token/payload, sem payload/contactos. Token repetido com outro conteúdo é recusado; retenção de dois dias. Assinaturas com mais de 24 horas ou cinco minutos no futuro são recusadas.
 

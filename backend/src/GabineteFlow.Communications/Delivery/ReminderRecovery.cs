@@ -48,7 +48,14 @@ internal sealed class ReminderRecovery(
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogError(ex, "Recuperação de lembretes falhou; nova tentativa no próximo ciclo.");
+                    // Type, code and frames only: planner and database errors may quote patient contacts.
+                    var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+                    logger.LogError(
+                        "Recuperação de lembretes falhou ({ErrorType}, {ErrorCode}); nova tentativa no próximo ciclo. stack={StackTrace}",
+                        errorType,
+                        errorCode,
+                        ex.StackTrace
+                    );
                 }
                 await Task.Delay(Interval, stoppingToken);
             }

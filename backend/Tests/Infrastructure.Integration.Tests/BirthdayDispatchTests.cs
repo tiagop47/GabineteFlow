@@ -192,7 +192,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                 "birthday-test",
                 organization,
                 patient.Id,
-                new(true, true, choice, false, 1),
+                new(true, true, false, false, 1, BirthdaySmsAllowed: choice),
                 default
             );
         }
@@ -263,6 +263,63 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
     }
 
     [PostgresFact]
+    public async Task Saving_preferences_without_campaign_consent_keeps_the_birthday()
+    {
+        // Regression: the birthday followed the campaign box, saved unticked, so refusing only emails or saving the
+        // form as shown silently stopped it. An older client that omits the field keeps it as well.
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var preferences = scope.ServiceProvider.GetRequiredService<IRecipientPreferencesService>();
+            var saved = await preferences.UpdateAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                scenario.Organization,
+                scenario.Patient,
+                new(true, false, false, false, 1),
+                default
+            );
+            Assert.True(saved.BirthdaySmsAllowed);
+            Assert.False(saved.PromotionalSmsConsent);
+        }
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var message = Assert.Single(await MessagesAsync(scenario));
+        Assert.StartsWith("Parabens, Aniversario!", message.Content);
+
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Single(scenario.Sms.Sent);
+    }
+
+    [PostgresFact]
+    public async Task An_inactive_patient_saves_a_full_refusal_without_the_birthday_field()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var patient = await db.Patients.SingleAsync(x => x.Id == scenario.Patient);
+        patient.Deactivate();
+        await db.SaveChangesAsync();
+
+        var saved = await scope
+            .ServiceProvider.GetRequiredService<IRecipientPreferencesService>()
+            .UpdateAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                scenario.Organization,
+                scenario.Patient,
+                new(false, false, false, false, 1),
+                default
+            );
+
+        Assert.False(saved.BirthdaySmsAllowed);
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        Assert.Empty(await MessagesAsync(scenario));
+    }
+
+    [PostgresFact]
     public async Task Missing_dates_a_changed_connection_or_unavailable_xd_never_queue_a_birthday()
     {
         var scenario = await SetupAsync();
@@ -307,7 +364,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                     "birthday-test",
                     scenario.Organization,
                     scenario.Patient,
-                    new(true, true, false, false, 1),
+                    new(true, true, false, false, 1, BirthdaySmsAllowed: false),
                     default
                 );
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);

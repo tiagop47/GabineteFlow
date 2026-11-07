@@ -82,6 +82,12 @@ public interface IRecipientPreferencesService
     Task WithdrawAllAsync(Guid organizationId, Guid patientId, string actorId, CancellationToken ct);
 }
 
+/// <summary>Erases message copies in the caller's anonymization transaction, retaining delivery evidence.</summary>
+public interface ICommunicationPrivacyService
+{
+    Task ErasePatientMessagesAsync(Guid organizationId, Guid patientId, CancellationToken ct);
+}
+
 /// <summary>Platform operator: SMS credits of each organization (drawn from the platform's uSendit account).</summary>
 public interface ISmsCreditAdministration
 {
@@ -224,7 +230,8 @@ public sealed record PatientCommunicationPreferences(
     bool PromotionalEmailConsent,
     DateTimeOffset? UpdatedAt,
     string? UpdatedBy,
-    int Version
+    int Version,
+    bool BirthdaySmsAllowed = true
 );
 
 public sealed record UpdatePatientCommunicationPreferences(
@@ -232,7 +239,8 @@ public sealed record UpdatePatientCommunicationPreferences(
     bool TransactionalEmailAllowed,
     bool PromotionalSmsConsent,
     bool PromotionalEmailConsent,
-    int Version
+    int Version,
+    bool? BirthdaySmsAllowed = null
 );
 
 public sealed record SmsWalletView(Guid OrganizationId, int Balance, DateTimeOffset? UpdatedAt);

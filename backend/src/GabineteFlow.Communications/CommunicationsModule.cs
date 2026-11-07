@@ -1,3 +1,4 @@
+using GabineteFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,40 @@ namespace GabineteFlow.Communications;
 /// <see cref="ICommunicationsLicensing"/>.</summary>
 public static class CommunicationsModule
 {
+    public static bool HasPendingCommunicationWrites(this DbContext db) =>
+        db.ChangeTracker.Entries<OutboxMessage>().Any(x => x.State == EntityState.Added)
+        || db.ChangeTracker.Entries<Appointment>()
+            .Any(x => x.State is EntityState.Added or EntityState.Modified);
+
+    /// <summary>Keep the planning interceptor and its patient locks inside the save's transaction.</summary>
+    public static async Task<int> SaveWithMessagePrivacyAsync(
+        this DbContext db,
+        Func<Task<int>> save,
+        CancellationToken ct
+    )
+    {
+        await using var transaction =
+            db.Database.CurrentTransaction is null && db.HasPendingCommunicationWrites()
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
+        var result = await save();
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    /// <summary>PostgreSQL transaction lock shared by message insertion and patient erasure.</summary>
+    public static Task LockPatientMessagesAsync(
+        this DbContext db,
+        Guid organizationId,
+        Guid patientId,
+        CancellationToken ct
+    ) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"message-privacy:{organizationId:N}:{patientId:N}"}, 0))",
+            ct
+        );
+
     /// <summary>Uses only the Admin account for each organization, with no global credential fallback.</summary>
     public static IServiceCollection UseStoredSmsAccounts(this IServiceCollection services)
     {
@@ -105,6 +140,7 @@ public static class CommunicationsModule
         services.AddScoped<IMessageTemplateService, TemplatesService>();
         services.AddScoped<ICommunicationSettingsService, SettingsService>();
         services.AddScoped<IRecipientPreferencesService, PreferencesService>();
+        services.AddScoped<ICommunicationPrivacyService, CommunicationPrivacyService>();
         services.AddSingleton<IRecipientCooldown>(sp => new RecipientGuard(
             sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
             configuration
