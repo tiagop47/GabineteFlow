@@ -2,6 +2,32 @@
 
 Instruções para agentes de código (Codex/ChatGPT, Claude Code, Antigravity) que trabalham neste repositório. Vários agentes editam **a mesma árvore em simultâneo**: leia a secção «Coordenação» antes de tocar em qualquer ficheiro.
 
+## Fonte central e início de trabalho
+
+Este ficheiro é a **fonte central das instruções partilhadas** de todos os agentes neste repositório. `CLAUDE.md` serve apenas de entrada para o Claude e remete para aqui. Não duplicar regras em ficheiros específicos de cada ferramenta nem criar outros `AGENTS.md` com regras concorrentes. Instruções da plataforma e pedidos explícitos do utilizador mantêm a respetiva precedência; uma melhoria técnica não revoga decisões de produto.
+
+Antes de trabalhar:
+
+1. Ler este ficheiro, [o índice documental](docs/README.md), [a coordenação](docs/COORDENACAO-AGENTES.md) e o diff/estado Git. Ler [o estado do produto](docs/ESTADO-PRODUTO.md) para conhecer pendências e limites da validação.
+2. Identificar o contrato da área pelo índice e lê-lo antes de alterar comportamento. SMS e funcionários têm leituras obrigatórias indicadas abaixo.
+3. Reservar os ficheiros na coordenação antes de editar; delimitar responsabilidades e validação quando houver colaboração.
+4. Corrigir a causa com a menor alteração coerente, preservar trabalho alheio e apresentar provas e limitações no fim.
+
+As fontes têm funções diferentes: **regras permanentes aqui; contratos nos documentos da área; pendências e aceitação em `ESTADO-PRODUTO.md`; reservas e passagens em `COORDENACAO-AGENTES.md`**. Uma pendência não se transforma numa garantia por estar escrita neste ficheiro.
+
+## Critérios de qualidade e segurança
+
+Aplicar estes critérios nas áreas alteradas. As lacunas existentes continuam pendentes até haver implementação e prova; não declarar o produto seguro ou pronto apenas por cumprir documentação ou ter testes aprovados.
+
+- **Autorização:** verificar no backend utilizador, papel, atividade, gabinete, empresa e módulos. Cobrir acessos negados, identificadores de outro gabinete e revogação de acesso. Nunca alargar permissões para contornar erros; falhas na resolução de acesso devem impedir a operação.
+- **Privacidade:** seguir o percurso completo dos dados, incluindo mensagens, texto livre, exportações, erros, caches e backups. Anonimizar uma ficha não garante anonimização das suas cópias. Preservar os identificadores e estados necessários à auditoria e reconciliação, removendo dados identificadores que não precisem de ser conservados; documentar as exceções no contrato da área.
+- **Logs e segredos:** preferir eventos estruturados com identificadores técnicos e códigos de erro. Não registar corpos de pedidos/respostas, contactos, conteúdo clínico, credenciais ou exceções de fornecedores sem tratamento. Regex de ocultação é defesa adicional; testar com dados fictícios também em texto livre e exceções encadeadas. Segredos nunca entram em fixtures, relatórios, screenshots ou Git.
+- **Backups e recuperação:** proteger também cópias manuais e temporárias; incluir chaves/certificados necessários ao restauro sem confundir compressão com cifra. Verificar permissões, cifra, retenção, falhas e restauro numa instalação isolada. A chave privada de recuperação deve ficar fora da VPS e do próprio arquivo cifrado. Não eliminar a última cópia recuperável antes de verificar a nova.
+- **Abuso de endpoints públicos:** normalizar contactos antes de comparar limites e chaves; aplicar limites no backend e preservar idempotência. Provar que pedidos inválidos, repetidos ou concorrentes não criam gravações parciais, duplicados nem indisponibilidade desnecessária para a clínica.
+- **Concorrência e integrações:** preservar transações, locks, versões e atomicidade de reservas/créditos. Cobrir repetição, timeout, reinício e falhas parciais. Resultado desconhecido de um envio não autoriza repetição; manter a reconciliação possível.
+- **Dependências e operação:** verificar vulnerabilidades conhecidas nas dependências diretas e transitivas de backend e frontend, com os comandos de referência abaixo. Registar data, comando, âmbito, resultados e falhas de consulta na pendência de segurança correspondente em `docs/ESTADO-PRODUTO.md`; ausência de resultados não prova ausência de vulnerabilidades. Atualizações exigem compatibilidade e regressões; não introduzir GitHub Actions nem trabalho de escala adiado.
+- **Provas proporcionais ao risco:** para correções de segurança ou integridade, acrescentar regressões que falhem antes da correção e cubram o comportamento observável. Usar dados fictícios. Distinguir análise estática, execução local, fornecedor simulado e aceitação real. Manter a validação integral obrigatória e a restrição de contentores descritas abaixo.
+
 ## O produto
 
 Plataforma operacional para gabinetes/clínicas (agenda, pacientes, equipa, caixa, comunicações SMS/email, marcação online). Integração XD **só de leitura, exceto telemóvel e email de clientes já ligados** (decisão do utilizador de 01/11/2026; condições em `docs/XD-VALIDACAO.md`): nunca criar nem apagar clientes, nem tocar em dados fiscais. O XD continua responsável pela faturação, e a aplicação funciona sem XD até o cliente o comprar. Dados de saúde de pacientes — RGPD aplica-se; nunca registe telefones, emails, NIF ou passwords em logs.
@@ -53,8 +79,10 @@ Um funcionário são cinco entidades (`AspNetUsers`, `StaffMember`, `Establishme
 
 ## Comandos
 
+**Não criar nem arrancar contentores sem pedido explícito do utilizador.** Isto inclui `docker compose up` e `scripts/Validar.ps1`, que cria e arranca as suas próprias bases descartáveis. Quando essa operação não estiver autorizada, executar os checks disponíveis e reportar a validação integral como pendente; nunca apresentá-la como aprovada nem contar integrações ignoradas como sucesso.
+
 ```powershell
-# PostgreSQL de dev (contentor dev_gabineteflow, 127.0.0.1:55432)
+# Só com autorização explícita: PostgreSQL de dev (127.0.0.1:55432)
 docker compose up -d
 
 # Backend
@@ -67,6 +95,13 @@ npm run lint        # ESLint
 npm run lint:ui     # tokens/guidelines de UI (strict)
 npm run format:check
 npm run build
+npm audit          # dependências diretas e transitivas, incluindo desenvolvimento
+
+# Auditoria backend (raiz; requer SDK e acesso às fontes de vulnerabilidades)
+dotnet package list --project GabineteFlow.slnx --vulnerable --include-transitive
+
+# Gate conjunto de dependências (raiz; sem contentores)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Auditar-Dependencias.ps1
 
 # Formatação C#
 dotnet tool restore; dotnet csharpier check .
@@ -74,7 +109,7 @@ dotnet tool restore; dotnet csharpier check .
 
 - Os testes de integração precisam de PostgreSQL com permissão `CREATE DATABASE`: defina `GABINETEFLOW_TEST_POSTGRES` (`Host=localhost;Port=55432;Database=postgres;Username=gabineteflow;Password=...`). Sem ela, os `[PostgresFact]` são ignorados e os testes do Admin falham no fixture.
 - O utilizador costuma ter a API a correr, o que **bloqueia `backend/src/GabineteFlow.Api/bin`**. Compile/teste para outra pasta: `dotnet test <projeto> --artifacts-path <pasta-temporária>`. Não mate o processo dele.
-- **Sem GitHub Actions por decisão do utilizador (31/10/2026).** Antes de entregar alterações ou fazer push, executar `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1`: CSharpier, Prettier, ESLint, lint:ui, builds de produção/Release, toda a suite backend/Angular e regressões dos scripts VPS. Não dispensar a suite por a mudança parecer pequena. O script usa PostgreSQL descartável próprio; não ignorar integrações por falta de BD.
+- **Sem GitHub Actions por decisão do utilizador (31/10/2026).** Antes de entregar alterações ou fazer push, executar `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1`: auditoria de dependências, CSharpier, Prettier, ESLint, lint:ui, builds de produção/Release, toda a suite backend/Angular e regressões dos scripts VPS. Não dispensar a suite por a mudança parecer pequena. A execução depende da autorização de contentores indicada acima; sem ela, a validação fica pendente. A auditoria conjunta também pode correr separadamente, sem contentores; exit 0 indica relatório limpo, 1 vulnerabilidades e 2 consulta falhada/incompleta. Os relatórios ficam em `.local/dependency-audit/`.
 - Ativar neste clone `git config core.hooksPath .githooks`. O hook pre-push executa a validação completa, exige árvore limpa e recusa revisões diferentes de HEAD. Não usar `--no-verify` nem desativar o hook para ultrapassar falhas. Novos clones precisam de ativar o hook. Push já não publica automaticamente na VPS; atualização é explícita por `deploy/vps/atualizar.sh`.
 
 ## Regras que já causaram problemas
@@ -107,8 +142,9 @@ dotnet tool restore; dotnet csharpier check .
 - Texto visível ao utilizador e documentação em **português de Portugal**. Código, identificadores e comentários em inglês, curtos e só quando explicam o porquê.
 - Siga o estilo do ficheiro que edita (densidade de comentários, nomes, idioma). Formatação: csharpier (C#) e prettier (frontend).
 - Autorização é sempre repetida no backend; capacidades da sessão (`/api/auth/me`) só controlam a UI.
-- Erros HTTP: 400 inválido, 401 sem sessão, 403 sem capacidade, 404 fora do âmbito (também para recursos de outra empresa), 409 conflito, 412 versão obsoleta.
+- Erros HTTP: 400 inválido, 401 sem sessão, 403 sem capacidade, 404 recurso inexistente ou fora do âmbito autorizado (gabinete/empresa), 409 conflito, 412 versão obsoleta. Respeitar a partilha de pacientes pela única empresa; não exigir que todos os recursos pertençam exclusivamente ao gabinete atual nem reintroduzir isolamento multiempresa.
 - Novos endpoints para funcionários ficam bloqueados por omissão (`EmployeeAccessFilter`).
+- Queries usam LINQ, navegações e projeção com `Select`, sem `Include`. SQL apenas para primitivas sem equivalente seguro em EF e no adaptador XD; preservar locks e atomicidade. Contrato em `docs/API-TIPOS-E-CONSULTAS.md`.
 
 ## Coordenação
 
@@ -129,5 +165,3 @@ O Claude Code pode pedir ajuda ao **Codex (ChatGPT)** e ao **Gemini (Antigravity
 - Começar por `docs/README.md`; atualizar o contrato existente da área. Não criar outro plano/relatório para repetir decisões e estados já documentados.
 - `docs/ESTADO-PRODUTO.md` concentra a aceitação pendente; `docs/COORDENACAO-AGENTES.md` contém reservas/pedidos úteis atuais. Histórico concluído fica no Git.
 - Antes de apagar ou renomear documentos, preservar decisões/pendências válidas e atualizar referências. Remover afirmações substituídas, não as repetir como recomendações atuais.
-- Queries usam LINQ, navegações e projeção com `Select`, sem `Include`. SQL apenas para primitivas sem equivalente seguro em EF e no adaptador XD; preservar locks e atomicidade. Contrato em `docs/API-TIPOS-E-CONSULTAS.md`.
-- Não criar/arrancar contentores sem pedido do utilizador. `Validar.ps1` faz ambas as operações; quando não estiver autorizado, executar os checks disponíveis e reportar a validação integral pendente.
