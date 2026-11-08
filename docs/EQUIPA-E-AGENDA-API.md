@@ -28,6 +28,8 @@ Exige líder ativo e subscrição operacional, salvo leituras próprias expressa
 
 Papéis de gabinete: Admin, Reception, Practitioner. Membro inclui ID, UserId, nome, username, atividade, permissões, versão e associações com gabinete/papel/perfil. Reatribuições com consultas futuras exigem resolução explícita, sem mover histórico silenciosamente. Reposição de password em [RECUPERACAO-CONTA.md](RECUPERACAO-CONTA.md).
 
+Na equipa, «Revogar acesso» pede confirmação com a pessoa e o gabinete antes de enviar o DELETE. «Manter acesso» cancela sem escrever. A confirmação conserva os identificadores e a versão da associação escolhida; durante o pedido bloqueia cliques repetidos e apresenta falhas no próprio diálogo, sem repetição automática. Revogar uma associação não remove a pessoa da equipa nem apaga o perfil ou o histórico; a liderança mantém o seu acesso próprio.
+
 ## Permissões por funcionário
 
 Por omissão um funcionário (papel `Practitioner`) vê e gere apenas a própria agenda. O líder concede extras **por pessoa**: ficam no registo de colaborador (`StaffMembers.Permissions`) e valem em todos os gabinetes da organização. Receção e Responsável do gabinete não dependem destas permissões.

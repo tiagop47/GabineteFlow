@@ -17,8 +17,18 @@ public sealed class SaleRecoveryTests
         var store = new Mock<ISalesRepository>(MockBehavior.Strict);
         var clinics = new Mock<IClinicRepository>(MockBehavior.Strict);
         using var cancellation = new CancellationTokenSource();
-        var sale = new SaleView(Guid.NewGuid(), "V-1", null, null, PaymentMethod.Cash, 10m,
-            DateTimeOffset.UtcNow, null, null, []);
+        var sale = new SaleView(
+            Guid.NewGuid(),
+            "V-1",
+            null,
+            null,
+            PaymentMethod.Cash,
+            10m,
+            DateTimeOffset.UtcNow,
+            null,
+            null,
+            []
+        );
         store.Setup(x => x.FindSaleByKeyAsync(clinic, "sale-key", cancellation.Token)).ReturnsAsync(sale);
         var service = new SalesService(store.Object, clinics.Object, TimeProvider.System);
 
@@ -35,12 +45,19 @@ public sealed class SaleRecoveryTests
         var otherClinic = Guid.NewGuid();
         var store = new Mock<ISalesRepository>(MockBehavior.Strict);
         var clinics = new Mock<IClinicRepository>(MockBehavior.Strict);
-        store.Setup(x => x.FindSaleByKeyAsync(clinic, "other-clinic-key", default)).ReturnsAsync((SaleView?)null);
+        store
+            .Setup(x => x.FindSaleByKeyAsync(clinic, "other-clinic-key", default))
+            .ReturnsAsync((SaleView?)null);
         var service = new SalesService(store.Object, clinics.Object, TimeProvider.System);
 
-        await Assert.ThrowsAsync<NotFoundException>(() => service.GetSaleByKeyAsync(clinic, "other-clinic-key", default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GetSaleByKeyAsync(clinic, "other-clinic-key", default)
+        );
         store.Verify(x => x.FindSaleByKeyAsync(clinic, "other-clinic-key", default), Times.Once);
-        store.Verify(x => x.FindSaleByKeyAsync(otherClinic, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        store.Verify(
+            x => x.FindSaleByKeyAsync(otherClinic, It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
         store.VerifyNoOtherCalls();
         clinics.VerifyNoOtherCalls();
     }
@@ -61,7 +78,9 @@ public sealed class SaleRecoveryTests
         var clinics = new Mock<IClinicRepository>(MockBehavior.Strict);
         var service = new SalesService(store.Object, clinics.Object, TimeProvider.System);
 
-        await Assert.ThrowsAsync<DomainException>(() => service.GetSaleByKeyAsync(Guid.NewGuid(), key, default));
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.GetSaleByKeyAsync(Guid.NewGuid(), key, default)
+        );
         store.VerifyNoOtherCalls();
         clinics.VerifyNoOtherCalls();
     }

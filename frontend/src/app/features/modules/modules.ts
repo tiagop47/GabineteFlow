@@ -20,7 +20,13 @@ interface Module {
       administração da plataforma.
     </p>
     @if (failed()) {
-      <gf-alert tone="danger">Não foi possível verificar as licenças. Tente novamente.</gf-alert>
+      <gf-alert tone="danger"
+        >Não foi possível verificar as licenças.
+        <button gfButton variant="secondary" class="mt-2" (click)="load()">Tentar novamente</button>
+      </gf-alert>
+    }
+    @if (loading()) {
+      <p class="text-sm text-muted" role="status">A verificar licenças…</p>
     }
     @for (module of modules(); track module.code) {
       <section gfCard class="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -46,22 +52,34 @@ interface Module {
 export class Modules {
   protected readonly modules = signal<Module[]>([]);
   protected readonly failed = signal(false);
+  protected readonly loading = signal(true);
   private readonly session = inject(Session);
+  private readonly http = inject(HttpClient);
+
   constructor() {
-    inject(HttpClient)
-      .get<Module[]>('/api/modules')
-      .subscribe({
-        next: (modules) => {
-          this.modules.set(modules.filter((module) => module.code !== 'SmartScheduling'));
-          this.session.user.update(
-            (user) =>
-              user && {
-                ...user,
-                activeModules: modules.filter((m) => m.licensed).map((m) => m.code),
-              },
-          );
-        },
-        error: () => this.failed.set(true),
-      });
+    this.load();
+  }
+
+  /** Read-only retry: licenses are never changed from this screen. */
+  protected load(): void {
+    this.loading.set(true);
+    this.failed.set(false);
+    this.http.get<Module[]>('/api/modules').subscribe({
+      next: (modules) => {
+        this.modules.set(modules.filter((module) => module.code !== 'SmartScheduling'));
+        this.session.user.update(
+          (user) =>
+            user && {
+              ...user,
+              activeModules: modules.filter((m) => m.licensed).map((m) => m.code),
+            },
+        );
+        this.loading.set(false);
+      },
+      error: () => {
+        this.failed.set(true);
+        this.loading.set(false);
+      },
+    });
   }
 }

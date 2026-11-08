@@ -79,7 +79,6 @@ export class ToastService {
   selector: 'gf-toast-item',
   imports: [Icon, UiButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'pointer-events-auto block w-full max-w-md' },
   template: `
     <div
       class="flex items-start gap-3 rounded-md border p-4 shadow-overlay"
@@ -100,21 +99,51 @@ export class ToastService {
       </button>
     </div>
   `,
+  host: {
+    class: 'pointer-events-auto block w-full max-w-md',
+    '(focusin)': 'hold()',
+    '(focusout)': 'release()',
+    '(mouseenter)': 'hold()',
+    '(mouseleave)': 'release()',
+  },
 })
 export class ToastItem implements OnInit, OnDestroy {
   readonly toast = input.required<Toast>();
   readonly closed = output<void>();
   readonly acted = output<void>();
   private timer?: ReturnType<typeof setTimeout>;
+  private remaining = 0;
+  private startedAt = 0;
+  private held = false;
 
   ngOnInit(): void {
-    if (this.toast().duration > 0) {
-      this.timer = setTimeout(() => this.closed.emit(), this.toast().duration);
-    }
+    this.remaining = this.toast().duration;
+    this.startTimer();
   }
 
   ngOnDestroy(): void {
     if (this.timer) clearTimeout(this.timer);
+  }
+
+  /** Focus or pointer over the notice must never race the auto-close. */
+  protected hold(): void {
+    if (this.held || this.remaining <= 0) return;
+    this.held = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.remaining = Math.max(0, this.remaining - (Date.now() - this.startedAt));
+  }
+
+  protected release(): void {
+    if (!this.held) return;
+    this.held = false;
+    this.startTimer();
+  }
+
+  private startTimer(): void {
+    if (this.remaining <= 0 || this.held) return;
+    this.startedAt = Date.now();
+    this.timer = setTimeout(() => this.closed.emit(), this.remaining);
   }
 
   protected toneClass(tone: ToastTone): string {

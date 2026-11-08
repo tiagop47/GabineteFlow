@@ -11,6 +11,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
+import { Dialog } from '../../shared/dialog';
 import { Availability, AvailabilityApi } from './availability-api';
 
 interface WindowRow {
@@ -21,7 +22,7 @@ interface WindowRow {
 
 @Component({
   selector: 'gf-availability-editor',
-  imports: [FormsModule],
+  imports: [FormsModule, Dialog],
   templateUrl: './availability-editor.html',
   styleUrl: './availability-editor.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -35,6 +36,7 @@ export class AvailabilityEditor {
   protected readonly schedule = signal<Availability | null>(null);
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
+  protected readonly closing = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly days = [
@@ -56,6 +58,7 @@ export class AvailabilityEditor {
       const id = this.practitioner().id;
       this.generation++;
       this.saving.set(false);
+      this.closing.set(false);
       this.schedule.set(null);
       this.loading.set(true);
       this.error.set('');
@@ -115,6 +118,32 @@ export class AvailabilityEditor {
   }
   protected removeClosedDate(date: string): void {
     this.closedDates = this.closedDates.filter((x) => x !== date);
+  }
+
+  /** Closing is only silent when nothing differs from the schedule that was read. */
+  protected close(): void {
+    if (this.saving()) return;
+    if (this.hasUnsavedChanges()) this.closing.set(true);
+    else this.closed.emit();
+  }
+
+  protected discard(): void {
+    this.closing.set(false);
+    this.closed.emit();
+  }
+
+  /** Also used by the list of practitioners, which would otherwise replace this editor. */
+  hasUnsavedChanges(): boolean {
+    const value = this.schedule();
+    if (!value) return false;
+    if (this.enforced !== value.enforced) return true;
+    const current = this.rows.map((w) => `${w.dayOfWeek}|${w.start}|${w.end}`).sort();
+    const saved = value.windows
+      .map((w) => `${w.dayOfWeek}|${this.time(w.startMinute)}|${this.time(w.endMinute)}`)
+      .sort();
+    if (current.length !== saved.length) return true;
+    if (current.some((row, index) => row !== saved[index])) return true;
+    return [...this.closedDates].sort().join(',') !== [...value.closedDates].sort().join(',');
   }
 
   protected async save(): Promise<void> {

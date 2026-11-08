@@ -216,6 +216,8 @@ import { Icon } from './icon';
   `,
   styles: [
     `
+      /* Thermal receipt on 80mm paper: the 10–11px sizes below are print-only and exempt
+         from the 12px screen floor checked by scripts/contrast-audit.mjs. */
       .ticket-actions {
         display: flex;
         justify-content: flex-end;

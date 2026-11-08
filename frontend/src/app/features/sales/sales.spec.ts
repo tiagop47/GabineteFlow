@@ -87,8 +87,13 @@ describe('Sales', () => {
       providers: [provideRouter([]), Session, { provide: ClinicApi, useValue: api }],
     });
     TestBed.inject(Session).user.set({
-      id: 'operator', name: 'Operador', roles: ['Reception'], clinicId: 'clinic',
-      clinicName: 'Gabinete', timeZone: 'UTC', capabilities: ['Finance.Read'],
+      id: 'operator',
+      name: 'Operador',
+      roles: ['Reception'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+      capabilities: ['Finance.Read'],
     });
   });
   afterEach(() => sessionStorage.clear());
@@ -122,7 +127,7 @@ describe('Sales', () => {
     saleKey: string;
     choosePatient(patient: null): void;
     method: { (): string; set(value: string): void };
-    recovery(): unknown;
+    pending(): unknown;
     recover(): Promise<void>;
   }
 
@@ -271,7 +276,7 @@ describe('Sales', () => {
     expect(page.cart()[0].quantity).toBe(1);
     expect(api.sell.mock.calls[1]).toEqual(api.sell.mock.calls[0]);
     expect(api.sell.mock.calls[1][0].method).toBe('Cash');
-    expect(page.recovery()).not.toBeNull();
+    expect(page.pending()).not.toBeNull();
   });
 
   it('recovers a committed sale with a read after its POST response is lost', async () => {
@@ -284,7 +289,7 @@ describe('Sales', () => {
     expect(api.saleByKey).toHaveBeenCalledWith(api.sell.mock.calls[0][1]);
     expect(page.ticket()).toEqual(sold);
     expect(page.cart()).toEqual([]);
-    expect(page.recovery()).toBeNull();
+    expect(page.pending()).toBeNull();
   });
 
   it('restores an uncertain attempt after remount without automatically submitting it', async () => {
@@ -295,7 +300,7 @@ describe('Sales', () => {
     const original = api.sell.mock.calls[0];
     first.fixture.destroy();
     const second = await start();
-    expect(second.page.recovery()).not.toBeNull();
+    expect(second.page.pending()).not.toBeNull();
     expect(api.sell).toHaveBeenCalledTimes(1);
     await second.page.finish();
     expect(api.sell.mock.calls[1]).toEqual(original);
@@ -325,7 +330,7 @@ describe('Sales', () => {
     const item = page.tiles().articles[0];
     page.add(item);
     await page.finish();
-    expect(page.recovery()).toBeNull();
+    expect(page.pending()).toBeNull();
     expect(api.saleByKey).not.toHaveBeenCalled();
     page.add(item);
     expect(page.cart()[0].quantity).toBe(2);

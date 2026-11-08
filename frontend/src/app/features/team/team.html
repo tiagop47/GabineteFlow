@@ -370,7 +370,27 @@
   </div>
   }
 </section>
-} } @if (resetting(); as member) {
+} } @if (revoking(); as pending) {
+<gf-dialog title="Revogar acesso" [busy]="busy()" (closed)="revoking.set(null)">
+  <p>
+    Revogar o acesso de <strong>{{ pending.member.name }}</strong> a
+    <strong>{{ pending.assignment.establishmentName }}</strong>? Esta ação retira a atribuição de
+    acesso a este gabinete, sem remover a pessoa da equipa. O perfil de agenda e o histórico de
+    consultas são conservados.
+  </p>
+  @if (revokeError()) {
+  <p class="error" role="alert">{{ revokeError() }}</p>
+  }
+  <div class="actions">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="revoking.set(null)">
+      Manter acesso
+    </button>
+    <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmRevoke()">
+      Revogar acesso
+    </button>
+  </div>
+</gf-dialog>
+} @if (resetting(); as member) {
 <gf-dialog title="Repor palavra-passe" [busy]="busy()" (closed)="resetting.set(null)">
   <p>
     Repor a palavra-passe de <strong>{{ member.name }}</strong>? A atual deixa de funcionar e as

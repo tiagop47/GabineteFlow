@@ -13,6 +13,19 @@ const initial: Availability = {
   version: 0,
 };
 
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
+
 describe('Horário do profissional', () => {
   const api = { get: vi.fn(), update: vi.fn() };
   beforeEach(() => {
@@ -119,5 +132,46 @@ describe('Horário do profissional', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Horário de Bruno');
     expect(fixture.nativeElement.textContent).toContain('Atlantic/Azores');
+  });
+
+  it('fecha sem diálogo quando nada foi alterado', async () => {
+    const fixture = await open();
+    const closed = vi.fn();
+    fixture.componentInstance.closed.subscribe(closed);
+    const element = fixture.nativeElement as HTMLElement;
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Fechar horário'))!
+      .click();
+    fixture.detectChanges();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(element.querySelector('gf-dialog')).toBeNull();
+  });
+
+  it('pede confirmação antes de perder alterações não guardadas', async () => {
+    const fixture = await open();
+    const closed = vi.fn();
+    fixture.componentInstance.closed.subscribe(closed);
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
+
+    button('Preencher dias úteis').click();
+    fixture.detectChanges();
+    button('Fechar horário').click();
+    fixture.detectChanges();
+
+    expect(closed).not.toHaveBeenCalled();
+    expect(element.textContent).toContain('ainda não foram guardadas');
+
+    button('Continuar a editar').click();
+    fixture.detectChanges();
+    expect(closed).not.toHaveBeenCalled();
+    expect(element.textContent).not.toContain('ainda não foram guardadas');
+
+    button('Fechar horário').click();
+    fixture.detectChanges();
+    button('Descartar e fechar').click();
+    fixture.detectChanges();
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });

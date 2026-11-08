@@ -176,25 +176,34 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         using var client = await Login();
         var article = await Article(client, 10m);
         var key = Guid.NewGuid().ToString();
-        var before = await Summary(client);
 
         using var sold = await Sell(client, "Cash", [(article, 1)], key);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
         var sale = await sold.Content.ReadFromJsonAsync<JsonElement>();
+        var charged = await Summary(client);
 
         using var found = await client.GetAsync($"/api/sales/by-key/{key}");
         Assert.Equal(HttpStatusCode.OK, found.StatusCode);
-        Assert.Contains("no-store", found.Headers.CacheControl?.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "no-store",
+            found.Headers.CacheControl?.ToString(),
+            StringComparison.OrdinalIgnoreCase
+        );
         var recovered = await found.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(sale.GetProperty("id").GetGuid(), recovered.GetProperty("id").GetGuid());
 
         using var missing = await client.GetAsync($"/api/sales/by-key/{Guid.NewGuid()}");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
-        using var overlong = await client.GetAsync($"/api/sales/by-key/{new string('k', Sale.MaxIdempotencyKeyLength + 1)}");
+        using var overlong = await client.GetAsync(
+            $"/api/sales/by-key/{new string('k', Sale.MaxIdempotencyKeyLength + 1)}"
+        );
         Assert.Equal(HttpStatusCode.BadRequest, overlong.StatusCode);
 
-        Assert.Equal(before.GetProperty("totalCashIncome").GetDecimal(),
-            (await Summary(client)).GetProperty("totalCashIncome").GetDecimal());
+        // Reading by key must never create a movement: only the original sale is counted.
+        Assert.Equal(
+            charged.GetProperty("totalCashIncome").GetDecimal(),
+            (await Summary(client)).GetProperty("totalCashIncome").GetDecimal()
+        );
     }
 
     [PostgresFact]

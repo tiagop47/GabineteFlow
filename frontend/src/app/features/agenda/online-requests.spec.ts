@@ -1,7 +1,21 @@
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { ToastService } from '../../shared/ui/toast';
 import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
 import { OnlineRequests } from './online-requests';
+
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
 
 const request: PendingOnlineRequest = {
   id: 'r1',
@@ -72,5 +86,42 @@ describe('Online requests', () => {
     fixture.detectChanges();
     accept(fixture.nativeElement);
     expect(api.approve).toHaveBeenCalledWith(value, 'antiga');
+  });
+
+  const buttons = (root: HTMLElement, label: string) =>
+    Array.from(root.querySelectorAll('button')).filter(
+      (x) => x.textContent?.trim() === label || x.textContent?.includes(label),
+    );
+
+  it('recusa apenas depois de confirmar e cancela sem tocar na API', async () => {
+    const fixture = await start(request);
+    buttons(fixture.nativeElement, 'Recusar')[0].click();
+    fixture.detectChanges();
+
+    expect(api.decline).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Não é possível anular');
+
+    buttons(fixture.nativeElement, 'Manter pedido')[0].click();
+    fixture.detectChanges();
+
+    expect(api.decline).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).not.toContain('Não é possível anular');
+  });
+
+  it('confirma a recusa e volta à lista sem deixar o pedido aberto', async () => {
+    api.decline.mockReturnValue(of({}));
+    const fixture = await start(request);
+    buttons(fixture.nativeElement, 'Recusar')[0].click();
+    fixture.detectChanges();
+    buttons(fixture.nativeElement, 'Recusar pedido')[0].click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.decline).toHaveBeenCalledWith(request);
+    expect(fixture.nativeElement.textContent).not.toContain('Não é possível anular');
+    expect(TestBed.inject(ToastService).toasts()).toEqual([
+      expect.objectContaining({ message: 'Pedido recusado.', tone: 'success' }),
+    ]);
   });
 });

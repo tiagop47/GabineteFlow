@@ -119,8 +119,8 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 
 ## 7. Acessibilidade (mínimo, verificado no E2E com axe)
 
-- Contraste WCAG AA: texto normal ≥ 4.5:1, texto grande e ícones ≥ 3:1. Os pares texto/fundo dos tokens foram medidos (muted 5,1–5,8; estados sobre o fundo suave 4,6–5,8; branco sobre brand-700 8,5). Cores novas só com medição.
-- Letra mínima 12px; corpo 16px nos campos (evita zoom automático no iOS).
+- Contraste WCAG AA: texto normal ≥ 4.5:1, texto grande e ícones ≥ 3:1. Os pares texto/fundo dos tokens foram medidos (muted 5,1–5,8; estados sobre o fundo suave 4,6–5,8; branco sobre brand-700 8,5). Cores novas só com medição. Verificação automática com `npm run lint:contrast` (`frontend/scripts/contrast-audit.mjs`): recalcula estes pares a partir de `tokens.css` e falha abaixo do mínimo, correndo também no gate `scripts/Validar.ps1`.
+- Letra mínima 12px; corpo 16px nos campos (evita zoom automático no iOS). O mesmo script falha qualquer `font-size` abaixo de 12px em `frontend/src`; exceção única e documentada: o talão térmico (`shared/thermal-ticket.ts`), impresso em papel de 80mm, onde 10–11px mantém o ticket dentro da rolagem.
 - Foco visível em tudo o que é interativo (`focus-visible:ring-2 ring-brand-500 ring-offset-2`).
 - Alvos de toque ≥ 40px no telemóvel.
 - Todos os campos com rótulo associado; ícones-botão com `aria-label`; estado nunca só por cor.

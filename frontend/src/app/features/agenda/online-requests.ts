@@ -10,6 +10,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { timeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
+import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
@@ -21,7 +22,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
  */
 @Component({
   selector: 'gf-online-requests',
-  imports: [ListPages, ...UI_PRIMITIVES],
+  imports: [ListPages, Dialog, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (requests().length > 0 || error()) {
@@ -117,6 +118,37 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
         <gf-list-pages [list]="requestPages" label="Páginas de pedidos online" />
       </section>
     }
+    @if (declining(); as request) {
+      <gf-dialog
+        title="Recusar pedido"
+        [busy]="busy() === request.id"
+        (closed)="declining.set(null)"
+      >
+        <p class="m-0">
+          Recusar o pedido de <strong>{{ request.patientName }}</strong> para
+          {{ day(request.startsAt) }} às {{ time(request.startsAt) }}? O horário não fica reservado
+          e o pedido deixa de aparecer nesta lista. Não é possível anular esta decisão.
+        </p>
+        <div class="mt-6 flex flex-wrap justify-end gap-2">
+          <button
+            gfButton
+            variant="secondary"
+            [disabled]="busy() === request.id"
+            (click)="declining.set(null)"
+          >
+            Manter pedido
+          </button>
+          <button
+            gfButton
+            variant="danger"
+            [disabled]="busy() === request.id"
+            (click)="confirmDecline()"
+          >
+            {{ busy() === request.id ? 'A recusar…' : 'Recusar pedido' }}
+          </button>
+        </div>
+      </gf-dialog>
+    }
   `,
 })
 export class OnlineRequests implements OnInit {
@@ -126,6 +158,7 @@ export class OnlineRequests implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly toast = inject(ToastService);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
+  protected readonly declining = signal<PendingOnlineRequest | null>(null);
   protected readonly requestPages = paged(() => this.requests());
   protected readonly busy = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -155,8 +188,17 @@ export class OnlineRequests implements OnInit {
     const existing = this.chosen()[request.id] ?? undefined;
     return this.act(request, () => this.api.approve(request, existing), 'Pedido aceite.');
   }
-  protected decline(request: PendingOnlineRequest): Promise<void> {
-    return this.act(request, () => this.api.decline(request), 'Pedido recusado.');
+  protected decline(request: PendingOnlineRequest): void {
+    if (this.busy()) return;
+    this.declining.set(request);
+  }
+
+  /** The patient cannot ask again, so declining only happens after this confirmation. */
+  protected async confirmDecline(): Promise<void> {
+    const request = this.declining();
+    if (!request || this.busy()) return;
+    this.declining.set(null);
+    await this.act(request, () => this.api.decline(request), 'Pedido recusado.');
   }
 
   private async act(

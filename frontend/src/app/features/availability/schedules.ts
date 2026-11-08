@@ -1,13 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal, viewChild } from '@angular/core';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
+import { Dialog } from '../../shared/dialog';
 import { AvailabilityEditor } from './availability-editor';
 
 @Component({
   selector: 'gf-schedules',
-  imports: [AvailabilityEditor],
+  imports: [AvailabilityEditor, Dialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header>
@@ -20,6 +21,7 @@ import { AvailabilityEditor } from './availability-editor';
     </header>
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
+      <button type="button" class="secondary" (click)="load()">Tentar novamente</button>
     }
     @if (loading()) {
       <p role="status">A carregar funcionários…</p>
@@ -31,12 +33,12 @@ import { AvailabilityEditor } from './availability-editor';
           type="button"
           class="secondary"
           [attr.aria-pressed]="selected()?.id === person.id"
-          (click)="selected.set(person)"
+          (click)="choose(person)"
         >
           {{ person.name }}
         </button>
       } @empty {
-        @if (!loading()) {
+        @if (!loading() && !error()) {
           <p>
             Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe
             acesso a este gabinete.
@@ -48,6 +50,22 @@ import { AvailabilityEditor } from './availability-editor';
       <section class="panel">
         <gf-availability-editor [practitioner]="person" (closed)="selected.set(null)" />
       </section>
+    }
+    @if (pendingPerson(); as person) {
+      <gf-dialog title="Descartar alterações?" (closed)="pendingPerson.set(null)">
+        <p class="m-0">
+          O horário de {{ selected()?.name }} tem alterações que ainda não foram guardadas. Ao
+          escolher {{ person.name }}, o que introduziu é perdido.
+        </p>
+        <div class="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" class="secondary" (click)="pendingPerson.set(null)">
+            Continuar a editar
+          </button>
+          <button type="button" class="primary" (click)="confirmPerson()">
+            Descartar e trocar
+          </button>
+        </div>
+      </gf-dialog>
     }
   `,
   styles: `
@@ -77,18 +95,44 @@ export class Schedules {
   protected readonly selected = signal<Practitioner | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
+  protected readonly pendingPerson = signal<Practitioner | null>(null);
+  private readonly api = inject(ClinicApi);
+  private readonly editor = viewChild(AvailabilityEditor);
+
   constructor() {
-    inject(ClinicApi)
-      .practitioners()
-      .subscribe({
-        next: (rows) => {
-          this.practitioners.set(rows.filter((p) => p.active));
-          this.loading.set(false);
-        },
-        error: (e) => {
-          this.error.set(errorMessage(e));
-          this.loading.set(false);
-        },
-      });
+    this.load();
+  }
+
+  /** Replacing the practitioner would destroy the editor, so unsaved work asks first. */
+  protected choose(person: Practitioner): void {
+    if (this.selected()?.id === person.id) return;
+    if (this.editor()?.hasUnsavedChanges()) {
+      this.pendingPerson.set(person);
+      return;
+    }
+    this.selected.set(person);
+  }
+
+  protected confirmPerson(): void {
+    const person = this.pendingPerson();
+    if (!person) return;
+    this.pendingPerson.set(null);
+    this.selected.set(person);
+  }
+
+  /** A failed read must be retryable and must never look like an empty clinic. */
+  protected load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    this.api.practitioners().subscribe({
+      next: (rows) => {
+        this.practitioners.set(rows.filter((p) => p.active));
+        this.loading.set(false);
+      },
+      error: (e) => {
+        this.error.set(errorMessage(e));
+        this.loading.set(false);
+      },
+    });
   }
 }

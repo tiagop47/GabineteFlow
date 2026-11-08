@@ -1,0 +1,150 @@
+import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError } from 'rxjs';
+import { ClinicApi } from '../../core/clinic-api';
+import { Availability, AvailabilityApi } from './availability-api';
+import { Schedules } from './schedules';
+
+const schedule: Availability = {
+  practitionerId: 'p1',
+  timeZone: 'Europe/Lisbon',
+  enforced: false,
+  windows: [],
+  closedDates: [],
+  version: 0,
+};
+
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
+
+describe('Horários', () => {
+  const api = { practitioners: vi.fn() };
+  const availability = { get: vi.fn(), update: vi.fn() };
+  const offline = () =>
+    throwError(
+      () =>
+        new HttpErrorResponse({
+          status: 0,
+          statusText: 'Network error',
+          url: '/api/practitioners',
+        }),
+    );
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    availability.get.mockReturnValue(of(schedule));
+    TestBed.configureTestingModule({
+      imports: [Schedules],
+      providers: [
+        { provide: ClinicApi, useValue: api },
+        { provide: AvailabilityApi, useValue: availability },
+      ],
+    });
+  });
+
+  async function start() {
+    const fixture = TestBed.createComponent(Schedules);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const button = (root: HTMLElement, label: string) =>
+    Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
+
+  it('num erro de leitura não apresenta o gabinete como vazio e permite repetir', async () => {
+    api.practitioners.mockReturnValueOnce(offline());
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('Não foi possível contactar o gabinete');
+    expect(element.textContent).not.toContain('Ainda não existem perfis de agenda');
+    expect(element.querySelector('[role="alert"]')).not.toBeNull();
+
+    api.practitioners.mockReturnValueOnce(of([{ id: 'p1', name: 'Ana', active: true }]));
+    button(element, 'Tentar novamente').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.practitioners).toHaveBeenCalledTimes(2);
+    expect(element.textContent).not.toContain('Não foi possível contactar o gabinete');
+    expect(element.textContent).toContain('Ana');
+  });
+
+  it('mostra a mensagem de gabinete vazio só quando a leitura realmente não tem perfis', async () => {
+    api.practitioners.mockReturnValueOnce(of([]));
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('Ainda não existem perfis de agenda');
+    expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('não substitui o profissional enquanto o horário tem alterações por guardar', async () => {
+    api.practitioners.mockReturnValueOnce(
+      of([
+        { id: 'p1', name: 'Ana', active: true },
+        { id: 'p2', name: 'Bruno', active: true },
+      ]),
+    );
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+
+    button(element, 'Ana').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Horário de Ana');
+
+    button(element, 'Preencher dias úteis').click();
+    fixture.detectChanges();
+    button(element, 'Bruno').click();
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('ainda não foram guardadas');
+    expect(element.textContent).toContain('Horário de Ana');
+
+    button(element, 'Descartar e trocar').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.textContent).not.toContain('ainda não foram guardadas');
+    expect(element.textContent).toContain('Horário de Bruno');
+  });
+
+  it('troca de profissional sem diálogo quando o horário não foi tocado', async () => {
+    api.practitioners.mockReturnValueOnce(
+      of([
+        { id: 'p1', name: 'Ana', active: true },
+        { id: 'p2', name: 'Bruno', active: true },
+      ]),
+    );
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+
+    button(element, 'Ana').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    button(element, 'Bruno').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.textContent).not.toContain('ainda não foram guardadas');
+    expect(element.textContent).toContain('Horário de Bruno');
+  });
+});

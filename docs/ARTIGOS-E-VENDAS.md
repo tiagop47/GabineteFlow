@@ -35,7 +35,14 @@ Corpos e parâmetros usam tipos próprios (`docs/API-TIPOS-E-CONSULTAS.md`): o J
 | Criar / editar / desativar família | `POST`, `PUT`, `DELETE /api/articles/families/{id}`     | Admin          |
 | Vender (header `Idempotency-Key`)  | `POST /api/sales`                                       | Admin, Receção |
 | Listar por dia / consultar         | `GET /api/sales?date=AAAA-MM-DD`, `GET /api/sales/{id}` | Admin, Receção |
+| Consultar pela chave da venda      | `GET /api/sales/by-key/{key}`                           | Admin, Receção |
 | Anular                             | `POST /api/sales/{id}/void`                             | Admin          |
+
+`GET /api/sales/by-key/{key}` é só de leitura, responde `no-store`, valida a chave como `Idempotency-Key` (1 a 64 caracteres) e devolve 404 quando não existe venda com essa chave no gabinete da sessão. Nunca cria, altera ou anula uma venda, e um 404 não cancela a intenção do cliente.
+
+### Resultado desconhecido
+
+Um timeout ou falha de rede não diz se a venda foi gravada. O POS guarda a intenção antes de enviar — chave, método, cliente e artigos com quantidades, apenas identificadores técnicos, sem nomes, contactos, notas ou preços — em `sessionStorage`, por utilizador e gabinete; se não conseguir guardar, não envia. Enquanto a intenção estiver por confirmar ficam bloqueadas as alterações ao carrinho, ao cliente e ao método, e o utilizador escolhe entre **verificar**, **repetir** (mesma chave e mesmo corpo) ou **descartar**. A verificação usa o endpoint por chave: uma venda encontrada fecha a intenção e mostra o talão; um 404 mantém a intenção e diz que ainda não há venda. Não há reenvio automático nem chave nova enquanto a intenção persistir. Uma resposta 4xx conhecida (409 excluído) prova que nada foi gravado: liberta a intenção e permite corrigir o carrinho. A entrada só é removida após confirmação ou rejeição conhecidas; uma entrada ilegível mantém o bloqueio e exige descarte explícito do utilizador. Isto não substitui a idempotência do servidor, que continua a ser a garantia contra cobranças duplicadas.
 
 ## Importação do XD (Codex)
 

@@ -1,12 +1,14 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   OnInit,
   computed,
   inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
@@ -16,6 +18,7 @@ import { errorMessage } from '../../core/errors';
 import {
   Article,
   ArticleFamily,
+  CreateSale,
   PAYMENT_METHOD_OPTIONS,
   Patient,
   PaymentMethod,
@@ -28,6 +31,7 @@ import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UiAlert } from '../../shared/ui/primitives';
+import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 
 interface CartLine {
   article: Article;
@@ -49,6 +53,8 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 })
 export class Sales implements OnInit {
   private readonly api = inject(ClinicApi);
+  private readonly store = inject(SaleRecoveryStore);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
 
   protected readonly euros = euros;
@@ -73,13 +79,20 @@ export class Sales implements OnInit {
   protected readonly method = signal<PaymentMethod>('Cash');
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly cashClosedToday = signal(false);
+  // Intenção congelada enquanto o resultado do registo ficar por confirmar.
+  protected readonly pending = signal<SaleAttempt | null>(null);
+  protected readonly recoveryUnreadable = signal(false);
+  protected readonly recoveryNote = signal('');
   private readonly compact = compactScreen();
   private readonly requestedPage = signal(1);
   // The page each open family was left on, so that going back returns to it.
   private readonly pagesLeft: number[] = [];
+  private destroyed = false;
 
   // Kept until the sale is confirmed, so a retry after a lost response cannot charge twice.
   private saleKey = crypto.randomUUID();
+
+  protected readonly frozen = computed(() => this.pending() !== null || this.recoveryUnreadable());
 
   protected readonly total = computed(() =>
     this.cart().reduce((sum, line) => sum + line.article.price * line.quantity, 0),
@@ -144,6 +157,8 @@ export class Sales implements OnInit {
   });
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => (this.destroyed = true));
+    this.restoreAttempt();
     void this.load();
   }
 
@@ -166,6 +181,8 @@ export class Sales implements OnInit {
       ]);
       this.families.set(families);
       this.articles.set(articles.filter((x) => x.sellable));
+      const attempt = this.pending();
+      if (attempt) this.restoreBasket(attempt);
       // Only a reminder: selling never depends on it.
       this.api.cashOpening().subscribe({
         next: (status) => this.cashClosedToday.set(!status.opened),
@@ -190,6 +207,7 @@ export class Sales implements OnInit {
   }
 
   protected add(article: Article): void {
+    if (this.frozen()) return;
     this.changeBasket((cart) => {
       const line = cart.find((x) => x.article.id === article.id);
       return line
@@ -201,6 +219,7 @@ export class Sales implements OnInit {
   }
 
   protected setQuantity(line: CartLine, quantity: number): void {
+    if (this.frozen()) return;
     const next = Math.min(Math.trunc(quantity), MAX_QUANTITY);
     this.changeBasket((cart) =>
       next >= 1
@@ -275,6 +294,7 @@ export class Sales implements OnInit {
   }
 
   protected choosePatient(patient: Patient | null): void {
+    if (this.frozen()) return;
     this.patient.set(patient);
     this.closePatientDialog();
     this.choosingPatient.set(false);
@@ -292,34 +312,158 @@ export class Sales implements OnInit {
   }
 
   protected async finish(): Promise<void> {
-    if (this.busy() || !this.cart().length) return;
+    if (this.busy()) return;
+    const context = this.context();
+    if (!context) return;
+    const attempt = this.pending() ?? { key: this.saleKey, body: this.body() };
+    if (!this.pending()) {
+      if (!this.cart().length) return;
+      try {
+        // Persist the intention before the request: a lost response must stay repeatable.
+        this.store.save(context.userId, context.clinicId, attempt);
+      } catch {
+        this.paymentError.set(
+          'Não foi possível guardar a venda para recuperação; nada foi enviado.',
+        );
+        return;
+      }
+      this.pending.set(attempt);
+    }
     this.busy.set(true);
     this.paymentError.set('');
     try {
-      const sale = await firstValueFrom(
-        this.api.sell(
-          {
-            method: this.method(),
-            patientId: this.patient()?.id ?? null,
-            items: this.cart().map((x) => ({ articleId: x.article.id, quantity: x.quantity })),
-          },
-          this.saleKey,
-        ),
-      );
-      this.ticket.set(sale);
-      this.paying.set(false);
-      this.cart.set([]);
-      this.patient.set(null);
-      this.saleKey = crypto.randomUUID();
+      const sale = await firstValueFrom(this.api.sell(attempt.body, attempt.key));
+      this.confirm(sale, attempt);
     } catch (error) {
-      this.paymentError.set(errorMessage(error));
+      await this.settle(error);
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed) this.busy.set(false);
     }
+  }
+
+  /** Reads the sale by its key instead of assuming that an unknown result means failure. */
+  protected async recover(): Promise<void> {
+    if (this.busy()) return;
+    await this.verify();
+  }
+
+  protected discardRecovery(): void {
+    const context = this.context();
+    if (context) {
+      try {
+        this.store.discard(context.userId, context.clinicId);
+      } catch {
+        /* Storage is unavailable; the local state still returns to normal. */
+      }
+    }
+    this.pending.set(null);
+    this.recoveryUnreadable.set(false);
+    this.recoveryNote.set('');
+    this.saleKey = crypto.randomUUID();
+  }
+
+  private async settle(error: unknown): Promise<void> {
+    if (definitelyRejected(error)) {
+      // The server answered: no sale was written, so the basket stays editable.
+      const attempt = this.pending();
+      if (attempt) this.clearAttempt(attempt.key);
+      this.paymentError.set(errorMessage(error));
+      return;
+    }
+    this.paymentError.set('O resultado ficou por confirmar. Verifique antes de repetir.');
+    await this.verify();
+  }
+
+  private async verify(): Promise<void> {
+    const attempt = this.pending();
+    const context = this.context();
+    if (!attempt || !context) return;
+    try {
+      const sale = await firstValueFrom(this.api.saleByKey(attempt.key));
+      this.confirm(sale, attempt);
+    } catch (error) {
+      this.recoveryNote.set(
+        error instanceof HttpErrorResponse && error.status === 404
+          ? 'A venda ainda não foi registada. Pode repetir a venda ou descartar a intenção.'
+          : 'Não foi possível verificar a venda anterior. Tente verificar novamente.',
+      );
+    }
+  }
+
+  private confirm(sale: Sale, attempt: SaleAttempt): void {
+    this.clearAttempt(attempt.key);
+    if (this.destroyed) return;
+    this.ticket.set(sale);
+    this.paying.set(false);
+    this.paymentError.set('');
+    this.recoveryNote.set('');
+    this.cart.set([]);
+    this.patient.set(null);
+    this.saleKey = crypto.randomUUID();
+  }
+
+  private clearAttempt(key: string): void {
+    const context = this.context();
+    if (context && key) {
+      try {
+        this.store.clear(context.userId, context.clinicId, key);
+      } catch {
+        /* Keep the marker: verifying it later resolves it without charging twice. */
+      }
+    }
+    if (this.pending()?.key === key) this.pending.set(null);
+  }
+
+  private context(): { userId: string; clinicId: string } | null {
+    const user = this.session.user();
+    const clinicId = this.session.establishmentId() ?? user?.clinicId ?? null;
+    return user?.id && clinicId ? { userId: user.id, clinicId } : null;
+  }
+
+  private restoreAttempt(): void {
+    const context = this.context();
+    if (!context) return;
+    try {
+      const attempt = this.store.read(context.userId, context.clinicId);
+      if (attempt) this.pending.set(attempt);
+    } catch {
+      // Fail closed: an unreadable intention must be resolved before a new sale.
+      this.recoveryUnreadable.set(true);
+    }
+  }
+
+  /** Shows again what was being sold; the request itself keeps the stored body. */
+  private restoreBasket(attempt: SaleAttempt): void {
+    const articles = new Map(this.articles().map((article) => [article.id, article]));
+    const lines = attempt.body.items.flatMap((item) => {
+      const article = articles.get(item.articleId);
+      return article ? [{ article, quantity: item.quantity }] : [];
+    });
+    if (lines.length !== attempt.body.items.length) return;
+    this.cart.set(lines);
+    this.method.set(attempt.body.method);
+  }
+
+  private body(): CreateSale {
+    return {
+      method: this.method(),
+      patientId: this.patient()?.id ?? null,
+      items: this.cart().map((x) => ({ articleId: x.article.id, quantity: x.quantity })),
+    };
   }
 
   private changeBasket(change: (cart: CartLine[]) => CartLine[]): void {
     this.cart.update(change);
     this.saleKey = crypto.randomUUID();
   }
+}
+
+/** A 4xx answer means the server wrote nothing; anything else may have been written. */
+function definitelyRejected(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 409
+  );
 }

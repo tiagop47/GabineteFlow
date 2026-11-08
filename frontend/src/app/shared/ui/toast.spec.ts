@@ -77,4 +77,51 @@ describe('Avisos temporários', () => {
     vi.advanceTimersByTime(60000);
     expect(fixture.nativeElement.textContent).toContain('Guardado.');
   });
+
+  it('não fecha enquanto o aviso tem foco e retoma o tempo restante ao sair', () => {
+    vi.useFakeTimers();
+    const service = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastOutlet);
+    service.show('Aviso com ação.', { duration: 8000, actionLabel: 'Anular', action: vi.fn() });
+    fixture.detectChanges();
+    const item = fixture.nativeElement.querySelector('gf-toast-item') as HTMLElement;
+
+    vi.advanceTimersByTime(3000);
+    item.dispatchEvent(new Event('focusin'));
+    vi.advanceTimersByTime(60000);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    item.dispatchEvent(new Event('focusout'));
+    vi.advanceTimersByTime(4999);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(service.toasts()).toEqual([]);
+  });
+
+  it('não fecha enquanto o rato está sobre o aviso', () => {
+    vi.useFakeTimers();
+    const service = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastOutlet);
+    service.show('Guardado.', { duration: 5000 });
+    fixture.detectChanges();
+    const item = fixture.nativeElement.querySelector('gf-toast-item') as HTMLElement;
+
+    item.dispatchEvent(new Event('mouseenter'));
+    vi.advanceTimersByTime(30000);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    item.dispatchEvent(new Event('mouseleave'));
+    vi.advanceTimersByTime(4999);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(service.toasts()).toEqual([]);
+  });
 });
