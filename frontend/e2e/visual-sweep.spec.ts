@@ -29,7 +29,7 @@ async function login(page: Page) {
   await page.getByLabel('Utilizador', { exact: true }).fill(process.env['GF_E2E_USER']!);
   await page.getByLabel('Password', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
-  await expect(page).toHaveURL(/\/agenda$/);
+  await expect(page).toHaveURL(/\/hoje$/);
 }
 
 test('capturas de todas as rotas para revisão visual', async ({ page }) => {

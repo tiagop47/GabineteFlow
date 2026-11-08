@@ -57,6 +57,42 @@ describe('Talão com formato do gabinete', () => {
     expect(window.print).not.toHaveBeenCalled();
   });
 
+  it.each(['cash-summary', 'cash-close'])(
+    'distingue o tipo %s no título e no documento impresso',
+    async (type) => {
+      const fixture = await open();
+      fixture.componentRef.setInput('type', type);
+      fixture.componentRef.setInput('summary', {
+        totalFloat: 20,
+        totalCashIncome: 30,
+        totalCardIncome: 0,
+        totalMbWayIncome: 0,
+        totalBankTransferIncome: 0,
+        totalOtherIncome: 0,
+        totalIncome: 30,
+        totalExpense: 0,
+        totalWithdrawal: 0,
+        expectedCashDrawer: 50,
+        movements: [],
+        date: '2026-10-18',
+      });
+      fixture.detectChanges();
+      const content = fixture.nativeElement.textContent as string;
+      expect(content).toContain(type === 'cash-summary' ? 'Resumo de caixa' : 'Fecho de caixa');
+      const receipt = fixture.nativeElement.querySelector('#printable-ticket')
+        .textContent as string;
+      if (type === 'cash-summary') {
+        expect(receipt).toContain('RESUMO DE CAIXA');
+        expect(receipt).toContain('não regista nem substitui o fecho de caixa');
+        expect(receipt).not.toContain('FECHO DE CAIXA DIÁRIO');
+      } else {
+        expect(receipt).toContain('FECHO DE CAIXA DIÁRIO');
+        expect(receipt).not.toContain('não regista nem substitui');
+      }
+      expect(window.print).not.toHaveBeenCalled();
+    },
+  );
+
   it('permite fechar quando o formato não carrega e impede impressão com formato errado', async () => {
     api.workspace.mockReturnValue(throwError(() => new Error('offline')));
     const fixture = await open();

@@ -54,7 +54,7 @@ describe('A minha conta', () => {
     expect(component['form'].invalid).toBe(true);
   });
 
-  it('muda a palavra-passe, recarrega a sessão e segue para a agenda', async () => {
+  it('muda a palavra-passe, recarrega a sessão e segue para Hoje', async () => {
     const session = TestBed.inject(Session);
     session.user.set({ ...user, mustChangePassword: true });
     const harness = await RouterTestingHarness.create();
@@ -77,7 +77,25 @@ describe('A minha conta', () => {
     );
     await pending;
     expect(session.user()?.mustChangePassword).toBe(false);
-    expect(TestBed.inject(Router).url).toBe('/agenda');
+    expect(TestBed.inject(Router).url).toBe('/hoje');
+    // The default screen and the shell request the day and the establishment list right after landing.
+    await vi.waitFor(() => http.expectOne('/api/auth/establishments').flush([]));
+    await vi.waitFor(() =>
+      http.expectOne('/api/today').flush({
+        date: '2026-11-07',
+        timeZone: 'Europe/Lisbon',
+        now: new Date().toISOString(),
+        agenda: {
+          total: 0,
+          pendingConfirmation: 0,
+          confirmed: 0,
+          completed: 0,
+          remaining: 0,
+          appointments: [],
+        },
+        attention: [],
+      }),
+    );
   });
 
   it('mostra o erro do servidor quando a palavra-passe atual está errada', async () => {

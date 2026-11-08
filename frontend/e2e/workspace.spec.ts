@@ -40,8 +40,10 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
   await expect(page.getByLabel('Largura do talão (mm)', { exact: true })).toHaveValue('76');
 
   await page.getByRole('link', { name: 'Caixa', exact: true }).click();
-  await page.getByRole('button', { name: /^Fecho de caixa$/i }).click();
+  await page.getByRole('button', { name: 'Imprimir resumo do dia', exact: true }).click();
   const ticket = page.locator('gf-thermal-ticket');
+  await expect(ticket).toContainText('não regista nem substitui o fecho de caixa');
+  await expect(ticket).not.toContainText('FECHO DE CAIXA DIÁRIO');
   await expect(ticket.getByRole('button', { name: 'Imprimir Talão', exact: true })).toBeEnabled();
   await page.evaluate(() => {
     document.body.dataset['printCalls'] = '0';
@@ -55,7 +57,7 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
     .click();
   await expect(ticket).toHaveCount(0);
   expect(await page.evaluate(() => document.body.dataset['printCalls'])).toBe('0');
-  await page.getByRole('button', { name: /^Fecho de caixa$/i }).click();
+  await page.getByRole('button', { name: 'Imprimir resumo do dia', exact: true }).click();
   await ticket.getByRole('button', { name: 'Imprimir Talão', exact: true }).click();
   await expect.poll(() => page.evaluate(() => document.body.dataset['printCalls'])).toBe('1');
   const pdf = await page.pdf({

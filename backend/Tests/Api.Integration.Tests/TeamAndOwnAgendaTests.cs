@@ -457,6 +457,90 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task Today_returns_the_clinic_day_scoped_to_the_employee_and_hides_staff_only_attention()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var first = await Employee(world, leader);
+        var second = await Employee(world, leader);
+        var resources = await Resources(world.Clinic);
+        var (date, noon) = TodayAtNoon();
+
+        using var own = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(resources, first.Practitioner, noon),
+            Guid.NewGuid().ToString()
+        );
+        Assert.True(own.StatusCode == HttpStatusCode.Created, await own.Content.ReadAsStringAsync());
+        using var colleague = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(resources, second.Practitioner, DateTimeOffset.Parse(noon).AddHours(2).ToString("O")),
+            Guid.NewGuid().ToString()
+        );
+        Assert.True(
+            colleague.StatusCode == HttpStatusCode.Created,
+            await colleague.Content.ReadAsStringAsync()
+        );
+
+        var admin = await leader.GetFromJsonAsync<JsonElement>("/api/today");
+        Assert.Equal(date, DateOnly.Parse(admin.GetProperty("date").GetString()!));
+        var adminAppointments = admin
+            .GetProperty("agenda")
+            .GetProperty("appointments")
+            .EnumerateArray()
+            .ToArray();
+        Assert.Contains(
+            adminAppointments,
+            x => x.GetProperty("practitionerId").GetGuid() == first.Practitioner
+        );
+        Assert.Contains(
+            adminAppointments,
+            x => x.GetProperty("practitionerId").GetGuid() == second.Practitioner
+        );
+        var adminKinds = admin
+            .GetProperty("attention")
+            .EnumerateArray()
+            .Select(x => x.GetProperty("kind").GetString())
+            .ToArray();
+        Assert.Contains("appointments-to-confirm", adminKinds);
+        Assert.Contains("cash-not-open", adminKinds);
+
+        using var employee = await Login(world, first.Username);
+        var today = await employee.GetFromJsonAsync<JsonElement>("/api/today");
+        var ownAppointments = today
+            .GetProperty("agenda")
+            .GetProperty("appointments")
+            .EnumerateArray()
+            .ToArray();
+        var appointment = Assert.Single(ownAppointments);
+        Assert.Equal(first.Practitioner, appointment.GetProperty("practitionerId").GetGuid());
+        Assert.False(appointment.TryGetProperty("expectedPrice", out _));
+        Assert.False(appointment.TryGetProperty("administrativeNotes", out _));
+        Assert.False(appointment.TryGetProperty("patientPhone", out _));
+        var employeeKinds = today
+            .GetProperty("attention")
+            .EnumerateArray()
+            .Select(x => x.GetProperty("kind").GetString())
+            .ToArray();
+        Assert.DoesNotContain("cash-not-open", employeeKinds);
+        Assert.DoesNotContain("xd-contacts", employeeKinds);
+        Assert.DoesNotContain("online-requests", employeeKinds);
+        Assert.DoesNotContain("communication-problems", employeeKinds);
+    }
+
+    private static (DateOnly Date, string Instant) TodayAtNoon()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime);
+        var local = date.ToDateTime(new TimeOnly(12, 0));
+        return (date, new DateTimeOffset(local, zone.GetUtcOffset(local)).ToString("O"));
+    }
+
     private sealed class TenantFactory(string connection, TestXd? xd = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)

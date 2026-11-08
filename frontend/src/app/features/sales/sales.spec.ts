@@ -1,11 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article, ArticleFamily, Sale } from '../../core/models';
 import { Sales } from './sales';
+
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
 
 const article = (id: string, price: number, familyId: string | null = null): Article => ({
   id,
@@ -50,12 +63,15 @@ describe('Sales', () => {
     articleFamilies: vi.fn(),
     patients: vi.fn(),
     sell: vi.fn(),
+    saleByKey: vi.fn(),
     workspace: vi.fn(),
     cashOpening: vi.fn(),
   };
 
   beforeEach(() => {
     vi.resetAllMocks();
+    sessionStorage.clear();
+    api.saleByKey.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
     api.articleFamilies.mockReturnValue(of([family('a'), family('b', 'a'), family('vazia')]));
     api.articles.mockReturnValue(
       of([
@@ -70,7 +86,12 @@ describe('Sales', () => {
       imports: [Sales],
       providers: [provideRouter([]), Session, { provide: ClinicApi, useValue: api }],
     });
+    TestBed.inject(Session).user.set({
+      id: 'operator', name: 'Operador', roles: ['Reception'], clinicId: 'clinic',
+      clinicName: 'Gabinete', timeZone: 'UTC', capabilities: ['Finance.Read'],
+    });
   });
+  afterEach(() => sessionStorage.clear());
 
   async function start() {
     const fixture = TestBed.createComponent(Sales);
@@ -96,9 +117,13 @@ describe('Sales', () => {
     goToPage(page: number): void;
     changeSearch(text: string): void;
     finish(): Promise<void>;
-    error(): string;
+    error: { (): string; set(value: string): void };
     ticket(): Sale | null;
     saleKey: string;
+    choosePatient(patient: null): void;
+    method: { (): string; set(value: string): void };
+    recovery(): unknown;
+    recover(): Promise<void>;
   }
 
   it('navigates families, hides empty ones and never offers unsellable articles', async () => {
@@ -232,19 +257,121 @@ describe('Sales', () => {
     expect(page.ticket()).toEqual(sold);
   });
 
-  it('retries a failed sale with the same key, and a changed basket with a new one', async () => {
+  it('freezes the original intention after an unknown result and retries only that body and key', async () => {
     api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     const { page } = await start();
     const item = page.tiles().articles[0];
     page.add(item);
     await page.finish();
+    page.add(item);
+    page.setQuantity(page.cart()[0], 5);
+    page.choosePatient(null);
+    page.method.set('Card');
     await page.finish();
-    expect(api.sell.mock.calls[0][1]).toBe(api.sell.mock.calls[1][1]);
-    expect(page.cart().length).toBe(1);
-    expect(page.error()).not.toBe('');
+    expect(page.cart()[0].quantity).toBe(1);
+    expect(api.sell.mock.calls[1]).toEqual(api.sell.mock.calls[0]);
+    expect(api.sell.mock.calls[1][0].method).toBe('Cash');
+    expect(page.recovery()).not.toBeNull();
+  });
 
+  it('recovers a committed sale with a read after its POST response is lost', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    api.saleByKey.mockReturnValue(of(sold));
+    const { page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    expect(api.sell).toHaveBeenCalledOnce();
+    expect(api.saleByKey).toHaveBeenCalledWith(api.sell.mock.calls[0][1]);
+    expect(page.ticket()).toEqual(sold);
+    expect(page.cart()).toEqual([]);
+    expect(page.recovery()).toBeNull();
+  });
+
+  it('restores an uncertain attempt after remount without automatically submitting it', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const first = await start();
+    first.page.add(first.page.tiles().articles[0]);
+    await first.page.finish();
+    const original = api.sell.mock.calls[0];
+    first.fixture.destroy();
+    const second = await start();
+    expect(second.page.recovery()).not.toBeNull();
+    expect(api.sell).toHaveBeenCalledTimes(1);
+    await second.page.finish();
+    expect(api.sell.mock.calls[1]).toEqual(original);
+  });
+
+  it('blocks edits and repeated clicks while the first sale is still in flight', async () => {
+    const response = new Subject<Sale>();
+    api.sell.mockReturnValue(response);
+    const { page } = await start();
+    const item = page.tiles().articles[0];
+    page.add(item);
+    const pending = page.finish();
+    page.add(item);
+    page.choosePatient(null);
+    await page.finish();
+    expect(page.cart()[0].quantity).toBe(1);
+    expect(api.sell).toHaveBeenCalledOnce();
+    response.next(sold);
+    response.complete();
+    await pending;
+    expect(page.ticket()).toEqual(sold);
+  });
+
+  it('allows corrections after a known initial rejection, without a reconciliation POST', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+    const { page } = await start();
+    const item = page.tiles().articles[0];
     page.add(item);
     await page.finish();
-    expect(api.sell.mock.calls[2][1]).not.toBe(api.sell.mock.calls[0][1]);
+    expect(page.recovery()).toBeNull();
+    expect(api.saleByKey).not.toHaveBeenCalled();
+    page.add(item);
+    expect(page.cart()[0].quantity).toBe(2);
+  });
+
+  it('keeps a failed sale inside the payment dialog and preserves its values and retry key', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    page.error.set('Aviso anterior da página');
+    fixture.detectChanges();
+    const click = (root: HTMLElement, label: string) => {
+      const button = Array.from(root.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === label,
+      );
+      expect(button).toBeTruthy();
+      button!.click();
+    };
+    click(fixture.nativeElement, 'Finalizar');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    const select = dialog.querySelector('select')!;
+    select.value = 'Card';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    await page.finish();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('dialog')).toBe(dialog);
+    expect(dialog.querySelector('gf-alert')?.textContent?.trim()).toBeTruthy();
+    expect(select.value).toBe('Card');
+    expect(page.cart()).toHaveLength(1);
+    expect(page.total()).toBe(10);
+    expect(page.error()).toBe('Aviso anterior da página');
+    await page.finish();
+    expect(api.sell.mock.calls[1]).toEqual(api.sell.mock.calls[0]);
+    fixture.detectChanges();
+    click(dialog, 'Cancelar');
+    fixture.detectChanges();
+    click(fixture.nativeElement, 'Finalizar');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('dialog gf-alert')).toBeNull();
+    expect(page.error()).toBe('Aviso anterior da página');
+    expect(fixture.nativeElement.querySelector('dialog select').value).toBe('Card');
   });
 });

@@ -106,6 +106,42 @@ export interface TeamAgenda {
   resources: Practitioner[];
   appointments: Appointment[];
 }
+export type TodayAttentionKind =
+  | 'online-requests'
+  | 'appointments-to-confirm'
+  | 'communication-problems'
+  | 'xd-contacts'
+  | 'cash-not-open';
+export interface TodayAttention {
+  kind: TodayAttentionKind;
+  count: number;
+}
+export type TodayAppointment = Pick<
+  Appointment,
+  | 'id'
+  | 'patientName'
+  | 'serviceName'
+  | 'practitionerId'
+  | 'practitionerName'
+  | 'startsAt'
+  | 'endsAt'
+  | 'status'
+>;
+export interface TodayAgenda {
+  total: number;
+  pendingConfirmation: number;
+  confirmed: number;
+  completed: number;
+  remaining: number;
+  appointments: TodayAppointment[];
+}
+export interface TodayView {
+  date: string;
+  timeZone: string;
+  now: string;
+  agenda: TodayAgenda;
+  attention: TodayAttention[];
+}
 export interface AppointmentDetails {
   appointment: Appointment;
   contact?: { phone: string | null; email: string | null } | null;

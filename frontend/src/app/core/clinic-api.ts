@@ -35,6 +35,7 @@ import {
   UpdateClinicalRecord,
   PatientAppointmentHistoryItem,
   TeamAgenda,
+  TodayView,
 } from './models';
 @Injectable({ providedIn: 'root' })
 export class ClinicApi {
@@ -140,6 +141,9 @@ export class ClinicApi {
     return this.http.get<Appointment[]>('/api/appointments', {
       params: { from, to, ...(patientId ? { patientId } : {}) },
     });
+  }
+  today() {
+    return this.http.get<TodayView>('/api/today');
   }
   teamAgenda(from: string, to: string) {
     return this.http.get<TeamAgenda>('/api/agenda/team', { params: { from, to } });

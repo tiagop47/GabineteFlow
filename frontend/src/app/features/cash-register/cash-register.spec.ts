@@ -7,6 +7,8 @@ import { Session } from '../../core/auth';
 import { CashRegisterSummary } from '../../core/models';
 import { CashRegister } from './cash-register';
 
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+
 const summary = (date: string): CashRegisterSummary => ({
   date,
   totalFloat: 20,
@@ -28,15 +30,77 @@ describe('Cash register availability', () => {
     cashReconciliation: vi.fn(),
     cashOpening: vi.fn(),
     openCashRegister: vi.fn(),
+    addCashMovement: vi.fn(),
+    workspace: vi.fn(),
   };
   beforeEach(() => {
     vi.resetAllMocks();
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    api.workspace.mockReturnValue(of({ ticketWidthMm: 80 }));
     api.cashRegisterSummary.mockReturnValue(of(summary('2026-10-17')));
     api.cashOpening.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     TestBed.configureTestingModule({
       imports: [CashRegister],
       providers: [provideRouter([]), Session, { provide: ClinicApi, useValue: api }],
     });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (originalShowModal)
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  });
+
+  it('identifies the printed document as a summary, not a recorded cash closure', async () => {
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const print = Array.from(page.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Imprimir resumo do dia'),
+    );
+    expect(print).toBeDefined();
+    print!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('gf-thermal-ticket')?.textContent).toContain('RESUMO DE CAIXA');
+    expect(page.textContent).not.toContain('FECHO DE CAIXA DIÁRIO');
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+    expect(api.openCashRegister).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed movement and its error inside the open dialog, and clears it on reopen', async () => {
+    api.addCashMovement.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.openManualModal();
+    fixture.detectChanges();
+    const form = (fixture.nativeElement as HTMLElement).querySelector('gf-dialog form')!;
+    const amount = form.querySelector<HTMLInputElement>('[formControlName="amount"]')!;
+    const notes = form.querySelector<HTMLInputElement>('[formControlName="notes"]')!;
+    amount.value = '12.50';
+    amount.dispatchEvent(new Event('input'));
+    notes.value = 'Despesa de teste';
+    notes.dispatchEvent(new Event('input'));
+    await component.submitManualMovement();
+    fixture.detectChanges();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('gf-dialog')!;
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(amount.value).toBe('12.50');
+    expect(notes.value).toBe('Despesa de teste');
+    component.closeManualModal();
+    fixture.detectChanges();
+    component.openManualModal();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('gf-dialog [role="alert"]')).toBeNull();
   });
 
   const closedYesterday = (date: string, opened = false) => ({

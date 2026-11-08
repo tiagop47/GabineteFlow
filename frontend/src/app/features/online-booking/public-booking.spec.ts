@@ -41,6 +41,14 @@ describe('Marcação online para o cliente', () => {
     field.dispatchEvent(new Event('input'));
     fixture.detectChanges();
   }
+  function selectCountry(code: string) {
+    const field = fixture.nativeElement.querySelector(
+      '[formcontrolname="countryCode"]',
+    ) as HTMLSelectElement;
+    field.value = code;
+    field.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+  }
   async function review() {
     click('Avaliação');
     await settle();
@@ -131,6 +139,51 @@ describe('Marcação online para o cliente', () => {
     expect(text()).toContain('A consulta ainda não está confirmada');
     expect(text()).toContain('Não foi enviado qualquer email ou SMS');
     expect(buttons().some((b) => b.textContent?.includes('Enviar pedido'))).toBe(false);
+  });
+  it.each([
+    ['telefone', '+351', '923 456 789', '+351923456789'],
+    ['indicativo', '+34', '912 345 678', '+34912345678'],
+    ['telefone e indicativo', '+33', '612 345 678', '+33612345678'],
+    ['número internacional', '+351', '+34 612 345 678', '+34612345678'],
+  ])('atualiza a revisão e o corpo enviado ao corrigir %s', async (_, code, phone, expected) => {
+    await review();
+    expect(text()).toContain('+351912345678');
+    click('Corrigir os meus dados');
+    selectCountry(code);
+    fill('phone', phone);
+    click('Rever o meu pedido');
+    await settle();
+    const reviewedPhone = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('dl > div'),
+    )
+      .find((row) => row.querySelector('dt')?.textContent === 'Telemóvel para confirmação')
+      ?.querySelector('dd')?.textContent;
+    click('Enviar pedido de marcação');
+    await settle();
+    expect(api.request).toHaveBeenCalledExactlyOnceWith(
+      'gabinete',
+      expect.objectContaining({ phone: expected }),
+      expect.any(String),
+    );
+    expect(reviewedPhone).toBe(expected);
+    expect(reviewedPhone).toBe(api.request.mock.calls[0][1].phone);
+  });
+  it('atualiza o exemplo do telemóvel ao mudar o indicativo e ao voltar aos dados', async () => {
+    await review();
+    click('Corrigir os meus dados');
+    const phone = () =>
+      fixture.nativeElement.querySelector('[formcontrolname="phone"]') as HTMLInputElement;
+    expect(phone().placeholder).toBe('912 345 678');
+    selectCountry('+34');
+    expect(phone().placeholder).toBe('612 345 678');
+    selectCountry('+33');
+    expect(phone().placeholder).toBe('6 12 34 56 78');
+    click('Rever o meu pedido');
+    await settle();
+    click('Corrigir os meus dados');
+    expect(phone().placeholder).toBe('6 12 34 56 78');
+    selectCountry('+351');
+    expect(phone().placeholder).toBe('912 345 678');
   });
   it('apresenta profissionais distintos à mesma hora e envia o escolhido', async () => {
     api.slots.mockReturnValue(

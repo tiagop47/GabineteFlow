@@ -83,7 +83,7 @@ export const routes: Routes = [
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/team/team').then((m) => m.Team),
       },
-      { path: '', pathMatch: 'full', redirectTo: 'agenda' },
+      { path: '', pathMatch: 'full', redirectTo: 'hoje' },
       {
         path: 'meu-gabinete',
         title: 'O meu gabinete · GabineteFlow',
@@ -97,8 +97,10 @@ export const routes: Routes = [
       },
       {
         path: 'hoje',
-        pathMatch: 'full',
-        redirectTo: 'agenda',
+        canActivate: [agendaReader],
+        runGuardsAndResolvers: 'always',
+        title: 'Hoje · GabineteFlow',
+        loadComponent: () => import('./features/today/today').then((m) => m.Today),
       },
       {
         path: 'agenda',
@@ -181,5 +183,5 @@ export const routes: Routes = [
       },
     ],
   },
-  { path: '**', redirectTo: 'agenda' },
+  { path: '**', redirectTo: 'hoje' },
 ];

@@ -9,15 +9,23 @@
 } @else {
 <gf-dialog title="Nova marcação" [busy]="busy()" (closed)="closed.emit()">
   @if (loading()) {
-  <p class="loading" role="status">A preparar a marcação…</p>
-  } @else { @if (services().length === 0 || practitioners().length === 0) {
-  <p class="alert">
+  <p class="text-muted" role="status">A preparar a marcação…</p>
+  } @else if (catalogError()) {
+  <gf-alert tone="danger">
+    <p>Não foi possível carregar os serviços e profissionais.</p>
+    <p>{{ catalogError() }}</p>
+    <button gfButton variant="secondary" (click)="retryCatalogs()">Tentar novamente</button>
+  </gf-alert>
+  } @else if (services().length === 0 || practitioners().length === 0) {
+  <gf-alert tone="warning">
     É necessário configurar pelo menos um serviço e um profissional. Peça ao administrador do
     gabinete.
-  </p>
+  </gf-alert>
   @if (session.can('Patients.Manage')) {
-  <a routerLink="/configuracao" class="text-button" (click)="closed.emit()">Abrir configuração</a>
-  } }
+  <a gfButton variant="quiet" routerLink="/configuracao" (click)="closed.emit()"
+    >Abrir configuração</a
+  >
+  } } @else {
   <form [formGroup]="form" (ngSubmit)="submit()">
     <fieldset [disabled]="busy()" class="plain-fieldset">
       <div class="patient-select">
@@ -43,7 +51,7 @@
           ><button type="button" class="text-button" (click)="selected.set(null)">Alterar</button>
         </div>
         } @else {
-        <div class="patient-options" aria-label="Resultados da pesquisa">
+        <div class="patient-options" role="group" aria-label="Resultados da pesquisa">
           @for (patient of patients(); track patient.id) {
           <button type="button" (click)="selected.set(patient)">
             <strong>{{ patient.name }}</strong
@@ -129,6 +137,10 @@
       </button>
     </div>
   </form>
+  } @if (loading() || catalogError() || !services().length || !practitioners().length) {
+  <div class="mt-4 flex justify-end">
+    <button gfButton variant="secondary" (click)="closed.emit()">Cancelar</button>
+  </div>
   }
 </gf-dialog>
 }

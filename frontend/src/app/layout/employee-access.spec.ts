@@ -6,7 +6,7 @@ import { of } from 'rxjs';
 import { routes } from '../app.routes';
 import { Auth, Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
-import { Appointment, User } from '../core/models';
+import { Appointment, TodayView, User } from '../core/models';
 import { AppointmentDetail } from '../features/agenda/appointment-detail';
 import { Dialog } from '../shared/dialog';
 import { today } from '../core/clinic-time';
@@ -26,9 +26,25 @@ const employee: User = {
   capabilities: ['Agenda.ReadOwn', 'Availability.ReadOwn', 'Slots.Search'],
 };
 
+const emptyDay: TodayView = {
+  date: '2026-11-07',
+  timeZone: 'Europe/Lisbon',
+  now: '2026-11-07T10:00:00Z',
+  agenda: {
+    total: 0,
+    pendingConfirmation: 0,
+    confirmed: 0,
+    completed: 0,
+    remaining: 0,
+    appointments: [],
+  },
+  attention: [],
+};
+
 describe('Área restrita do funcionário', () => {
   const api = {
     appointments: vi.fn(() => of<Appointment[]>([])),
+    today: vi.fn(() => of(emptyDay)),
     practitioners: vi.fn(() => of([])),
     appointment: vi.fn(),
     transition: vi.fn(),
@@ -39,6 +55,7 @@ describe('Área restrita do funcionário', () => {
     vi.clearAllMocks();
     vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     api.appointments.mockReturnValue(of([]));
+    api.today.mockReturnValue(of(emptyDay));
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
@@ -69,8 +86,8 @@ describe('Área restrita do funcionário', () => {
     const html = harness.routeNativeElement!;
     expect(html.querySelector('.topbar .user-role')?.textContent).toBe('Funcionário');
     const links = Array.from(html.querySelectorAll('nav a')).map((a) => a.getAttribute('href'));
+    expect(links).toContain('/hoje');
     expect(links).toContain('/agenda');
-    expect(links).not.toContain('/hoje');
     expect(links).toContain('/meu-gabinete');
     expect(links).toContain('/minhas-comunicacoes');
     for (const path of [
@@ -92,18 +109,17 @@ describe('Área restrita do funcionário', () => {
   });
 
   it.each(['/hoje', '/', '/pagina-inexistente'])(
-    'abre a agenda única ao aceder a %s',
+    'abre o dia de hoje ao aceder a %s',
     async (path) => {
       const harness = await RouterTestingHarness.create(path);
-      expect(TestBed.inject(Router).url).toBe('/agenda');
+      expect(TestBed.inject(Router).url).toBe('/hoje');
       const html = harness.routeNativeElement!;
-      expect(html.querySelector('h1')?.textContent).toBe('A minha agenda');
-      expect(html.querySelectorAll('nav a[href="/agenda"]')).toHaveLength(1);
-      expect(html.querySelector('nav a[href="/hoje"]')).toBeNull();
+      expect(html.querySelector('h1')?.textContent).toBe('Hoje');
+      expect(html.querySelectorAll('nav a[href="/hoje"]')).toHaveLength(1);
     },
   );
 
-  it('mantém autenticação obrigatória no acesso antigo a /hoje', async () => {
+  it('mantém autenticação obrigatória no acesso a /hoje', async () => {
     vi.spyOn(TestBed.inject(Auth), 'restore').mockResolvedValue(false);
     await RouterTestingHarness.create('/hoje');
     expect(TestBed.inject(Router).url).toContain('/entrar');

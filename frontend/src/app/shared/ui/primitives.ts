@@ -121,6 +121,40 @@ export class UiTable {}
 @Directive({ selector: '[gfGrid]', host: { class: 'grid min-w-0' } })
 export class UiGrid {}
 
+const skeletonWidths = {
+  full: 'w-full',
+  'three-quarters': 'w-3/4',
+  half: 'w-1/2',
+  quarter: 'w-1/4',
+} as const;
+
+/**
+ * Loading placeholder; always hidden from assistive technology, so the caller supplies the status text.
+ *
+ *   <p class="sr-only" role="status">A carregar.</p>
+ *   <gf-skeleton width="half" />
+ *   <gf-skeleton shape="circle" />
+ */
+@Component({
+  selector: 'gf-skeleton',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block', 'aria-hidden': 'true' },
+  template: `<span [class]="classes()"></span>`,
+})
+export class UiSkeleton {
+  readonly shape = input<'line' | 'block' | 'circle'>('line');
+  readonly width = input<keyof typeof skeletonWidths>('full');
+  protected readonly classes = computed(() => {
+    const shape =
+      this.shape() === 'circle'
+        ? 'h-10 w-10 rounded-full'
+        : this.shape() === 'block'
+          ? `h-24 rounded-md ${skeletonWidths[this.width()]}`
+          : `h-4 rounded-sm ${skeletonWidths[this.width()]}`;
+    return `block animate-pulse bg-subtle motion-reduce:animate-none ${shape}`;
+  });
+}
+
 export const UI_PRIMITIVES = [
   UiButton,
   UiField,
@@ -130,4 +164,5 @@ export const UI_PRIMITIVES = [
   UiAlert,
   UiTable,
   UiGrid,
+  UiSkeleton,
 ] as const;

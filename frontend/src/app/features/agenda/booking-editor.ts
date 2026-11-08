@@ -29,11 +29,12 @@ import { errorMessage } from '../../core/errors';
 import { toInstant } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PatientEditor } from '../patients/patient-editor';
 
 @Component({
   selector: 'gf-booking-editor',
-  imports: [ReactiveFormsModule, Dialog, Icon, RouterLink, PatientEditor],
+  imports: [ReactiveFormsModule, Dialog, Icon, RouterLink, PatientEditor, ...UI_PRIMITIVES],
   templateUrl: './booking-editor.html',
   styles:
     '.patient-create{display:flex;justify-content:flex-end;margin:6px 0 12px}.patient-create .text-button{font-size:.8125rem;padding:4px 0}.form-actions{position:sticky;bottom:calc(var(--dialog-padding) * -1);z-index:1;margin-bottom:calc(var(--dialog-padding) * -1);background:var(--color-surface);padding-block:16px var(--dialog-padding)}',
@@ -55,6 +56,7 @@ export class BookingEditor implements OnInit {
   protected readonly creatingPatient = signal(false);
   protected readonly busy = signal(false);
   protected readonly loading = signal(true);
+  protected readonly catalogError = signal('');
   protected readonly error = signal('');
   protected readonly searchError = signal('');
   protected readonly search = new FormControl('', { nonNullable: true });
@@ -80,23 +82,7 @@ export class BookingEditor implements OnInit {
   ngOnInit(): void {
     this.form.controls.startsAt.setValue(this.local());
     this.selected.set(this.initialPatient() ?? null);
-    forkJoin({ services: this.api.services(), practitioners: this.api.practitioners() })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (data) => {
-          this.services.set(data.services.filter((s) => s.active));
-          this.practitioners.set(data.practitioners.filter((p) => p.active));
-          if (this.practitioners().some((p) => p.id === this.initialPractitioner()))
-            this.form.controls.practitionerId.setValue(this.initialPractitioner());
-          if (this.practitioners().length === 1)
-            this.form.controls.practitionerId.setValue(this.practitioners()[0].id);
-          this.loading.set(false);
-        },
-        error: (e) => {
-          this.error.set(errorMessage(e));
-          this.loading.set(false);
-        },
-      });
+    this.loadCatalogs();
     this.search.valueChanges
       .pipe(
         startWith(''),
@@ -128,8 +114,40 @@ export class BookingEditor implements OnInit {
           });
       });
   }
+  protected retryCatalogs(): void {
+    if (this.loading() || this.busy() || this.destroyRef.destroyed) return;
+    this.loadCatalogs();
+  }
+  private loadCatalogs(): void {
+    this.loading.set(true);
+    this.catalogError.set('');
+    forkJoin({ services: this.api.services(), practitioners: this.api.practitioners() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.services.set(data.services.filter((s) => s.active));
+          this.practitioners.set(data.practitioners.filter((p) => p.active));
+          if (this.practitioners().some((p) => p.id === this.initialPractitioner()))
+            this.form.controls.practitionerId.setValue(this.initialPractitioner());
+          if (this.practitioners().length === 1)
+            this.form.controls.practitionerId.setValue(this.practitioners()[0].id);
+          this.loading.set(false);
+        },
+        error: (e) => {
+          this.catalogError.set(errorMessage(e));
+          this.loading.set(false);
+        },
+      });
+  }
   async submit(): Promise<void> {
-    if (this.busy()) return;
+    if (
+      this.busy() ||
+      this.loading() ||
+      this.catalogError() ||
+      !this.services().length ||
+      !this.practitioners().length
+    )
+      return;
     this.form.markAllAsTouched();
     if (this.form.invalid || !this.selected()) {
       this.error.set('Selecione o paciente, o serviço e o profissional e verifique os campos.');

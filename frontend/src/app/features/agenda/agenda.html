@@ -109,11 +109,11 @@ session.user()?.roles?.includes('Reception'))) {
     </button>
     <span class="text-xs text-muted max-md:hidden">{{ session.timeZone() }} · 00:00–24:00</span>
   </div>
-  @if (search().trim()) {
+  @if (search().trim() && !loading() && !error()) {
   <p class="m-0 px-4 pb-3 text-sm" role="status">{{ matching().length }} marcações encontradas</p>
   } @if (staleSince(); as since) {
   <div class="flex flex-wrap items-center gap-3 px-4 pb-3">
-    <gf-alert tone="warning" class="min-w-0 flex-1" role="status"
+    <gf-alert tone="warning" class="min-w-0 flex-1"
       >Não foi possível atualizar a agenda. Dados das {{ timeLabel(since, session.timeZone())
       }}.</gf-alert
     ><button gfButton (click)="reload()">Tentar novamente</button>
@@ -399,7 +399,9 @@ session.user()?.roles?.includes('Reception'))) {
   counts().cancelled}, {label: 'Faltas', value: counts().noShow}]; track stat.label) {
   <div gfCard class="p-4">
     <span class="text-sm text-muted">{{ stat.label }}</span
-    ><strong class="mt-2 block text-2xl font-semibold">{{ loading() ? '—' : stat.value }}</strong>
+    ><strong class="mt-2 block text-2xl font-semibold"
+      >{{ loading() || error() ? '—' : stat.value }}</strong
+    >
   </div>
   }
 </div>

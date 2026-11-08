@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
-import { TeamApi } from '../../core/team-api';
+import { TeamApi, TeamMember } from '../../core/team-api';
 import { Team } from './team';
 import { Dialog } from '../../shared/dialog';
 import { ClinicApi } from '../../core/clinic-api';
@@ -216,6 +216,83 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', 'Practitioner', 'old');
     expect(instance['notice']()).toContain('Perfil de agenda associado');
     expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
+  });
+
+  it.each(['Reception', 'Admin', 'Practitioner'])(
+    'mantém o papel %s ao selecionar e guardar acesso',
+    async (role) => {
+      const member: TeamMember = {
+        id: 'member',
+        userId: 'staff-user',
+        name: 'Sofia',
+        username: 'sofia',
+        active: true,
+        transferBufferMinutes: 0,
+        version: 1,
+        assignments: [
+          {
+            establishmentId: 'est-1',
+            establishmentName: 'Gabinete Principal',
+            role,
+            active: true,
+            practitionerId: 'current-profile',
+            version: 3,
+          },
+        ],
+      };
+      mockTeamApi.assign.mockReturnValue(of(member));
+      const fixture = TestBed.createComponent(Team);
+      await fixture.whenStable();
+      const instance = fixture.componentInstance;
+      instance['select'](member);
+      fixture.detectChanges();
+      const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>(
+        'select[formControlName=role]',
+      );
+      expect(select?.value).toBe(role);
+      await instance['assign']();
+      expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', role, '');
+      expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
+    },
+  );
+
+  it('guarda o papel do gabinete destino sem herdar o perfil escolhido noutro gabinete', async () => {
+    const member: TeamMember = {
+      id: 'member',
+      userId: 'staff-user',
+      name: 'Sofia',
+      username: 'sofia',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [
+        {
+          establishmentId: 'est-1',
+          establishmentName: 'Gabinete Principal',
+          role: 'Practitioner',
+          active: true,
+          practitionerId: 'current-profile',
+          version: 3,
+        },
+        {
+          establishmentId: 'est-2',
+          establishmentName: 'Gabinete Porto',
+          role: 'Reception',
+          active: false,
+          practitionerId: 'other-current-profile',
+          version: 4,
+        },
+      ],
+    };
+    mockTeamApi.assign.mockReturnValue(of(member));
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](member);
+    instance['assignmentForm'].controls.practitionerId.setValue('old-profile');
+    instance['assignmentForm'].controls.establishmentId.setValue('est-2');
+    await instance['assign']();
+    expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-2', 'Reception', '');
   });
 
   it('permite criar um novo gabinete para a organização', async () => {

@@ -147,7 +147,11 @@
   [busy]="busy()"
   (closed)="formOpen.set(false)"
 >
-  <form [formGroup]="form" (ngSubmit)="save()">
+  <form
+    [formGroup]="form"
+    (ngSubmit)="save()"
+    [attr.aria-describedby]="formError() ? 'article-form-error' : null"
+  >
     <div class="form-grid">
       <label>
         Nome
@@ -183,6 +187,11 @@
       </label>
     </div>
     <p class="sales-note">Com preço 0, o artigo fica guardado mas não aparece na venda.</p>
+    @if (formError()) {
+    <gf-alert id="article-form-error" tone="danger">
+      Não foi possível guardar o artigo. {{ formError() }}
+    </gf-alert>
+    }
     <div class="form-actions mt-6">
       <button type="button" class="secondary" [disabled]="busy()" (click)="formOpen.set(false)">
         Cancelar

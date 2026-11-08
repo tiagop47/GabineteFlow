@@ -284,6 +284,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<PatientPrivacyService>();
         builder.Services.AddScoped<SalesService>();
         builder.Services.AddScoped<CashOpeningService>();
+        builder.Services.AddScoped<TodayService>();
         builder.Services.AddScoped<XdArticleImportService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();

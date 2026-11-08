@@ -42,7 +42,7 @@ export class Login {
       await this.router.navigateByUrl(
         next?.startsWith('/') && !next.startsWith('//') && !next.startsWith('/entrar')
           ? next
-          : '/agenda',
+          : '/hoje',
       );
     } catch (error) {
       this.error.set(errorMessage(error));

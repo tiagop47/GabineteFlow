@@ -119,7 +119,7 @@
       <span>Total</span>
       <strong>{{ euros(total()) }}</strong>
     </div>
-    <button type="button" class="primary" [disabled]="!cart().length" (click)="paying.set(true)">
+    <button type="button" class="primary" [disabled]="!cart().length" (click)="openPayment()">
       Finalizar
     </button>
   </aside>
@@ -225,13 +225,22 @@
   </p>
   <label>
     Método de pagamento
-    <select [ngModel]="method()" (ngModelChange)="method.set($event)">
+    <select
+      [ngModel]="method()"
+      (ngModelChange)="method.set($event)"
+      [attr.aria-describedby]="paymentError() ? 'sale-payment-error' : null"
+    >
       @for (option of methods; track option.value) {
       <option [value]="option.value">{{ option.label }}</option>
       }
     </select>
   </label>
   <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
+  @if (paymentError()) {
+  <gf-alert id="sale-payment-error" tone="danger">
+    Não foi possível confirmar o registo da venda. {{ paymentError() }}
+  </gf-alert>
+  }
   <div class="form-actions mt-6">
     <button type="button" class="secondary" [disabled]="busy()" (click)="paying.set(false)">
       Cancelar

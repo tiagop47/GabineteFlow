@@ -11,7 +11,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   FormBuilder,
@@ -71,13 +71,19 @@ export class PublicBooking implements OnInit {
     consent: [false, Validators.requiredTrue],
     website: [''],
   });
+  private readonly countryCode = toSignal(this.form.controls.countryCode.valueChanges, {
+    initialValue: this.form.controls.countryCode.value,
+  });
+  private readonly phone = toSignal(this.form.controls.phone.valueChanges, {
+    initialValue: this.form.controls.phone.value,
+  });
   protected readonly selectedPhonePlaceholder = computed(() => {
-    const code = this.form.controls.countryCode.value;
+    const code = this.countryCode();
     return COUNTRY_DIAL_CODES.find((c) => c.code === code)?.placeholder || '912 345 678';
   });
   protected readonly formattedPhone = computed(() => {
-    const raw = this.form.controls.phone.value;
-    const code = this.form.controls.countryCode.value;
+    const raw = this.phone();
+    const code = this.countryCode();
     return formatInternationalPhone(code, raw) || raw;
   });
   protected readonly page = signal<PublicBookingPage | null>(null);

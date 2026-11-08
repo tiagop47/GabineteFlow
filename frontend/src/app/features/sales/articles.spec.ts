@@ -1,10 +1,24 @@
 import { TestBed } from '@angular/core/testing';
+import { FormGroup } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article } from '../../core/models';
 import { Articles } from './articles';
+
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
 
 const article: Article = {
   id: 'a',
@@ -100,4 +114,58 @@ describe('Articles', () => {
     await page.save();
     expect(api.updateArticle.mock.calls[0][1].version).toBe(3);
   });
+
+  it.each([null, article])(
+    'keeps submission errors inside the article dialog (%s)',
+    async (editing) => {
+      const fail = throwError(() => new HttpErrorResponse({ status: 503 }));
+      api.createArticle.mockReturnValue(fail);
+      api.updateArticle.mockReturnValue(fail);
+      const fixture = await start();
+      const page = fixture.componentInstance as unknown as {
+        openForm(article: Article | null): void;
+        save(): Promise<void>;
+        form: FormGroup;
+        error: { (): string; set(value: string): void };
+        notice: { (): string; set(value: string): void };
+      };
+      page.error.set('Aviso anterior da página');
+      page.notice.set('Importação anterior concluída');
+      page.openForm(editing);
+      page.form.setValue({
+        name: 'Artigo de teste',
+        code: 'TESTE',
+        price: 12.5,
+        taxRate: 6,
+        kind: 'Service',
+        familyId: '',
+      });
+      fixture.detectChanges();
+      const values = page.form.getRawValue();
+      const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+      await page.save();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('dialog')).toBe(dialog);
+      expect(dialog.querySelector('gf-alert')?.textContent?.trim()).toBeTruthy();
+      expect(page.form.getRawValue()).toEqual(values);
+      expect(dialog.querySelector<HTMLInputElement>('[formControlName="name"]')?.value).toBe(
+        values['name'],
+      );
+      expect(page.error()).toBe('Aviso anterior da página');
+      expect(page.notice()).toBe('Importação anterior concluída');
+      await page.save();
+      const calls = editing ? api.updateArticle.mock.calls : api.createArticle.mock.calls;
+      expect(calls[1]).toEqual(calls[0]);
+      const cancel = Array.from(dialog.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Cancelar',
+      )!;
+      cancel.click();
+      fixture.detectChanges();
+      page.openForm(editing);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('dialog gf-alert')).toBeNull();
+      expect(page.error()).toBe('Aviso anterior da página');
+      expect(page.notice()).toBe('Importação anterior concluída');
+    },
+  );
 });

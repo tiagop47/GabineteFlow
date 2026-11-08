@@ -75,6 +75,9 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 - Desktop (≥1024px): barra lateral fixa de 256px, altura total do ecrã, com scroll próprio; cabeçalho superior com seletor de gabinete à esquerda e utilizador à direita.
 - Tablet/telemóvel (<1024px): barra superior com logótipo, gabinete e botão de menu; o menu abre como gaveta (CDK overlay) e fecha ao navegar. O conteúdo começa logo abaixo da barra.
 - Conteúdo com largura máxima `max-w-7xl`, padding `px-4 md:px-8`, `py-6 md:py-8`.
+- A rota inicial é **Hoje** (`/hoje`), com a agenda a um clique; `GET /api/today` alimenta o resumo do dia. Cada navegação coloca o foco em `#main` e anuncia o título da página numa região viva (`aria-live="polite"`).
+
+**Atualidade de Hoje:** leitura manual por «Atualizar» e periódica a cada 60 segundos com a página visível, sem sobrepor pedidos nem substituir dados por esqueletos a cada atualização. «A seguir»/«A decorrer» usam o instante do servidor mais o tempo monotónico decorrido, não a hora civil do navegador. Contagens correspondem à última leitura do servidor, cuja data/hora no fuso do gabinete fica visível. Uma falha transitória conserva o resumo identificado como antigo; mudança de dia avisa e deixa de apresentar a lista anterior como consultas de hoje. Respostas 401/403/404 removem o resumo. Destruição/mudança de sessão ou gabinete cancela leituras e impede respostas antigas; página oculta suspende atualização periódica. Isto não é atualização em tempo real por push.
 
 **Cabeçalho de página** (componente `gf-page-header`, igual em todas as rotas):
 
@@ -88,16 +91,19 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_PRIMITIVES` para componentes standalone. Usa exclusivamente tokens de `src/tokens.css` e Tailwind v4; sem biblioteca, pedidos externos ou CSS por feature. Controlos mantêm semântica HTML nativa. Fonte mínima 12px; foco visível nos controlos.
 
-| Primitiva  | Utilização                                                                                                                                                             |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; type=button por omissão, type=submit explícito em formulários                |
-| Campo      | `<label>Nome<input gfField required /></label>`; também select/textarea; validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
-| Cartão     | `<section gfCard class="p-4">...</section>`; conteúdo e espaçamento compostos com utilitários                                                                          |
-| Badge      | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva                                                |
-| Vazio      | `<gf-empty-state title="Sem registos" description="Escolha outra data." />`                                                                                            |
-| Alerta     | `<gf-alert tone="danger">Falha ao guardar</gf-alert>`; danger anuncia alert, restantes status                                                                          |
-| Tabela     | `<table gfTable>` com caption, thead, th scope, tbody; colocar em contentor overflow-x-auto                                                                            |
-| Grelha     | `<div gfGrid class="grid-cols-2 gap-3">...</div>`; linhas/colunas de calendários dinâmicos podem ser vinculadas pelo template                                          |
+| Primitiva  | Utilização                                                                                                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; type=button por omissão, type=submit explícito em formulários                                              |
+| Campo      | `<label>Nome<input gfField required /></label>`; também select/textarea; validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável                               |
+| Cartão     | `<section gfCard class="p-4">...</section>`; conteúdo e espaçamento compostos com utilitários                                                                                                        |
+| Badge      | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva                                                                              |
+| Vazio      | `<gf-empty-state title="Sem registos" description="Escolha outra data." />`                                                                                                                          |
+| Alerta     | `<gf-alert tone="danger">Falha ao guardar</gf-alert>`; danger anuncia alert, restantes status                                                                                                        |
+| Tabela     | `<table gfTable>` com caption, thead, th scope, tbody; colocar em contentor overflow-x-auto                                                                                                          |
+| Grelha     | `<div gfGrid class="grid-cols-2 gap-3">...</div>`; linhas/colunas de calendários dinâmicos podem ser vinculadas pelo template                                                                        |
+| Esqueleto  | `<gf-skeleton width="half" />`; `shape` line/block/circle e `width` full/three-quarters/half/quarter; sempre `aria-hidden`, com o ecrã a fornecer `<p class="sr-only" role="status">A carregar.</p>` |
+
+Avisos temporários vivem em `frontend/src/app/shared/ui/toast.ts`: `ToastService.show(mensagem, { tone, actionLabel, action, duration })` e um único `<gf-toast-outlet />` no shell. Confirmam uma ação sem bloquear o ecrã, duram 8 segundos por omissão e anunciam em `role="status"`; a ação opcional serve para anular. Não usar para erros que exigem decisão — esses ficam em `gf-alert` junto ao controlo.
 
 Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõem estas primitivas; alterações de linguagem visual fazem-se aqui e nos tokens. Campos não substituem ReactiveForms/validação de domínio. Tabelas não acrescentam roles ARIA que substituam a semântica nativa. As badges incluem texto para não depender apenas da cor.
 
@@ -118,7 +124,7 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 - Foco visível em tudo o que é interativo (`focus-visible:ring-2 ring-brand-500 ring-offset-2`).
 - Alvos de toque ≥ 40px no telemóvel.
 - Todos os campos com rótulo associado; ícones-botão com `aria-label`; estado nunca só por cor.
-- Navegação completa por teclado; diálogos devolvem o foco ao elemento que os abriu.
+- Navegação completa por teclado; diálogos devolvem o foco ao elemento que os abriu e a mudança de rota coloca o foco no conteúdo principal (`#main`) e anuncia o título.
 
 ## 8. Responsivo
 

@@ -39,6 +39,11 @@ public sealed class SalesController(SalesService service, ClinicContext context)
     public async Task<ActionResult<SaleView>> Get(Guid id, CancellationToken ct) =>
         Ok(await service.GetSaleAsync(context.ClinicId, id, ct));
 
+    [HttpGet("by-key/{key}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<SaleView>> ByKey(string key, CancellationToken ct) =>
+        Ok(await service.GetSaleByKeyAsync(context.ClinicId, key, ct));
+
     [HttpPost("{id:guid}/void")]
     [Authorize(Policy = "Admin")]
     public async Task<ActionResult<SaleView>> Void(Guid id, VoidSale request, CancellationToken ct) =>

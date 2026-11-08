@@ -1,0 +1,143 @@
+<gf-page-header title="Hoje" [description]="description()">
+  <a actions gfButton routerLink="/agenda">Abrir agenda</a>
+</gf-page-header>
+
+@if (profileRequired()) {
+<gf-alert tone="warning"
+  >Peça ao líder da empresa para associar a sua conta a um profissional ativo neste gabinete. Assim
+  que estiver associada, o dia de hoje aparece aqui.</gf-alert
+>
+} @else if (loading()) {
+<p class="sr-only" role="status">A carregar o dia de hoje.</p>
+<div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-hidden="true">
+  @for (item of skeletons; track item) {
+  <div gfCard class="p-4">
+    <gf-skeleton width="half" />
+    <gf-skeleton width="quarter" class="mt-3" />
+  </div>
+  }
+</div>
+<div gfCard class="p-4 md:p-6" aria-hidden="true">
+  <gf-skeleton width="quarter" />
+  <gf-skeleton class="mt-4" />
+  <gf-skeleton class="mt-2" width="three-quarters" />
+  <gf-skeleton class="mt-2" width="half" />
+</div>
+} @else if (error() && !data()) {
+<gf-alert tone="danger" class="mb-4">{{ error() }}</gf-alert>
+<button gfButton variant="secondary" (click)="load()">Tentar novamente</button>
+} @else if (data(); as day) {
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <p class="m-0 text-sm text-muted">
+    Resumo atualizado em {{ updatedAt() }} (hora do gabinete). As contagens correspondem a essa
+    leitura.
+  </p>
+  <button gfButton variant="secondary" [disabled]="refreshing()" (click)="load()">
+    {{ refreshing() ? 'A atualizar…' : 'Atualizar' }}
+  </button>
+</div>
+@if (previousDay()) {
+<gf-alert tone="warning" class="mb-4"
+  >O dia mudou. O resumo apresentado é de uma data anterior, não de hoje. Atualize para consultar o
+  novo dia.</gf-alert
+>
+} @if (error()) {
+<gf-alert tone="warning" class="mb-4"
+  >Não foi possível atualizar. O resumo da última leitura mantém-se disponível. {{ error()
+  }}</gf-alert
+>
+}
+<div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">
+      {{ previousDay() ? 'Marcações na data do resumo' : 'Marcações hoje' }}
+    </p>
+    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.total }}</p>
+  </div>
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">Por confirmar</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">
+      {{ day.agenda.pendingConfirmation }}
+    </p>
+  </div>
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">Concluídas</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.completed }}</p>
+  </div>
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">Ainda por vir</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.remaining }}</p>
+  </div>
+</div>
+
+@if (attention().length) {
+<section class="mb-6" aria-labelledby="today-attention-title">
+  <h2 id="today-attention-title" class="m-0 mb-3 text-lg font-semibold">Precisa de si</h2>
+  <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+    @for (item of attention(); track item.kind) {
+    <a
+      [routerLink]="item.route"
+      gfCard
+      class="flex min-w-0 flex-col gap-2 p-4 no-underline hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+    >
+      <span class="flex items-center justify-between gap-3">
+        <span class="flex items-center gap-2 text-sm font-semibold text-brand-700">
+          <gf-icon [name]="item.icon" />{{ item.title }}
+        </span>
+        <gf-badge tone="warning">{{ item.count }}</gf-badge>
+      </span>
+      <span class="text-sm text-muted">{{ item.detail }}</span>
+      <span class="mt-auto inline-flex items-center gap-1 text-sm font-semibold text-brand-700">
+        {{ item.action }} <gf-icon name="chevron" />
+      </span>
+    </a>
+    }
+  </div>
+</section>
+}
+
+<section gfCard class="p-4 md:p-6" aria-labelledby="today-next-title">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h2 id="today-next-title" class="m-0 text-lg font-semibold">A seguir</h2>
+    <a gfButton variant="quiet" routerLink="/agenda">Ver agenda</a>
+  </div>
+  @if (nextAppointments().length) {
+  <ol class="m-0 flex list-none flex-col divide-y divide-line p-0">
+    @for (appointment of nextAppointments(); track appointment.id) {
+    <li
+      class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div class="flex min-w-0 items-start gap-3">
+        <span class="w-14 shrink-0 text-sm font-semibold text-brand-700 tabular-nums"
+          >{{ time(appointment.startsAt) }}</span
+        >
+        <div class="min-w-0">
+          <p class="m-0 font-medium">{{ appointment.patientName }}</p>
+          <p class="m-0 text-sm text-muted">
+            {{ appointment.serviceName }} · {{ appointment.practitionerName }}
+          </p>
+          @if (isRunning(appointment)) {
+          <p class="m-0 mt-1 text-xs font-semibold text-info">A decorrer</p>
+          }
+        </div>
+      </div>
+      <gf-status [status]="appointment.status" />
+    </li>
+    }
+  </ol>
+  } @else if (previousDay()) {
+  <gf-empty-state
+    title="Novo dia por carregar"
+    description="Atualize o resumo para consultar as próximas consultas de hoje."
+  />
+  } @else {
+  <gf-empty-state
+    title="Sem consultas por vir"
+    description="O resto do dia está livre. Abra a agenda para marcar uma consulta."
+  />
+  }
+</section>
+
+@if (session.ownAgendaOnly()) {
+<p class="mt-4 text-sm text-muted">Está a ver apenas a sua agenda.</p>
+} }

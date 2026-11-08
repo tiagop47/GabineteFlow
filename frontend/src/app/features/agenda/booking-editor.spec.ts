@@ -1,9 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
-import { Patient } from '../../core/models';
+import { Patient, Service } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { BookingEditor } from './booking-editor';
 import { Session } from '../../core/auth';
@@ -100,6 +100,117 @@ describe('Criar paciente durante uma marcação', () => {
     fill('expectedPrice', '52.5');
     fill('administrativeNotes', 'Prefere contacto por email.');
   }
+
+  it.each(['services', 'practitioners'] as const)(
+    'distingue falha de %s de configuração vazia e mantém a saída acessível',
+    (catalog) => {
+      api[catalog].mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      mount(patient);
+      const content = fixture.nativeElement as HTMLElement;
+      expect(content.textContent).toContain(
+        'Não foi possível carregar os serviços e profissionais.',
+      );
+      expect(content.textContent).not.toContain('É necessário configurar');
+      expect(content.querySelector('form')).toBeNull();
+      expect(content.querySelector('a[href="/configuracao"]')).toBeNull();
+      const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');
+      click('Cancelar');
+      expect(closed).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('repete só os catálogos e preserva paciente, hora e profissional iniciais', async () => {
+    api.services.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    fixture = TestBed.createComponent(BookingEditor);
+    fixture.componentRef.setInput('local', '2026-11-10T14:30');
+    fixture.componentRef.setInput('initialPatient', patient);
+    fixture.componentRef.setInput('initialPractitioner', 'practitioner');
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(api.patients).toHaveBeenCalledOnce());
+    click('Tentar novamente');
+    expect(api.services).toHaveBeenCalledTimes(2);
+    expect(api.practitioners).toHaveBeenCalledTimes(2);
+    expect(input('startsAt').value).toBe('2026-11-10T14:30');
+    expect(input('practitionerId').value).toBe('practitioner');
+    expect(fixture.nativeElement.querySelector('.selected-patient').textContent).toContain(
+      patient.name,
+    );
+    fill('serviceId', 'service');
+    expect(input('durationMinutes').value).toBe('45');
+    const patches = vi.spyOn(fixture.componentInstance['form'], 'patchValue');
+    fill('serviceId', '');
+    fill('serviceId', 'service');
+    expect(patches).toHaveBeenCalledOnce();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(api.patients).toHaveBeenCalledOnce();
+    expect(api.book).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).not.toContain('Não foi possível carregar');
+  });
+
+  it.each(['services', 'practitioners'] as const)(
+    'só anuncia configuração vazia após leitura bem-sucedida de %s',
+    (catalog) => {
+      api[catalog].mockReturnValue(of([]));
+      mount(patient);
+      expect(fixture.nativeElement.textContent).toContain('É necessário configurar');
+      expect(fixture.nativeElement.querySelector('form')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('Tentar novamente');
+      expect(fixture.nativeElement.querySelector('a[href="/configuracao"]')).not.toBeNull();
+    },
+  );
+
+  it.each(['loading', 'error'] as const)(
+    'bloqueia submit durante %s dos catálogos',
+    async (state) => {
+      api.book.mockReturnValue(of({}));
+      api.services.mockReturnValue(
+        state === 'loading'
+          ? new Subject<Service[]>()
+          : throwError(() => new HttpErrorResponse({ status: 503 })),
+      );
+      mount(patient);
+      fixture.componentInstance['form'].patchValue({
+        serviceId: 'service',
+        practitionerId: 'practitioner',
+      });
+      await fixture.componentInstance.submit();
+      expect(api.book).not.toHaveBeenCalled();
+      expect(fixture.componentInstance['error']()).toBe('');
+    },
+  );
+
+  it('não anuncia vazio nem mostra formulário enquanto falta concluir uma leitura', () => {
+    const services = new Subject<Service[]>();
+    api.services.mockReturnValue(services);
+    api.practitioners.mockReturnValue(of([]));
+    mount(patient);
+    expect(fixture.nativeElement.textContent).toContain('A preparar a marcação');
+    expect(fixture.nativeElement.textContent).not.toContain('É necessário configurar');
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');
+    click('Cancelar');
+    expect(closed).toHaveBeenCalledOnce();
+    services.next([]);
+    services.complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('É necessário configurar');
+  });
+
+  it.each([false, true])('cancela leitura pendente ao destruir, incluindo retry=%s', (retry) => {
+    const services = new Subject<Service[]>();
+    api.services.mockReturnValue(services);
+    if (retry)
+      api.services.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    mount(patient);
+    if (retry) click('Tentar novamente');
+    expect(services.observed).toBe(true);
+    fixture.destroy();
+    expect(services.observed).toBe(false);
+    services.next([{ id: 'late', name: 'Tardio', active: true, durationMinutes: 45, price: 40 }]);
+    services.complete();
+    expect(fixture.componentInstance['services']()).toEqual([]);
+    expect(api.book).not.toHaveBeenCalled();
+  });
 
   it('regressa com o novo paciente selecionado e conserva o rascunho antes de guardar a marcação', async () => {
     mount();

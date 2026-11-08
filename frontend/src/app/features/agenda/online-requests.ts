@@ -12,6 +12,7 @@ import { timeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { ToastService } from '../../shared/ui/toast';
 import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
 
 /**
@@ -123,6 +124,7 @@ export class OnlineRequests implements OnInit {
   /** Emitted after accepting or declining, so the agenda reloads. */
   readonly changed = output<void>();
   private readonly api = inject(OnlineBookingApi);
+  private readonly toast = inject(ToastService);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
   protected readonly requestPages = paged(() => this.requests());
   protected readonly busy = signal<string | null>(null);
@@ -151,21 +153,25 @@ export class OnlineRequests implements OnInit {
 
   protected approve(request: PendingOnlineRequest): Promise<void> {
     const existing = this.chosen()[request.id] ?? undefined;
-    return this.act(request, () => this.api.approve(request, existing));
+    return this.act(request, () => this.api.approve(request, existing), 'Pedido aceite.');
   }
   protected decline(request: PendingOnlineRequest): Promise<void> {
-    return this.act(request, () => this.api.decline(request));
+    return this.act(request, () => this.api.decline(request), 'Pedido recusado.');
   }
 
   private async act(
     request: PendingOnlineRequest,
     call: () => ReturnType<OnlineBookingApi['approve']>,
+    message: string,
   ): Promise<void> {
     this.busy.set(request.id);
     this.error.set(null);
     try {
       await firstValueFrom(call());
       this.changed.emit();
+      this.toast.show(message, {
+        tone: 'success',
+      });
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

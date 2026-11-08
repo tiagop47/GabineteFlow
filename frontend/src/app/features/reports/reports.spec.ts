@@ -5,6 +5,120 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Reports } from './reports';
 
+describe('Datas dos relatórios no fuso do gabinete', () => {
+  const api = { cashClosure: vi.fn(), activityReport: vi.fn() };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    api.cashClosure.mockReset().mockReturnValue(of(null));
+    api.activityReport.mockReset().mockReturnValue(of(null));
+    TestBed.configureTestingModule({
+      imports: [Reports],
+      providers: [{ provide: ClinicApi, useValue: api }],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  describe.each([
+    {
+      zone: 'Europe/Lisbon',
+      instant: '2026-06-30T23:30:00Z',
+      date: '2026-07-01',
+      monday: '2026-06-29',
+      month: '2026-07-01',
+      dayStart: '2026-06-30T23:00:00Z',
+      weekStart: '2026-06-28T23:00:00Z',
+      monthStart: '2026-06-30T23:00:00Z',
+      end: '2026-07-01T23:00:00Z',
+    },
+    {
+      zone: 'Europe/Lisbon',
+      instant: '2026-07-05T23:30:00Z',
+      date: '2026-07-06',
+      monday: '2026-07-06',
+      month: '2026-07-01',
+      dayStart: '2026-07-05T23:00:00Z',
+      weekStart: '2026-07-05T23:00:00Z',
+      monthStart: '2026-06-30T23:00:00Z',
+      end: '2026-07-06T23:00:00Z',
+    },
+    {
+      zone: 'Atlantic/Azores',
+      instant: '2026-11-01T00:30:00Z',
+      date: '2026-10-31',
+      monday: '2026-10-26',
+      month: '2026-10-01',
+      dayStart: '2026-10-31T01:00:00Z',
+      weekStart: '2026-10-26T01:00:00Z',
+      monthStart: '2026-10-01T00:00:00Z',
+      end: '2026-11-01T01:00:00Z',
+    },
+    {
+      zone: 'Atlantic/Azores',
+      instant: '2026-11-02T00:30:00Z',
+      date: '2026-11-01',
+      monday: '2026-10-26',
+      month: '2026-11-01',
+      dayStart: '2026-11-01T01:00:00Z',
+      weekStart: '2026-10-26T01:00:00Z',
+      monthStart: '2026-11-01T01:00:00Z',
+      end: '2026-11-02T01:00:00Z',
+    },
+  ])('$zone em $instant', (scenario) => {
+    beforeEach(() => {
+      vi.setSystemTime(new Date(scenario.instant));
+      TestBed.inject(Session).user.set({
+        id: 'operator',
+        name: 'Operador',
+        roles: ['Admin'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: scenario.zone,
+        activeModules: ['Core', 'Reports'],
+      });
+    });
+
+    it('inicia a caixa e a atividade com datas civis do gabinete', () => {
+      const reports = TestBed.createComponent(Reports).componentInstance;
+      expect(reports['cashDate']()).toBe(scenario.date);
+      expect(reports['actFrom']()).toBe(scenario.month);
+      expect(reports['actTo']()).toBe(scenario.date);
+      expect(api.cashClosure).toHaveBeenCalledExactlyOnceWith(scenario.date);
+    });
+
+    it.each([
+      ['setRangeToday', 'date', 'dayStart'],
+      ['setRangeThisWeek', 'monday', 'weekStart'],
+      ['setRangeThisMonth', 'month', 'monthStart'],
+    ] as const)(
+      '%s usa limites civis sem deslocar o início em UTC',
+      async (method, from, start) => {
+        const fixture = TestBed.createComponent(Reports);
+        const reports = fixture.componentInstance;
+        reports[method]();
+        await fixture.whenStable();
+        expect(reports['actFrom']()).toBe(scenario[from]);
+        expect(reports['actTo']()).toBe(scenario.date);
+        expect(api.activityReport).toHaveBeenCalledExactlyOnceWith(scenario[start], scenario.end);
+      },
+    );
+
+    it('formata a hora de impressão em pt-PT com fuso explícito', () => {
+      const expected = new Date(scenario.instant).toLocaleString('pt-PT', {
+        timeZone: scenario.zone,
+      });
+      const format = vi.spyOn(Date.prototype, 'toLocaleString');
+      const reports = TestBed.createComponent(Reports).componentInstance;
+      expect(reports.nowFormatted()).toBe(expected);
+      expect(format).toHaveBeenCalledWith('pt-PT', { timeZone: scenario.zone });
+    });
+  });
+});
+
 describe('Operador na conferência de caixa', () => {
   const operatorId = '180e7555-f7a9-4d9b-b908-5590dfb51029';
   const api = { blindCashClose: vi.fn(), cashClosure: vi.fn(), reopenCashClosure: vi.fn() };

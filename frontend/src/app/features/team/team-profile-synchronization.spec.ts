@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { Auth, Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
-import { AgendaProfile, TeamApi } from '../../core/team-api';
+import { AgendaProfile, TeamApi, TeamMember } from '../../core/team-api';
 import { Team } from './team';
 
 describe('Sincronização dos perfis ao mudar de gabinete', () => {
@@ -21,6 +21,33 @@ describe('Sincronização dos perfis ao mudar de gabinete', () => {
     staffMemberName: null,
     appointments: 0,
     upcomingAppointments: 0,
+  });
+  const member = (role: string, active = true): TeamMember => ({
+    id: 'member',
+    userId: 'staff-user',
+    name: 'Sofia',
+    username: 'sofia',
+    active: true,
+    transferBufferMinutes: 0,
+    version: 1,
+    assignments: [
+      {
+        establishmentId: 'a',
+        establishmentName: 'Gabinete A',
+        role,
+        active,
+        practitionerId: 'current-profile',
+        version: 2,
+      },
+      {
+        establishmentId: 'b',
+        establishmentName: 'Gabinete B',
+        role: 'Admin',
+        active: false,
+        practitionerId: 'profile-b',
+        version: 4,
+      },
+    ],
   });
   beforeEach(() => {
     vi.clearAllMocks();
@@ -45,6 +72,65 @@ describe('Sincronização dos perfis ao mudar de gabinete', () => {
       timeZone: 'UTC',
       capabilities: ['Team.Manage'],
     });
+  });
+
+  it('repõe o papel e limpa a escolha de outro perfil ao trocar de pessoa', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component['assignmentForm'].controls.establishmentId.setValue('a');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    component['select'](member('Practitioner'));
+    component['assignmentForm'].controls.practitionerId.setValue('old-profile');
+    component['select']({ ...member('Reception'), id: 'other-member' });
+    expect(component['assignmentForm'].getRawValue()).toEqual({
+      establishmentId: 'a',
+      role: 'Reception',
+      practitionerId: '',
+    });
+    component['select']({ ...member('Admin'), id: 'new-member', assignments: [] });
+    expect(component['assignmentForm'].controls.role.value).toBe('Practitioner');
+  });
+
+  it.each([true, false])(
+    'reflete o papel de uma associação ativa=%s ao selecionar a pessoa',
+    async (active) => {
+      const fixture = TestBed.createComponent(Team);
+      await fixture.whenStable();
+      const component = fixture.componentInstance;
+      component['assignmentForm'].controls.establishmentId.setValue('a');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      component['select'](member('Reception', active));
+      expect(component['assignmentForm'].controls.role.value).toBe('Reception');
+      expect(component['assignmentForm'].controls.practitionerId.value).toBe('');
+    },
+  );
+
+  it('sincroniza imediatamente o papel por gabinete, incluindo acesso revogado e associação nova', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component['assignmentForm'].controls.establishmentId.setValue('a');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    component['select'](member('Reception'));
+    component['assignmentForm'].controls.practitionerId.setValue('old-profile');
+    component['assignmentForm'].controls.establishmentId.setValue('b');
+    expect(component['assignmentForm'].getRawValue()).toEqual({
+      establishmentId: 'b',
+      role: 'Admin',
+      practitionerId: '',
+    });
+    component['assignmentForm'].controls.establishmentId.setValue('new');
+    expect(component['assignmentForm'].getRawValue()).toEqual({
+      establishmentId: 'new',
+      role: 'Practitioner',
+      practitionerId: '',
+    });
+    component['assignmentForm'].controls.establishmentId.setValue('a');
+    expect(component['assignmentForm'].controls.role.value).toBe('Reception');
   });
 
   it.each(['success', 'error'])(
