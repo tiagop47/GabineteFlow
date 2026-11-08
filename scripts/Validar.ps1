@@ -62,7 +62,7 @@ try {
     try {
         $npmCommand = if ($env:OS -eq 'Windows_NT') { 'npm.cmd' } else { 'npm' }
         Invoke-Check $npmCommand @('ci', '--no-audit', '--no-fund')
-        foreach ($target in @('format:check', 'lint', 'lint:ui', 'build', 'test')) {
+        foreach ($target in @('format:check', 'lint', 'lint:ui', 'lint:contrast', 'build', 'test')) {
             Invoke-Check $npmCommand @('run', $target)
         }
     }

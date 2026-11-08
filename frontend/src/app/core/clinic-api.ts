@@ -264,6 +264,9 @@ export class ClinicApi {
   sell(sale: CreateSale, key: string) {
     return this.http.post<Sale>('/api/sales', sale, { headers: { 'Idempotency-Key': key } });
   }
+  saleByKey(key: string) {
+    return this.http.get<Sale>(`/api/sales/by-key/${encodeURIComponent(key)}`);
+  }
   communicationsHealth() {
     return this.http.get<CommunicationsHealth>('/api/communications/health');
   }

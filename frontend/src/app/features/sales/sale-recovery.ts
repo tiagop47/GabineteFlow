@@ -68,6 +68,11 @@ export class SaleRecoveryStore {
     if (attempt?.key === key) sessionStorage.removeItem(this.storageKey(userId, clinicId));
   }
 
+  /** Explicit abandonment of an uncertain attempt; never called automatically. */
+  discard(userId: string, clinicId: string): void {
+    sessionStorage.removeItem(this.storageKey(userId, clinicId));
+  }
+
   private storageKey(userId: string, clinicId: string): string {
     if (!nonempty(userId) || !nonempty(clinicId))
       throw new Error('Contexto de recuperação de venda inválido.');

@@ -42,7 +42,7 @@
 }
 .patient-options button span {
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .patient-options p {
   padding: 12px;
@@ -63,7 +63,7 @@
 .selected-patient small {
   display: block;
   margin-top: 5px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-muted);
 }
 .selected-patient button {
@@ -93,7 +93,7 @@
 .details-grid dt,
 .contact-list dt {
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
   margin-bottom: 7px;
 }
 .details-grid dd,
@@ -143,7 +143,7 @@
 .patient-table-heading {
   padding: 15px 0;
   border-bottom: 1px solid var(--color-line);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.8px;
   color: var(--color-muted);
 }
@@ -180,7 +180,7 @@
   justify-content: flex-end;
   gap: 15px;
   margin-top: 22px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-muted);
 }
 .patient-layout {
@@ -249,7 +249,7 @@
   top: 25px;
 }
 .timeline-item small {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--color-muted);
 }
 .timeline-item strong {
@@ -258,7 +258,7 @@
   font-size: 13px;
 }
 .timeline-item div > span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-muted);
 }
 .timeline-item gf-status {
@@ -336,7 +336,7 @@
   gap: 5px;
   background-color: #25d366;
   color: #ffffff !important;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 6px;

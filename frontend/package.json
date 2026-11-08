@@ -8,6 +8,7 @@
     "test": "ng test --watch=false",
     "lint": "eslint .",
     "lint:ui": "node scripts/lint-ui.mjs --strict",
+    "lint:contrast": "node scripts/contrast-audit.mjs",
     "e2e": "playwright test",
     "test:api": "npm --prefix .. run test:api",
     "publish:api": "npm run build && node scripts/publish.mjs",

@@ -47,6 +47,10 @@ export class Team {
     active: [true],
   });
   protected readonly selected = signal<TeamMember | null>(null);
+  protected readonly revoking = signal<{ member: TeamMember; assignment: TeamAssignment } | null>(
+    null,
+  );
+  protected readonly revokeError = signal('');
   protected readonly loading = signal(false);
   protected readonly busy = signal(false);
   protected readonly creatingEstablishment = signal(false);
@@ -233,6 +237,7 @@ export class Team {
     }
   }
   protected select(member: TeamMember): void {
+    this.revoking.set(null);
     this.selected.set(member);
     this.synchronizeAssignment();
     this.editForm.reset({
@@ -363,19 +368,27 @@ export class Team {
       this.busy.set(false);
     }
   }
-  protected async revoke(assignment: TeamAssignment): Promise<void> {
+  protected revoke(assignment: TeamAssignment): void {
     const member = this.selected();
-    if (!member || this.busy()) return;
+    if (!member || !assignment.active || this.busy()) return;
+    this.revokeError.set('');
+    this.revoking.set({ member, assignment });
+  }
+  protected async confirmRevoke(): Promise<void> {
+    const pending = this.revoking();
+    if (!pending || this.busy()) return;
     this.busy.set(true);
+    this.revokeError.set('');
     this.error.set('');
     this.notice.set('');
     try {
-      await firstValueFrom(this.api.revoke(member, assignment));
+      await firstValueFrom(this.api.revoke(pending.member, pending.assignment));
+      this.revoking.set(null);
       this.selected.set(null);
       await this.load();
       this.notice.set('Acesso revogado. O histórico foi conservado.');
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.revokeError.set(errorMessage(e));
     } finally {
       this.busy.set(false);
     }

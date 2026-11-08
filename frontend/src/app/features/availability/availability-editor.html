@@ -1,11 +1,24 @@
 <section class="availability" aria-labelledby="availability-heading">
   <div class="heading">
     <h3 id="availability-heading">Horário de {{ practitioner().name }}</h3>
-    <button type="button" class="secondary" [disabled]="saving()" (click)="closed.emit()">
+    <button type="button" class="secondary" [disabled]="saving()" (click)="close()">
       Fechar horário
     </button>
   </div>
-  @if (error()) {
+  @if (closing()) {
+  <gf-dialog title="Descartar alterações?" [busy]="saving()" (closed)="closing.set(false)">
+    <p class="m-0">
+      Este horário tem alterações que ainda não foram guardadas. Ao fechar, o que introduziu é
+      perdido e o profissional fica com o horário anterior.
+    </p>
+    <div class="actions">
+      <button type="button" class="secondary" (click)="closing.set(false)">
+        Continuar a editar
+      </button>
+      <button type="button" class="primary" (click)="discard()">Descartar e fechar</button>
+    </div>
+  </gf-dialog>
+  } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
   } @if (notice()) {
   <p role="status">{{ notice() }}</p>

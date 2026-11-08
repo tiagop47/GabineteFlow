@@ -14,6 +14,7 @@ import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { ListPages, paged } from '../../shared/paged';
+import { Dialog } from '../../shared/dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { estimateSms } from './sms-segments';
@@ -119,7 +120,7 @@ const STATUS: Record<
 
 @Component({
   selector: 'gf-communications',
-  imports: [DatePipe, ReactiveFormsModule, ListPages, PageHeader, ...UI_PRIMITIVES],
+  imports: [DatePipe, ReactiveFormsModule, ListPages, PageHeader, Dialog, ...UI_PRIMITIVES],
   templateUrl: './communications.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -143,6 +144,8 @@ export class Communications implements OnInit {
 
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
+  /** Read failure of the page itself; save failures stay in `error` and are not retried here. */
+  protected readonly loadError = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly summary = signal<CommunicationsSummary | null>(null);
@@ -169,6 +172,8 @@ export class Communications implements OnInit {
 
   /** null = new template. */
   protected readonly editing = signal<MessageTemplate | null>(null);
+  /** Template chosen while another one is being typed; nothing is lost before confirmation. */
+  protected readonly pendingEdit = signal<{ template: MessageTemplate | null } | null>(null);
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     channel: ['sms' as 'sms' | 'email', Validators.required],
@@ -207,6 +212,13 @@ export class Communications implements OnInit {
       this.loading.set(false);
       return;
     }
+    await this.load();
+  }
+
+  /** Reads the four lists again after a failure; never repeats a write. */
+  protected async load(): Promise<void> {
+    this.loading.set(true);
+    this.loadError.set(null);
     try {
       const [summary, templates, logs, settings] = await Promise.all([
         firstValueFrom(this.http.get<CommunicationsSummary>('/api/communications/summary')),
@@ -220,7 +232,7 @@ export class Communications implements OnInit {
       this.logs.set(logs);
       if (templates.length) this.edit(templates[0]);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.loadError.set(errorMessage(error));
     } finally {
       this.loading.set(false);
     }
@@ -236,6 +248,23 @@ export class Communications implements OnInit {
       body: template?.body ?? '',
       active: template?.active ?? true,
     });
+  }
+
+  /** Switching templates or starting a new one must not silently drop unsaved typing. */
+  protected choose(template: MessageTemplate | null): void {
+    if (this.form.dirty) this.pendingEdit.set({ template });
+    else this.edit(template);
+  }
+
+  protected cancelPendingEdit(): void {
+    this.pendingEdit.set(null);
+  }
+
+  protected confirmPendingEdit(): void {
+    const pending = this.pendingEdit();
+    if (!pending) return;
+    this.pendingEdit.set(null);
+    this.edit(pending.template);
   }
 
   protected insert(key: string): void {
@@ -267,6 +296,8 @@ export class Communications implements OnInit {
         ),
       );
       this.editing.set(saved);
+      // The saved values are the new baseline: leaving them now loses nothing.
+      this.form.markAsPristine();
       this.notice.set('Modelo guardado.');
     } catch (error) {
       this.error.set(errorMessage(error));

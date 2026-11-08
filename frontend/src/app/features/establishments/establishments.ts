@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
-import { Auth, EstablishmentChoice, Session } from '../../core/auth';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Auth, EstablishmentChoice, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 
 @Component({
@@ -13,6 +13,7 @@ export class Establishments {
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly choices = signal<EstablishmentChoice[]>([]);
   protected readonly busy = signal(true);
   protected readonly error = signal('');
@@ -51,7 +52,10 @@ export class Establishments {
     try {
       await this.auth.selectEstablishment(id);
       this.session.setDefaultEstablishment(id);
-      await this.router.navigate(['/hoje']);
+      // Keep the screen that triggered the selection instead of always landing on the dashboard.
+      await this.router.navigateByUrl(
+        internalReturn(this.route.snapshot.queryParamMap.get('returnUrl'), '/hoje'),
+      );
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

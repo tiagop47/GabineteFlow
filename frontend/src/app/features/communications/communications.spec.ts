@@ -15,6 +15,19 @@ const template: MessageTemplate = {
   body: 'Olá {{nome_paciente}}, consulta de {{servico}} às {{hora_consulta}}.',
 };
 
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
+
 function setup(admin = true) {
   TestBed.configureTestingModule({
     imports: [Communications],
@@ -211,6 +224,85 @@ describe('Comunicações: só dados da base de dados', () => {
     });
     await saving;
     expect(component['settings']()?.version).toBe(2);
+    http.verify();
+  });
+});
+describe('Comunicações: falha de leitura', () => {
+  it('apresenta a falha com repetição em vez de lista vazia e recarrega só as leituras', async () => {
+    const { fixture, http } = setup();
+    http
+      .expectOne('/api/communications/summary')
+      .flush({ title: 'Indisponível' }, { status: 503, statusText: 'Service Unavailable' });
+    http.expectOne('/api/communications/templates').flush([]);
+    http.expectOne('/api/communications/logs').flush([]);
+    http.expectOne('/api/communications/settings').flush(settings);
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(page.textContent).toContain('temporariamente indisponível');
+    expect(page.textContent).not.toContain('Ainda não há modelos');
+    const retry = Array.from(page.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    );
+    expect(retry).toBeDefined();
+
+    retry!.click();
+    fixture.detectChanges();
+    await load(http, [template], 'Maria');
+    fixture.detectChanges();
+
+    expect(page.textContent).toContain('Lembrete');
+    expect(page.textContent).not.toContain('temporariamente indisponível');
+    expect(page.textContent).not.toContain('Tentar novamente');
+    http.verify();
+  });
+});
+
+describe('Comunicações: trabalho por guardar', () => {
+  it('não troca de modelo com alterações por guardar sem confirmar', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template, { ...template, id: 't2', name: 'Confirmação' }], 'Maria');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const body = () => page.querySelector('[formControlName="body"]') as HTMLTextAreaElement;
+
+    body().value = 'Texto em curso';
+    body().dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    Array.from(page.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Confirmação'))!
+      .click();
+    fixture.detectChanges();
+
+    expect(page.textContent).toContain('alterações por guardar');
+    expect(body().value).toBe('Texto em curso');
+
+    Array.from(page.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Descartar e trocar'))!
+      .click();
+    fixture.detectChanges();
+
+    expect(page.textContent).not.toContain('alterações por guardar');
+    expect(body().value).toContain('{{nome_paciente}}');
+    expect(fixture.componentInstance['editing']()?.id).toBe('t2');
+    http.verify();
+  });
+
+  it('troca de modelo sem diálogo quando nada foi escrito', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template, { ...template, id: 't2', name: 'Confirmação' }], 'Maria');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    Array.from(page.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Confirmação'))!
+      .click();
+    fixture.detectChanges();
+
+    expect(page.textContent).not.toContain('alterações por guardar');
+    expect(fixture.componentInstance['editing']()?.id).toBe('t2');
     http.verify();
   });
 });

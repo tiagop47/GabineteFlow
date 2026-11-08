@@ -88,13 +88,20 @@ describe('SaleRecoveryStore', () => {
     { ...attempt(), key: 'a'.repeat(65) },
     { ...attempt(), body: null },
     ...['cash', 'toString', '', null].map((method) => ({
-      ...attempt(), body: { ...attempt().body, method },
+      ...attempt(),
+      body: { ...attempt().body, method },
     })),
     ...['', ' ', 1, undefined].map((patientId) => ({
-      ...attempt(), body: { ...attempt().body, patientId },
+      ...attempt(),
+      body: { ...attempt().body, patientId },
     })),
-    ...[null, [], Array.from({ length: 101 }, () => ({ articleId: 'a', quantity: 1 })), [null],
-      [{ articleId: '', quantity: 1 }], [{ articleId: ' ', quantity: 1 }],
+    ...[
+      null,
+      [],
+      Array.from({ length: 101 }, () => ({ articleId: 'a', quantity: 1 })),
+      [null],
+      [{ articleId: '', quantity: 1 }],
+      [{ articleId: ' ', quantity: 1 }],
       ...[0, 1000, 1.5, '1', null].map((quantity) => [{ articleId: 'a', quantity }]),
     ].map((items) => ({ ...attempt(), body: { ...attempt().body, items } })),
   ];
@@ -116,14 +123,17 @@ describe('SaleRecoveryStore', () => {
     expect(sessionStorage.getItem(storageKey)).toBe('{broken');
   });
 
-  it.each([['', 'clinic'], ['user', ''], [' ', 'clinic'], ['user', ' ']])(
-    'rejects an empty context (%s, %s)', (user, clinic) => {
-      expect(() => store.read(user, clinic)).toThrow();
-      expect(() => store.save(user, clinic, attempt())).toThrow();
-      expect(() => store.clear(user, clinic, 'sale-key')).toThrow();
-      expect(sessionStorage.length).toBe(0);
-    },
-  );
+  it.each([
+    ['', 'clinic'],
+    ['user', ''],
+    [' ', 'clinic'],
+    ['user', ' '],
+  ])('rejects an empty context (%s, %s)', (user, clinic) => {
+    expect(() => store.read(user, clinic)).toThrow();
+    expect(() => store.save(user, clinic, attempt())).toThrow();
+    expect(() => store.clear(user, clinic, 'sale-key')).toThrow();
+    expect(sessionStorage.length).toBe(0);
+  });
 
   it('propagates read and write failures without removing the previous attempt', () => {
     store.save('user', 'clinic', attempt());

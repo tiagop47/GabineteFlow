@@ -302,7 +302,9 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
       ) {
         session.user.set(null);
         session.selectionRequired.set(true);
-        void router.navigate(['/estabelecimentos']);
+        void router.navigate(['/estabelecimentos'], {
+          queryParams: { returnUrl: router.url },
+        });
       }
       return throwError(() => error);
     }),
@@ -318,9 +320,22 @@ export const authenticated: CanActivateFn = async (_route, state) => {
     });
   // A password set by someone else must be replaced before anything else is reachable.
   return session.user()?.mustChangePassword && !state.url.startsWith('/conta')
-    ? router.createUrlTree(['/conta'])
+    ? router.createUrlTree(['/conta'], { queryParams: { returnUrl: state.url } })
     : true;
 };
+
+/**
+ * Destinations survive redirects only when they stay inside the app: a single leading slash and no
+ * protocol-relative or backslash trick. Anything else falls back to the given screen.
+ */
+export function internalReturn(url: string | null | undefined, fallback: string): string {
+  return typeof url === 'string' &&
+    url.startsWith('/') &&
+    !url.startsWith('//') &&
+    !url.startsWith('/\\')
+    ? url
+    : fallback;
+}
 export const administrator: CanActivateFn = () =>
   inject(Session).isAdmin() || inject(Router).createUrlTree(['/meu-gabinete']);
 export const teamManager: CanActivateFn = () =>

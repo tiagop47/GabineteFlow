@@ -57,6 +57,10 @@
       </button>
       @if (!forced()) {
       <p class="login-help"><a routerLink="/agenda">Voltar ao gabinete</a></p>
+      } @else {
+      <p class="login-help">
+        <a href="#" (click)="logout(); $event.preventDefault()">Terminar sessão</a>
+      </p>
       }
     </form>
   </section>

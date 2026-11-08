@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import { Auth, Session } from '../../core/auth';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Auth, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 
 const strong = (control: AbstractControl) => {
@@ -22,6 +22,7 @@ const confirmed = (group: AbstractControl) =>
 export class Account {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly session = inject(Session);
   protected readonly forced = computed(() => this.session.user()?.mustChangePassword === true);
   protected readonly form = inject(FormBuilder).nonNullable.group(
@@ -49,7 +50,27 @@ export class Account {
       const { currentPassword, newPassword } = this.form.getRawValue();
       await this.auth.changePassword(currentPassword, newPassword);
       this.form.reset();
-      await this.router.navigateByUrl('/hoje');
+      // After a forced change the user returns to the screen that was blocked, not to a fixed home.
+      const destination = internalReturn(
+        this.route.snapshot.queryParamMap.get('returnUrl'),
+        '/hoje',
+      );
+      await this.router.navigateByUrl(destination);
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** A forced change must never trap the user: leaving the session is always possible. */
+  protected async logout(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.auth.logout();
+      await this.router.navigate(['/entrar']);
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

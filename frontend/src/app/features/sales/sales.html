@@ -17,6 +17,29 @@
 </p>
 } @if (error()) {
 <p class="alert" role="alert">{{ error() }}</p>
+} @if (recoveryUnreadable()) {
+<div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
+  <gf-alert tone="danger" class="min-w-0 flex-1"
+    >Não foi possível ler uma venda anterior. Resolva-a antes de registar outra venda.</gf-alert
+  >
+  <button type="button" class="secondary" (click)="discardRecovery()">Descartar</button>
+</div>
+} @else if (pending()) {
+<div class="mb-4 flex flex-wrap items-center gap-3" role="status">
+  <gf-alert tone="warning" class="min-w-0 flex-1"
+    >{{ recoveryNote() || 'Ficou uma venda por confirmar. Verifique se já foi registada antes de
+    alterar ou repetir.' }}</gf-alert
+  >
+  <div class="flex flex-wrap gap-3">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
+      Verificar
+    </button>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="finish()">
+      Repetir venda
+    </button>
+    <button type="button" class="secondary" (click)="discardRecovery()">Descartar</button>
+  </div>
+</div>
 } @if (loading()) {
 <p class="loading">A carregar artigos…</p>
 } @else {
@@ -27,7 +50,12 @@
         <small>Cliente</small>
         {{ patient()?.name ?? 'Cliente final' }}
       </span>
-      <button type="button" class="secondary" (click)="choosingPatient.set(true)">
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="frozen()"
+        (click)="choosingPatient.set(true)"
+      >
         <gf-icon name="people" /> Selecionar
       </button>
     </div>
@@ -59,7 +87,7 @@
         {{ family.name }}
       </button>
       } @for (article of pageTiles().articles; track article.id) {
-      <button type="button" class="sales-tile" (click)="add(article)">
+      <button type="button" class="sales-tile" [disabled]="frozen()" (click)="add(article)">
         <span>{{ article.name }}</span>
         <strong>{{ euros(article.price) }}</strong>
       </button>
@@ -96,6 +124,7 @@
           <button
             type="button"
             class="secondary"
+            [disabled]="frozen()"
             [attr.aria-label]="'Retirar uma unidade de ' + line.article.name"
             (click)="setQuantity(line, line.quantity - 1)"
           >
@@ -105,6 +134,7 @@
           <button
             type="button"
             class="secondary"
+            [disabled]="frozen()"
             [attr.aria-label]="'Acrescentar uma unidade de ' + line.article.name"
             (click)="setQuantity(line, line.quantity + 1)"
           >
@@ -119,7 +149,12 @@
       <span>Total</span>
       <strong>{{ euros(total()) }}</strong>
     </div>
-    <button type="button" class="primary" [disabled]="!cart().length" (click)="openPayment()">
+    <button
+      type="button"
+      class="primary"
+      [disabled]="!cart().length && !pending()"
+      (click)="openPayment()"
+    >
       Finalizar
     </button>
   </aside>
@@ -215,6 +250,12 @@
     <strong>{{ euros(total()) }}</strong>
   </p>
   <p class="sales-customer">
+    @if (pending()) {
+    <span class="sales-customer-name">
+      <small>Cliente</small>
+      Mantido na venda por confirmar
+    </span>
+    } @else {
     <span class="sales-customer-name">
       <small>Cliente</small>
       {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
@@ -222,12 +263,14 @@
     <button type="button" class="secondary" [disabled]="busy()" (click)="choosingPatient.set(true)">
       {{ patient() ? 'Trocar' : 'Indicar cliente' }}
     </button>
+    }
   </p>
   <label>
     Método de pagamento
     <select
       [ngModel]="method()"
       (ngModelChange)="method.set($event)"
+      [disabled]="busy() || !!pending()"
       [attr.aria-describedby]="paymentError() ? 'sale-payment-error' : null"
     >
       @for (option of methods; track option.value) {
@@ -246,7 +289,7 @@
       Cancelar
     </button>
     <button type="button" class="primary" [disabled]="busy()" (click)="finish()">
-      {{ busy() ? 'A registar…' : 'Confirmar venda' }}
+      @if (busy()) { A registar… } @else if (pending()) { Repetir venda } @else { Confirmar venda }
     </button>
   </div>
 </gf-dialog>

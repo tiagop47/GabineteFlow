@@ -216,7 +216,7 @@
     color: var(--color-muted);
   }
   .eyebrow {
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 1.8px;
     color: var(--color-muted);
@@ -383,7 +383,7 @@
     border-top: 1px solid var(--color-line);
   }
   .help {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 400;
     color: var(--color-muted);
     line-height: 1.6;
@@ -394,7 +394,7 @@
     gap: 5px;
     border-radius: 5px;
     padding: 5px 8px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     background: #f0ede4;
@@ -477,7 +477,7 @@
   .list-row small {
     display: block;
     color: var(--color-muted);
-    font-size: 11px;
+    font-size: 12px;
     margin-top: 5px;
   }
   .list-row .end {

@@ -94,8 +94,12 @@
   </dl>
   } @if (error()) {
   <gf-alert tone="danger">{{ error() }}</gf-alert>
-  }
-
+  } @if (loadError(); as failure) {
+  <gf-alert tone="danger">
+    {{ failure }}
+    <button gfButton variant="secondary" class="mt-2" (click)="load()">Tentar novamente</button>
+  </gf-alert>
+  } @if (!loadError()) {
   <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
     @for (tab of tabs; track tab.id) {
     <button
@@ -108,16 +112,15 @@
     </button>
     }
   </nav>
-
-  @if (loading()) {
+  } @if (loading()) {
   <p class="text-sm text-muted" role="status">A carregar…</p>
-  } @else { @switch (activeTab()) { @case ('templates') {
+  } @else if (!loadError()) { @switch (activeTab()) { @case ('templates') {
   <div class="grid items-start gap-6 md:grid-cols-12">
     <div gfCard class="p-4 md:col-span-4">
       <div class="mb-3 flex items-center justify-between gap-2">
         <h2 class="m-0 text-sm font-semibold">Modelos</h2>
         @if (session.isAdmin()) {
-        <button gfButton variant="secondary" (click)="edit(null)">Novo modelo</button>
+        <button gfButton variant="secondary" (click)="choose(null)">Novo modelo</button>
         }
       </div>
       <ul class="m-0 flex list-none flex-col gap-1 p-0">
@@ -128,7 +131,7 @@
             layout="stack"
             class="w-full"
             [variant]="editing()?.id === template.id ? 'primary' : 'quiet'"
-            (click)="edit(template)"
+            (click)="choose(template)"
           >
             <span>{{ template.name }}</span>
             <span class="text-xs font-normal"
@@ -389,6 +392,19 @@
     />
     }
   </div>
-  } } }
+  } } } @if (pendingEdit()) {
+  <gf-dialog title="Descartar alterações?" (closed)="pendingEdit.set(null)">
+    <p class="m-0">
+      O modelo em edição tem alterações por guardar. Ao trocar de modelo ou criar um novo, o que
+      introduziu é perdido.
+    </p>
+    <div class="mt-6 flex flex-wrap justify-end gap-2">
+      <button gfButton variant="secondary" (click)="pendingEdit.set(null)">
+        Continuar a editar
+      </button>
+      <button gfButton variant="danger" (click)="confirmPendingEdit()">Descartar e trocar</button>
+    </div>
+  </gf-dialog>
+  }
 </div>
 }

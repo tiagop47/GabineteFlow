@@ -118,7 +118,9 @@ describe('Segurança HTTP', () => {
     requests.expectOne('/api/patients').flush({ code }, { status: 403, statusText: 'Forbidden' });
     expect(session.user()).toBeNull();
     expect(session.selectionRequired()).toBe(true);
-    expect(router.navigate).toHaveBeenCalledWith(['/estabelecimentos']);
+    expect(router.navigate).toHaveBeenCalledWith(['/estabelecimentos'], {
+      queryParams: { returnUrl: '/agenda' },
+    });
     requests.expectNone('/api/patients');
   });
   it.each([401, 403])('ignora falhas atrasadas de um estabelecimento anterior (%s)', (status) => {
