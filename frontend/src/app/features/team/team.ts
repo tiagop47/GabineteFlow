@@ -6,7 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute } from '@angular/router';
@@ -105,9 +105,11 @@ export class Team {
   constructor() {
     void this.initialize();
     void this.loadEstablishments();
+    this.assignmentForm.controls.establishmentId.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.synchronizeAssignment());
     effect(() => {
       const establishment = this.establishmentChoice();
-      this.assignmentForm.controls.practitionerId.setValue('');
       if (this.mode !== 'establishments') void this.loadProfiles(establishment);
     });
   }
@@ -232,10 +234,21 @@ export class Team {
   }
   protected select(member: TeamMember): void {
     this.selected.set(member);
+    this.synchronizeAssignment();
     this.editForm.reset({
       name: member.name,
       active: member.active,
       transferBufferMinutes: member.transferBufferMinutes,
+    });
+  }
+  private synchronizeAssignment(): void {
+    const establishmentId = this.assignmentForm.controls.establishmentId.value;
+    const assignment = this.selected()?.assignments.find(
+      (item) => item.establishmentId === establishmentId,
+    );
+    this.assignmentForm.patchValue({
+      role: assignment?.role ?? 'Practitioner',
+      practitionerId: '',
     });
   }
   protected readonly permissionOptions = STAFF_PERMISSIONS;

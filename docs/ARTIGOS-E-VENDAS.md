@@ -89,6 +89,10 @@ Stock, descontos, alterar o preço na venda, pagamento repartido, emissão de fa
 
 O resumo usa a data no fuso do gabinete; uma data fornecida inválida devolve 400. Numerário esperado inclui apenas fundos/entradas/despesas/sangrias em Cash; despesas eletrónicas não retiram dinheiro da gaveta. A comparação XD carrega separadamente e uma falha é indisponibilidade, não zero faturado.
 
+Em Relatórios, o dia inicial do fecho, o intervalo inicial de atividade, os atalhos Hoje/Semana/Mês e a hora de impressão usam o mesmo fuso do gabinete, não a data UTC nem o fuso do navegador. Semana começa à segunda-feira e mês no primeiro dia civil local; as transições de horário de verão não deslocam essas datas.
+
 A abertura sugere o valor contado no último fecho não reaberto. A receção confirma/corrige; a diferença é guardada e visível. Uma abertura por gabinete/dia; fundo manual conta como abertura para não duplicar. Não abrir dia fechado. Abertura é opcional e não bloqueia vendas/movimentos.
 
 Há um fecho ativo por gabinete/dia. As diferenças só são apresentadas depois de guardar; reabrir exige Admin, motivo e auditoria, conservando a contagem anterior. Os totais eletrónicos são líquidos e podem ser negativos; numerário contado não é negativo.
+
+Na Caixa, «Imprimir resumo do dia» abre apenas a pré-visualização dos movimentos e valores esperados: não grava nem substitui o fecho persistente de Relatórios. O documento identifica-se como «Resumo de caixa» e explicita essa distinção. A disponibilidade do fecho continua sujeita às permissões e ao módulo existentes. Erros ao registar movimentos ou vendas e ao guardar artigos aparecem dentro do diálogo da operação, conservando os valores para correção; não implicam repetição automática do pedido.

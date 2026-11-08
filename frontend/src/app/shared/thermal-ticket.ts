@@ -117,9 +117,16 @@ import { Icon } from './icon';
               </div>
               <div class="receipt-notes">Preços com IVA incluído.</div>
             </div>
-          } @else if (type() === 'cash-close' && summary()) {
+          } @else if ((type() === 'cash-summary' || type() === 'cash-close') && summary()) {
             <div class="receipt-body">
-              <div class="receipt-title-center bold">*** FECHO DE CAIXA DIÁRIO ***</div>
+              @if (type() === 'cash-summary') {
+                <div class="receipt-title-center bold">*** RESUMO DE CAIXA ***</div>
+                <div class="receipt-notes">
+                  Este resumo não regista nem substitui o fecho de caixa.
+                </div>
+              } @else {
+                <div class="receipt-title-center bold">*** FECHO DE CAIXA DIÁRIO ***</div>
+              }
               <div class="receipt-divider">--------------------------------</div>
               <div class="receipt-row">
                 <span>Fundo de Maneio:</span>
@@ -376,7 +383,7 @@ export class ThermalTicket implements OnInit {
       @media print { gf-thermal-ticket dialog[open] { width: ${width}mm !important; max-width: none !important; } }`;
     if (!this.pageStyle.isConnected) this.document.head.append(this.pageStyle);
   }
-  readonly type = input.required<'payment' | 'sale' | 'cash-close'>();
+  readonly type = input.required<'payment' | 'sale' | 'cash-summary' | 'cash-close'>();
   readonly clinicName = input.required<string>();
   readonly date = input.required<string>();
   readonly operator = input.required<string>();
@@ -388,7 +395,7 @@ export class ThermalTicket implements OnInit {
   readonly paymentMethod = input<PaymentMethod>('Cash');
   readonly notes = input<string>('');
 
-  // Cash close inputs
+  // Cash summary inputs
   readonly sale = input<Sale | null>(null);
   readonly summary = input<CashRegisterSummary | null>(null);
   readonly reconciliation = input<CashReconciliationReport | null>(null);
@@ -397,9 +404,9 @@ export class ThermalTicket implements OnInit {
   readonly closed = output<void>();
 
   ticketTitle() {
-    return this.type() !== 'cash-close'
-      ? 'Talão de Recebimento'
-      : 'Fecho de Caixa (Ticket Térmico)';
+    if (this.type() === 'cash-summary') return 'Resumo de caixa';
+    if (this.type() === 'cash-close') return 'Fecho de caixa';
+    return 'Talão de Recebimento';
   }
 
   paymentMethodLabel() {

@@ -14,17 +14,20 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   const suffix = Date.now().toString();
   await page.goto('/agenda');
   await expect(page).toHaveURL(/entrar/);
+  await page.goto('/entrar');
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
-  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
+  await expect(page).toHaveURL(/\/hoje$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await expect(
     page
       .getByRole('navigation', { name: 'Navegação principal' })
       .getByRole('link', { name: 'Hoje', exact: true }),
-  ).toHaveCount(0);
-  await page.goto('/hoje');
-  await expect(page).toHaveURL(/\/agenda$/);
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Abrir agenda', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Hoje', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Configuração', exact: true }).click();
   await page.getByRole('button', { name: 'Novo serviço', exact: true }).click();

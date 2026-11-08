@@ -90,6 +90,7 @@ describe('Agenda partilhada por funcionário', () => {
     const html = fixture.nativeElement as HTMLElement;
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(2);
     expect(html.textContent).toContain('Não foi possível atualizar a agenda');
+    expect(html.querySelector('.stats strong')?.textContent?.trim()).toBe('2');
 
     api.teamAgenda.mockReturnValue(of({ resources, appointments: [first] }));
     fixture.componentInstance['reload']();
@@ -98,6 +99,34 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(1);
     expect(html.textContent).not.toContain('Não foi possível atualizar a agenda');
+  });
+
+  it('não apresenta zeros como estatísticas reais quando o carregamento inicial falha', async () => {
+    api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const search = html.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'João';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(html.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
+    expect(html.textContent).not.toContain('marcações encontradas');
+    expect(
+      Array.from(html.querySelectorAll('.stats strong'), (value) => value.textContent?.trim()),
+    ).toEqual(['—', '—', '—', '—']);
+
+    api.teamAgenda.mockReturnValue(of({ resources, appointments: [] }));
+    const retry = Array.from(html.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Tentar novamente',
+    )!;
+    retry.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.textContent).toContain('0 marcações encontradas');
+    expect(
+      Array.from(html.querySelectorAll('.stats strong'), (value) => value.textContent?.trim()),
+    ).toEqual(['0', '0', '0', '0']);
   });
 
   it('não mostra marcações de outro dia quando esse dia não carrega', async () => {
@@ -110,6 +139,7 @@ describe('Agenda partilhada por funcionário', () => {
     const html = fixture.nativeElement as HTMLElement;
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(0);
     expect(html.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
+    expect(html.querySelector('.stats strong')?.textContent?.trim()).toBe('—');
   });
 
   it('mostra marcações simultâneas na mesma linha e em colunas distintas, também ao funcionário', async () => {

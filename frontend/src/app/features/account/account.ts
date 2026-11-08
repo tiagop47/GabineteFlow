@@ -49,7 +49,7 @@ export class Account {
       const { currentPassword, newPassword } = this.form.getRawValue();
       await this.auth.changePassword(currentPassword, newPassword);
       this.form.reset();
-      await this.router.navigateByUrl('/agenda');
+      await this.router.navigateByUrl('/hoje');
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

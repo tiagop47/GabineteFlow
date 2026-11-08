@@ -16,6 +16,8 @@ import { UI_PRIMITIVES } from './primitives';
       <gf-empty-state title="Sem registos" description="Escolha outra data." />
     </section>
     <gf-badge tone="success">Ativa</gf-badge>
+    <p class="sr-only" role="status">A carregar.</p>
+    <gf-skeleton width="half" />
     <table gfTable>
       <caption>
         Equipa
@@ -55,5 +57,14 @@ describe('Primitivas partilhadas', () => {
     expect(html.querySelector('caption')!.textContent?.trim()).toBe('Equipa');
     expect(html.querySelector('th')!.scope).toBe('col');
     expect(html.textContent).toContain('Sem registos');
+  });
+  it('esconde o esqueleto de carregamento de quem usa leitor de ecrã', () => {
+    const fixture = TestBed.createComponent(Example);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const skeleton = html.querySelector('gf-skeleton')!;
+    expect(skeleton.getAttribute('aria-hidden')).toBe('true');
+    expect(skeleton.querySelector('span')!.className).toContain('animate-pulse');
+    expect(html.querySelector('p[role=status]')!.textContent).toBe('A carregar.');
   });
 });

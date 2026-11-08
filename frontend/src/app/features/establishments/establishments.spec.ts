@@ -35,7 +35,7 @@ describe('Escolha de gabinete', () => {
     await fixture.whenStable();
     expect(auth.clearContext).toHaveBeenCalledOnce();
     expect(auth.selectEstablishment).toHaveBeenCalledWith('a');
-    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/agenda']));
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/hoje']));
   });
 
   it('permite escolher entre os gabinetes da empresa', async () => {

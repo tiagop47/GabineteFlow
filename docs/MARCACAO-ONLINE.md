@@ -7,7 +7,7 @@ O módulo comercial `OnlineBooking` é licenciado à organização. Cada gabinet
 1. Serviço: nome e duração reais do catálogo autorizado; pesquisa por nome quando há mais de cinco serviços, ignorando acentos.
 2. Horário: preferência de profissional ou toda a equipa, seleção de dia, atalhos para os dias seguintes e horários agrupados em madrugada/manhã/tarde/noite no fuso do gabinete. Profissionais diferentes mantêm opções distintas à mesma hora.
 3. Dados: nome, telemóvel, email opcional e consentimento específico para gerir/contactar sobre o pedido. Sem criação de conta de utilizador.
-4. Revisão: serviço, profissional, data/horário e contactos antes do envio. É possível voltar e corrigir mantendo os dados.
+4. Revisão: serviço, profissional, data/horário e contactos antes do envio. É possível voltar e corrigir mantendo os dados. O telefone apresentado e o exemplo de preenchimento acompanham imediatamente alterações ao número e indicativo; rever novamente mostra os valores atuais que serão enviados, não uma cópia da primeira revisão.
 5. Comprovativo: referência devolvida pelo servidor, detalhes e estado explícito «Aguarda confirmação». Pode guardar um ficheiro de texto local, sem dados de contacto. Não equivale a consulta confirmada nem a recibo de pagamento.
 
 O resumo acompanha o percurso. A vaga só fica ocupada depois de o pedido ser aceite pela API; consultar ou escolher um horário não o reserva. A receção trata o pedido na fila existente e confirma por telefone. Não prometer confirmação automática ou entrega de SMS/email.

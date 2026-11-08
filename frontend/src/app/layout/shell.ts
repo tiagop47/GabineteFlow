@@ -20,10 +20,19 @@ import { Icon } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
+import { ToastOutlet } from '../shared/ui/toast';
 
 @Component({
   selector: 'gf-shell',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon, CommunicationAlerts, InstallApp],
+  imports: [
+    RouterLink,
+    RouterLinkActive,
+    RouterOutlet,
+    Icon,
+    CommunicationAlerts,
+    InstallApp,
+    ToastOutlet,
+  ],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -44,6 +53,7 @@ export class Shell implements OnInit {
   private readonly router = inject(Router);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
+  protected readonly routeAnnouncement = signal('');
   protected readonly isSwitcherOpen = signal(false);
   protected readonly switching = signal(false);
   protected readonly loadingEstablishments = signal(false);
@@ -62,7 +72,20 @@ export class Shell implements OnInit {
         filter((event) => event instanceof NavigationEnd),
         takeUntilDestroyed(inject(DestroyRef)),
       )
-      .subscribe(() => this.navOpen.set(false));
+      .subscribe(() => {
+        this.navOpen.set(false);
+        this.focusMain();
+        this.announceRoute();
+      });
+  }
+
+  /** Route changes start at the page content; the skip link remains available for in-page jumps. */
+  private focusMain(): void {
+    setTimeout(() => document.getElementById('main')?.focus(), 0);
+  }
+
+  private announceRoute(): void {
+    setTimeout(() => this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')), 0);
   }
 
   openNav(): void {
@@ -139,7 +162,7 @@ export class Shell implements OnInit {
       if (typeof this.auth.selectEstablishment === 'function') {
         await this.auth.selectEstablishment(id);
         this.closeSwitcher();
-        const targetUrl = this.router.url === '/estabelecimentos' ? '/agenda' : this.router.url;
+        const targetUrl = this.router.url === '/estabelecimentos' ? '/hoje' : this.router.url;
         await this.router.navigateByUrl(targetUrl, { onSameUrlNavigation: 'reload' });
       }
     } catch (err) {

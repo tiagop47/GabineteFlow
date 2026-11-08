@@ -37,6 +37,26 @@ Por omissão um funcionário (papel `Practitioner`) vê e gere apenas a própria
 - `Agenda.TeamBilled` — `GET /api/agenda/team` com **todas** as consultas do próprio e, dos colegas, só as faturadas no XD: o paciente tem `CustomerReferences` para a ligação XD do gabinete e o XD tem, nesse dia local do gabinete, um documento FT/FR/FS com `Deleted = 0` para essa chave de cliente (sem distinguir maiúsculas). O XD não liga faturas a marcações; duas consultas do mesmo paciente no mesmo dia contam ambas. Se o XD falhar ou não estiver configurado, só aparecem as próprias (falha fechada, registada em log). A sessão anuncia `Agenda.ReadBoard` + `Agenda.ReadBoardBilledOnly`. Com `Agenda.Team` também concedida, vale a agenda completa. Não dá a chegada de clientes de colegas.
 - Novas permissões acrescentam-se ao catálogo e a uma `EmployeeOperation` própria no `EmployeeAccessFilter`; nunca alargar `Read` existente.
 
+## Dia de hoje (`GET /api/today`)
+
+Uma leitura para o ecrã inicial **Hoje**. Exige sessão de gabinete e passa por `EmployeeAccess(EmployeeOperation.Read)`; responde com `Cache-Control: no-store`. Não cria, altera nem envia nada.
+
+```text
+{ date, timeZone, now,
+  agenda: { total, pendingConfirmation, confirmed, completed, remaining, appointments[] },
+  attention: [ { kind, count } ] }
+```
+
+- `appointments` usa uma projeção mínima própria (`id`, nome do paciente/serviço/profissional, `practitionerId`, início/fim e estado), sem preço, notas administrativas ou contactos. Para um funcionário, `AgendaAccessContext` limita a lista à própria agenda. Os limites `date`/`timeZone` vêm do horário do gabinete e `now` é o instante do servidor. Sem contexto de gabinete autorizado, a operação é recusada.
+- `remaining` conta as consultas cujo estado ainda não é final (`Completed`, `Cancelled`, `NoShow`) e cujo `endsAt` ainda não passou. `pendingConfirmation` conta as `Scheduled`.
+- `attention` só inclui itens com contagem positiva e permitidos ao papel/módulos; a ordem é estável e os códigos são técnicos (a UI escolhe o texto e o destino):
+  - `online-requests` — Admin/Reception com o módulo `OnlineBooking`; pedidos online por aceitar.
+  - `appointments-to-confirm` — qualquer papel com agenda; consultas de hoje ainda `Scheduled`.
+  - `communication-problems` — Admin com o módulo `Communications`; mensagens falhadas nas últimas 24 h, atrasadas e por confirmar.
+  - `xd-contacts` — Admin/Reception; contactos de pacientes ligados ao XD por resolver.
+  - `cash-not-open` — Admin/Reception; a caixa de hoje ainda não foi aberta (`Opened=false`).
+- Um funcionário sem perfil ativo recebe 403 `StaffProfileRequired`, como nos restantes endpoints de funcionário. Recusa de acesso não devolve dados parciais.
+
 ## Vagas
 
 `GET /api/availability/slots?practitionerId=UUID&serviceId=UUID&from=ISO&to=ISO&stepMinutes=15`.

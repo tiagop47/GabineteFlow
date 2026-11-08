@@ -27,6 +27,7 @@ import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UiAlert } from '../../shared/ui/primitives';
 
 interface CartLine {
   article: Article;
@@ -41,7 +42,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 
 @Component({
   selector: 'gf-sales',
-  imports: [FormsModule, RouterLink, Dialog, Icon, PageHeader, Pagination, ThermalTicket],
+  imports: [FormsModule, RouterLink, Dialog, Icon, PageHeader, Pagination, ThermalTicket, UiAlert],
   templateUrl: './sales.html',
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,6 +56,7 @@ export class Sales implements OnInit {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly paymentError = signal('');
   protected readonly families = signal<ArticleFamily[]>([]);
   protected readonly articles = signal<Article[]>([]);
   protected readonly path = signal<ArticleFamily[]>([]);
@@ -284,10 +286,15 @@ export class Sales implements OnInit {
     return new Date(sale.createdAt).toLocaleString('pt-PT');
   }
 
+  protected openPayment(): void {
+    this.paymentError.set('');
+    this.paying.set(true);
+  }
+
   protected async finish(): Promise<void> {
     if (this.busy() || !this.cart().length) return;
     this.busy.set(true);
-    this.error.set('');
+    this.paymentError.set('');
     try {
       const sale = await firstValueFrom(
         this.api.sell(
@@ -305,8 +312,7 @@ export class Sales implements OnInit {
       this.patient.set(null);
       this.saleKey = crypto.randomUUID();
     } catch (error) {
-      this.error.set(errorMessage(error));
-      this.paying.set(false);
+      this.paymentError.set(errorMessage(error));
     } finally {
       this.busy.set(false);
     }

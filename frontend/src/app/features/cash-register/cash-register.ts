@@ -24,6 +24,7 @@ import {
 } from '../../core/models';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-cash-register',
@@ -36,6 +37,9 @@ import { PageHeader } from '../../shared/ui/page-header';
     ListPages,
     ThermalTicket,
     PageHeader,
+    UiAlert,
+    UiButton,
+    UiField,
   ],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
@@ -53,6 +57,7 @@ export class CashRegister {
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly movementError = signal('');
   protected readonly notice = signal('');
   protected readonly activeTab = signal<'movements' | 'reconciliation'>('movements');
 
@@ -68,7 +73,7 @@ export class CashRegister {
 
   // Modals & Thermal Tickets
   protected readonly showManualModal = signal(false);
-  protected readonly showCloseTicket = signal(false);
+  protected readonly showSummaryTicket = signal(false);
   protected readonly activeTicket = signal<{
     patientName: string;
     serviceName: string;
@@ -191,6 +196,7 @@ export class CashRegister {
   }
 
   openManualModal(): void {
+    this.movementError.set('');
     this.manualForm.reset({
       type: 'Income',
       amount: 0,
@@ -209,7 +215,7 @@ export class CashRegister {
     if (this.manualForm.invalid || this.busy()) return;
 
     this.busy.set(true);
-    this.error.set('');
+    this.movementError.set('');
     try {
       const val = this.manualForm.getRawValue();
       const movement = await firstValueFrom(
@@ -238,7 +244,7 @@ export class CashRegister {
 
       await this.loadData();
     } catch (err) {
-      this.error.set(errorMessage(err));
+      this.movementError.set(errorMessage(err));
     } finally {
       this.busy.set(false);
     }
@@ -255,11 +261,11 @@ export class CashRegister {
     });
   }
 
-  openCloseTicket(): void {
-    if (this.summary() && !this.loading()) this.showCloseTicket.set(true);
+  openSummaryTicket(): void {
+    if (this.summary() && !this.loading()) this.showSummaryTicket.set(true);
   }
 
-  closeCloseTicket(): void {
-    this.showCloseTicket.set(false);
+  closeSummaryTicket(): void {
+    this.showSummaryTicket.set(false);
   }
 }

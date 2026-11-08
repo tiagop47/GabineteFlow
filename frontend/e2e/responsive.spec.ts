@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 // Phone-width audit of every route (docs/UI-GUIDELINES.md §7 and §8), with its own rows and long names:
 // an empty screen would hide most of these defects.
 const routes = [
+  'hoje',
   'agenda',
   'pacientes',
   'paciente',
@@ -194,7 +195,7 @@ test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', asy
   await page.getByLabel('Utilizador', { exact: true }).fill(process.env['GF_E2E_USER']!);
   await page.getByLabel('Password', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
-  await expect(page).toHaveURL(/\/agenda$/);
+  await expect(page).toHaveURL(/\/hoje$/);
 
   await seed(page);
 

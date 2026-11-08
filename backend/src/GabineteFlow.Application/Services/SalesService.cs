@@ -105,6 +105,12 @@ public sealed class SalesService(ISalesRepository store, IClinicRepository clini
     public async Task<SaleView> GetSaleAsync(Guid clinic, Guid id, CancellationToken ct) =>
         await store.GetSaleAsync(clinic, id, ct) ?? throw new NotFoundException();
 
+    public async Task<SaleView> GetSaleByKeyAsync(Guid clinic, string key, CancellationToken ct)
+    {
+        var validated = Rules.Text(key, Sale.MaxIdempotencyKeyLength, "Idempotency-Key");
+        return await store.FindSaleByKeyAsync(clinic, validated, ct) ?? throw new NotFoundException();
+    }
+
     public async Task<IReadOnlyList<SaleView>> ListSalesAsync(
         Guid clinic,
         DateOnly date,

@@ -17,12 +17,22 @@ import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UiAlert } from '../../shared/ui/primitives';
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 @Component({
   selector: 'gf-articles',
-  imports: [ReactiveFormsModule, FormsModule, RouterLink, Dialog, Icon, ListPages, PageHeader],
+  imports: [
+    ReactiveFormsModule,
+    FormsModule,
+    RouterLink,
+    Dialog,
+    Icon,
+    ListPages,
+    PageHeader,
+    UiAlert,
+  ],
   templateUrl: './articles.html',
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,6 +44,7 @@ export class Articles implements OnInit {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly formError = signal('');
   protected readonly notice = signal('');
   protected readonly articles = signal<Article[]>([]);
   protected readonly families = signal<ArticleFamily[]>([]);
@@ -102,6 +113,7 @@ export class Articles implements OnInit {
   }
 
   protected openForm(article: Article | null): void {
+    this.formError.set('');
     this.editing.set(article);
     this.form.reset({
       name: article?.name ?? '',
@@ -126,12 +138,14 @@ export class Articles implements OnInit {
       familyId: value.familyId || null,
     };
     const editing = this.editing();
-    const saved = await this.run(() =>
-      firstValueFrom(
-        editing
-          ? this.api.updateArticle(editing.id, { ...body, version: editing.version })
-          : this.api.createArticle(body),
-      ),
+    const saved = await this.run(
+      () =>
+        firstValueFrom(
+          editing
+            ? this.api.updateArticle(editing.id, { ...body, version: editing.version })
+            : this.api.createArticle(body),
+        ),
+      this.formError,
     );
     if (saved) {
       this.formOpen.set(false);
@@ -176,13 +190,13 @@ export class Articles implements OnInit {
     }
   }
 
-  private async run<T>(action: () => Promise<T>): Promise<T | null> {
+  private async run<T>(action: () => Promise<T>, targetError = this.error): Promise<T | null> {
     this.busy.set(true);
-    this.error.set('');
+    targetError.set('');
     try {
       return await action();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      targetError.set(errorMessage(error));
       return null;
     } finally {
       this.busy.set(false);

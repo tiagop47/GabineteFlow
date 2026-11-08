@@ -11,7 +11,7 @@
   }
   <aside id="main-navigation" class="sidebar" [class.open]="navOpen()">
     <div class="brand-row">
-      <a class="brand" routerLink="/agenda"
+      <a class="brand" routerLink="/hoje"
         ><span class="brand-mark">+</span
         ><span
           >@if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span
@@ -31,8 +31,11 @@
       </button>
     </div>
     <nav #navigation aria-label="Navegação principal">
-      <span class="nav-heading">O seu dia a dia</span>
       @if (session.canReadAgenda()) {
+      <span class="nav-heading">O seu dia a dia</span>
+      <a routerLink="/hoje" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><gf-icon name="sun" />Hoje</a
+      >
       <a routerLink="/agenda" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="calendar" />{{ session.ownAgendaOnly() ? 'A minha agenda' : 'Agenda' }}</a
       >
@@ -252,6 +255,8 @@
       <router-outlet />
       }
     </main>
+    <p class="sr-only" aria-live="polite">{{ routeAnnouncement() }}</p>
+    <gf-toast-outlet />
     <footer class="app-footer">
       {{ branding.name() }} <span>Organizar. Acompanhar. Cuidar.</span>
     </footer>

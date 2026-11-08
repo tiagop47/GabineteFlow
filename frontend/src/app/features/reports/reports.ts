@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { today, weekStart } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -35,7 +36,7 @@ export class Reports {
   protected readonly error = signal('');
 
   // Tab 1: Cash Close State
-  protected readonly cashDate = signal<string>(new Date().toISOString().substring(0, 10));
+  protected readonly cashDate = signal<string>(today(this.session.timeZone()));
   protected readonly blindResult = signal<BlindCashCloseResult | null>(null);
   protected readonly showThermalClose = signal(false);
   protected readonly reopenReason = signal('');
@@ -56,9 +57,9 @@ export class Reports {
 
   // Tab 2: Activity Report State
   protected readonly actFrom = signal<string>(
-    new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().substring(0, 10),
+    Temporal.PlainDate.from(this.cashDate()).with({ day: 1 }).toString(),
   );
-  protected readonly actTo = signal<string>(new Date().toISOString().substring(0, 10));
+  protected readonly actTo = signal<string>(this.cashDate());
   protected readonly activity = signal<ActivityReport | null>(null);
   protected readonly loadingActivity = signal(false);
 
@@ -160,7 +161,7 @@ export class Reports {
   }
 
   nowFormatted(): string {
-    return new Date().toLocaleString('pt-PT');
+    return new Date().toLocaleString('pt-PT', { timeZone: this.session.timeZone() });
   }
 
   printA4(): void {
@@ -208,27 +209,23 @@ export class Reports {
   }
 
   setRangeToday(): void {
-    const today = new Date().toISOString().substring(0, 10);
-    this.actFrom.set(today);
-    this.actTo.set(today);
+    const date = today(this.session.timeZone());
+    this.actFrom.set(date);
+    this.actTo.set(date);
     void this.loadActivity();
   }
 
   setRangeThisWeek(): void {
-    const now = new Date();
-    const day = now.getDay() || 7;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() - day + 1);
-    this.actFrom.set(monday.toISOString().substring(0, 10));
-    this.actTo.set(now.toISOString().substring(0, 10));
+    const date = today(this.session.timeZone());
+    this.actFrom.set(weekStart(date));
+    this.actTo.set(date);
     void this.loadActivity();
   }
 
   setRangeThisMonth(): void {
-    const now = new Date();
-    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().substring(0, 10);
-    this.actFrom.set(firstDay);
-    this.actTo.set(now.toISOString().substring(0, 10));
+    const date = today(this.session.timeZone());
+    this.actFrom.set(Temporal.PlainDate.from(date).with({ day: 1 }).toString());
+    this.actTo.set(date);
     void this.loadActivity();
   }
 }

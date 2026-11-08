@@ -1,0 +1,354 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  NgZone,
+  signal,
+  untracked,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { finalize, Subscription, take } from 'rxjs';
+import { Session } from '../../core/auth';
+import { ClinicApi } from '../../core/clinic-api';
+import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import { errorMessage } from '../../core/errors';
+import { TodayAppointment, TodayAttention, TodayAttentionKind, TodayView } from '../../core/models';
+import { Icon } from '../../shared/icon';
+import { StatusBadge } from '../../shared/status-badge';
+import { PageHeader } from '../../shared/ui/page-header';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+
+interface AttentionPresentation {
+  title: string;
+  action: string;
+  icon: 'calendar' | 'message' | 'people' | 'wallet';
+  route: string;
+}
+
+const ATTENTION: Record<TodayAttentionKind, AttentionPresentation> = {
+  'online-requests': {
+    title: 'Pedidos de marcação online',
+    action: 'Rever pedidos',
+    icon: 'calendar',
+    route: '/agenda',
+  },
+  'appointments-to-confirm': {
+    title: 'Consultas por confirmar',
+    action: 'Confirmar na agenda',
+    icon: 'calendar',
+    route: '/agenda',
+  },
+  'communication-problems': {
+    title: 'Mensagens por resolver',
+    action: 'Abrir comunicações',
+    icon: 'message',
+    route: '/comunicacoes',
+  },
+  'xd-contacts': {
+    title: 'Contactos por confirmar no XD',
+    action: 'Rever contactos',
+    icon: 'people',
+    route: '/pacientes',
+  },
+  'cash-not-open': {
+    title: 'Caixa por abrir',
+    action: 'Abrir caixa',
+    icon: 'wallet',
+    route: '/caixa',
+  },
+};
+
+/** Default screen: the clinic day, the next appointments and what needs a person now. */
+@Component({
+  selector: 'gf-today',
+  imports: [RouterLink, Icon, StatusBadge, PageHeader, ...UI_PRIMITIVES],
+  templateUrl: './today.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Today {
+  private readonly api = inject(ClinicApi);
+  private readonly zone = inject(NgZone);
+  protected readonly session = inject(Session);
+  private readonly snapshot = signal<TodayView | null>(null);
+  private owner: ReturnType<Session['user']> = null;
+  private establishment: string | null = null;
+  private request?: Subscription;
+  private timer?: ReturnType<typeof setInterval>;
+  private destroyed = false;
+  private denied = false;
+  private anchor = 0;
+  private lastRequest = 0;
+  private requestedDate = '';
+  protected readonly now = signal(0);
+  protected readonly refreshing = signal(false);
+  protected readonly data = computed(() => (this.currentContext() ? this.snapshot() : null));
+  protected readonly loading = signal(true);
+  protected readonly error = signal('');
+  protected readonly skeletons = [1, 2, 3, 4];
+  protected readonly profileRequired = computed(
+    () => this.session.user()?.staffProfileRequired === true,
+  );
+  protected readonly previousDay = computed(() => {
+    const data = this.data();
+    return !!data && localDate(new Date(this.now()).toISOString(), data.timeZone) !== data.date;
+  });
+  protected readonly updatedAt = computed(() => {
+    const data = this.data();
+    return data
+      ? new Intl.DateTimeFormat('pt-PT', {
+          timeZone: data.timeZone,
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date(data.now))
+      : '';
+  });
+  protected readonly description = computed(() =>
+    this.data() && !this.previousDay()
+      ? `${this.greeting()} ${this.dayLabel()}`
+      : 'Consultas, avisos e tarefas do dia.',
+  );
+  protected readonly attention = computed(() => {
+    const data = this.data();
+    if (!data || this.previousDay()) return [];
+    return data.attention.flatMap((item) => {
+      if (!this.visible(item.kind)) return [];
+      const presentation = ATTENTION[item.kind];
+      return presentation ? [{ ...item, ...presentation, detail: this.detail(item) }] : [];
+    });
+  });
+  protected readonly nextAppointments = computed(() => {
+    const data = this.data();
+    if (!data || this.previousDay()) return [];
+    const now = this.now();
+    return data.agenda.appointments
+      .filter(
+        (appointment) =>
+          appointment.status !== 'Cancelled' &&
+          appointment.status !== 'Completed' &&
+          appointment.status !== 'NoShow' &&
+          Date.parse(appointment.endsAt) > now,
+      )
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+      .slice(0, 5);
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      const user = this.session.user();
+      const establishment = this.session.establishmentId();
+      untracked(() => {
+        this.request?.unsubscribe();
+        this.stopTimer();
+        this.owner = user;
+        this.establishment = establishment;
+        this.snapshot.set(null);
+        this.error.set('');
+        this.loading.set(false);
+        this.refreshing.set(false);
+        this.denied = false;
+        this.requestedDate = '';
+        if (this.currentContext() && !this.profileRequired()) {
+          this.load();
+          this.startTimer();
+        }
+      });
+      onCleanup(() => {
+        this.request?.unsubscribe();
+        this.stopTimer();
+      });
+    });
+    document.addEventListener('visibilitychange', this.visibilityChanged);
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.stopTimer();
+      this.request?.unsubscribe();
+      document.removeEventListener('visibilitychange', this.visibilityChanged);
+    });
+  }
+
+  protected load(): void {
+    if (
+      this.destroyed ||
+      !this.currentContext() ||
+      this.profileRequired() ||
+      document.visibilityState === 'hidden' ||
+      this.refreshing()
+    )
+      return;
+    const user = this.owner;
+    const establishment = this.establishment;
+    const current = () =>
+      !this.destroyed &&
+      this.currentContext() &&
+      this.owner === user &&
+      this.establishment === establishment;
+    this.denied = false;
+    this.loading.set(!this.data());
+    this.refreshing.set(true);
+    this.lastRequest = performance.now();
+    const data = this.data();
+    if (data) this.requestedDate = localDate(new Date(this.now()).toISOString(), data.timeZone);
+    this.request = this.api
+      .today()
+      .pipe(
+        take(1),
+        finalize(() => {
+          if (current()) {
+            this.loading.set(false);
+            this.refreshing.set(false);
+          }
+        }),
+      )
+      .subscribe({
+        next: (day) => {
+          if (!current()) return;
+          this.anchor = performance.now();
+          this.now.set(Date.parse(day.now));
+          this.snapshot.set(day);
+          this.requestedDate = day.date;
+          this.error.set('');
+        },
+        error: (error: unknown) => {
+          if (!current()) return;
+          if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+            this.snapshot.set(null);
+            this.denied = true;
+          }
+          this.error.set(errorMessage(error));
+        },
+      });
+  }
+
+  private currentContext(): boolean {
+    const user = this.session.user();
+    const establishment = this.session.establishmentId();
+    return (
+      !!user &&
+      user === this.owner &&
+      establishment === this.establishment &&
+      (!establishment || establishment === user.clinicId)
+    );
+  }
+
+  private readonly visibilityChanged = () => {
+    this.stopTimer();
+    if (document.visibilityState !== 'hidden') {
+      const data = this.data();
+      if (data) this.now.set(Date.parse(data.now) + Math.max(0, performance.now() - this.anchor));
+      if (!this.denied) this.load();
+      this.startTimer();
+    }
+  };
+
+  private startTimer(): void {
+    if (
+      this.destroyed ||
+      !this.currentContext() ||
+      this.profileRequired() ||
+      document.visibilityState === 'hidden'
+    )
+      return;
+    this.zone.runOutsideAngular(() => {
+      this.timer = setInterval(() => this.zone.run(() => this.tick()), 1000);
+    });
+  }
+
+  private stopTimer(): void {
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  private tick(): void {
+    if (!this.currentContext() || this.profileRequired() || document.visibilityState === 'hidden')
+      return;
+    const data = this.data();
+    if (data) this.now.set(Date.parse(data.now) + Math.max(0, performance.now() - this.anchor));
+    const date = data ? localDate(new Date(this.now()).toISOString(), data.timeZone) : '';
+    if (
+      !this.denied &&
+      (performance.now() - this.lastRequest >= 60_000 || (!!date && date !== this.requestedDate))
+    )
+      this.load();
+  }
+
+  protected time(instant: string): string {
+    return timeLabel(instant, this.data()?.timeZone ?? this.session.timeZone());
+  }
+
+  protected isRunning(appointment: TodayAppointment): boolean {
+    const data = this.data();
+    if (!data) return false;
+    const now = this.now();
+    return Date.parse(appointment.startsAt) <= now && Date.parse(appointment.endsAt) > now;
+  }
+
+  private visible(kind: TodayAttentionKind): boolean {
+    switch (kind) {
+      case 'online-requests':
+        return this.session.can('Agenda.ReadTeam') && this.session.hasModule('OnlineBooking');
+      case 'appointments-to-confirm':
+        return this.session.canReadAgenda();
+      case 'communication-problems':
+        return (
+          this.session.can('Communications.Manage') && this.session.hasModule('Communications')
+        );
+      case 'xd-contacts':
+        return this.session.can('Patients.Manage');
+      case 'cash-not-open':
+        return this.session.can('Finance.Read');
+      default:
+        return false;
+    }
+  }
+
+  private detail(item: TodayAttention): string {
+    switch (item.kind) {
+      case 'online-requests':
+        return item.count === 1 ? '1 pedido por aceitar' : `${item.count} pedidos por aceitar`;
+      case 'appointments-to-confirm':
+        return item.count === 1
+          ? '1 consulta por confirmar'
+          : `${item.count} consultas por confirmar`;
+      case 'communication-problems':
+        return item.count === 1
+          ? '1 mensagem por resolver'
+          : `${item.count} mensagens por resolver`;
+      case 'xd-contacts':
+        return item.count === 1
+          ? '1 contacto por confirmar no XD'
+          : `${item.count} contactos por confirmar no XD`;
+      case 'cash-not-open':
+        return 'A caixa de hoje ainda não foi aberta';
+    }
+  }
+
+  private greeting(): string {
+    const data = this.data();
+    const hour = data
+      ? Number(
+          new Intl.DateTimeFormat('en-GB', {
+            timeZone: data.timeZone,
+            hour: '2-digit',
+            hour12: false,
+          }).format(new Date(this.now())),
+        ) % 24
+      : new Date().getHours();
+    const part = hour < 12 ? 'Bom dia' : hour < 20 ? 'Boa tarde' : 'Boa noite';
+    const name = this.session.user()?.name?.trim().split(/\s+/)[0];
+    return name ? `${part}, ${name}.` : `${part}.`;
+  }
+
+  private dayLabel(): string {
+    const data = this.data();
+    if (!data) return '';
+    const label = dateLabel(data.date);
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+}

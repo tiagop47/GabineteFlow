@@ -43,7 +43,7 @@ export class ScreenLockPage {
       await this.router.navigateByUrl(
         target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/bloqueado')
           ? target
-          : '/agenda',
+          : '/hoje',
         { replaceUrl: true },
       );
     } catch (error) {

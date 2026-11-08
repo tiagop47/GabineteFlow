@@ -5,7 +5,13 @@
   <div actions class="cash-actions">
     <div class="date-selector">
       <gf-icon name="calendar" />
-      <input type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
+      <input
+        gfField
+        type="date"
+        aria-label="Dia da caixa"
+        [value]="selectedDate()"
+        (change)="onDateChange($event)"
+      />
     </div>
 
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
@@ -23,12 +29,12 @@
 
     <button
       type="button"
-      class="primary"
-      aria-label="Fecho de caixa"
+      gfButton
+      variant="secondary"
       [disabled]="loading() || !summary()"
-      (click)="openCloseTicket()"
+      (click)="openSummaryTicket()"
     >
-      <gf-icon name="printer" /> Fecho de caixa
+      <gf-icon name="printer" /> Imprimir resumo do dia
     </button>
   </div>
 </gf-page-header>
@@ -304,7 +310,7 @@
 
 <!-- Manual Movement Dialog -->
 @if (showManualModal()) {
-<gf-dialog title="Registar Movimento de Caixa" [busy]="busy()" (closed)="closeManualModal()">
+<gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="closeManualModal()">
   <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
     <div class="form-grid">
       <label>
@@ -345,6 +351,8 @@
 
     @if (manualForm.touched && manualForm.invalid) {
     <p class="field-error">Preencha um valor válido superior a zero e a respetiva descrição.</p>
+    } @if (movementError()) {
+    <gf-alert tone="danger">{{ movementError() }}</gf-alert>
     }
 
     <div class="form-actions mt-6">
@@ -403,16 +411,16 @@
 </gf-dialog>
 }
 
-<!-- Thermal Ticket: Daily Cash Close -->
-@if (showCloseTicket() && summary()) {
+<!-- Thermal Ticket: Daily Cash Summary -->
+@if (showSummaryTicket() && summary()) {
 <gf-thermal-ticket
-  type="cash-close"
+  type="cash-summary"
   [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
-  [date]="selectedDate()"
+  [date]="dateLabel(selectedDate())"
   [operator]="session.user()?.name || 'Operador'"
   [summary]="summary()"
   [reconciliation]="reconciliation()"
-  (closed)="closeCloseTicket()"
+  (closed)="closeSummaryTicket()"
 />
 }
 
