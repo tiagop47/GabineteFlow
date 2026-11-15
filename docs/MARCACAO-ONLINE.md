@@ -12,6 +12,22 @@ O módulo comercial `OnlineBooking` é licenciado à organização. Cada gabinet
 
 O resumo acompanha o percurso. A vaga só fica ocupada depois de o pedido ser aceite pela API; consultar ou escolher um horário não o reserva. A receção trata o pedido na fila existente e confirma por telefone. Não prometer confirmação automática ou entrega de SMS/email.
 
+### Cartões de disponibilidade e fotografias
+
+Depois de escolher o serviço, a etapa Horário apresenta cartões da equipa com a primeira vaga do **dia consultado**, nome e fotografia pública, quando configurada. A data e as horas usam o fuso do gabinete; a vaga é calculada para a duração do serviço. Não é uma pesquisa ilimitada de dias futuros: a ação «Procurar disponibilidade nos próximos 7 dias» conserva o limite e o comportamento descritos abaixo. Os cartões e a lista de horas usam a mesma resposta agregada, sem chamadas de disponibilidade por pessoa. «Pedir este horário» conserva a pessoa e o instante ao entrar nos dados do pedido; não cria nem aprova uma consulta.
+
+Os cartões distinguem carregamento, erro e ausência de vagas. Durante carga/erro não apresentam horas antigas nem anunciam ausência de vagas. Uma leitura válida mostra a hora de consulta e «Atualizar horários», que repete apenas a leitura. Sem fotografia, ou se esta falhar, usam iniciais; não carregam imagens externas. A equipa publicável continua dependente dos perfis ativos e dos horários explicitamente disponibilizados: publicar uma fotografia não ativa um profissional ou um horário.
+
+Em Marcação online, «Fotografia pública» abre a gestão da imagem de um profissional apto. A escolha é preparada localmente, com pré-visualização; guardar sem ativar «Mostrar fotografia na página pública» conserva a imagem privada. Pode substituir, retirar a publicação ou remover; remover só persiste ao guardar. Fechar com alterações pede confirmação. Uma falha conserva a edição; 412 impede regravar a versão antiga e permite fechar/reabrir para consultar a atual. Não há repetição automática de gravações.
+
+JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG até 640 × 640 e 160 KiB. O servidor verifica assinatura, chunks/CRC, dimensões, codificação RGB/RGBA de 8 bits sem entrelaçamento, tamanho descomprimido e filtros de linhas, e reencoda sem chunks de metadados/animação. Não aceita SVG, URLs arbitrárias ou ficheiros em disco público. O limite HTTP global mantém-se; o corpo JSON com base64 cabe nos 256 KiB existentes. O formato restrito segue a [estrutura PNG](https://www.w3.org/TR/png/).
+
+`GET/PUT /api/online-booking/practitioners/{id}/photo` exigem Admin, gabinete autorizado e licença OnlineBooking; PUT exige CSRF. A leitura devolve `{ practitionerId, pngBase64, published, version }`; a escrita recebe `{ pngBase64, published, remove, version }`. `pngBase64=null` conserva a imagem; `remove=true` elimina-a e exige `published=false`. Versão obsoleta ou criação concorrente: 412. Identificador fora do gabinete: 404. Imagem inválida/publicação sem imagem: 400. Imagem, versão e auditoria técnica são gravadas atomicamente, sem imagem/nome de ficheiro na auditoria.
+
+`PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base. A migration correspondente é necessária antes de usar esta versão; a sua geração e aceitação ficam na coordenação/estado, sem aplicação automática à base em uso.
+
+Provas locais e limites deste lote estão na coordenação: testes de componentes/serviços/HTTP com dados sintéticos não equivalem a persistência PostgreSQL, restauro, aceitação humana ou publicação em produção.
+
 ## Contrato e limites
 
 `GET /api/online-booking/readiness` é autenticado, só Admin e licenciado, com `Cache-Control: no-store`. Lista profissionais aptos e profissionais ativos indisponíveis para publicação, apenas do gabinete autorizado. Um profissional apto está ativo, não está associado a colaborador inativo e tem disponibilidade semanal explicitamente ativada com intervalos. Ausências e ocupação são verificadas na pesquisa, não são uma garantia de vagas no diagnóstico.

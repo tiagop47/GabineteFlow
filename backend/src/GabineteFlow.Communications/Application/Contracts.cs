@@ -155,7 +155,9 @@ public sealed record CommunicationsSummaryDto(
     int? SmsCreditsAvailable,
     int? SmsCreditsTotal,
     CommunicationsPreviewContextDto PreviewContext,
-    IReadOnlyList<DeliveryChannelStatus>? Channels = null
+    IReadOnlyList<DeliveryChannelStatus>? Channels = null,
+    /// <summary>The credit figure is the provider's own balance (uSendit), not the platform wallet.</summary>
+    bool SmsCreditsFromProvider = false
 );
 
 /// <summary>What one channel still needs before it can send: names of settings to configure, never their values.</summary>

@@ -23,6 +23,7 @@ import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { PublicAvailability } from './public-availability';
 import {
   COUNTRY_DIAL_CODES,
   DEFAULT_COUNTRY_CODE,
@@ -45,7 +46,7 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
 
 @Component({
   selector: 'gf-public-booking',
-  imports: [ReactiveFormsModule, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, PublicAvailability, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-booking.html',
@@ -106,6 +107,13 @@ export class PublicBooking implements OnInit {
   protected readonly date = signal('');
   protected readonly slots = signal<PublicSlot[]>([]);
   protected readonly loadingSlots = signal(false);
+  protected readonly slotsReadAt = signal<string | null>(null);
+  protected readonly visiblePractitioners = computed(
+    () =>
+      this.page()?.practitioners.filter(
+        (person) => !this.practitionerId() || person.id === this.practitionerId(),
+      ) ?? [],
+  );
   protected readonly chosen = signal<PublicSlot | null>(null);
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -228,6 +236,7 @@ export class PublicBooking implements OnInit {
     this.cancelSlots.next();
     this.chosen.set(null);
     this.slots.set([]);
+    this.slotsReadAt.set(null);
     this.slotError.set(null);
     this.searchNotice.set(null);
     this.loadingSlots.set(true);
@@ -247,12 +256,14 @@ export class PublicBooking implements OnInit {
         if (found.length || !findNext) {
           this.date.set(day);
           this.slots.set(found);
+          this.slotsReadAt.set(new Date().toISOString());
           if (findNext) this.searchNotice.set(`Encontrámos horários em ${this.longDay(day)}.`);
           return;
         }
       }
       if (lastChecked) {
         this.date.set(lastChecked);
+        this.slotsReadAt.set(new Date().toISOString());
         this.searchNotice.set(
           `Sem vagas nos dias pesquisados, até ${this.longDay(lastChecked)}. Pode continuar a procurar.`,
         );

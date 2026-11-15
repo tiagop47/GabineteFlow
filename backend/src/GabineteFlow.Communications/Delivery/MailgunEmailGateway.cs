@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
@@ -32,9 +33,7 @@ internal sealed class MailgunEmailGateway(
         var baseUrl = string.IsNullOrWhiteSpace(configuration["Mailgun:BaseUrl"])
             ? "https://api.mailgun.net/v3"
             : configuration["Mailgun:BaseUrl"]!;
-        var to = string.IsNullOrWhiteSpace(message.RecipientName)
-            ? message.Recipient.Trim()
-            : $"{message.RecipientName.Trim()} <{message.Recipient.Trim()}>";
+        var to = Address(message.Recipient, message.RecipientName);
         try
         {
             var client = httpClientFactory.CreateClient(HttpClientName);
@@ -46,7 +45,7 @@ internal sealed class MailgunEmailGateway(
                 Content = new FormUrlEncodedContent(
                     new Dictionary<string, string>
                     {
-                        ["from"] = $"{message.SenderName} <{fromEmail}>",
+                        ["from"] = Address(fromEmail, message.SenderName),
                         ["to"] = to,
                         ["subject"] = message.Subject,
                         ["text"] = message.Text,
@@ -80,10 +79,14 @@ internal sealed class MailgunEmailGateway(
                 status,
                 LogMask.Contact(message.Recipient)
             );
-            // 429/5xx: Mailgun may or may not have stored it. Other 4xx: refused.
-            return status is 429 or >= 500
-                ? new(DeliveryOutcome.Unknown, ErrorCode: $"mailgun_http_{status}")
-                : new(DeliveryOutcome.Rejected, ErrorCode: $"mailgun_http_{status}");
+            // 429: refused before being queued (rate limit), so nothing reached the patient and a retry is
+            // safe. 5xx: Mailgun may have stored it — the outcome is reconciled, never resent. Other 4xx: refused.
+            return status switch
+            {
+                429 => new(DeliveryOutcome.NotAttempted, ErrorCode: $"mailgun_http_{status}"),
+                >= 500 => new(DeliveryOutcome.Unknown, ErrorCode: $"mailgun_http_{status}"),
+                _ => new(DeliveryOutcome.Rejected, ErrorCode: $"mailgun_http_{status}"),
+            };
         }
         catch (HttpRequestException ex) when (TransportFailure.NothingLeft(ex))
         {
@@ -98,6 +101,23 @@ internal sealed class MailgunEmailGateway(
             when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             return new(DeliveryOutcome.Unknown, ErrorCode: "mailgun_timeout");
+        }
+    }
+
+    // Display names come from clinic data: let MailAddress quote/escape them instead of pasting raw text
+    // into a header. An unusable name loses only the name, never the address.
+    private static string Address(string email, string? name)
+    {
+        var address = email.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            return address;
+        try
+        {
+            return new MailAddress(address, name.Trim()).ToString();
+        }
+        catch (FormatException)
+        {
+            return address;
         }
     }
 }

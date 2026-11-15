@@ -25,6 +25,8 @@ public sealed class ExcecoesMiddleware(
             var persistence = failures.Classify(ex);
             var status = ex switch
             {
+                // The server cut a body above the limit while it was being read (chunked requests).
+                BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => 413,
                 DomainException
                 or AdminDomainException
                 or BadHttpRequestException
@@ -43,12 +45,14 @@ public sealed class ExcecoesMiddleware(
 
             if (status >= 500)
             {
+                var diagnostic = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.Describe(ex);
                 var cleanStack = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
                     ex.StackTrace
                 );
                 logger.LogError(
-                    "Request failed type={ErrorType} traceId={TraceId} status={StatusCode} stack={StackTrace}",
-                    ex.GetType().Name,
+                    "Request failed type={ErrorType} code={ErrorCode} traceId={TraceId} status={StatusCode} stack={StackTrace}",
+                    diagnostic.Types,
+                    diagnostic.Code,
                     ctx.TraceIdentifier,
                     status,
                     cleanStack
@@ -74,7 +78,9 @@ public sealed class ExcecoesMiddleware(
                             : (ctx.Request.Path.Value ?? "/");
 
                         await errorService.RecordErrorAsync(
-                            message: ex.Message,
+                            message: diagnostic.Code is null
+                                ? diagnostic.Types
+                                : $"{diagnostic.Types} SQLSTATE={diagnostic.Code}",
                             exceptionType: ex.GetType().FullName ?? ex.GetType().Name,
                             stackTrace: ex.StackTrace,
                             path: requestPath,
@@ -117,6 +123,7 @@ public sealed class ExcecoesMiddleware(
                 500 => "Não foi possível concluir o pedido.",
                 503 when (persistence == PersistenceFailure.Transient) =>
                     "O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.",
+                413 => "O pedido excede o tamanho máximo permitido.",
                 400 when ex is not (DomainException or AdminDomainException) => "Pedido inválido.",
                 409 when persistence == PersistenceFailure.Concurrency =>
                     "O registo foi alterado concorrentemente. Atualize e tente novamente.",

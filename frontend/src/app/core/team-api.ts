@@ -61,9 +61,12 @@ export class TeamApi {
   ensureLeaderMember() {
     return this.http.post<TeamMember>('/api/team/members/self', {});
   }
-  list(query: string, page: number) {
+  /** `activeOnly` filters on the server, so pages and totals count only the staff the list shows. */
+  list(query: string, page: number, activeOnly = true) {
     return this.http.get<PagedResult<TeamMember>>('/api/team/members', {
-      params: { query, page, pageSize: 20 },
+      params: activeOnly
+        ? { query, page, pageSize: 20, active: true }
+        : { query, page, pageSize: 20 },
     });
   }
   create(value: {

@@ -134,6 +134,10 @@ session.user()?.roles?.includes('Reception'))) {
     [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem dá consultas aqui (pode reutilizar um perfil antigo com as suas consultas).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
   />
   } @else if (mode() === 'day') {
+  <p class="sr-only">
+    Na grelha da agenda, use as setas para cima e para baixo para mudar de hora, as setas esquerda e
+    direita para mudar de profissional e Enter para marcar.
+  </p>
   <div
     #resourceScroll
     class="resource-scroll overflow-auto overscroll-x-contain"
@@ -202,8 +206,13 @@ session.user()?.roles?.includes('Reception'))) {
       >
         @if (person.active && canManageResource(person.id)) {
         <button
+          type="button"
           class="slot-button absolute inset-0 border-0 bg-transparent text-transparent hover:bg-subtle hover:text-brand-700 focus-visible:bg-subtle focus-visible:text-brand-700 focus-visible:outline-2 focus-visible:outline-brand-700"
+          [attr.tabindex]="slotTabIndex(person.id, minute)"
+          [attr.data-slot]="person.id + ':' + minute"
           [attr.aria-label]="'Marcar com ' + person.name + ' às ' + minuteLabel(minute)"
+          (focus)="rememberSlot(person.id, minute)"
+          (keydown)="onSlotKeydown($event, person.id, minute)"
           (click)="openResourceSlot(person.id, minute)"
         >
           <span aria-hidden="true">+</span>
@@ -218,7 +227,25 @@ session.user()?.roles?.includes('Reception'))) {
         [style.grid-row]="now.row"
         [style.top.%]="now.offset"
       ></div>
-      } @for (entry of resourceGrid().entries; track entry.appointment.id) {
+      } @for (entry of resourceGrid().entries; track entry.appointment.id) { @if (entry.grouped; as
+      group) {
+      <button
+        type="button"
+        class="appointment resource-appointment relative z-1 m-1 flex min-h-10 flex-col overflow-hidden rounded-sm border border-line-strong bg-subtle p-2 text-left text-xs text-ink focus-visible:outline-2 focus-visible:outline-brand-700"
+        data-cancelled-group
+        [attr.aria-label]="group.length + ' marcações canceladas · ' + entry.appointment.practitionerName + '. Ver lista'"
+        [class.ring-2]="search().trim() && groupMatches(group)"
+        [class.ring-brand-700]="search().trim() && groupMatches(group)"
+        [class.opacity-40]="search().trim() && !groupMatches(group)"
+        [style.grid-column]="entry.column"
+        [style.grid-row]="entry.row + ' / span ' + entry.span"
+        [style.width]="'calc(' + entry.width + '% - 0.5rem)'"
+        [style.margin-left]="'calc(' + entry.left + '% + 0.25rem)'"
+        (click)="openCancelledGroup(group)"
+      >
+        <strong class="font-semibold">{{ group.length }} canceladas</strong><span>Ver lista</span>
+      </button>
+      } @else {
       <button
         class="appointment resource-appointment status-card relative z-1 m-1 flex min-h-0 flex-col items-start justify-start overflow-hidden rounded-sm border border-l-4 border-line p-2 text-left text-xs text-ink focus-visible:outline-2 focus-visible:outline-brand-700"
         [class]="statusEdge(entry.appointment.status) + ' ' + statusTint(entry.appointment.status)"
@@ -231,8 +258,8 @@ session.user()?.roles?.includes('Reception'))) {
         [class.opacity-40]="search().trim() && !matches(entry.appointment)"
         [style.grid-column]="entry.column"
         [style.grid-row]="entry.row + ' / span ' + entry.span"
-        [style.width]="'calc(' + (100 / entry.lanes) + '% - 0.5rem)'"
-        [style.margin-left]="'calc(' + (entry.lane * 100 / entry.lanes) + '% + 0.25rem)'"
+        [style.width]="'calc(' + entry.width + '% - 0.5rem)'"
+        [style.margin-left]="'calc(' + entry.left + '% + 0.25rem)'"
         (click)="selectAppointment(entry.appointment)"
       >
         @if (entry.span <= 2) {
@@ -263,7 +290,7 @@ session.user()?.roles?.includes('Reception'))) {
           >Em atendimento</gf-badge
         >} }
       </button>
-      }
+      } }
     </div>
   </div>
   } @else {
@@ -405,7 +432,24 @@ session.user()?.roles?.includes('Reception'))) {
   </div>
   }
 </div>
-@if (session.can('Appointments.Manage') && editor(); as local) {<gf-booking-editor
+@if (cancelledGroup().length) {
+<gf-dialog title="Marcações canceladas" (closed)="cancelledGroup.set([])"
+  ><div class="flex flex-col gap-3">
+    @for (appointment of cancelledGroup(); track appointment.id) {<button
+      gfButton
+      layout="stack"
+      class="w-full wrap-anywhere"
+      (click)="cancelledGroup.set([]); selectAppointment(appointment)"
+    >
+      <strong>{{ appointment.patientName }}</strong
+      ><span
+        >{{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{
+        timeLabel(appointment.endsAt, session.timeZone()) }} · {{ appointment.serviceName }}</span
+      ></button
+    >}
+  </div></gf-dialog
+>
+} @if (session.can('Appointments.Manage') && editor(); as local) {<gf-booking-editor
   [local]="local"
   [initialPractitioner]="editorPractitioner()"
   (closed)="editor.set(null)"

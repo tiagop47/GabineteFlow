@@ -8,5 +8,6 @@ public sealed record ServiceView(
     decimal Price,
     bool Active,
     Guid? TypeId = null,
-    int Version = 1
+    int Version = 1,
+    Guid? EquipmentId = null
 );

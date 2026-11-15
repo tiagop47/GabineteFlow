@@ -5,7 +5,7 @@ import { firstValueFrom, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { RouterLink } from '@angular/router';
-import { Workspace, Service, Practitioner, CatalogType } from '../../core/models';
+import { Workspace, Service, Practitioner, CatalogType, Equipment } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
 import { errorMessage } from '../../core/errors';
@@ -132,6 +132,85 @@ export class Settings {
       this.savingType.set(false);
     }
   }
+  protected readonly equipment = signal<Equipment[]>([]);
+  protected readonly equipmentError = signal('');
+  protected readonly editingEquipment = signal<Equipment | null>(null);
+  protected readonly savingEquipment = signal(false);
+  protected readonly equipmentForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(100)]],
+  });
+  protected loadEquipment(): void {
+    this.equipmentError.set('');
+    this.api
+      .equipment()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (items) => this.equipment.set(items),
+        error: (e) => this.equipmentError.set(errorMessage(e)),
+      });
+  }
+  protected equipmentName(id?: string | null): string {
+    if (!id) return '';
+    const item = this.equipment().find((e) => e.id === id);
+    if (!item) return 'Máquina';
+    return item.active ? item.name : `${item.name} (desativada)`;
+  }
+  /** Active machines, plus the one the edited service already uses even if deactivated. */
+  protected equipmentOptions(): Equipment[] {
+    const current = this.editingService()?.equipmentId;
+    return this.equipment().filter((e) => e.active || e.id === current);
+  }
+  protected editEquipment(item: Equipment): void {
+    this.editingEquipment.set(item);
+    this.equipmentForm.reset({ name: item.name });
+  }
+  protected cancelEquipment(): void {
+    this.editingEquipment.set(null);
+    this.equipmentForm.reset({ name: '' });
+  }
+  protected async saveEquipment(): Promise<void> {
+    this.equipmentForm.markAllAsTouched();
+    if (this.equipmentForm.invalid || this.savingEquipment()) return;
+    const original = this.editingEquipment();
+    const saved = await this.persistEquipment(
+      { name: this.equipmentForm.getRawValue().name, active: original?.active ?? true },
+      original,
+      original ? 'Máquina guardada.' : 'Máquina adicionada. Associe-a aos serviços que a usam.',
+    );
+    // On failure the typed name stays in the form.
+    if (saved) this.cancelEquipment();
+  }
+  // Reversible: a deactivated machine keeps its bookings and can be reactivated.
+  protected async toggleEquipment(item: Equipment): Promise<void> {
+    if (this.savingEquipment()) return;
+    await this.persistEquipment(
+      { name: item.name, active: !item.active },
+      item,
+      item.active
+        ? `«${item.name}» desativada. As marcações existentes mantêm-se; deixa de haver novas vagas com esta máquina.`
+        : `«${item.name}» reativada.`,
+    );
+  }
+  private async persistEquipment(
+    value: { name: string; active: boolean },
+    original: Equipment | null,
+    message: string,
+  ): Promise<boolean> {
+    this.savingEquipment.set(true);
+    this.equipmentError.set('');
+    this.notice.set('');
+    try {
+      await firstValueFrom(this.api.saveEquipment(value, original));
+      this.loadEquipment();
+      this.notice.set(message);
+      return true;
+    } catch (e) {
+      this.equipmentError.set(errorMessage(e));
+      return false;
+    } finally {
+      this.savingEquipment.set(false);
+    }
+  }
   protected readonly showQuickServiceType = signal(false);
   protected readonly newServiceTypeName = signal('');
   protected readonly showQuickPractitionerType = signal(false);
@@ -198,6 +277,7 @@ export class Settings {
       durationMinutes: service?.durationMinutes ?? 45,
       price: service?.price ?? 0,
       typeId: service?.typeId ?? '',
+      equipmentId: service?.equipmentId ?? '',
     });
     this.showServiceForm.set(true);
   }
@@ -219,6 +299,7 @@ export class Settings {
   protected readonly euros = euros;
   protected readonly serviceForm = this.fb.nonNullable.group({
     typeId: [''],
+    equipmentId: [''],
     name: ['', [Validators.required, Validators.maxLength(100)]],
     durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],
     price: [0, [Validators.required, Validators.min(0), Validators.max(999999.99)]],
@@ -230,6 +311,7 @@ export class Settings {
   constructor() {
     this.load();
     this.loadTypes();
+    this.loadEquipment();
   }
   protected load(): void {
     this.loading.set(true);
@@ -258,13 +340,17 @@ export class Settings {
     try {
       const original = this.editingService();
       const value = this.serviceForm.getRawValue();
-      const data = { ...value, typeId: value.typeId || null };
+      const data = {
+        ...value,
+        typeId: value.typeId || null,
+        equipmentId: value.equipmentId || null,
+      };
       await firstValueFrom(
         original ? this.api.updateService(original, data) : this.api.createService(data),
       );
       this.services.reload(true);
       this.showServiceForm.set(false);
-      this.serviceForm.reset({ name: '', durationMinutes: 45, price: 0 });
+      this.serviceForm.reset({ name: '', durationMinutes: 45, price: 0, equipmentId: '' });
       this.notice.set(
         original ? 'Serviço atualizado.' : 'Serviço criado. Já pode ser usado nas marcações.',
       );

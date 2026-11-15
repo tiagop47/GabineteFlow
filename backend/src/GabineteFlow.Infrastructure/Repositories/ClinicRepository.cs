@@ -611,6 +611,7 @@ public sealed class ClinicRepository(
 
     public async Task AddServiceAsync(Service service, string actor, CancellationToken ct)
     {
+        await EnsureActiveEquipmentAsync(service.ClinicId, service.EquipmentId, ct);
         db.Services.Add(service);
         Audit(service.ClinicId, actor, "Service.Created", service.Id);
         await Save(ct);
@@ -672,8 +673,10 @@ public sealed class ClinicRepository(
             return existing;
         }
         await AvailabilityRepository.LockAsync(db, context.ClinicId, appointment.PractitionerId, ct);
+        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, appointment.EquipmentId, ct);
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, appointment.PatientId, ct);
+        await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
         // Recheck after the staff lock: the catalogue may have changed since the initial read.
         if (
             SessionOrganization.HasValue
@@ -806,10 +809,16 @@ public sealed class ClinicRepository(
                     && x.Id == id
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
                 )
-                .Select(x => new { x.PractitionerId, x.PatientId })
+                .Select(x => new
+                {
+                    x.PractitionerId,
+                    x.PatientId,
+                    x.EquipmentId,
+                })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         await AvailabilityRepository.LockAsync(db, context.ClinicId, resources.PractitionerId, ct);
+        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, resources.EquipmentId, ct);
         var appointment =
             await db.Appointments.SingleOrDefaultAsync(
                 x =>
@@ -839,6 +848,8 @@ public sealed class ClinicRepository(
             )
         )
             throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
+        if (action is "Appointment.OnlineApproved" or "Appointment.Rescheduled")
+            await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
         if (action == "Appointment.ClinicalAccessAuthorized" && !CanAuthorizeClinicalAccess)
             throw new UnauthorizedAccessException();
         update(appointment);
@@ -1134,7 +1145,11 @@ public sealed class ClinicRepository(
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
             throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
-        entity.Update(request.Name, request.DurationMinutes, request.Price, request.TypeId);
+        var equipment = request.EquipmentIdSpecified ? request.EquipmentId : entity.EquipmentId;
+        // Keeping a machine that was later deactivated is allowed; choosing a new one requires it active.
+        if (equipment != entity.EquipmentId)
+            await EnsureActiveEquipmentAsync(context.ClinicId, equipment, ct);
+        entity.Update(request.Name, request.DurationMinutes, request.Price, request.TypeId, equipment);
         Audit(context.ClinicId, context.ActorId, "Service.Updated", id);
         await Save(ct);
         return entity;
@@ -1384,6 +1399,27 @@ public sealed class ClinicRepository(
     private void Audit(Guid clinic, string actor, string action, Guid resource) =>
         db.AuditEntries.Add(new(clinic, actor, action, resource, clock.GetUtcNow()));
 
+    // Checked under the equipment lock; the exclusion constraint still arbitrates overlaps.
+    private async Task EnsureBookableEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
+    {
+        if (
+            equipment.HasValue
+            && !await db.Equipment.AnyAsync(x => x.ClinicId == clinic && x.Id == equipment && x.Active, ct)
+        )
+            throw new ConflictException(
+                "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
+            );
+    }
+
+    private async Task EnsureActiveEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
+    {
+        if (
+            equipment.HasValue
+            && !await db.Equipment.AnyAsync(x => x.ClinicId == clinic && x.Id == equipment && x.Active, ct)
+        )
+            throw new DomainException("A máquina selecionada não existe neste gabinete ou está desativada.");
+    }
+
     private async Task Save(CancellationToken ct)
     {
         try
@@ -1411,6 +1447,7 @@ public sealed class ClinicRepository(
                 "Este cliente já tem outra marcação neste horário na organização.",
             "appointment_practitioner_overlap" or "appointment_staff_overlap" =>
                 "Este funcionário já tem outra marcação neste horário.",
+            "appointment_equipment_overlap" => "A máquina deste serviço já está ocupada neste horário.",
             _ =>
                 "Não foi possível guardar a marcação devido a um conflito. Atualize a agenda antes de tentar novamente.",
         };

@@ -407,7 +407,7 @@ public sealed class ControllerTests
         return await client.SendAsync(request);
     }
 
-    private sealed class ControllerFactory(string? trustedProxy = null) : WebApplicationFactory<Program>
+    internal sealed class ControllerFactory(string? trustedProxy = null) : WebApplicationFactory<Program>
     {
         private readonly HttpContextAccessor _requestContext = new();
         public Guid ClinicId { get; } = Guid.NewGuid();
@@ -428,6 +428,8 @@ public sealed class ControllerTests
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IHttpContextAccessor>(_requestContext);
+                // No database here: senders, recovery and retention would only retry and log in a loop.
+                services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>();
                 services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);

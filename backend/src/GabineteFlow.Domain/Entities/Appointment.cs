@@ -14,6 +14,9 @@ public sealed class Appointment : ClinicEntity
     public Guid OrganizationId { get; private set; }
     public Guid ServiceId { get; private set; }
     public Guid PractitionerId { get; private set; }
+
+    /// <summary>Copied from the service at booking time; later service changes do not move existing bookings.</summary>
+    public Guid? EquipmentId { get; private set; }
     public Guid? StaffOrganizationId { get; private set; }
     public Guid? StaffMemberId { get; private set; }
 
@@ -150,6 +153,7 @@ public sealed class Appointment : ClinicEntity
             PatientId = patient.Id,
             ServiceId = service.Id,
             PractitionerId = practitioner.Id,
+            EquipmentId = service.EquipmentId,
             StartsAt = start.ToUniversalTime(),
             EndsAt = start.ToUniversalTime().AddMinutes(minutes),
             ExpectedPrice = amount,

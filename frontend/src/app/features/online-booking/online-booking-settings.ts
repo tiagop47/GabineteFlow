@@ -15,11 +15,18 @@ import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
+import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
 
 /** Clinic configuration of the public booking page (/marcacao-online, Admin). */
 @Component({
   selector: 'gf-online-booking-settings',
-  imports: [ReactiveFormsModule, PageHeader, AvailabilityEditor, ...UI_PRIMITIVES],
+  imports: [
+    ReactiveFormsModule,
+    PageHeader,
+    AvailabilityEditor,
+    OnlineBookingPhotoEditor,
+    ...UI_PRIMITIVES,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto max-w-6xl space-y-6">
@@ -52,10 +59,16 @@ import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
                 <button gfButton (click)="editHours(person)">
                   {{ person.name }} · Editar horário
                 </button>
+                <button gfButton (click)="photoPerson.set(person)">
+                  {{ person.name }} · Fotografia pública
+                </button>
               }
               @for (person of status.unavailablePractitioners; track person.id) {
                 <button gfButton (click)="editHours(person)">
                   {{ person.name }} · Configurar disponibilidade
+                </button>
+                <button gfButton (click)="photoPerson.set(person)">
+                  {{ person.name }} · Fotografia pública
                 </button>
               }
             </div>
@@ -83,6 +96,13 @@ import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
             />
           }
         </section>
+        @if (photoPerson(); as person) {
+          <gf-online-booking-photo-editor
+            [person]="person"
+            (closed)="photoPerson.set(null)"
+            (saved)="refreshReadiness()"
+          />
+        }
         <form
           [formGroup]="form"
           (ngSubmit)="save()"
@@ -265,6 +285,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected readonly copied = signal(false);
   protected readonly readiness = signal<OnlineBookingReadiness | null>(null);
   protected readonly editing = signal<Practitioner | null>(null);
+  protected readonly photoPerson = signal<{ id: string; name: string } | null>(null);
   private readonly saved = signal<{ slug: string; enabled: boolean } | null>(null);
   private version = 0;
   protected readonly publicUrl = computed(() => {

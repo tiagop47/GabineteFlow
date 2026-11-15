@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
-import { ClinicalRecord } from '../../core/models';
+import { CLINICAL_RECORD_TYPE_LABELS, ClinicalRecord } from '../../core/models';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
@@ -31,11 +31,24 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <strong>{{ record.title }}</strong>
             <span class="text-xs text-muted"
-              >{{ record.recordedAt | date: 'short' }} · {{ record.practitionerName
+              >{{ typeLabels[record.type] || record.type }} ·
+              {{ record.recordedAt | date: 'short' }} · {{ record.practitionerName
               }}{{ record.isConfidential ? ' · confidencial' : '' }}</span
             >
           </div>
           <p class="m-0 mt-1 whitespace-pre-wrap">{{ record.notes }}</p>
+          @if (record.diagnosis) {
+            <div class="mt-2 rounded-sm bg-subtle p-2">
+              <strong class="block text-xs">Diagnóstico</strong>
+              <p class="m-0 whitespace-pre-wrap">{{ record.diagnosis }}</p>
+            </div>
+          }
+          @if (record.prescription) {
+            <div class="mt-2 rounded-sm bg-subtle p-2">
+              <strong class="block text-xs">Prescrição / Recomendações</strong>
+              <p class="m-0 whitespace-pre-wrap">{{ record.prescription }}</p>
+            </div>
+          }
           @if (record.practitionerId === practitionerId()) {
             <button gfButton variant="quiet" class="mt-1" (click)="edit(record)">Editar</button>
           }
@@ -59,6 +72,7 @@ export class OwnClinicalRecords {
   private readonly api = inject(ClinicApi);
   readonly patientId = input.required<string>();
   readonly practitionerId = input.required<string>();
+  protected readonly typeLabels = CLINICAL_RECORD_TYPE_LABELS;
   protected readonly records = signal<ClinicalRecord[]>([]);
   protected readonly recordPages = paged(() => this.records());
   protected readonly error = signal<string | null>(null);

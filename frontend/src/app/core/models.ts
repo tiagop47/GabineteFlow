@@ -53,9 +53,17 @@ export interface PatientAppointmentHistoryItem {
   clinicName: string;
   appointment: Appointment;
 }
+/** Physical resource of the clinic; a service may require one specific machine. */
+export interface Equipment {
+  id: string;
+  name: string;
+  active: boolean;
+  version: number;
+}
 export interface Service {
   version?: number;
   typeId?: string | null;
+  equipmentId?: string | null;
   id: string;
   name: string;
   durationMinutes: number;

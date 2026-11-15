@@ -12,6 +12,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     : IdentityDbContext<AppUser>(options)
 {
     public DbSet<CatalogType> CatalogTypes => Set<CatalogType>();
+    public DbSet<Equipment> Equipment => Set<Equipment>();
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
     public DbSet<ClinicOrganization> ClinicOrganizations => Set<ClinicOrganization>();
     public DbSet<PractitionerStaffLink> PractitionerStaffLinks => Set<PractitionerStaffLink>();
@@ -139,6 +140,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new PatientConfiguration());
         model.ApplyConfiguration(new AppointmentConfiguration());
         model.ApplyConfiguration(new CatalogTypeConfiguration());
+        model.ApplyConfiguration(new EquipmentConfiguration());
         model.ApplyConfiguration(new ClinicalRecordConfiguration());
         model.ApplyConfiguration(new CashMovementConfiguration());
         model.ApplyConfiguration(new CashClosureConfiguration());
@@ -153,6 +155,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
+        model.ApplyConfiguration(new OnlineBookingPhotoConfiguration());
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
 

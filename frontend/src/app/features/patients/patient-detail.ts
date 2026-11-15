@@ -63,7 +63,15 @@ export class PatientDetail {
   protected readonly records = signal<ClinicalRecord[]>([]);
   protected readonly recordPages = paged(() => this.records());
 
-  protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>('clinical');
+  /** Clinical notes require the same roles as the API; reception must not even request them. */
+  protected readonly canManageClinical = computed(() => {
+    const roles = this.session.user()?.roles ?? [];
+    return roles.includes('Admin') || roles.includes('Practitioner');
+  });
+
+  protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>(
+    this.canManageClinical() ? 'clinical' : 'appointments',
+  );
   protected readonly purchases = signal<Sale[]>([]);
   protected readonly purchasesLoading = signal(false);
   protected readonly purchasesError = signal('');
@@ -103,11 +111,6 @@ export class PatientDetail {
 
   protected readonly whatsappUrl = whatsappContactUrl;
 
-  protected readonly canManageClinical = computed(() => {
-    const roles = this.session.user()?.roles ?? [];
-    return roles.includes('Admin') || roles.includes('Practitioner');
-  });
-
   constructor() {
     effect((onCleanup) => {
       this.patient.set(null);
@@ -141,7 +144,18 @@ export class PatientDetail {
       onCleanup(() => sub.unsubscribe());
     });
 
+    effect(() => {
+      if (!this.canManageClinical() && this.activeTab() === 'clinical')
+        this.activeTab.set('appointments');
+    });
+
     effect((onCleanup) => {
+      if (!this.canManageClinical()) {
+        this.records.set([]);
+        this.recordsError.set('');
+        this.recordsLoading.set(false);
+        return;
+      }
       this.recordsRefresh();
       this.recordsLoading.set(true);
       this.recordsError.set('');

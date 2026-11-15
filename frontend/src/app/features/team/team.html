@@ -123,7 +123,7 @@
     </div>
     @if (loading()) {
     <p role="status">A carregar funcionários…</p>
-    } @for (member of members(); track member.id) { @if (showInactive() || member.active) {
+    } @for (member of members(); track member.id) {
     <button
       type="button"
       class="member secondary"
@@ -139,7 +139,7 @@
       >
       }
     </button>
-    } } @empty { @if (!loading()) {
+    } @empty { @if (!loading()) {
     <p>Ainda não existem funcionários para esta pesquisa.</p>
     } }
     <div class="actions">

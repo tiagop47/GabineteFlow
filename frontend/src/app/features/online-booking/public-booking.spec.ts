@@ -199,6 +199,52 @@ describe('Marcação online para o cliente', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('aside').textContent).toContain('Com Rui');
   });
+  it('mostra cartões por profissional com a primeira vaga ordenada, usando uma só leitura', async () => {
+    api.slots.mockReturnValue(
+      of([{ ...slot, startsAt: '2026-11-01T12:00:00Z', endsAt: '2026-11-01T12:30:00Z' }, slot]),
+    );
+    click('Avaliação');
+    await settle();
+    const cards = fixture.nativeElement.querySelectorAll('gf-public-availability article');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain('Próxima vaga neste dia');
+    expect(cards[0].textContent).toContain('09:00');
+    expect(cards[1].textContent).toContain('Sem vagas neste dia');
+    expect(api.slots).toHaveBeenCalledTimes(1);
+    click('Pedir este horário');
+    expect(fixture.nativeElement.querySelector('aside').textContent).toContain('Com Ana');
+    expect(api.request).not.toHaveBeenCalled();
+  });
+  it('não anuncia ausência de vagas nos cartões durante carga ou erro', async () => {
+    const pending = new Subject<PublicSlot[]>();
+    api.slots.mockReturnValue(pending);
+    click('Avaliação');
+    expect(fixture.nativeElement.querySelector('gf-public-availability').textContent).toContain(
+      'A procurar vagas',
+    );
+    expect(text()).not.toContain('Sem vagas neste dia');
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    await settle();
+    expect(fixture.nativeElement.querySelector('gf-public-availability').textContent).toContain(
+      'Disponibilidade por verificar',
+    );
+    expect(text()).not.toContain('Sem vagas neste dia');
+    api.slots.mockReturnValue(of([slot]));
+    click('Tentar carregar horários novamente');
+    await settle();
+    expect(text()).toContain('Próxima vaga neste dia');
+  });
+  it('atualiza os cartões sem repetir pedidos de marcação', async () => {
+    click('Avaliação');
+    await settle();
+    api.slots.mockReturnValue(of([]));
+    click('Atualizar horários');
+    await settle();
+    expect(api.slots).toHaveBeenCalledTimes(2);
+    expect(text()).toContain('Sem vagas neste dia');
+    expect(text()).not.toContain('Próxima vaga neste dia');
+    expect(api.request).not.toHaveBeenCalled();
+  });
   it('cancela a pesquisa antiga e não mostra horários de outro profissional', async () => {
     const old = new Subject<PublicSlot[]>();
     const current = new Subject<PublicSlot[]>();

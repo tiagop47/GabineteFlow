@@ -163,7 +163,8 @@ internal sealed class OutboxProcessor(
             : null;
         using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
         db.ChangeTracker.Clear();
-        var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
+        var message = await db.Set<OutboxMessage>()
+            .SingleAsync(x => x.Id == item.Id && x.OrganizationId == item.OrganizationId, ct);
         if (!gate.ChannelReady("sms"))
         {
             message.AwaitReconciliation(clock.GetUtcNow());
@@ -217,11 +218,19 @@ internal sealed class OutboxProcessor(
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         db.ChangeTracker.Clear();
-        var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == item.Id, ct);
+        var message = await db.Set<OutboxMessage>()
+            .SingleAsync(x => x.Id == item.Id && x.OrganizationId == item.OrganizationId, ct);
         var credits = services.GetRequiredService<ISmsCredits>();
         var cooldown = services.GetRequiredService<IRecipientCooldown>();
+        var safeguards = services.GetRequiredService<ISendSafeguards>();
         // Set right before the provider call: from then on the request may have arrived and is never repeated.
         var attempted = false;
+        // Kept for the cleanup: a message that never reaches the provider must not hold a reservation,
+        // a credit or a unit of the daily limit.
+        var cooldownReserved = false;
+        var quotaCounted = false;
+        var reserved = 0;
+        var quotaUnits = 0;
         try
         {
             var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
@@ -261,7 +270,6 @@ internal sealed class OutboxProcessor(
             if (context.CurrentRecipient is { } currentRecipient)
                 message.RedirectTo(currentRecipient);
 
-            var safeguards = services.GetRequiredService<ISendSafeguards>();
             if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
             {
                 // Sandbox / first launch: only listed recipients receive anything. Nothing was reserved yet.
@@ -285,18 +293,19 @@ internal sealed class OutboxProcessor(
                 );
                 return;
             }
-            var reserved = sms
+            reserved = sms
                 ? ConfirmedPricing!.Credits(
                     message.Recipient.TrimStart('+'),
                     SmsSegmentEstimator.Estimate(message.Content).Segments
                 )
                 : 0;
+            quotaUnits = sms ? reserved : 1;
             if (
                 !await safeguards.TryConsumeQuotaAsync(
                     message.OrganizationId,
                     message.Id,
                     message.Channel,
-                    sms ? reserved : 1,
+                    quotaUnits,
                     ct
                 )
             )
@@ -307,6 +316,7 @@ internal sealed class OutboxProcessor(
                 message.Note("Limite diário de envios atingido; adiada para amanhã.");
                 return;
             }
+            quotaCounted = true;
             if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
             {
                 if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
@@ -317,6 +327,9 @@ internal sealed class OutboxProcessor(
                 }
             }
 
+            // Marked before the call: a statement may have been committed even when it reports an error.
+            // Releasing a reservation that was never created is a no-op.
+            cooldownReserved = true;
             if (
                 !await cooldown.TryReserveAsync(
                     message.OrganizationId,
@@ -328,6 +341,7 @@ internal sealed class OutboxProcessor(
                 )
             )
             {
+                cooldownReserved = false;
                 // Nothing left. Either the minimum interval since this recipient's last message has not passed
                 // (a later attempt succeeds) or this event was already reserved (every attempt fails until
                 // MaxAttempts). The reservation cannot tell them apart; both are free and never send twice.
@@ -369,6 +383,7 @@ internal sealed class OutboxProcessor(
             if (ready == 0)
             {
                 message.MarkRejected("Não enviado: mensagem retirada antes do pedido ao fornecedor.");
+                await TryReleaseCooldownAsync(cooldown, message);
                 if (sms)
                     await TryRefundAsync(credits, message, "Mensagem retirada antes do pedido");
                 return;
@@ -472,6 +487,9 @@ internal sealed class OutboxProcessor(
                         clock.GetUtcNow()
                     );
             }
+            // A reservation made for this attempt must not block the retry: nothing reached the provider.
+            if (cooldownReserved)
+                await TryReleaseCooldownAsync(cooldown, message);
             if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
                 await TryRefundAsync(credits, message, "SMS não enviado: erro interno");
         }
@@ -492,6 +510,14 @@ internal sealed class OutboxProcessor(
         finally
         {
             await PersistAsync(db, message, OutboxMessageStatus.Processing, CancellationToken.None);
+            // The unit only stays counted while the message may still be sent: a terminal message that never
+            // reached the provider gives it back, so the clinic is not blocked by a send it does not have.
+            if (
+                quotaCounted
+                && !attempted
+                && message.Status is OutboxMessageStatus.Failed or OutboxMessageStatus.Cancelled
+            )
+                await TryReleaseQuotaAsync(safeguards, message, quotaUnits);
             logger.LogInformation(
                 "Outbox: mensagem {Id} ({Channel}) → {Status}.",
                 message.Id,
@@ -513,6 +539,56 @@ internal sealed class OutboxProcessor(
             var (errorType, errorCode) = DescribeFailure(ex);
             logger.LogError(
                 "Outbox: devolução de créditos da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                message.Id,
+                errorType,
+                errorCode,
+                ex.StackTrace
+            );
+        }
+    }
+
+    private async Task TryReleaseCooldownAsync(IRecipientCooldown cooldown, OutboxMessage message)
+    {
+        try
+        {
+            await cooldown.ReleaseAsync(
+                message.OrganizationId,
+                message.Channel,
+                message.EventKey,
+                CancellationToken.None
+            );
+        }
+        catch (Exception ex)
+        {
+            // The row keeps a reservation that ends with the retention window; the message state is not hidden.
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: libertação da reserva da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                message.Id,
+                errorType,
+                errorCode,
+                ex.StackTrace
+            );
+        }
+    }
+
+    private async Task TryReleaseQuotaAsync(ISendSafeguards safeguards, OutboxMessage message, int units)
+    {
+        try
+        {
+            await safeguards.ReleaseAsync(
+                message.OrganizationId,
+                message.Id,
+                message.Channel,
+                units,
+                CancellationToken.None
+            );
+        }
+        catch (Exception ex)
+        {
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: devolução da quota da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
                 message.Id,
                 errorType,
                 errorCode,

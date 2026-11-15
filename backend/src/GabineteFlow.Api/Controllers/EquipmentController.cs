@@ -1,0 +1,34 @@
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace GabineteFlow.Api.Controllers;
+
+/// <summary>Machines of the current clinic. Managed by the leader, like services and catalogue types.</summary>
+[ApiController]
+[Route("api/equipment")]
+[Authorize(Policy = "Clinic")]
+public sealed class EquipmentController(EquipmentService equipment, ClinicContext context) : ControllerBase
+{
+    [HttpGet]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<IReadOnlyList<EquipmentView>>> List(CancellationToken ct) =>
+        Ok(await equipment.ListAsync(context.ClinicId, ct));
+
+    [HttpPost]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<EquipmentView>> Create(CreateEquipment request, CancellationToken ct)
+    {
+        var result = await equipment.CreateAsync(context, request, ct);
+        return Created($"/api/equipment/{result.Id}", result);
+    }
+
+    [HttpPut("{id:guid}")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<EquipmentView>> Update(
+        Guid id,
+        UpdateEquipment request,
+        CancellationToken ct
+    ) => Ok(await equipment.UpdateAsync(context, id, request, ct));
+}

@@ -80,6 +80,36 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     return fixture;
   }
+  it('abre todas as canceladas agrupadas e permite consultar uma marcação sem alterar permissões', async () => {
+    const cancelled = ['c1', 'c2', 'c3', 'c4'].map((id) => ({
+      ...second,
+      practitionerId: 'bruno',
+      id,
+      patientName: 'Cliente fictício ' + id,
+      status: 'Cancelled' as const,
+    }));
+    api.teamAgenda.mockReturnValue(of({ resources, appointments: cancelled }));
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const group = html.querySelector<HTMLButtonElement>('[data-cancelled-group]')!;
+    expect(html.querySelectorAll('.resource-appointment')).toHaveLength(1);
+    expect(group.textContent).toContain('4 canceladas');
+    group.click();
+    fixture.detectChanges();
+    const items = html.querySelectorAll<HTMLButtonElement>('gf-dialog button[gfButton]');
+    expect(items).toHaveLength(4);
+    items[3].click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['cancelledGroup']()).toEqual([]);
+    expect(fixture.componentInstance['preview']()?.id).toBe('c4');
+    expect(fixture.componentInstance['detail']()).toBeNull();
+    group.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['cancelledGroup']()).toHaveLength(4);
+    fixture.componentInstance['date'].set('2030-01-08');
+    fixture.detectChanges();
+    expect(fixture.componentInstance['cancelledGroup']()).toEqual([]);
+  });
   it('mantém os dados do mesmo período e avisa quando a atualização falha', async () => {
     const fixture = await mount();
     api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));
@@ -155,6 +185,26 @@ describe('Agenda partilhada por funcionário', () => {
     expect(api.appointments).not.toHaveBeenCalled();
   });
 
+  it('deixa marcar na hora de uma marcação cancelada, que continua visível e consultável', async () => {
+    const cancelled: Appointment = { ...first, id: 'old', status: 'Cancelled' };
+    api.teamAgenda.mockReturnValue(of({ resources, appointments: [cancelled] }));
+    api.appointment.mockReturnValue(of({ appointment: cancelled }));
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const block = html.querySelector<HTMLElement>('.resource-appointment[data-id="old"]')!;
+    expect(block.dataset['status']).toBe('Cancelled');
+    // The rail at the right edge: the rest of the column is the bookable slot, not the old card.
+    expect(block.style.marginLeft).toBe('calc(60% + 0.25rem)');
+    expect(block.style.width).toBe('calc(40% - 0.5rem)');
+    html.querySelector<HTMLButtonElement>('[aria-label="Marcar com Ana às 10:00"]')!.click();
+    fixture.detectChanges();
+    const editor = fixture.debugElement.query(By.directive(BookingEditor))
+      .componentInstance as BookingEditor;
+    expect(editor.local()).toBe('2030-01-07T10:00');
+    expect(editor.initialPractitioner()).toBe('ana');
+    expect(html.querySelector('.resource-appointment[data-id="old"]')).not.toBeNull();
+  });
+
   it.each([true, false])(
     'permite marcar a qualquer hora na própria agenda sem acesso à equipa, com consultas existentes: %s',
     async (hasAppointments) => {
@@ -208,6 +258,88 @@ describe('Agenda partilhada por funcionário', () => {
     expect(editor.initialPractitioner()).toBe('ana');
     expect(editor.local()).toBe('2030-01-07T22:30');
   });
+  it('dá um único ponto de entrada por grelha em vez de uma paragem por quarto de hora', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const slots = Array.from(html.querySelectorAll<HTMLButtonElement>('.slot-button'));
+    expect(slots).toHaveLength(96);
+    expect(slots.filter((slot) => slot.getAttribute('tabindex') === '0')).toHaveLength(1);
+    expect(html.querySelector('.slot-button[tabindex="0"]')?.getAttribute('aria-label')).toBe(
+      'Marcar com Ana às 08:00',
+    );
+  });
+
+  it('percorre horas e profissionais com as setas, Home e End', async () => {
+    TestBed.inject(Session).user.update((user) => ({
+      ...user!,
+      capabilities: [...(user!.capabilities ?? []), 'Agenda.ReadTeam'],
+    }));
+    const fixture = await mount();
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      const html = fixture.nativeElement as HTMLElement;
+      const entry = html.querySelector<HTMLButtonElement>('.slot-button[tabindex="0"]')!;
+      entry.focus();
+      const press = (key: string) =>
+        (document.activeElement as HTMLElement).dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true }),
+        );
+      expect(document.activeElement).toBe(entry);
+
+      press('ArrowDown');
+      fixture.detectChanges();
+      expect((document.activeElement as HTMLElement).dataset['slot']).toBe('ana:495');
+
+      press('ArrowRight');
+      fixture.detectChanges();
+      expect((document.activeElement as HTMLElement).dataset['slot']).toBe('bruno:495');
+      expect(document.activeElement?.getAttribute('tabindex')).toBe('0');
+      expect(html.querySelector('.slot-button[tabindex="0"]')).toBe(document.activeElement);
+
+      press('Home');
+      fixture.detectChanges();
+      expect((document.activeElement as HTMLElement).dataset['slot']).toBe('bruno:0');
+
+      press('ArrowUp');
+      fixture.detectChanges();
+      expect((document.activeElement as HTMLElement).dataset['slot']).toBe('bruno:0');
+
+      press('End');
+      press('ArrowUp');
+      fixture.detectChanges();
+      expect((document.activeElement as HTMLElement).dataset['slot']).toBe('bruno:1410');
+
+      press('ArrowLeft');
+      fixture.detectChanges();
+      expect((document.activeElement as HTMLElement).dataset['slot']).toBe('ana:1410');
+    } finally {
+      fixture.nativeElement.remove();
+      fixture.destroy();
+    }
+  });
+
+  it('marca no local focado depois de navegar com o teclado', async () => {
+    const fixture = await mount();
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      const entry = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '.slot-button[tabindex="0"]',
+      )!;
+      entry.focus();
+      entry.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      fixture.detectChanges();
+      (document.activeElement as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const editor = fixture.debugElement.query(By.directive(BookingEditor))
+        .componentInstance as BookingEditor;
+      expect(editor.initialPractitioner()).toBe('ana');
+      expect(editor.local()).toBe('2030-01-07T08:15');
+    } finally {
+      fixture.nativeElement.remove();
+      fixture.destroy();
+    }
+  });
+
   it('distingue perfil antigo sem funcionário de inativo, conta consultas e pinta o estado', async () => {
     api.teamAgenda.mockReturnValue(
       of({

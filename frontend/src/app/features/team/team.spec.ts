@@ -80,7 +80,7 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(mockTeamApi.list).toHaveBeenCalledWith('', 1);
+    expect(mockTeamApi.list).toHaveBeenCalledWith('', 1, true);
     expect(mockTeamApi.ensureLeaderMember).toHaveBeenCalledOnce();
     expect(mockTeamApi.establishments).toHaveBeenCalled();
     const compiled = fixture.nativeElement as HTMLElement;
@@ -630,5 +630,68 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.componentInstance['select'](leader);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Repor palavra-passe');
+  });
+
+  it('deixa o filtro de inativos ao servidor e mostra o que ele devolver', async () => {
+    mockTeamApi.list.mockReturnValue(
+      of({
+        items: [
+          {
+            id: 'emp-off',
+            userId: 'usr-off',
+            name: 'Marta Inativa',
+            username: 'marta',
+            active: false,
+            transferBufferMinutes: 0,
+            version: 1,
+            assignments: [],
+          },
+        ],
+        page: 1,
+        pageSize: 20,
+        totalCount: 1,
+        totalPages: 1,
+      }),
+    );
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    // The constructor loads in the background; awaiting the same call keeps the assertion deterministic.
+    await instance['load']();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(mockTeamApi.list).toHaveBeenCalledWith('', 1, true);
+    expect(compiled.textContent).toContain('Marta Inativa');
+    expect(compiled.textContent).toContain('Inativo');
+  });
+
+  it('ao mostrar inativos pede a primeira página sem filtro e usa os totais do servidor', async () => {
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    mockTeamApi.list.mockReturnValue(
+      of({ items: [], page: 1, pageSize: 20, totalCount: 61, totalPages: 4 }),
+    );
+    const instance = fixture.componentInstance;
+    instance['page'].set(3);
+    instance['toggleShowInactive']();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(mockTeamApi.list).toHaveBeenLastCalledWith('', 1, false);
+    expect(instance['showInactive']()).toBe(true);
+    expect(instance['page']()).toBe(1);
+    expect(instance['totalPages']()).toBe(4);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Página 1 de 4');
+  });
+
+  it('mantém o filtro escolhido ao pesquisar por nome', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['showInactive'].set(true);
+    instance['query'].setValue('  ana  ');
+    await instance['load'](2);
+    expect(mockTeamApi.list).toHaveBeenLastCalledWith('ana', 2, false);
   });
 });

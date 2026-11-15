@@ -244,8 +244,19 @@ export class Auth {
     this.session.user.set(null);
     await this.restore();
   }
+  /** Ends the server session without touching the local context, so a lock can hide data first. */
+  async endServerSession(): Promise<void> {
+    await this.postLogout(true);
+  }
+  private postLogout(quiet: boolean): Promise<void> {
+    return firstValueFrom(
+      this.http.post<void>('/api/auth/logout', null, {
+        context: quiet ? new HttpContext().set(QUIET_AUTH, true) : undefined,
+      }),
+    );
+  }
   async logout(): Promise<void> {
-    await firstValueFrom(this.http.post('/api/auth/logout', null));
+    await this.postLogout(false);
     this.clearContext();
   }
 }

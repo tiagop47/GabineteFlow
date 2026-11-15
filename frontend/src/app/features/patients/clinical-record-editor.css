@@ -24,3 +24,38 @@
 .d-block {
   display: block;
 }
+
+.conflict,
+.notice {
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+}
+
+.conflict {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning);
+}
+
+.notice {
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-brand-200);
+}
+
+.conflict p,
+.notice p {
+  margin-top: 0;
+}
+
+.conflict summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

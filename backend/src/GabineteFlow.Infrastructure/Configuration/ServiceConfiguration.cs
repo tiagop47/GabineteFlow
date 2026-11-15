@@ -16,6 +16,12 @@ public sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
             .HasForeignKey(x => new { x.ClinicId, x.TypeId })
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne<Equipment>()
+            .WithMany()
+            .HasForeignKey(x => new { x.ClinicId, x.EquipmentId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Price).HasPrecision(8, 2);
         builder.ToTable(t =>
