@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Npgsql;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -14,6 +16,92 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 // write error must stay visible as a server error instead of hiding behind 409.
 public sealed class ExcecoesMiddlewareTests
 {
+    [Theory]
+    [InlineData(false, 500)]
+    [InlineData(true, 503)]
+    public async Task Persisted_diagnostics_omit_free_text_but_keep_types_sqlstate_stack_and_trace(
+        bool transient,
+        int status
+    )
+    {
+        const string personal = "Paciente Fictício Aurora: diagnóstico clínico sintético";
+        var recorder = new Mock<IPlatformErrorService>(MockBehavior.Strict);
+        string? diagnostic = null;
+        string? recordedStack = null;
+        string? recordedType = null;
+        recorder
+            .Setup(x =>
+                x.RecordErrorAsync(
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<string?>(),
+                    "/api/patients",
+                    "POST",
+                    status,
+                    null,
+                    null,
+                    null,
+                    "",
+                    "synthetic-trace",
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<
+                string,
+                string,
+                string?,
+                string,
+                string,
+                int,
+                Guid?,
+                string?,
+                string?,
+                string?,
+                string?,
+                CancellationToken
+            >(
+                (message, type, stack, path, method, code, org, user, ip, agent, trace, ct) =>
+                {
+                    diagnostic = message;
+                    recordedStack = stack;
+                    recordedType = type;
+                }
+            )
+            .Returns(Task.CompletedTask);
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddLogging()
+                .AddSingleton(recorder.Object)
+                .BuildServiceProvider(),
+            TraceIdentifier = "synthetic-trace",
+        };
+        context.Request.Path = "/api/patients";
+        context.Request.Method = "POST";
+        context.Response.Body = new MemoryStream();
+        await new ExcecoesMiddleware(
+            _ => ThrowSynthetic(),
+            NullLogger<ExcecoesMiddleware>.Instance,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
+        recorder.VerifyAll();
+        Assert.Equal(status, context.Response.StatusCode);
+        Assert.DoesNotContain(personal, diagnostic ?? "");
+        Assert.DoesNotContain(personal, recordedStack ?? "");
+        Assert.Contains(nameof(ThrowSynthetic), recordedStack);
+        Assert.Equal(typeof(InvalidOperationException).FullName, recordedType);
+        Assert.Equal(
+            "InvalidOperationException>PostgresException SQLSTATE=" + (transient ? "40P01" : "22001"),
+            diagnostic
+        );
+
+        Task ThrowSynthetic() =>
+            throw new InvalidOperationException(
+                personal,
+                new PostgresException(personal, "ERROR", "ERROR", transient ? "40P01" : "22001")
+            );
+    }
+
     [Theory]
     [InlineData(400)]
     [InlineData(403)]

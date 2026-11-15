@@ -49,4 +49,44 @@ describe('Registos clínicos do profissional', () => {
     const articles = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('article'));
     expect(articles.map((a) => a.textContent?.includes('Editar'))).toEqual([true, false]);
   });
+
+  it('mostra o tipo, o diagnóstico e a prescrição que o servidor já devolveu', async () => {
+    TestBed.configureTestingModule({
+      imports: [OwnClinicalRecords],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(OwnClinicalRecords);
+    fixture.componentRef.setInput('patientId', 'p1');
+    fixture.componentRef.setInput('practitionerId', 'me');
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/patients/p1/clinical-records')
+      .flush([
+        {
+          version: 1,
+          id: 'a',
+          patientId: 'p1',
+          appointmentId: null,
+          practitionerId: 'me',
+          practitionerName: 'Eu',
+          type: 'Evolution',
+          title: 'Reavaliação',
+          notes: 'Melhoria clara.',
+          diagnosis: 'Lombalgia mecânica',
+          prescription: 'Alongamentos diários',
+          isConfidential: false,
+          recordedAt: '2030-01-01T10:00:00Z',
+          createdAt: '2030-01-01T10:00:00Z',
+          updatedAt: null,
+        },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Evolução');
+    expect(text).toContain('Diagnóstico');
+    expect(text).toContain('Lombalgia mecânica');
+    expect(text).toContain('Prescrição / Recomendações');
+    expect(text).toContain('Alongamentos diários');
+  });
 });

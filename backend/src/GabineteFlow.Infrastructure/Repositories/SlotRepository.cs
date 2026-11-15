@@ -50,17 +50,26 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             .ToListAsync(ct);
         if (active.Count != ids.Length)
             throw new NotFoundException();
-        var duration =
+        var clinicZone = await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
+        var service =
             await db
                 .Services.Where(x => x.ClinicId == clinic && x.Id == serviceId && x.Active)
-                .Select(x => (int?)x.DurationMinutes)
+                .Select(x => new
+                {
+                    x.DurationMinutes,
+                    x.EquipmentId,
+                    EquipmentActive = db.Equipment.Any(e =>
+                        e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active
+                    ),
+                })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
+        var duration = service.DurationMinutes;
+        var equipment = service.EquipmentId;
         var schedules = await db
             .PractitionerAvailability.AsNoTracking()
             .Where(x => x.ClinicId == clinic && ids.Contains(x.PractitionerId))
             .ToDictionaryAsync(x => x.PractitionerId, ct);
-        var clinicZone = await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
         var links = await (
             from link in db.PractitionerStaffLinks.AsNoTracking()
             where link.ClinicId == clinic && ids.Contains(link.PractitionerId)
@@ -83,6 +92,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 !x.PendingApproval
                 && (
                     x.ClinicId == clinic && ids.Contains(x.PractitionerId)
+                    || equipment.HasValue && x.ClinicId == clinic && x.EquipmentId == equipment
                     || x.StaffMemberId.HasValue
                         && staffIds.Contains(x.StaffMemberId.Value)
                         && x.StaffOrganizationId.HasValue
@@ -101,6 +111,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             {
                 x.ClinicId,
                 x.PractitionerId,
+                x.EquipmentId,
                 x.StaffMemberId,
                 x.StaffOrganizationId,
                 x.StartsAt,
@@ -113,7 +124,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             schedules.TryGetValue(id, out var schedule);
             links.TryGetValue(id, out var staff);
             var zone = schedule?.TimeZone ?? clinicZone;
-            if (staff is { Active: false })
+            // A deactivated machine offers no slots; the practitioner may still be free for other services.
+            if (staff is { Active: false } || equipment.HasValue && !service.EquipmentActive)
             {
                 result[id] = new([], zone, false);
                 continue;
@@ -121,6 +133,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             var buffer = staff?.TransferBufferMinutes ?? 0;
             var occupied = busy.Where(x =>
                     x.ClinicId == clinic && x.PractitionerId == id
+                    || equipment.HasValue && x.ClinicId == clinic && x.EquipmentId == equipment
                     || staff is not null
                         && x.StaffMemberId == staff.Id
                         && x.StaffOrganizationId == staff.OrganizationId

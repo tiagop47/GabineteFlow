@@ -40,9 +40,12 @@ export class ScreenLock {
       returnUrl: this.router.url,
       establishmentId: user.clinicId,
     };
-    // End server access as well: navigating back or reloading must not reveal the workspace.
-    await this.auth.logout();
+    // Hide the workspace even when the server cannot be reached: persist the return context, drop the
+    // in-memory session and open the lock before waiting for any network response.
     sessionStorage.setItem(storageKey, JSON.stringify(account));
+    this.auth.clearContext();
+    // Ending the server session is best effort; a failure keeps the lock and never restores the session.
+    void this.auth.endServerSession().catch(() => undefined);
     await this.router.navigateByUrl('/bloqueado', { replaceUrl: true });
   }
 }

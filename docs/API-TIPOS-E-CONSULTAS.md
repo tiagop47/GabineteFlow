@@ -4,6 +4,7 @@ Os pedidos e respostas usam DTOs com tipos CLR: `Guid`, `DateOnly`, `DateTimeOff
 
 A configuração central de `Api/DependencyInjection.cs`, chamada pelo arranque em `Program.cs`, aplica o mesmo contrato a MVC e HTTP JSON:
 
+- O corpo de qualquer pedido está limitado a **256 KB** (`RequestBodyLimitMiddleware`), verificado antes de autenticação, CSRF e leitura do JSON: acima disso a resposta é **413**. Um endpoint pode baixar o limite com `[RequestSizeLimit]` (o webhook do Mailgun usa 64 KB); aumentá-lo exige decisão registada aqui.
 - Campos desconhecidos num pedido devolvem **400**, antes do serviço de negócio. Por exemplo, `organizationId` não pode ser enviado na criação de um paciente: a empresa vem da sessão.
 - Enums usam nomes JSON, por exemplo `"Income"` e `"Cash"`. Valores numéricos, incluindo `"0"`, são recusados.
 - Campos numéricos aceitam tokens numéricos ou strings numéricas à entrada. Por exemplo, `price: 25.50` e `price: "25.50"` são válidos; o retorno continua a conter um número JSON.
@@ -23,9 +24,13 @@ A autorização projeta empresa, acessos ativos, estado operacional da subscriç
 
 O planeador de aniversários lê pacientes e ligações por lotes de 200, com projeções tipadas, e procura as chaves anuais existentes numa consulta por lote. A restrição única da outbox continua a resolver concorrência entre execuções; os agendamentos continuam a ser persistidos antes de qualquer envio.
 
-Os testes `AuthorizationQueryTests` contam comandos SQL reais em PostgreSQL descartável e verificam revogação imediata. Os testes HTTP de `ControllerTests` verificam campos desconhecidos, enums numéricos, números recebidos como string e os tipos JSON devolvidos. Estas verificações não constituem um ensaio de carga nem garantem latência para todos os endpoints.
+Os testes `AuthorizationQueryTests` contam comandos SQL reais em PostgreSQL descartável e verificam revogação imediata. Os testes HTTP de `ControllerTests` verificam campos desconhecidos, enums numéricos, números recebidos como string e os tipos JSON devolvidos. `RequestBoundarySweepTests` percorre todos os endpoints de escrita que a API mapeia (sem lista manual): corpo acima do limite devolve 413 e, nos que têm corpo, JSON truncado, de tipo errado, com campo desconhecido ou aninhamento excessivo devolve 400 sem chamar o repositório. O varrimento não cobre regras de campo (comprimentos, formatos), que continuam em `Rules` e nos testes de cada área, nem o corte de corpos sem `Content-Length`, que só o Kestrel aplica. Estas verificações não constituem um ensaio de carga nem garantem latência para todos os endpoints.
 
 ## Escritas, versões e registos clínicos
+
+Falhas HTTP 5xx capturadas por `ExcecoesMiddleware` registam uma descrição técnica (cadeia de tipos e SQLSTATE quando disponível), tipo principal, stack e traceId, sem mensagens livres das exceções ou das exceções internas. O serviço de erros mantém a sanitização adicional dos campos. Esta política aplica-se a novos registos deste middleware; não limpa retroativamente erros existentes nem garante a cobertura de outros chamadores ou de todos os campos de metadados.
+
+`RequestBodyLimitKestrelTests` verifica o limite de 256 KiB num Kestrel loopback sem base de dados, com leitura direta do corpo e model binding MVC: pedidos acima do limite recebem 413 com comprimento declarado ou transferência chunked. No chunked, o Kestrel conta também os bytes de enquadramento dos chunks; o conteúdo útil aceite pode ser ligeiramente inferior a 256 KiB. Não constitui validação do proxy Caddy nem ensaio de carga.
 
 Mutações exigem sessão/autorização e CSRF; não repetir automaticamente. Usar ETag/If-Match ou a versão no DTO conforme o endpoint. Conflitos preservam os dados atuais e o formulário local. Erros comuns: 400 inválido, 401 sem sessão, 403 sem capacidade, 404 fora do âmbito, 409 conflito e 412 versão obsoleta.
 

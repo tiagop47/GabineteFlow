@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddScoped<ITeamAdministrationService, Services.TeamAdministrationService>();
         services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
         services.AddScoped<IClinicRepository, ClinicRepository>();
+        services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         services.AddScoped<ISalesRepository, SalesRepository>();
@@ -48,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<Scheduling.Abstractions.IAvailabilityRepository, AvailabilityRepository>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
+        services.AddScoped<IOnlineBookingPhotoRepository, OnlineBookingPhotoRepository>();
         services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();
         services.AddScoped<ActiveStaffProfileResolver>();
         services.AddScoped<IActiveStaffProfileResolver>(sp =>

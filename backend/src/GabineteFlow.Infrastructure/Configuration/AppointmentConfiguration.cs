@@ -25,6 +25,12 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
             .HasFilter("\"PendingApproval\"")
             .HasDatabaseName("IX_Appointments_PendingOnline");
         builder
+            .HasOne<Equipment>()
+            .WithMany()
+            .HasForeignKey(x => new { x.ClinicId, x.EquipmentId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder
             .HasOne<StaffMember>()
             .WithMany()
             .HasForeignKey(x => new { x.StaffOrganizationId, x.StaffMemberId })

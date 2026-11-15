@@ -557,6 +557,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("EndsAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("EquipmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("ExpectedPrice")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)");
@@ -617,6 +620,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClinicId", "EquipmentId");
 
                     b.HasIndex("ClinicId", "ServiceId");
 
@@ -1166,6 +1171,35 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("ClinicalRecords");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.Equipment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Equipment", (string)null);
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.ErasedXdCustomer", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -1278,6 +1312,34 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("IdempotencyRecords");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.OnlineBookingPhoto", b =>
+                {
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PractitionerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Png")
+                        .HasColumnType("bytea");
+
+                    b.Property<bool>("Published")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("ClinicId", "PractitionerId");
+
+                    b.ToTable("OnlineBookingPhotos", null, t =>
+                        {
+                            t.HasCheckConstraint("online_booking_photo_published", "NOT \"Published\" OR \"Png\" IS NOT NULL");
+
+                            t.HasCheckConstraint("online_booking_photo_size", "\"Png\" IS NULL OR octet_length(\"Png\") BETWEEN 1 AND 163840");
+                        });
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.OnlineBookingSettings", b =>
@@ -1642,6 +1704,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("EquipmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1659,6 +1724,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClinicId", "EquipmentId");
 
                     b.HasIndex("ClinicId", "TypeId");
 
@@ -2128,6 +2195,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("GabineteFlow.Domain.Entities.Equipment", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "EquipmentId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GabineteFlow.Domain.Entities.Practitioner", null)
                         .WithMany()
                         .HasForeignKey("ClinicId", "PractitionerId")
@@ -2330,6 +2403,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.Equipment", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.ExternalCustomerReference", b =>
                 {
                     b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
@@ -2366,6 +2448,16 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasOne("GabineteFlow.Domain.Entities.Appointment", null)
                         .WithMany()
                         .HasForeignKey("ClinicId", "AppointmentId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.OnlineBookingPhoto", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Practitioner", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "PractitionerId")
                         .HasPrincipalKey("ClinicId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -2489,6 +2581,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Equipment", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "EquipmentId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("GabineteFlow.Domain.Entities.CatalogType", null)
                         .WithMany()

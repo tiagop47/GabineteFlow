@@ -178,7 +178,25 @@
         Horários no fuso {{ p.timeZone }}. O envio é um pedido; só a aprovação do gabinete reserva o
         horário.
       </p>
-      @if (loadingSlots()) {
+      <gf-public-availability
+        [people]="visiblePractitioners()"
+        [slots]="slots()"
+        [day]="date()"
+        [timeZone]="p.timeZone"
+        [loading]="loadingSlots()"
+        [failed]="!!slotError()"
+        (selected)="selectSlot($event)"
+      />
+      @if (slotsReadAt(); as readAt) {
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="m-0 text-sm text-muted">
+          Consultado às {{ time(readAt) }}. As vagas podem mudar.
+        </p>
+        <button gfButton (click)="retrySlots()" [disabled]="loadingSlots()">
+          Atualizar horários
+        </button>
+      </div>
+      } @if (loadingSlots()) {
       <p class="m-0 text-sm text-muted" role="status">A procurar horários livres…</p>
       } @else if (slotError()) {
       <gf-alert tone="danger">{{ slotError() }}</gf-alert>

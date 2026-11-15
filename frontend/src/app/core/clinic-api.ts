@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import {
   CatalogType,
+  Equipment,
   CashOpeningStatus,
   CommunicationsHealth,
   Article,
@@ -51,7 +52,7 @@ export class ClinicApi {
   }
   updateService(
     service: Service,
-    value: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId'>,
+    value: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId'>,
   ) {
     return this.http.put<Service>(`/api/services/${service.id}`, {
       ...value,
@@ -63,6 +64,17 @@ export class ClinicApi {
       ...value,
       version: practitioner.version,
     });
+  }
+  equipment() {
+    return this.http.get<Equipment[]>('/api/equipment');
+  }
+  saveEquipment(value: { name: string; active: boolean }, original: Equipment | null) {
+    return original
+      ? this.http.put<Equipment>(`/api/equipment/${original.id}`, {
+          ...value,
+          version: original.version,
+        })
+      : this.http.post<Equipment>('/api/equipment', { name: value.name });
   }
   catalogTypes() {
     return this.http.get<CatalogType[]>('/api/catalog-types');
@@ -131,7 +143,9 @@ export class ClinicApi {
   practitioners() {
     return this.http.get<Practitioner[]>('/api/practitioners');
   }
-  createService(service: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId'>) {
+  createService(
+    service: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId'>,
+  ) {
     return this.http.post<Service>('/api/services', service);
   }
   createPractitioner(name: string, typeId: string | null = null) {

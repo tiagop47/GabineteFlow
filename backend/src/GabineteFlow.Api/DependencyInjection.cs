@@ -271,7 +271,9 @@ public static class DependencyInjection
     public static void AddApplicationServices(this WebApplicationBuilder builder)
     {
         builder.Services.AddScoped<IClinicApplicationService, ClinicApplication>();
+        builder.Services.AddScoped<EquipmentService>();
         builder.Services.AddScoped<OnlineBookingService>();
+        builder.Services.AddScoped<OnlineBookingPhotoService>();
         builder.Services.AddScoped<PublicBookingApplicationService>();
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
         builder.Services.AddHostedService(sp =>
@@ -371,6 +373,7 @@ public static class DependencyInjection
         app.UseInternalReadiness();
         app.UseForwardedHeaders();
         app.UseMiddleware<ExcecoesMiddleware>();
+        app.UseMiddleware<RequestBodyLimitMiddleware>();
         if (!app.Environment.IsDevelopment())
             app.UseHsts();
         app.UseHttpsRedirection();

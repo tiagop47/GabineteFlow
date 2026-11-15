@@ -4,7 +4,14 @@ public sealed class Service : ClinicEntity
 {
     private Service() { }
 
-    public Service(Guid clinicId, string name, int durationMinutes, decimal price, Guid? typeId = null)
+    public Service(
+        Guid clinicId,
+        string name,
+        int durationMinutes,
+        decimal price,
+        Guid? typeId = null,
+        Guid? equipmentId = null
+    )
         : base(clinicId)
     {
         Name = Rules.Text(name, 100, "Serviço");
@@ -13,9 +20,13 @@ public sealed class Service : ClinicEntity
         DurationMinutes = durationMinutes;
         Price = price;
         TypeId = typeId;
+        EquipmentId = equipmentId;
     }
 
     public Guid? TypeId { get; private set; }
+
+    /// <summary>Specific machine that must be free for the whole appointment, besides the practitioner.</summary>
+    public Guid? EquipmentId { get; private set; }
 
     public int Version { get; private set; } = 1;
 
@@ -30,7 +41,13 @@ public sealed class Service : ClinicEntity
         Price = price;
     }
 
-    public void Update(string name, int durationMinutes, decimal price, Guid? typeId)
+    public void Update(
+        string name,
+        int durationMinutes,
+        decimal price,
+        Guid? typeId,
+        Guid? equipmentId = null
+    )
     {
         Name = Rules.Text(name, 100, "Serviço");
         Rules.Duration(durationMinutes);
@@ -38,6 +55,7 @@ public sealed class Service : ClinicEntity
         DurationMinutes = durationMinutes;
         Price = price;
         TypeId = typeId;
+        EquipmentId = equipmentId;
         Version++;
     }
 

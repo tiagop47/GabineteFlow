@@ -77,6 +77,7 @@
   <section class="panel">
     <!-- Tabs Navigation -->
     <nav class="patient-tabs" aria-label="Secções da ficha">
+      @if (canManageClinical()) {
       <button
         type="button"
         class="tab-btn"
@@ -88,6 +89,7 @@
         <span class="tab-badge">{{ records().length }}</span>
         }
       </button>
+      }
       <button
         type="button"
         class="tab-btn"

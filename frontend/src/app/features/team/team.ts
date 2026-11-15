@@ -37,6 +37,8 @@ export class Team {
   protected readonly session = inject(Session);
   private readonly fb = inject(FormBuilder);
   protected readonly members = signal<TeamMember[]>([]);
+  /** Identifies the newest list request; a slower older response never overwrites a newer filter. */
+  private listRequest = 0;
   protected readonly mode =
     inject(ActivatedRoute, { optional: true })?.snapshot.data['mode'] ?? 'all';
   protected readonly establishments = signal<CreatedEstablishment[]>([]);
@@ -222,18 +224,21 @@ export class Team {
     }
   }
   protected async load(page = 1): Promise<void> {
-    if (this.loading()) return;
+    const request = ++this.listRequest;
     this.loading.set(true);
     this.error.set('');
     try {
-      const result = await firstValueFrom(this.api.list(this.query.value.trim(), page));
+      const result = await firstValueFrom(
+        this.api.list(this.query.value.trim(), page, !this.showInactive()),
+      );
+      if (request !== this.listRequest) return;
       this.members.set(result.items);
       this.page.set(result.page);
       this.totalPages.set(result.totalPages);
     } catch (e) {
-      this.error.set(errorMessage(e));
+      if (request === this.listRequest) this.error.set(errorMessage(e));
     } finally {
-      this.loading.set(false);
+      if (request === this.listRequest) this.loading.set(false);
     }
   }
   protected select(member: TeamMember): void {
@@ -395,6 +400,10 @@ export class Team {
   }
   protected toggleShowInactive(): void {
     this.showInactive.update((v) => !v);
+    // The server applies the filter, so the first page of the new subset is requested right away and no
+    // stale member stays visible while the response is pending.
+    this.members.set([]);
+    void this.load();
   }
   /** Temporary password of the last reset, shown once in a dialog and dropped when it closes. */
   protected readonly reset = signal<{ name: string; password: string } | null>(null);

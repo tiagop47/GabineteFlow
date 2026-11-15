@@ -88,7 +88,9 @@
       <dt class="text-xs text-muted">Créditos SMS</dt>
       <dd class="m-0 mt-1 text-xl font-semibold">
         {{ s.smsCreditsAvailable ?? '—' }}
-        <span class="block text-xs font-normal text-muted">atribuídos pela plataforma</span>
+        <span class="block text-xs font-normal text-muted"
+          >{{ s.smsCreditsFromProvider ? 'saldo na uSendit' : 'atribuídos pela plataforma' }}</span
+        >
       </dd>
     </div>
   </dl>
@@ -188,6 +190,7 @@
           rows="6"
           formControlName="body"
           aria-describedby="body-help"
+          [attr.maxlength]="isEmail() ? 5000 : 1000"
           [readOnly]="!session.isAdmin()"
         ></textarea>
         <span id="body-help" class="text-xs font-normal text-muted">
@@ -220,11 +223,21 @@
         </p>
       </section>
 
-      @if (notice()) {
+      @if (smsUnsupported()) {
+      <gf-alert tone="danger">
+        O texto contém emoji ou outro carácter que o SMS não suporta. Remova-o para guardar o
+        modelo.
+      </gf-alert>
+      } @if (notice()) {
       <gf-alert tone="success">{{ notice() }}</gf-alert>
       } @if (session.isAdmin()) {
       <div class="flex justify-end">
-        <button gfButton variant="primary" type="submit" [disabled]="form.invalid || saving()">
+        <button
+          gfButton
+          variant="primary"
+          type="submit"
+          [disabled]="form.invalid || smsUnsupported() || saving()"
+        >
           {{ saving() ? 'A guardar…' : 'Guardar modelo' }}
         </button>
       </div>
@@ -374,9 +387,7 @@
           <td data-label="Destinatário">{{ log.recipientName }}</td>
           <td class="font-mono text-xs" data-label="Contacto">{{ log.recipientContact }}</td>
           <td data-label="Canal">{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
-          <td data-label="Tipo">
-            {{ log.type === 'birthday' ? 'Aniversário' : (log.type ?? '—') }}
-          </td>
+          <td data-label="Tipo">{{ typeLabel(log.type) }}</td>
           <td data-label="Estado">
             <gf-badge [tone]="status[log.status].tone">{{ status[log.status].label }}</gf-badge>
           </td>
@@ -388,7 +399,7 @@
     } @else {
     <gf-empty-state
       title="Sem envios registados"
-      description="Os últimos 50 envios deste gabinete aparecem aqui."
+      description="Os últimos 50 envios da empresa aparecem aqui."
     />
     }
   </div>

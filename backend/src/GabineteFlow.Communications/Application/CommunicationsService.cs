@@ -36,10 +36,11 @@ internal sealed class CommunicationsService(
         decimal? attendanceRate =
             completed + noShow > 0 ? Math.Round((decimal)completed / (completed + noShow) * 100, 1) : null;
 
-        var clinicName = await Db.Set<Clinic>()
+        var clinic = await Db.Set<Clinic>()
             .Where(c => c.Id == clinicId)
-            .Select(c => c.Name)
+            .Select(c => new { c.Name, c.TimeZone })
             .SingleAsync(ct);
+        var clinicName = clinic.Name;
         var samplePatient = await patients
             .Where(p => p.Phone != null && p.Phone != "")
             .OrderBy(p => p.Name)
@@ -62,7 +63,8 @@ internal sealed class CommunicationsService(
             .FirstOrDefaultAsync(ct);
 
         var now = DateTimeOffset.UtcNow;
-        var startOfMonth = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        // "This month" is the month the clinic sees, not a UTC boundary.
+        var startOfMonth = StartOfMonth(now, clinic.TimeZone);
         // Sent = accepted by the provider; a delivery report may later confirm it as delivered.
         var sent = Db.Set<OutboxMessage>()
             .Where(m =>
@@ -84,6 +86,19 @@ internal sealed class CommunicationsService(
         var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
         using var account = accountConfiguration?.Begin(accountSettings);
         var sendingEnabled = gate.SendingEnabled;
+        var providerBalance = accountConfiguration is { ProviderBalance: true };
+        var reading = providerBalance
+            ? await Db.Set<SmsBalanceReading>()
+                .AsNoTracking()
+                .Where(x => x.OrganizationId == orgId)
+                .Select(x => new { x.Credits, x.ReadAt })
+                .SingleOrDefaultAsync(ct)
+            : null;
+        // uSendit's own balance when the account is billed there, the platform wallet otherwise.
+        int? smsCreditsAvailable =
+            providerBalance ? reading?.Credits
+            : credits is null ? null
+            : await credits.BalanceAsync(orgId, ct);
 
         return new CommunicationsSummaryDto(
             clinicId,
@@ -101,17 +116,17 @@ internal sealed class CommunicationsService(
             (delivery?.Mode ?? (sendingEnabled ? DeliveryMode.Live : DeliveryMode.Off)).ToString(),
             smsSentMonth,
             emailsSentMonth,
-            // Internal SMS credits of the organization (Admin › Créditos SMS); null without a wallet.
-            SmsCreditsAvailable: credits is null || accountConfiguration is { ProviderBalance: true }
-                ? null
-                : await credits.BalanceAsync(orgId, ct),
+            // Internal SMS credits of the organization (Admin › Créditos SMS) or the uSendit balance, never zero
+            // to pretend a known value.
+            smsCreditsAvailable,
             // No verified provider plafond is available; zero would falsely claim a known value.
             SmsCreditsTotal: null,
             preview,
             // Readiness per channel, so the clinic sees exactly which setting is still missing.
             delivery is null
                 ? null
-                : [Status(delivery.Sms), Status(delivery.Email)]
+                : [Status(delivery.Sms), Status(delivery.Email)],
+            providerBalance
         );
     }
 
@@ -206,6 +221,15 @@ internal sealed class CommunicationsService(
 
     private static DeliveryChannelStatus Status(ChannelReadiness channel) =>
         new(channel.Channel, channel.Ready, channel.Missing);
+
+    // First instant of the clinic's current month, in UTC, with the offset that applied on that day.
+    private static DateTimeOffset StartOfMonth(DateTimeOffset now, string timeZone)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
+        var local = TimeZoneInfo.ConvertTime(now, zone);
+        var first = new DateTime(local.Year, local.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(first, zone), TimeSpan.Zero);
+    }
 
     public async Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct)
     {

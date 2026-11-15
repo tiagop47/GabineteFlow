@@ -1,5 +1,6 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { ClinicalRecord, Practitioner } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
@@ -34,12 +35,14 @@ describe('ClinicalRecordEditor', () => {
 
   const api = {
     practitioners: vi.fn(),
+    clinicalTimeline: vi.fn(),
     addClinicalRecord: vi.fn(),
     updateClinicalRecord: vi.fn(),
   };
 
   beforeEach(() => {
     api.practitioners.mockReturnValue(of(mockPractitioners));
+    api.clinicalTimeline.mockReturnValue(of([]));
     api.addClinicalRecord.mockReturnValue(of(mockRecord));
     api.updateClinicalRecord.mockReturnValue(of(mockRecord));
 
@@ -80,10 +83,30 @@ describe('ClinicalRecordEditor', () => {
     fixture.detectChanges();
   }
 
-  it('inicializa com os profissionais ativos e submete um novo registo com sucesso', async () => {
-    mount();
+  function button(label: string): HTMLButtonElement {
+    const match = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes(label));
+    expect(match).toBeDefined();
+    return match as HTMLButtonElement;
+  }
+
+  function submit(): void {
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    );
+    expect(button).not.toBeNull();
+    button!.click();
+  }
+
+  async function settle(): Promise<void> {
     await fixture.whenStable();
     fixture.detectChanges();
+  }
+
+  it('inicializa com os profissionais ativos e submete um novo registo com sucesso', async () => {
+    mount();
+    await settle();
 
     const savedSpy = vi.spyOn(component.saved, 'emit');
 
@@ -92,13 +115,8 @@ describe('ClinicalRecordEditor', () => {
     fill('diagnosis', 'Lombalgia');
     fill('prescription', 'Repouso relativo');
 
-    const submitBtn = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
-    ).find((b) => b.type === 'submit');
-    expect(submitBtn).toBeDefined();
-    submitBtn!.click();
-
-    await fixture.whenStable();
+    submit();
+    await settle();
 
     expect(api.addClinicalRecord).toHaveBeenCalledWith('patient-1', {
       practitionerId: 'practitioner-1',
@@ -114,8 +132,7 @@ describe('ClinicalRecordEditor', () => {
 
   it('preenche o formulário para edição e atualiza o registo', async () => {
     mount(mockRecord);
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await settle();
 
     const savedSpy = vi.spyOn(component.saved, 'emit');
 
@@ -126,12 +143,8 @@ describe('ClinicalRecordEditor', () => {
 
     fill('notes', 'Nova nota de evolução atualizada.');
 
-    const submitBtn = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
-    ).find((b) => b.type === 'submit');
-    submitBtn!.click();
-
-    await fixture.whenStable();
+    submit();
+    await settle();
 
     expect(api.updateClinicalRecord).toHaveBeenCalledWith('patient-1', 'record-1', {
       version: 1,
@@ -144,22 +157,173 @@ describe('ClinicalRecordEditor', () => {
     });
     expect(savedSpy).toHaveBeenCalledWith(mockRecord);
   });
+
+  it('não substitui o texto introduzido enquanto os profissionais carregam', async () => {
+    const practitioners = new Subject<Practitioner[]>();
+    api.practitioners.mockReturnValue(practitioners as Observable<Practitioner[]>);
+    mount(mockRecord);
+    await settle();
+
+    fill('notes', 'Texto que o profissional acabou de escrever.');
+    practitioners.next(mockPractitioners);
+    practitioners.complete();
+    await settle();
+
+    expect(input('notes').value).toBe('Texto que o profissional acabou de escrever.');
+  });
+
+  it('não repete a criação quando a resposta se perde e o registo chegou ao servidor', async () => {
+    const created: ClinicalRecord = {
+      ...mockRecord,
+      id: 'record-lost',
+      type: 'Consultation',
+      title: 'Primeira Avaliação',
+      notes: 'Paciente refere dor na lombar.',
+      diagnosis: 'Lombalgia',
+      prescription: 'Repouso relativo',
+      isConfidential: false,
+      createdAt: new Date().toISOString(),
+    };
+    api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    api.clinicalTimeline.mockReturnValue(of([created]));
+    mount();
+    await settle();
+
+    const savedSpy = vi.spyOn(component.saved, 'emit');
+    fill('title', 'Primeira Avaliação');
+    fill('notes', 'Paciente refere dor na lombar.');
+    fill('diagnosis', 'Lombalgia');
+    fill('prescription', 'Repouso relativo');
+
+    submit();
+    await settle();
+
+    expect(api.addClinicalRecord).toHaveBeenCalledTimes(1);
+    expect(api.clinicalTimeline).toHaveBeenCalledWith('patient-1');
+    expect(savedSpy).toHaveBeenCalledWith(created);
+  });
+
+  it('mantém o registo por guardar quando não consegue confirmar e só tenta de novo após verificação', async () => {
+    api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    mount();
+    await settle();
+
+    fill('title', 'Primeira Avaliação');
+    fill('notes', 'Notas ainda por confirmar.');
+
+    submit();
+    await settle();
+
+    expect(api.addClinicalRecord).toHaveBeenCalledTimes(1);
+    const panel = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(panel.textContent).toContain('pode ter sido guardado');
+    expect(input('notes').value).toBe('Notas ainda por confirmar.');
+
+    button('Verificar se ficou guardado').click();
+    await settle();
+
+    expect(api.addClinicalRecord).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).toContain('não encontrou o registo');
+  });
+
+  it('resolve a versão obsoleta conservando as duas versões em memória', async () => {
+    const latest: ClinicalRecord = { ...mockRecord, version: 2, notes: 'Notas da outra pessoa.' };
+    api.updateClinicalRecord.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412 })),
+    );
+    api.clinicalTimeline.mockReturnValue(of([latest]));
+    mount(mockRecord);
+    await settle();
+
+    fill('notes', 'As minhas notas por guardar.');
+
+    submit();
+    await settle();
+
+    expect(api.updateClinicalRecord).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).toContain('alterado por outra pessoa');
+
+    button('Usar a versão do servidor').click();
+    await settle();
+    expect(input('notes').value).toBe('Notas da outra pessoa.');
+
+    button('Voltar ao meu rascunho').click();
+    await settle();
+    expect(input('notes').value).toBe('As minhas notas por guardar.');
+
+    api.updateClinicalRecord.mockReturnValue(of({ ...mockRecord, version: 3 }));
+    submit();
+    await settle();
+
+    expect(api.updateClinicalRecord).toHaveBeenLastCalledWith(
+      'patient-1',
+      'record-1',
+      expect.objectContaining({ version: 2, notes: 'As minhas notas por guardar.' }),
+    );
+  });
+
+  it('trata como guardada a atualização cuja resposta se perdeu', async () => {
+    const latest: ClinicalRecord = { ...mockRecord, version: 2, notes: 'As minhas notas.' };
+    api.updateClinicalRecord.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 412 })),
+    );
+    api.clinicalTimeline.mockReturnValue(of([latest]));
+    mount(mockRecord);
+    await settle();
+
+    const savedSpy = vi.spyOn(component.saved, 'emit');
+    fill('notes', 'As minhas notas.');
+
+    submit();
+    await settle();
+
+    expect(savedSpy).toHaveBeenCalledWith(latest);
+    expect(fixture.nativeElement.textContent).not.toContain('alterado por outra pessoa');
+  });
+
+  it('confirma o fecho quando há texto por guardar', async () => {
+    mount();
+    await settle();
+
+    const closedSpy = vi.spyOn(component.closed, 'emit');
+    fill('notes', 'Notas por guardar.');
+
+    button('Cancelar').click();
+    await settle();
+
+    expect(closedSpy).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('será perdido');
+
+    button('Descartar e fechar').click();
+    await settle();
+
+    expect(closedSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('fecha sem confirmação quando nada foi alterado', async () => {
+    mount();
+    await settle();
+
+    const closedSpy = vi.spyOn(component.closed, 'emit');
+    button('Cancelar').click();
+    await settle();
+
+    expect(closedSpy).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).not.toContain('será perdido');
+  });
+
   it.each([
     ['title', 151],
     ['notes', 4001],
     ['diagnosis', 251],
   ] as const)('recusa %s acima do limite do servidor', async (field, size) => {
     mount();
-    await fixture.whenStable();
+    await settle();
     fill('title', 'Consulta');
     fill('notes', 'Notas');
     fill(field, 'a'.repeat(size));
-    const submit = (fixture.nativeElement as HTMLElement).querySelector(
-      'button[type="submit"]',
-    ) as HTMLButtonElement;
-    submit.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    submit();
+    await settle();
     expect(api.addClinicalRecord).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
   });

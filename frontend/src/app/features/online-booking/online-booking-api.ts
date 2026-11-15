@@ -12,6 +12,26 @@ export interface OnlineBookingSettings {
   version: number;
 }
 
+export interface PublicPractitioner {
+  id: string;
+  name: string;
+  imageUrl?: string | null;
+}
+
+export interface OnlineBookingPhoto {
+  practitionerId: string;
+  pngBase64: string | null;
+  published: boolean;
+  version: number;
+}
+
+export interface SaveOnlineBookingPhoto {
+  pngBase64: string | null;
+  published: boolean;
+  remove: boolean;
+  version: number;
+}
+
 export interface PublicBookingPage {
   clinicName: string;
   timeZone: string;
@@ -19,7 +39,7 @@ export interface PublicBookingPage {
   minNoticeHours: number;
   maxDaysAhead: number;
   services: { id: string; name: string; durationMinutes: number }[];
-  practitioners: { id: string; name: string }[];
+  practitioners: PublicPractitioner[];
 }
 
 export interface PublicSlot {
@@ -77,6 +97,18 @@ export interface OnlineBookingReceipt {
 @Injectable({ providedIn: 'root' })
 export class OnlineBookingApi {
   private readonly http = inject(HttpClient);
+
+  photo(practitionerId: string) {
+    return this.http.get<OnlineBookingPhoto>(
+      `/api/online-booking/practitioners/${encodeURIComponent(practitionerId)}/photo`,
+    );
+  }
+  savePhoto(practitionerId: string, body: SaveOnlineBookingPhoto) {
+    return this.http.put<OnlineBookingPhoto>(
+      `/api/online-booking/practitioners/${encodeURIComponent(practitionerId)}/photo`,
+      body,
+    );
+  }
 
   // Public page (anonymous) ---------------------------------------------------------------------------
   page(slug: string) {

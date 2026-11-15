@@ -8,13 +8,23 @@ namespace GabineteFlow.Application.Services;
 public sealed class PublicBookingApplicationService(
     IOnlineBookingRepository repository,
     IOrganizationModules modules,
-    OnlineBookingService booking
+    OnlineBookingService booking,
+    OnlineBookingPhotoService photos
 )
 {
     public async Task<PublicBookingPage> GetPageAsync(string slug, CancellationToken ct)
     {
         var target = await ResolveAsync(slug, ct);
         return await booking.GetPageAsync(target, ct);
+    }
+
+    public async Task<byte[]> GetPhotoAsync(string slug, Guid practitionerId, CancellationToken ct)
+    {
+        var target = await ResolveAsync(slug, ct);
+        var page = await booking.GetPageAsync(target, ct);
+        if (!page.Practitioners.Any(p => p.Id == practitionerId && p.ImageUrl is not null))
+            throw new NotFoundException();
+        return await photos.GetPublishedAsync(target.ClinicId, practitionerId, ct);
     }
 
     public async Task<IReadOnlyList<PublicSlot>> GetSlotsAsync(

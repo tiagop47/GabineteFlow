@@ -147,6 +147,65 @@
   </div>
   }
 </section>
+<section class="panel" aria-labelledby="equipment-heading">
+  <div class="section-title">
+    <div>
+      <span class="eyebrow">RECURSOS DO GABINETE</span>
+      <h2 id="equipment-heading">Máquinas</h2>
+    </div>
+    <gf-icon name="settings" />
+  </div>
+  <p class="help">
+    Registe as máquinas que só podem ser usadas por um cliente de cada vez. Num serviço que precisa
+    de uma máquina, a marcação só é possível quando o profissional e a máquina estão livres.
+  </p>
+  @if (equipmentError()) {
+  <p class="alert" role="alert">{{ equipmentError() }}</p>
+  <button class="text-button" (click)="loadEquipment()">Tentar novamente</button> }
+  <form [formGroup]="equipmentForm" (ngSubmit)="saveEquipment()">
+    <fieldset class="plain-fieldset form-grid" [disabled]="savingEquipment()">
+      <label
+        >Nome da máquina<input
+          formControlName="name"
+          required
+          maxlength="100"
+          placeholder="Ex.: Laser 1"
+          [attr.aria-describedby]="equipmentForm.touched && equipmentForm.invalid ? 'equipment-name-error' : null"
+      /></label>
+    </fieldset>
+    @if (equipmentForm.touched && equipmentForm.invalid) {
+    <p class="field-error" id="equipment-name-error" role="alert">Indique o nome da máquina.</p>
+    }
+    <div class="form-actions">
+      <button class="primary" [disabled]="savingEquipment()">
+        <gf-icon name="plus" />{{ editingEquipment() ? 'Guardar máquina' : 'Adicionar máquina' }}
+      </button>
+      @if (editingEquipment()) {
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="savingEquipment()"
+        (click)="cancelEquipment()"
+      >
+        Cancelar
+      </button>
+      }
+    </div>
+  </form>
+  @for (m of equipment(); track m.id) {
+  <div class="list-row">
+    <div><strong>{{ m.name }}</strong><small>{{ m.active ? 'Ativa' : 'Desativada' }}</small></div>
+    <button class="text-button end" [disabled]="savingEquipment()" (click)="editEquipment(m)">
+      Editar nome
+    </button>
+    <button class="secondary" [disabled]="savingEquipment()" (click)="toggleEquipment(m)">
+      {{ m.active ? 'Desativar' : 'Reativar' }}
+    </button>
+  </div>
+  } @empty { @if (!equipmentError()) {
+  <p class="help">Ainda não há máquinas. Só precisa delas se algum serviço usar uma.</p>
+  } }
+</section>
 <div class="settings-layout">
   <section class="panel" id="workspace-services" aria-labelledby="services-heading">
     <div class="section-title">
@@ -219,6 +278,14 @@
             }
           </div>
           <label class="full"
+            >Máquina necessária<select formControlName="equipmentId">
+              <option value="">Nenhuma</option>
+              @for (m of equipmentOptions(); track m.id) {
+              <option [value]="m.id">{{ m.active ? m.name : m.name + ' (desativada)' }}</option>
+              }
+            </select></label
+          >
+          <label class="full"
             >Nome do serviço<input
               formControlName="name"
               required
@@ -287,7 +354,10 @@
       @for (s of services.items(); track s.id) {
       <div class="list-row">
         <div><strong>{{ s.name }}</strong><small>{{ s.durationMinutes }} minutos</small></div>
-        <span class="end">{{ typeName(s.typeId) }} · {{ euros(s.price) }}</span>
+        <span class="end"
+          >{{ typeName(s.typeId) }}{{ s.equipmentId ? ' · ' + equipmentName(s.equipmentId) : '' }} ·
+          {{ euros(s.price) }}</span
+        >
         <button class="secondary" [disabled]="savingService()" (click)="editService(s)">
           Editar
         </button>

@@ -9,7 +9,7 @@ import {
 import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
@@ -57,6 +57,8 @@ export interface CommunicationsSummary {
   emailsSentMonth: number;
   /** Internal SMS credits assigned by the platform; null while the organization has none. */
   smsCreditsAvailable: number | null;
+  /** The credits figure is the provider's own balance (uSendit), not the platform wallet. */
+  smsCreditsFromProvider?: boolean;
   /** Real records of this clinic; null when there is none (never sample values). */
   previewContext: {
     nomePaciente: string | null;
@@ -118,6 +120,16 @@ const STATUS: Record<
   Cancelled: { label: 'Retirado', tone: 'neutral' },
 };
 
+/** Internal message types of the outbox, shown in Portuguese instead of the stored identifier. */
+const TYPES: Record<string, string> = {
+  'appointment.confirmation': 'Confirmação',
+  'appointment.reminder': 'Lembrete',
+  'appointment.reschedule': 'Alteração',
+  'appointment.cancellation': 'Cancelamento',
+  birthday: 'Aniversário',
+  general: 'Geral',
+};
+
 @Component({
   selector: 'gf-communications',
   imports: [DatePipe, ReactiveFormsModule, ListPages, PageHeader, Dialog, ...UI_PRIMITIVES],
@@ -174,17 +186,32 @@ export class Communications implements OnInit {
   protected readonly editing = signal<MessageTemplate | null>(null);
   /** Template chosen while another one is being typed; nothing is lost before confirmation. */
   protected readonly pendingEdit = signal<{ template: MessageTemplate | null } | null>(null);
+  // Declared before the form: the body length rule depends on the channel.
+  private readonly body = signal('');
+  private readonly channel = signal<'sms' | 'email'>('sms');
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     channel: ['sms' as 'sms' | 'email', Validators.required],
     subject: ['', Validators.maxLength(150)],
-    body: ['', [Validators.required, Validators.maxLength(5000)]],
+    body: [
+      '',
+      [
+        Validators.required,
+        (control: AbstractControl) => {
+          // The server stores 1000 characters for SMS and 5000 for email.
+          const max = this.channel() === 'email' ? 5000 : 1000;
+          return (control.value?.length ?? 0) <= max
+            ? null
+            : { maxlength: { requiredLength: max, actualLength: control.value.length } };
+        },
+      ],
+    ],
     active: [true],
   });
-  private readonly body = signal('');
-  private readonly channel = signal<'sms' | 'email'>('sms');
   protected readonly isEmail = computed(() => this.channel() === 'email');
   protected readonly sms = computed(() => estimateSms(this.body()));
+  /** Emoji and other characters UCS-2 cannot carry: the server refuses them, so saving is blocked here. */
+  protected readonly smsUnsupported = computed(() => !this.isEmail() && this.sms().unsupported);
 
   /** Placeholders without a real value stay visible as {{tag}}: nothing is invented. */
   protected readonly preview = computed(() => {
@@ -202,9 +229,11 @@ export class Communications implements OnInit {
     this.form.controls.body.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe((value) => this.body.set(value));
-    this.form.controls.channel.valueChanges
-      .pipe(takeUntilDestroyed())
-      .subscribe((value) => this.channel.set(value));
+    this.form.controls.channel.valueChanges.pipe(takeUntilDestroyed()).subscribe((value) => {
+      this.channel.set(value);
+      // The 1000/5000 limit changes with the channel: an SMS body already typed is re-checked.
+      this.form.controls.body.updateValueAndValidity();
+    });
   }
 
   async ngOnInit(): Promise<void> {
@@ -273,7 +302,7 @@ export class Communications implements OnInit {
   }
 
   protected async save(): Promise<void> {
-    if (this.form.invalid) return;
+    if (this.form.invalid || this.smsUnsupported()) return;
     this.saving.set(true);
     this.error.set(null);
     this.notice.set(null);
@@ -304,6 +333,11 @@ export class Communications implements OnInit {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  /** Known types in Portuguese; anything unexpected keeps a neutral label instead of a stored identifier. */
+  protected typeLabel(type: string | null): string {
+    return type ? (TYPES[type] ?? 'Outro') : '—';
   }
 
   /** Templates offered for an event: active ones whose channel is switched on in the form. */

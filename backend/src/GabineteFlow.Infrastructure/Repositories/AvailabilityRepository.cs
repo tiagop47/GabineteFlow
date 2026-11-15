@@ -18,6 +18,18 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         CancellationToken ct
     ) => db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
 
+    // Order: practitioner → equipment → staff → patient. A fixed order avoids lock cycles.
+    internal static async Task LockEquipmentAsync(
+        ApplicationDbContext db,
+        Guid clinic,
+        Guid? equipment,
+        CancellationToken ct
+    )
+    {
+        if (equipment.HasValue)
+            await db.Database.AdvisoryLockAsync($"schedule-equipment:{clinic}:{equipment}", ct);
+    }
+
     // Always acquire practitioner before patient; a fixed order avoids lock cycles.
     internal static Task LockPatientAsync(
         ApplicationDbContext db,

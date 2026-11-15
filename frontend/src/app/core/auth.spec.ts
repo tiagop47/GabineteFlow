@@ -57,6 +57,27 @@ describe('Segurança HTTP', () => {
       queryParams: { returnUrl: '/agenda' },
     });
   });
+  it('fecha a sessão no servidor sem apagar o contexto local nem desviar o bloqueio', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const user = {
+      id: 'u',
+      name: 'nome',
+      roles: ['Admin'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    };
+    session.user.set(user);
+    session.selectEstablishment('c');
+    const pending = auth.endServerSession().catch(() => undefined);
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+    requests.expectOne('/api/auth/logout').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await pending;
+    expect(session.user()).toBe(user);
+    expect(session.establishmentId()).toBe('c');
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
   it('não envia tokens nem credenciais a URLs externas', () => {
     TestBed.inject(Session).selectEstablishment('private-establishment');
     http.post('https://example.invalid/', {}).subscribe();

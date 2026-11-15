@@ -188,7 +188,24 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
                     )
                 )
             orderby practitioner.Name, practitioner.Id
-            select new PublicPractitioner(practitioner.Id, practitioner.Name)
+            select new PublicPractitioner(
+                practitioner.Id,
+                practitioner.Name,
+                db.Set<OnlineBookingPhoto>()
+                    .Any(photo =>
+                        photo.ClinicId == clinic
+                        && photo.PractitionerId == practitioner.Id
+                        && photo.Published
+                        && photo.Png != null
+                    )
+                    ? "/api/public/booking/"
+                        + db.OnlineBookingSettings.Where(s => s.ClinicId == clinic)
+                            .Select(s => s.Slug)
+                            .FirstOrDefault()
+                        + "/images/"
+                        + practitioner.Id.ToString()
+                    : null
+            )
         ).ToListAsync(ct);
 
     public async Task<Guid> CreateUnverifiedPatientAsync(

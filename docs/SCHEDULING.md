@@ -10,7 +10,9 @@ A resposta 200 devolve a marcação atualizada e o novo ETag. Mantêm-se 400 par
 
 ## Agenda partilhada e vista por funcionário
 
-A vista diária apresenta todos os profissionais ativos do gabinete lado a lado, de 00:00 a 24:00 em passos de 15 minutos, com cabeçalho e horas fixos e scroll horizontal. Profissionais inativos com marcações no intervalo continuam visíveis como histórico. Contas sem perfil de agenda não representam um recurso marcável. Marcações canceladas e sobreposições apenas visuais usam faixas próprias dentro da coluna, sem ocultar consultas ativas. O resumo de receção identifica hora, cliente, serviço, funcionário e estado. Pesquisa por nome sem acentos ou telefone normalizado destaca a marcação e desloca a grelha até ao resultado; a tabela mostra os resultados correspondentes.
+Na vista diária, conjuntos de três ou mais canceladas com intervalos visuais sobrepostos na mesma coluna são agrupados num botão «N canceladas», ocupando toda a faixa reservada. O botão abre uma lista com cliente, hora e serviço de cada cancelada; selecionar uma conserva as permissões de detalhe/resumo existentes. Uma ou duas canceladas mantêm cartões individuais. A pesquisa destaca o grupo se alguma das suas marcações corresponder. O agrupamento não altera estados, contagens nem disponibilidade.
+
+A vista diária apresenta todos os profissionais ativos do gabinete lado a lado, de 00:00 a 24:00 em passos de 15 minutos, com cabeçalho e horas fixos e scroll horizontal. Profissionais inativos com marcações no intervalo continuam visíveis como histórico. Contas sem perfil de agenda não representam um recurso marcável. Uma marcação cancelada liberta a hora: fica numa faixa à direita da coluna (40% da largura), visível e consultável para rastreabilidade, e não cobre o botão de marcar; a nova marcação, do mesmo ou de outro cliente, aparece ao lado. Sobreposições apenas visuais entre marcações ativas usam faixas próprias dentro da coluna, sem ocultar consultas. O resumo de receção identifica hora, cliente, serviço, funcionário e estado. Pesquisa por nome sem acentos ou telefone normalizado destaca a marcação e desloca a grelha até ao resultado; a tabela mostra os resultados correspondentes.
 
 `GET /api/agenda/team?from=<ISO-offset>&to=<ISO-offset>` devolve `{ resources, appointments }` para o gabinete autorizado na sessão. Permite até 8 dias (inclui semana local com mudança de hora); mais de 5000 marcações pede um intervalo menor, sem truncar silenciosamente. Projeção partilhada inclui nome/telefone do cliente, serviço, profissional, instantes, estado, presença e versão; exclui preços, notas administrativas, NIF, email, ficha clínica e XD. Requer autenticação, contexto autorizado e, para funcionário, perfil ativo no gabinete. Não recebe ClinicId/OrganizationId do corpo/query e não alarga os endpoints de detalhe/pacientes. A capacidade `Agenda.ReadBoard` permite ao funcionário esta leitura partilhada; `Agenda.ReadTeam` conserva a gestão existente de líder/receção. Funcionário mantém mutações exclusivamente próprias; colegas abrem apenas resumo local. Atualização periódica de 60 segundos, suspensa durante diálogos, sem chamadas a fornecedores externos.
 
@@ -51,9 +53,20 @@ Cada intervalo contém `{ dayOfWeek, startMinute, endMinute }`. Os dias usam 0=d
 
 PUT exige CSRF e a versão obtida por GET, incluindo 0 para a primeira gravação. Versão obsoleta devolve 412; intervalos inválidos devolvem 400; profissional de outro gabinete devolve 404. Esta operação usa uma versão no corpo, enquanto as alterações de marcação continuam a usar ETag/If-Match.
 
+## Máquinas
+
+Decisão do utilizador de 15/11/2026: uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um funcionário ou conta. Um serviço pode exigir **uma máquina específica** (`Service.EquipmentId`); há sempre um profissional e não existe tempo de preparação/limpeza. Máquinas equivalentes não somam vagas.
+
+- A marcação copia `EquipmentId` do serviço ao ser criada. Mudar a máquina do serviço depois não move marcações existentes; reagendar mantém a máquina da marcação.
+- A máquina tem de estar livre durante toda a duração, além do profissional. A restrição `appointment_equipment_overlap` (mesmo filtro das restrições de profissional/paciente: pedidos online pendentes, canceladas e faltas não ocupam) é a garantia final; o lock da máquina ordena criações, reagendamentos, aprovações e alterações da própria máquina.
+- Pesquisa de vagas (interna e pública) devolve só horas em que profissional **e** máquina estão livres; o JSON não muda. Serviço com máquina desativada não oferece vagas.
+- Desativar uma máquina conserva as marcações existentes e a sua proteção; bloqueia novas marcações, reagendamentos e aprovações com essa máquina (409). Um serviço novo ou alterado só pode escolher uma máquina ativa do gabinete (400); manter uma já desativada é permitido.
+- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` (líder; corpo `{name}` / `{name, active, version}`; 409 nome repetido, 412 versão obsoleta). Serviços aceitam `equipmentId` opcional em criação e alteração; um cliente que omita o campo numa alteração remove a máquina do serviço.
+- Migration operacional `Equipment`: cria a tabela, colunas anuláveis e a restrição; não altera dados existentes.
+
 ## Concorrência
 
-Criações adquirem locks transacionais PostgreSQL na ordem: intenção idempotente → profissional → paciente. Alterações de marcação adquirem profissional → paciente. Alterações de disponibilidade adquirem o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
+Criações adquirem locks transacionais PostgreSQL na ordem: intenção idempotente → profissional → máquina → colaborador → paciente. Alterações de marcação adquirem profissional → máquina → colaborador → paciente. Alterações de disponibilidade adquirem o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
 
 Uma alteração de horário habitual e uma marcação manual podem ambas ser gravadas; o lock define a ordem e a avaliação de horas extra usa a configuração então vigente. Uma falha de gravação reverte também a auditoria. As exclusões PostgreSQL de paciente/profissional continuam a ser a garantia final contra sobreposição; não foram substituídas por uma consulta prévia de disponibilidade.
 

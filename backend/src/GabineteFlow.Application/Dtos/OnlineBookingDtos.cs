@@ -31,7 +31,7 @@ public sealed record PublicBookingTarget(Guid ClinicId, Guid OrganizationId);
 
 public sealed record PublicService(Guid Id, string Name, int DurationMinutes);
 
-public sealed record PublicPractitioner(Guid Id, string Name);
+public sealed record PublicPractitioner(Guid Id, string Name, string? ImageUrl = null);
 
 public sealed record OnlineBookingReadiness(
     IReadOnlyList<PublicPractitioner> BookablePractitioners,

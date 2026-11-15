@@ -1,7 +1,7 @@
 <gf-dialog
   [title]="initialRecord() ? 'Editar Registo Clínico' : 'Novo Registo Clínico'"
   [busy]="busy()"
-  (closed)="closed.emit()"
+  (closed)="requestClose()"
 >
   <p class="subtle">
     Registo confidencial e seguro de evolução clínica, anamnese ou plano terapêutico.
@@ -18,6 +18,20 @@
           }
         </select>
       </label>
+      } @if (!initialRecord() && practitionersError()) {
+      <div class="full">
+        <p class="alert" role="alert">
+          Não foi possível carregar os profissionais. {{ practitionersError() }}
+        </p>
+        <button type="button" class="secondary" (click)="loadPractitioners()">
+          Tentar novamente
+        </button>
+      </div>
+      } @if (!initialRecord() && !practitionersError() && practitioners().length === 0) {
+      <p class="full alert" role="status">
+        Não tem profissionais de saúde ativos neste gabinete. Peça ao líder para ativar um perfil
+        antes de registar notas clínicas.
+      </p>
       }
 
       <label [class.full]="!!initialRecord()">
@@ -88,12 +102,53 @@
       Preencha os campos obrigatórios: título até 150 caracteres, notas até 4000 e diagnóstico até
       250.
     </p>
+    } @if (conflict(); as latest) {
+    <div class="conflict" role="alert">
+      <p>
+        <strong>Este registo foi alterado por outra pessoa</strong> depois de o ter aberto. As suas
+        alterações continuam aqui; escolha com que versão quer ficar.
+      </p>
+      <details>
+        <summary>Ver a versão guardada no servidor (versão {{ latest.version }})</summary>
+        <p><strong>{{ latest.title }}</strong></p>
+        <p class="pre-wrap">{{ latest.notes }}</p>
+        @if (latest.diagnosis) {
+        <p><span class="help">Diagnóstico:</span> {{ latest.diagnosis }}</p>
+        } @if (latest.prescription) {
+        <p><span class="help">Prescrição:</span> {{ latest.prescription }}</p>
+        }
+      </details>
+      <div class="form-actions">
+        <button type="button" class="secondary" [disabled]="busy()" (click)="useServerVersion()">
+          Usar a versão do servidor
+        </button>
+        <button type="submit" class="primary" [disabled]="busy()">Guardar a minha versão</button>
+      </div>
+    </div>
+    } @if (keptDraft()) {
+    <div class="notice" role="status">
+      <p>
+        Está a ver a versão guardada no servidor. O seu rascunho está conservado nesta janela até
+        fechar o editor.
+      </p>
+      <button type="button" class="secondary" (click)="restoreDraft()">
+        Voltar ao meu rascunho
+      </button>
+    </div>
+    } @if (unknownOutcome()) {
+    <p class="alert" role="alert">
+      A resposta do gabinete não chegou. O registo pode ter sido guardado: confirme antes de tentar
+      de novo, para não duplicar notas clínicas.
+    </p>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="verifyUnknownOutcome()">
+      Verificar se ficou guardado
+    </button>
     } @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
     }
 
     <div class="form-actions">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="requestClose()">
         Cancelar
       </button>
       <button type="submit" class="primary" [disabled]="busy()">
@@ -101,4 +156,20 @@
       </button>
     </div>
   </form>
+
+  @if (closing()) {
+  <gf-dialog title="Descartar este registo?" [busy]="busy()" (closed)="closing.set(false)">
+    <p class="m-0">
+      @if (unknownOutcome()) { O registo pode ter sido guardado e ainda não foi confirmado. Ao
+      fechar, perde a possibilidade de o verificar aqui. } @else { O texto que introduziu ainda não
+      foi guardado e será perdido. }
+    </p>
+    <div class="form-actions">
+      <button type="button" class="secondary" (click)="closing.set(false)">
+        Continuar a editar
+      </button>
+      <button type="button" class="primary" (click)="discardAndClose()">Descartar e fechar</button>
+    </div>
+  </gf-dialog>
+  }
 </gf-dialog>

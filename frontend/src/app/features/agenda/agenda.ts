@@ -33,7 +33,7 @@ import { AppointmentDetail } from './appointment-detail';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
-import { arrangeAgendaEntries } from './agenda-layout';
+import { placeAgendaEntries } from './agenda-layout';
 import { OnlineRequests } from './online-requests';
 import { ReceptionActions } from './reception-actions';
 @Component({
@@ -63,6 +63,7 @@ export class Agenda {
   protected readonly search = signal('');
   protected readonly editorPractitioner = signal('');
   protected readonly preview = signal<Appointment | null>(null);
+  protected readonly cancelledGroup = signal<Appointment[]>([]);
   private readonly scroll = viewChild<ElementRef<HTMLElement>>('resourceScroll');
   private scrollKey = '';
   private lastScrollElement?: HTMLElement;
@@ -82,6 +83,12 @@ export class Agenda {
   protected readonly refresh = signal(0);
   protected readonly editor = signal<string | null>(null);
   protected readonly detail = signal<string | null>(null);
+  /** Keyboard entry point of the day grid: one tab stop instead of one per 15 minutes and professional. */
+  protected readonly slotCursor = signal<{
+    day: string;
+    practitioner: string;
+    minute: number;
+  } | null>(null);
   protected readonly statusLabels = STATUS_LABELS;
   protected readonly dateLabel = dateLabel;
   protected readonly localDate = localDate;
@@ -173,10 +180,11 @@ export class Agenda {
     return {
       slots,
       resources,
-      entries: arrangeAgendaEntries(
+      entries: placeAgendaEntries(
         entries
           .map((a) => ({
             appointment: a,
+            cancelled: a.status === 'Cancelled',
             column: resources.findIndex((p) => p.id === a.practitionerId) + 2,
             row: Math.floor((startMinute(a) - first) / 15) + 2,
             span: Math.max(
@@ -187,6 +195,27 @@ export class Agenda {
           .filter((entry) => entry.column >= 2),
       ),
     };
+  });
+  /** Columns that accept a new booking and can be reached from the keyboard. */
+  protected readonly bookableResources = computed(() =>
+    this.resourceGrid().resources.filter(
+      (person) => person.active && this.canManageResource(person.id),
+    ),
+  );
+  /** The one slot that owns Tab; arrows move this cursor and focus follows it. */
+  protected readonly activeSlot = computed(() => {
+    const bookable = this.bookableResources();
+    if (!bookable.length) return null;
+    const stored = this.slotCursor();
+    const sameDay = stored?.day === this.date() ? stored : null;
+    const practitioner =
+      sameDay && bookable.some((person) => person.id === sameDay.practitioner)
+        ? sameDay.practitioner
+        : bookable[0].id;
+    const minute = sameDay
+      ? Math.min(1425, Math.max(0, Math.round(sameDay.minute / 15) * 15))
+      : this.defaultSlotMinute();
+    return { practitioner, minute };
   });
   protected readonly counts = computed(() => {
     const all = this.filtered();
@@ -216,6 +245,13 @@ export class Agenda {
     }));
   });
   constructor() {
+    effect(() => {
+      this.date();
+      this.mode();
+      this.practitioner();
+      this.session.user();
+      this.cancelledGroup.set([]);
+    });
     afterEveryRender(() => {
       const element = this.scroll()?.nativeElement;
       const key = `${this.date()}:${this.practitioner()}:${this.search()}`;
@@ -240,7 +276,7 @@ export class Agenda {
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(() => {
         this.now.set(Date.now());
-        if (!this.editor() && !this.detail() && !this.preview())
+        if (!this.editor() && !this.detail() && !this.preview() && !this.cancelledGroup().length)
           this.refresh.update((value) => value + 1);
       });
     if (this.session.user()?.staffProfileRequired) {
@@ -295,6 +331,14 @@ export class Agenda {
   private localMinute(instant: string): number {
     const local = localInput(instant, this.session.timeZone());
     return Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
+  }
+  /** Start the grid at 08:00, or at the current time when the day is today. */
+  private defaultSlotMinute(): number {
+    if (this.date() !== today(this.session.timeZone())) return 480;
+    return Math.min(
+      1425,
+      Math.floor(this.localMinute(new Date(this.now()).toISOString()) / 15) * 15,
+    );
   }
   protected minuteLabel(minute: number): string {
     return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
@@ -360,10 +404,71 @@ export class Agenda {
       this.detail.set(appointment.id);
     else this.preview.set(appointment);
   }
+  protected groupMatches(entries: { appointment: Appointment }[]): boolean {
+    return entries.some((entry) => this.matches(entry.appointment));
+  }
+  protected openCancelledGroup(entries: { appointment: Appointment }[]): void {
+    this.cancelledGroup.set(entries.map((entry) => entry.appointment));
+  }
   protected openResourceSlot(id: string, minute: number): void {
     if (!this.canManageResource(id)) return;
     this.editorPractitioner.set(id);
     this.editor.set(`${this.date()}T${this.minuteLabel(minute)}`);
+  }
+  /** Which slot is the grid's single Tab stop (-1 for every other one). */
+  protected slotTabIndex(personId: string, minute: number): number {
+    const active = this.activeSlot();
+    return active?.practitioner === personId && active.minute === minute ? 0 : -1;
+  }
+  /** A mouse or Tab focus also becomes the cursor, so leaving and returning keeps the place. */
+  protected rememberSlot(personId: string, minute: number): void {
+    const current = this.slotCursor();
+    if (
+      current?.day === this.date() &&
+      current.practitioner === personId &&
+      current.minute === minute
+    )
+      return;
+    this.slotCursor.set({ day: this.date(), practitioner: personId, minute });
+  }
+  protected onSlotKeydown(event: KeyboardEvent, personId: string, minute: number): void {
+    const bookable = this.bookableResources();
+    if (!bookable.length) return;
+    const index = Math.max(
+      0,
+      bookable.findIndex((person) => person.id === personId),
+    );
+    const cursor = this.activeSlot();
+    const base = cursor?.practitioner === personId ? cursor.minute : minute;
+    let practitioner = bookable[index]?.id ?? personId;
+    let next = base;
+    switch (event.key) {
+      case 'ArrowDown':
+        next = Math.min(1425, base + 15);
+        break;
+      case 'ArrowUp':
+        next = Math.max(0, base - 15);
+        break;
+      case 'ArrowLeft':
+        practitioner = bookable[Math.max(0, index - 1)]?.id ?? practitioner;
+        break;
+      case 'ArrowRight':
+        practitioner = bookable[Math.min(bookable.length - 1, index + 1)]?.id ?? practitioner;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = 1425;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.rememberSlot(practitioner, next);
+    this.scroll()
+      ?.nativeElement.querySelector<HTMLElement>(`[data-slot="${practitioner}:${next}"]`)
+      ?.focus();
   }
   protected previousDayAppointments(day: string): Appointment[] {
     const boundary = Date.parse(dayRange(day, 1, this.session.timeZone()).from);

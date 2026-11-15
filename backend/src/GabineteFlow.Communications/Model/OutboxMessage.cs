@@ -235,7 +235,7 @@ internal sealed class OutboxMessage : ClinicEntity
         if (AttemptCount >= MaxAttempts)
         {
             Status = OutboxMessageStatus.Failed;
-            FailedAt = DateTimeOffset.UtcNow;
+            FailedAt = now;
         }
         else
         {
