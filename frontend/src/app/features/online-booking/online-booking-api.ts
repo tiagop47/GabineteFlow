@@ -1,5 +1,6 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { PUBLIC_ANONYMOUS } from '../../core/auth';
 import { Appointment } from '../../core/models';
 
 export interface OnlineBookingSettings {
@@ -96,6 +97,61 @@ export interface OnlineBookingReceipt {
   practitionerName: string;
 }
 
+export interface PublicProfile {
+  tagline: string | null;
+  about: string | null;
+  addressLine: string | null;
+  postalCode: string | null;
+  city: string | null;
+  phone: string | null;
+  email: string | null;
+  openingHours: string | null;
+  highlights: string[];
+  showServices: boolean;
+  showTeam: boolean;
+  showEquipment: boolean;
+  showContacts: boolean;
+  version: number;
+}
+
+export interface PublicHomeContacts {
+  addressLine: string | null;
+  postalCode: string | null;
+  city: string | null;
+  phone: string | null;
+  email: string | null;
+  openingHours: string | null;
+}
+
+export interface PublicHomeService {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  description: string | null;
+  category: string | null;
+}
+
+export interface PublicHomeEquipment {
+  id: string;
+  name: string;
+  description: string | null;
+}
+
+export interface PublicHomePage {
+  clinicName: string;
+  slug: string;
+  timeZone: string;
+  tagline: string | null;
+  about: string | null;
+  intro: string | null;
+  contacts: PublicHomeContacts | null;
+  highlights: string[];
+  services: PublicHomeService[];
+  team: PublicPractitioner[];
+  equipment: PublicHomeEquipment[];
+  bookingAvailable: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class OnlineBookingApi {
   private readonly http = inject(HttpClient);
@@ -113,14 +169,31 @@ export class OnlineBookingApi {
   }
 
   // Public page (anonymous) ---------------------------------------------------------------------------
+  private anonymousContext(): HttpContext {
+    return new HttpContext().set(PUBLIC_ANONYMOUS, true);
+  }
+  home(slug: string) {
+    return this.http.get<PublicHomePage>(`/api/public/booking/${encodeURIComponent(slug)}/home`, {
+      context: this.anonymousContext(),
+    });
+  }
+  privacy(slug: string) {
+    return this.http.get<{ privacyNotice: string | null }>(
+      `/api/public/booking/${encodeURIComponent(slug)}/privacy`,
+      { context: this.anonymousContext() },
+    );
+  }
   page(slug: string) {
-    return this.http.get<PublicBookingPage>(`/api/public/booking/${encodeURIComponent(slug)}`);
+    return this.http.get<PublicBookingPage>(`/api/public/booking/${encodeURIComponent(slug)}`, {
+      context: this.anonymousContext(),
+    });
   }
   slots(slug: string, serviceId: string, date: string, practitionerId: string | null) {
     const params: Record<string, string> = { serviceId, date };
     if (practitionerId) params['practitionerId'] = practitionerId;
     return this.http.get<PublicSlot[]>(`/api/public/booking/${encodeURIComponent(slug)}/slots`, {
       params,
+      context: this.anonymousContext(),
     });
   }
   request(slug: string, body: OnlineBookingRequest, key: string) {
@@ -142,6 +215,12 @@ export class OnlineBookingApi {
   }
   saveSettings(value: OnlineBookingSettings) {
     return this.http.put<OnlineBookingSettings>('/api/online-booking/settings', value);
+  }
+  profile() {
+    return this.http.get<PublicProfile>('/api/online-booking/profile');
+  }
+  saveProfile(value: PublicProfile) {
+    return this.http.put<PublicProfile>('/api/online-booking/profile', value);
   }
   pending() {
     return this.http.get<PendingOnlineRequest[]>('/api/online-booking/requests');

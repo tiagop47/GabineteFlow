@@ -380,7 +380,45 @@ const STATE_CASES: StateScreenCase[] = [
     },
   },
 
-  // 14. Marcação pública (/marcar/clinica-tejo)
+  // 14. Página pública (/g/clinica-tejo) e Marcação pública (/marcar/clinica-tejo)
+  {
+    id: 'pagina-publica-vazio',
+    route: '/g/clinica-tejo',
+    options: { role: 'anonymous', state: 'empty' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Essencial' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'pagina-publica-404',
+    route: '/g/inexistente',
+    options: { role: 'anonymous', state: 'loaded' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Página não encontrada' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'pagina-publica-erro',
+    route: '/g/clinica-tejo',
+    options: { role: 'anonymous', state: 'error' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Não foi possível abrir a página' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'pagina-publica-carga',
+    route: '/g/clinica-tejo',
+    options: { role: 'anonymous', state: 'loading' },
+    ready: async (page) => {
+      await expect(page.locator('gf-skeleton').first()).toBeVisible();
+    },
+  },
   {
     id: 'marcar-publico-vazio',
     route: '/marcar/clinica-tejo',

@@ -35,6 +35,8 @@ import type {
   OnlineBookingSettings,
   PendingOnlineRequest,
   PublicBookingPage,
+  PublicHomePage,
+  PublicProfile,
   PublicSlot,
 } from '../../src/app/features/online-booking/online-booking-api';
 
@@ -894,6 +896,115 @@ export const ONLINE_BOOKING_SETTINGS_FIXTURE: OnlineBookingSettings = {
   intro: 'Escolha o serviço pretendido e consulte a próxima vaga disponível da nossa equipa.',
   privacyNotice: 'Os dados recolhidos destinam-se exclusivamente à confirmação da sua consulta.',
   version: 1,
+};
+
+export const ONLINE_BOOKING_PROFILE_FIXTURE: PublicProfile = {
+  tagline: 'Fisioterapia e reabilitação personalizada no centro de Lisboa',
+  about:
+    'Equipa dedicada à avaliação funcional, terapia manual e reabilitação personalizada.\nAtendimento por marcação em ambiente calmo e acessível.',
+  addressLine: 'Avenida da Liberdade, 120, 2.º Esq.',
+  postalCode: '1250-146',
+  city: 'Lisboa',
+  phone: '+351 210 000 000',
+  email: 'contacto@clinicatejo.pt',
+  openingHours: 'Segunda a sexta: 09:00–19:00\nSábado: 09:00–13:00',
+  highlights: [
+    'Equipa especializada e certificada',
+    'Equipamento clínico de última geração',
+    'Acesso facilitado e transportes à porta',
+  ],
+  showServices: true,
+  showTeam: true,
+  showEquipment: true,
+  showContacts: true,
+  version: 1,
+};
+
+export const PUBLIC_HOME_FIXTURE: PublicHomePage = {
+  clinicName: 'Clínica Tejo · Lisboa',
+  slug: 'clinica-tejo',
+  timeZone: 'Europe/Lisbon',
+  tagline: ONLINE_BOOKING_PROFILE_FIXTURE.tagline,
+  about: ONLINE_BOOKING_PROFILE_FIXTURE.about,
+  intro: ONLINE_BOOKING_SETTINGS_FIXTURE.intro,
+  contacts: {
+    addressLine: ONLINE_BOOKING_PROFILE_FIXTURE.addressLine,
+    postalCode: ONLINE_BOOKING_PROFILE_FIXTURE.postalCode,
+    city: ONLINE_BOOKING_PROFILE_FIXTURE.city,
+    phone: ONLINE_BOOKING_PROFILE_FIXTURE.phone,
+    email: ONLINE_BOOKING_PROFILE_FIXTURE.email,
+    openingHours: ONLINE_BOOKING_PROFILE_FIXTURE.openingHours,
+  },
+  highlights: ONLINE_BOOKING_PROFILE_FIXTURE.highlights,
+  services: [
+    {
+      id: 'srv-reab',
+      name: 'Fisioterapia Motora',
+      durationMinutes: 45,
+      description: 'Sessão individual de reabilitação funcional e terapia manual.',
+      category: 'Fisioterapia',
+    },
+    {
+      id: 'srv-aval',
+      name: 'Avaliação Funcional Inicial',
+      durationMinutes: 60,
+      description: 'Diagnóstico detalhado e plano de tratamento personalizado.',
+      category: 'Fisioterapia',
+    },
+    {
+      id: 'srv-dren',
+      name: 'Terapia Manual Osteopática',
+      durationMinutes: 30,
+      description: 'Abordagem focada na mobilidade articular e alívio muscular.',
+      category: 'Osteopatia',
+    },
+  ],
+  team: [
+    {
+      id: 'prac-ana',
+      name: 'Dra. Ana Marques',
+      imageUrl: '/api/public/booking/clinica-tejo/practitioners/prac-ana/photo',
+    },
+    {
+      id: 'prac-rui',
+      name: 'Dr. Rui Tavares',
+      imageUrl: null,
+    },
+  ],
+  equipment: [
+    {
+      id: 'eq-laser',
+      name: 'Laser Terapêutico L1',
+      description: 'Terapia laser de alta precisão para recuperação tecidular.',
+    },
+  ],
+  bookingAvailable: true,
+};
+
+export const PUBLIC_HOME_SPARSE_FIXTURE: PublicHomePage = {
+  clinicName: 'Clínica Tejo · Essencial',
+  slug: 'clinica-tejo',
+  timeZone: 'Europe/Lisbon',
+  tagline: null,
+  about: null,
+  intro: 'Escolha o serviço pretendido para marcar online.',
+  contacts: null,
+  highlights: [],
+  services: [
+    {
+      id: 'srv-aval',
+      name: 'Consulta de avaliação',
+      durationMinutes: 45,
+      description: null,
+      category: null,
+    },
+  ],
+  team: [
+    { id: 'prac-ana', name: 'Dra. Ana Marques', imageUrl: null },
+    { id: 'prac-rui', name: 'Dr. Rui Tavares', imageUrl: null },
+  ],
+  equipment: [],
+  bookingAvailable: true,
 };
 
 export const ONLINE_BOOKING_READINESS_FIXTURE: OnlineBookingReadiness = {

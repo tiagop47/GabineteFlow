@@ -212,6 +212,17 @@ const LOADED_CASES: LoadedScreenCase[] = [
     },
   },
   {
+    id: 'pagina-publica-carregado',
+    route: '/g/clinica-tejo',
+    options: { role: 'anonymous' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Marcar consulta' }).first()).toBeVisible();
+    },
+  },
+  {
     id: 'marcar-publico-servicos-carregado',
     route: '/marcar/clinica-tejo',
     options: { role: 'anonymous' },

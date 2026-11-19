@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { installMockApi } from './visual/mock-api';
 
 // Phone-width audit of every route (docs/UI-GUIDELINES.md §7 and §8), with its own rows and long names:
 // an empty screen would hide most of these defects.
@@ -228,5 +229,36 @@ test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', asy
     }
   }
   if (dir) writeFileSync(`${dir}/report.json`, JSON.stringify(report, null, 2));
+  expect(report).toEqual({});
+});
+
+test('página pública /g/:slug cabe no telemóvel, preserva âncoras e cumpre alvos mínimos', async ({
+  page,
+}) => {
+  const cases = [
+    { name: 'loaded', route: '/g/clinica-tejo', state: 'loaded' as const },
+    { name: 'sparse', route: '/g/clinica-tejo', state: 'empty' as const },
+    { name: 'not-found', route: '/g/inexistente', state: 'loaded' as const },
+    { name: 'error', route: '/g/clinica-tejo', state: 'error' as const },
+  ];
+  const report: Record<string, Finding[]> = {};
+  for (const item of cases) {
+    const api = await installMockApi(page, { role: 'anonymous', state: item.state });
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await page.goto(item.route);
+      await page.waitForLoadState('networkidle');
+      const findings = await audit(page);
+      if (findings.length) report[`${item.name}@${viewport.width}x${viewport.height}`] = findings;
+    }
+    if (item.name === 'loaded') {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto('/g/clinica-tejo');
+      await page.getByRole('link', { name: 'Serviços', exact: true }).click();
+      await expect(page).toHaveURL(/\/g\/clinica-tejo#servicos$/);
+    }
+    api.assertClean();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
   expect(report).toEqual({});
 });

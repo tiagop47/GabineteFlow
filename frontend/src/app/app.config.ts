@@ -5,7 +5,12 @@ import {
   provideZonelessChangeDetection,
   provideAppInitializer,
 } from '@angular/core';
-import { provideRouter, TitleStrategy, withComponentInputBinding } from '@angular/router';
+import {
+  provideRouter,
+  TitleStrategy,
+  withComponentInputBinding,
+  withInMemoryScrolling,
+} from '@angular/router';
 import { BrandedTitleStrategy, loadBranding } from './core/branding';
 import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt-PT';
@@ -21,7 +26,11 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     { provide: LOCALE_ID, useValue: 'pt-PT' },
     provideZonelessChangeDetection(),
-    provideRouter(routes, withComponentInputBinding()),
+    provideRouter(
+      routes,
+      withComponentInputBinding(),
+      withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
+    ),
     { provide: TitleStrategy, useClass: BrandedTitleStrategy },
     provideAppInitializer(loadBranding),
     provideHttpClient(withNoXsrfProtection(), withInterceptors([apiInterceptor])),
