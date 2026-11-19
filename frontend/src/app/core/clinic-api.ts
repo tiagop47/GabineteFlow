@@ -52,11 +52,20 @@ export class ClinicApi {
   }
   updateService(
     service: Service,
-    value: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId'>,
+    value: Pick<
+      Service,
+      'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId' | 'description'
+    >,
   ) {
     return this.http.put<Service>(`/api/services/${service.id}`, {
       ...value,
       version: service.version,
+    });
+  }
+  setServiceActive(service: Pick<Service, 'id' | 'version'>, active: boolean) {
+    return this.http.put<Service>(`/api/services/${service.id}/active`, {
+      active,
+      version: service.version ?? 0,
     });
   }
   updatePractitioner(practitioner: Practitioner, value: Pick<Practitioner, 'name' | 'typeId'>) {
@@ -68,7 +77,15 @@ export class ClinicApi {
   equipment() {
     return this.http.get<Equipment[]>('/api/equipment');
   }
-  saveEquipment(value: { name: string; active: boolean }, original: Equipment | null) {
+  saveEquipment(
+    value: {
+      name: string;
+      active: boolean;
+      published?: boolean;
+      publicDescription?: string | null;
+    },
+    original: Equipment | null,
+  ) {
     return original
       ? this.http.put<Equipment>(`/api/equipment/${original.id}`, {
           ...value,
@@ -90,14 +107,25 @@ export class ClinicApi {
         })
       : this.http.post<CatalogType>('/api/catalog-types', value);
   }
+  setCatalogTypeActive(type: Pick<CatalogType, 'id' | 'version'>, active: boolean) {
+    return this.http.put<CatalogType>(`/api/catalog-types/${type.id}/active`, {
+      active,
+      version: type.version,
+    });
+  }
   patientsPage(query: string, page: number, pageSize: number) {
     return this.http.get<PagedResult<Patient>>('/api/patients/page', {
       params: { query, page, pageSize },
     });
   }
-  servicesPage(query: string, page: number, pageSize: number) {
+  servicesPage(
+    query: string,
+    page: number,
+    pageSize: number,
+    status: 'all' | 'active' | 'inactive' = 'all',
+  ) {
     return this.http.get<PagedResult<Service>>('/api/services/page', {
-      params: { query, page, pageSize },
+      params: { query, page, pageSize, status },
     });
   }
   practitionersPage(query: string, page: number, pageSize: number) {
@@ -144,7 +172,10 @@ export class ClinicApi {
     return this.http.get<Practitioner[]>('/api/practitioners');
   }
   createService(
-    service: Pick<Service, 'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId'>,
+    service: Pick<
+      Service,
+      'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId' | 'description'
+    >,
   ) {
     return this.http.post<Service>('/api/services', service);
   }

@@ -27,6 +27,7 @@ export interface CatalogType {
   id: string;
   kind: 'Service' | 'Practitioner';
   name: string;
+  active?: boolean;
   version: number;
 }
 export interface Workspace {
@@ -58,12 +59,15 @@ export interface Equipment {
   id: string;
   name: string;
   active: boolean;
+  published?: boolean;
+  publicDescription?: string | null;
   version: number;
 }
 export interface Service {
   version?: number;
   typeId?: string | null;
   equipmentId?: string | null;
+  description?: string | null;
   id: string;
   name: string;
   durationMinutes: number;

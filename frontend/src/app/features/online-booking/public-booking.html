@@ -6,6 +6,11 @@
   @if (loadError()) {
   <gf-empty-state title="Página de marcação indisponível" [description]="loadError()!" />
   } @else if (page(); as p) {
+  <nav class="flex flex-wrap items-center gap-2" aria-label="Navegação">
+    <a gfButton variant="quiet" [routerLink]="['/g', slug()]">
+      <span aria-hidden="true">←</span> Página inicial
+    </a>
+  </nav>
   <header
     class="flex flex-col gap-4 rounded-lg border border-line bg-brand-50 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-8"
   >
@@ -13,7 +18,7 @@
       <p class="m-0 text-sm font-semibold text-brand-700">
         Marcação online@if (!portalBooking()) { · Sem criar conta }
       </p>
-      <h1 class="m-0 mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">
+      <h1 class="m-0 mt-2 text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">
         {{ p.clinicName }}
       </h1>
       <p class="m-0 mt-3 max-w-lg text-base leading-relaxed text-muted">
@@ -24,7 +29,7 @@
       gfButton
       variant="secondary"
       class="shrink-0 self-start"
-      [href]="'/marcar/' + slug() + '/conta'"
+      [routerLink]="['/marcar', slug(), 'conta']"
     >
       {{ portalBooking() ? 'Os meus pedidos' : 'Área de cliente' }}
     </a>
@@ -51,7 +56,7 @@
     @if (portalBooking()) {
     <p class="m-0">
       Acompanhe o estado em
-      <a class="font-medium text-brand-700 underline" [href]="'/marcar/' + slug() + '/conta'">
+      <a class="font-medium text-brand-700 underline" [routerLink]="['/marcar', slug(), 'conta']">
         Os meus pedidos </a
       >.
     </p>
@@ -167,9 +172,13 @@
           [value]="practitionerId() ?? ''"
           (change)="choosePractitioner($any($event.target).value)"
         >
-          <option value="">Sem preferência — ver toda a equipa</option>
+          <option value="" [selected]="!practitionerId()">
+            Sem preferência — ver toda a equipa
+          </option>
           @for (person of p.practitioners; track person.id) {
-          <option [value]="person.id">{{ person.name }}</option>
+          <option [value]="person.id" [selected]="person.id === practitionerId()">
+            {{ person.name }}
+          </option>
           }
         </select>
       </label>
@@ -397,6 +406,11 @@
       </button>
       } @else {
       <p class="m-0 text-sm text-muted">Comece por escolher um serviço.</p>
+      } @if (!chosen() && selectedPractitioner(); as preferred) {
+      <div class="border-t border-line pt-4">
+        <p class="m-0 text-xs font-medium text-muted">Profissional selecionado</p>
+        <p class="m-0 mt-0.5 font-medium wrap-anywhere">{{ preferred.name }}</p>
+      </div>
       } @if (chosen(); as slot) {
       <div class="border-t border-line pt-4">
         <p class="m-0 font-medium">{{ longDate(slot.startsAt) }}</p>

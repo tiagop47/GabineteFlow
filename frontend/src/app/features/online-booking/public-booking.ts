@@ -19,6 +19,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -47,7 +48,7 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
 
 @Component({
   selector: 'gf-public-booking',
-  imports: [ReactiveFormsModule, PublicAvailability, BookingPrivacy, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, RouterLink, PublicAvailability, BookingPrivacy, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-booking.html',
@@ -55,6 +56,8 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
 export class PublicBooking implements OnInit {
   readonly slug = input.required<string>();
   readonly conta = input<string>();
+  readonly servico = input<string>();
+  readonly profissional = input<string>();
   private readonly api = inject(OnlineBookingApi);
   private readonly portalHttp = new HttpClient(inject(HttpBackend));
   private readonly destroy = inject(DestroyRef);
@@ -107,6 +110,9 @@ export class PublicBooking implements OnInit {
     return this.page()?.services.filter((s) => normalize(s.name).includes(term)) ?? [];
   });
   protected readonly practitionerId = signal<string | null>(null);
+  protected readonly selectedPractitioner = computed(
+    () => this.page()?.practitioners.find((p) => p.id === this.practitionerId()) ?? null,
+  );
   protected readonly date = signal('');
   protected readonly slots = signal<PublicSlot[]>([]);
   protected readonly loadingSlots = signal(false);
@@ -154,10 +160,26 @@ export class PublicBooking implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try {
-      this.page.set(
-        await firstValueFrom(this.api.page(this.slug()).pipe(takeUntilDestroyed(this.destroy))),
+      const page = await firstValueFrom(
+        this.api.page(this.slug()).pipe(takeUntilDestroyed(this.destroy)),
       );
+      this.page.set(page);
       this.date.set(this.firstDay());
+      const preselectedPractitioner = this.profissional()?.trim();
+      if (
+        preselectedPractitioner &&
+        page.practitioners.some((p) => p.id === preselectedPractitioner)
+      ) {
+        this.practitionerId.set(preselectedPractitioner);
+      }
+      const preselectedService = this.servico()?.trim();
+      if (
+        preselectedService &&
+        page.practitioners.length > 0 &&
+        page.services.some((s) => s.id === preselectedService)
+      ) {
+        this.chooseService(preselectedService);
+      }
     } catch {
       if (!this.destroy.destroyed)
         this.loadError.set('Este endereço não existe ou está desativado. Contacte o gabinete.');
@@ -169,7 +191,9 @@ export class PublicBooking implements OnInit {
   }
   private move(step: number): void {
     this.step.set(step);
-    this.heading()?.nativeElement.focus();
+    const el = this.heading()?.nativeElement;
+    if (el) el.focus();
+    else queueMicrotask(() => this.heading()?.nativeElement.focus());
   }
   protected chooseService(id: string): void {
     if (this.sending()) return;

@@ -35,12 +35,13 @@ import { PublicPractitioner, PublicSlot } from './online-booking-api';
               />
             } @else {
               <div
-                class="flex aspect-video items-center justify-center bg-subtle p-4"
+                class="flex aspect-video items-center justify-center bg-brand-50 p-4"
                 aria-hidden="true"
               >
-                <span class="text-3xl font-semibold text-brand-700">{{
-                  initials(card.person.name)
-                }}</span>
+                <span
+                  class="grid size-16 place-items-center rounded-full bg-brand-100 text-xl font-semibold text-brand-800"
+                  >{{ initials(card.person.name) }}</span
+                >
               </div>
             }
             <div class="flex flex-1 flex-col gap-3 p-4">
