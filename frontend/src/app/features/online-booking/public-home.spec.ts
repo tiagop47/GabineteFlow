@@ -128,6 +128,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(primaries[0].getAttribute('href')).toBe('/marcar/gabinete-exemplo');
 
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.querySelector('aside')?.textContent).toContain('Rua Exemplo, 42, 1100-000 Lisboa');
     expect(hero.querySelector('a[href="/marcar/gabinete-exemplo/conta"]')).toBeNull();
 
     // Header + footer client area links remain available.
@@ -208,6 +209,22 @@ describe('Página pública (/g/:slug)', () => {
     const focusSpy = vi.spyOn(main, 'focus');
     skip.click();
     expect(focusSpy).toHaveBeenCalledOnce();
+  });
+
+  it('foca a secção ao seguir um link e dá a largura disponível às categorias com um serviço', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    fixture.detectChanges();
+
+    const contacts = root().querySelector<HTMLElement>('#contactos')!;
+    const focus = vi.spyOn(contacts, 'focus');
+    root().querySelector<HTMLAnchorElement>('a[href$="#contactos"]')!.click();
+    expect(contacts.tabIndex).toBe(-1);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    const service = root().querySelector<HTMLAnchorElement>('a[href$="?servico=svc-3"]')!;
+    expect(service.closest('article')?.parentElement?.classList.contains('md:grid-cols-2')).toBe(
+      false,
+    );
   });
 
   it('mostra h1 no estado 404 quando a página não existe ou está desativada', () => {

@@ -1,0 +1,144 @@
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+
+function initials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0] ?? '')
+    .join('')
+    .toLocaleUpperCase('pt-PT');
+}
+
+const FRIENDLY_ZONES: Readonly<Record<string, string>> = {
+  'Europe/Lisbon': 'Horas de Lisboa',
+  'Atlantic/Madeira': 'Horas da Madeira',
+  'Atlantic/Azores': 'Horas dos Açores',
+  UTC: 'Horas UTC',
+};
+
+function friendlyTimeZone(zone: string): string {
+  const known = FRIENDLY_ZONES[zone];
+  if (known) return known;
+  const city = zone.split('/').pop()?.replace(/_/g, ' ').trim();
+  return city ? `Horas de ${city}` : 'Hora local do estabelecimento';
+}
+
+export function publicTimeZoneNote(zone: string | null | undefined): string | null {
+  const targetZone = zone?.trim();
+  if (!targetZone || Intl.DateTimeFormat().resolvedOptions().timeZone === targetZone) return null;
+  return friendlyTimeZone(targetZone);
+}
+
+@Component({
+  selector: 'gf-public-header',
+  imports: [RouterLink, ...UI_PRIMITIVES],
+  host: { class: 'sticky top-0 z-20 block border-b border-line bg-surface' },
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header
+      class="mx-auto flex min-h-16 items-center justify-between gap-2 px-4 py-2 sm:gap-4 sm:px-6"
+      [class.max-w-3xl]="compact()"
+      [class.max-w-5xl]="!compact()"
+    >
+      @if (clinicName(); as name) {
+        @if (backToHome()) {
+          <div class="flex min-h-10 min-w-0 items-center gap-2 text-ink sm:gap-3">
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-md bg-brand-700 text-xs font-semibold text-surface"
+              aria-hidden="true"
+            >
+              {{ monogram() }}
+            </span>
+            <span
+              class="text-sm leading-tight font-semibold tracking-tight wrap-anywhere sm:text-base"
+            >
+              {{ name }}
+            </span>
+          </div>
+        } @else {
+          <a
+            [routerLink]="['/g', slug()]"
+            class="flex min-h-10 min-w-0 items-center gap-2 text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:gap-3"
+          >
+            <span
+              class="grid size-9 shrink-0 place-items-center rounded-md bg-brand-700 text-xs font-semibold text-surface"
+              aria-hidden="true"
+            >
+              {{ monogram() }}
+            </span>
+            <span
+              class="text-sm leading-tight font-semibold tracking-tight wrap-anywhere sm:text-base"
+            >
+              {{ name }}
+            </span>
+          </a>
+        }
+      }
+      <ng-content />
+      @if (backToHome()) {
+        <a gfButton variant="quiet" class="ml-auto shrink-0" [routerLink]="['/g', slug()]">
+          <span aria-hidden="true">←</span> Página inicial
+        </a>
+      }
+    </header>
+  `,
+})
+export class PublicHeader {
+  readonly slug = input.required<string>();
+  readonly clinicName = input<string | null>(null);
+  readonly backToHome = input(false);
+  readonly compact = input(false);
+  protected readonly monogram = computed(() => initials(this.clinicName() ?? ''));
+}
+
+@Component({
+  selector: 'gf-public-avatar',
+  host: { class: 'block shrink-0', 'aria-hidden': 'true' },
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (image(); as url) {
+      <img
+        [src]="url"
+        alt=""
+        width="64"
+        height="64"
+        loading="lazy"
+        decoding="async"
+        referrerpolicy="no-referrer"
+        class="size-16 rounded-full border border-line object-cover"
+        (error)="failedImage.set(url)"
+      />
+    } @else {
+      <span
+        class="grid size-16 place-items-center rounded-full bg-brand-100 text-lg font-semibold text-brand-800"
+      >
+        {{ monogram() }}
+      </span>
+    }
+  `,
+})
+export class PublicAvatar {
+  readonly name = input.required<string>();
+  readonly imageUrl = input<string | null>();
+  protected readonly failedImage = signal<string | null>(null);
+  protected readonly monogram = computed(() => initials(this.name()));
+  protected readonly image = computed(() => {
+    const value = this.imageUrl();
+    if (!value) return null;
+    try {
+      const url = new URL(value, window.location.origin);
+      return url.origin === window.location.origin &&
+        url.pathname.startsWith('/api/public/booking/') &&
+        !url.username &&
+        !url.password &&
+        this.failedImage() !== url.href
+        ? url.href
+        : null;
+    } catch {
+      return null;
+    }
+  });
+}
