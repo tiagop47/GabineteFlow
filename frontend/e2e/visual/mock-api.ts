@@ -24,6 +24,7 @@ import {
   LEADER_USER,
   LOCKED_ACCOUNT_FIXTURE,
   MODULES_FIXTURE,
+  ONLINE_BOOKING_PROFILE_FIXTURE,
   ONLINE_BOOKING_READINESS_FIXTURE,
   ONLINE_BOOKING_SETTINGS_FIXTURE,
   ONLINE_PENDING_REQUESTS_FIXTURE,
@@ -33,6 +34,8 @@ import {
   PRACTITIONER_USER,
   PRACTITIONERS_FIXTURE,
   PUBLIC_BOOKING_PAGE_FIXTURE,
+  PUBLIC_HOME_FIXTURE,
+  PUBLIC_HOME_SPARSE_FIXTURE,
   PUBLIC_SLOTS_FIXTURE,
   RECEPTION_USER,
   SALES_FIXTURE,
@@ -91,7 +94,10 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   '/api/practitioners',
   /^\/api\/practitioners\/[^/]+\/availability$/,
   '/api/modules',
+  '/api/online-booking/profile',
   /^\/api\/public\/booking\/[^/]+$/,
+  /^\/api\/public\/booking\/[^/]+\/home$/,
+  /^\/api\/public\/booking\/[^/]+\/privacy$/,
   /^\/api\/public\/booking\/[^/]+\/slots$/,
 ];
 
@@ -465,10 +471,34 @@ export async function installMockApi(
       return;
     }
 
-    // 13. Online booking settings & Public booking (/marcar/:slug)
+    // 13. Online booking settings & Public booking (/marcar/:slug, /g/:slug)
     if (method === 'GET' && path === '/api/online-booking/settings') {
       await route.fulfill({
         json: state === 'empty' ? null : ONLINE_BOOKING_SETTINGS_FIXTURE,
+      });
+      return;
+    }
+    if (method === 'GET' && path === '/api/online-booking/profile') {
+      await route.fulfill({
+        json:
+          state === 'empty'
+            ? {
+                tagline: null,
+                about: null,
+                addressLine: null,
+                postalCode: null,
+                city: null,
+                phone: null,
+                email: null,
+                openingHours: null,
+                highlights: [],
+                showServices: true,
+                showTeam: true,
+                showEquipment: false,
+                showContacts: true,
+                version: 0,
+              }
+            : ONLINE_BOOKING_PROFILE_FIXTURE,
       });
       return;
     }
@@ -490,12 +520,30 @@ export async function installMockApi(
     }
     if (
       method === 'GET' &&
-      /^\/api\/public\/booking\/[^/]+\/practitioners\/[^/]+\/photo$/.test(path)
+      (/^\/api\/public\/booking\/[^/]+\/practitioners\/[^/]+\/photo$/.test(path) ||
+        /^\/api\/public\/booking\/[^/]+\/images\/[^/]+$/.test(path))
     ) {
       await route.fulfill({
         status: 200,
         contentType: 'image/svg+xml',
         body: SYNTHETIC_PRACTITIONER_SVG,
+      });
+      return;
+    }
+    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/home$/.test(path)) {
+      const slug = decodeURIComponent(path.split('/')[4]);
+      if (slug === 'inexistente') {
+        await route.fulfill({ status: 404, json: { code: 'NotFound' } });
+        return;
+      }
+      await route.fulfill({
+        json: state === 'empty' ? PUBLIC_HOME_SPARSE_FIXTURE : PUBLIC_HOME_FIXTURE,
+      });
+      return;
+    }
+    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/privacy$/.test(path)) {
+      await route.fulfill({
+        json: { privacyNotice: ONLINE_BOOKING_SETTINGS_FIXTURE.privacyNotice ?? null },
       });
       return;
     }

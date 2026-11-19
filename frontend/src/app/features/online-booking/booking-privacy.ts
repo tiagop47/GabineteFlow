@@ -1,10 +1,15 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { UiButton } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-booking-privacy',
+  imports: [UiButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <details class="group rounded-lg border border-line bg-surface open:shadow-card">
+    <details
+      class="group rounded-lg border border-line bg-surface open:shadow-card"
+      (toggle)="onToggle($any($event.target).open)"
+    >
       <summary
         class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 [&::-webkit-details-marker]:hidden"
       >
@@ -17,10 +22,17 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
         } @else if (notice() === undefined) {
           <p class="m-0" role="status">A carregar o aviso de privacidade…</p>
         } @else {
-          <p class="m-0 text-muted">
-            O aviso de privacidade do gabinete está indisponível. Peça-o ao gabinete antes de
-            partilhar os seus dados.
-          </p>
+          <div class="flex flex-col items-start gap-2">
+            <p class="m-0 text-muted">
+              O aviso de privacidade do gabinete está indisponível. Peça-o ao gabinete antes de
+              partilhar os seus dados.
+            </p>
+            @if (failed()) {
+              <button gfButton variant="secondary" type="button" (click)="retry.emit()">
+                Tentar novamente
+              </button>
+            }
+          </div>
         }
         <div class="rounded-md bg-subtle p-3">
           <p class="m-0 font-semibold">Cookies e armazenamento no navegador</p>
@@ -54,4 +66,11 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 })
 export class BookingPrivacy {
   readonly notice = input<string | null>();
+  readonly failed = input(false);
+  readonly opened = output<void>();
+  readonly retry = output<void>();
+
+  protected onToggle(open: boolean): void {
+    if (open) this.opened.emit();
+  }
 }

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -14,7 +15,7 @@ import { Practitioner, Service } from '../../core/models';
 import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
+import { OnlineBookingApi, OnlineBookingReadiness, PublicProfile } from './online-booking-api';
 import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
 
 /** Clinic configuration of the public booking page (/marcacao-online, Admin). */
@@ -156,9 +157,22 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
                     class="max-w-md truncate font-semibold text-ink underline"
                     >{{ url }}</a
                   >
-                  <button gfButton variant="secondary" type="button" (click)="copy(url)">
-                    {{ copied() ? 'Copiado!' : 'Copiar link' }}
-                  </button>
+                  <div class="flex flex-wrap items-center gap-2">
+                    @if (publicHomeUrl(); as homeUrl) {
+                      <a
+                        gfButton
+                        variant="secondary"
+                        [href]="homeUrl"
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        Ver página pública
+                      </a>
+                    }
+                    <button gfButton variant="secondary" type="button" (click)="copy(url)">
+                      {{ copied() ? 'Copiado!' : 'Copiar link' }}
+                    </button>
+                  </div>
                 </div>
               }
 
@@ -284,6 +298,289 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
             </div>
           </div>
         </form>
+
+        <section
+          gfCard
+          class="flex flex-col gap-5 p-5 md:p-6"
+          aria-labelledby="public-profile-title"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+            <div>
+              <h2 id="public-profile-title" class="m-0 text-lg font-semibold">
+                Página pública do gabinete
+              </h2>
+              <p class="m-0 mt-1 text-sm text-muted">
+                Informação apresentada aos visitantes em
+                <span class="font-mono text-xs">{{ publicHomePath() }}</span
+                >. Só são visíveis as secções ativas com conteúdo preenchido.
+              </p>
+            </div>
+            @if (publicHomeUrl(); as homeUrl) {
+              <a gfButton variant="secondary" [href]="homeUrl" target="_blank" rel="noopener">
+                Ver página pública
+              </a>
+            }
+          </div>
+
+          @if (profileLoading()) {
+            <p class="m-0 text-sm text-muted" role="status">A carregar perfil público…</p>
+          } @else if (!profileLoaded() && profileError()) {
+            <gf-alert tone="danger">
+              {{ profileError() }}
+              <button
+                gfButton
+                variant="secondary"
+                type="button"
+                class="mt-2 block"
+                (click)="loadProfile()"
+              >
+                Tentar novamente
+              </button>
+            </gf-alert>
+          } @else {
+            <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="flex flex-col gap-5">
+              <div class="grid gap-4 md:grid-cols-2">
+                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
+                  Frase de apresentação (opcional)
+                  <input
+                    gfField
+                    maxlength="120"
+                    formControlName="tagline"
+                    placeholder="Ex.: Fisioterapia e reabilitação personalizada no centro do Porto"
+                  />
+                  <span class="text-xs font-normal text-muted">Até 120 caracteres.</span>
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
+                  Sobre nós (opcional)
+                  <textarea
+                    gfField
+                    rows="4"
+                    maxlength="2000"
+                    formControlName="about"
+                    placeholder="Descreva a abordagem, especialidades e o ambiente do espaço…"
+                  ></textarea>
+                  <span class="text-xs font-normal text-muted">
+                    Texto simples com quebras de linha, até 2000 caracteres.
+                  </span>
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
+                  Morada (opcional)
+                  <input
+                    gfField
+                    maxlength="200"
+                    formControlName="addressLine"
+                    placeholder="Ex.: Rua das Flores, 120, 1.º Esq."
+                  />
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                  Código postal (opcional)
+                  <input
+                    gfField
+                    maxlength="20"
+                    formControlName="postalCode"
+                    placeholder="Ex.: 4050-262"
+                  />
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                  Localidade (opcional)
+                  <input gfField maxlength="100" formControlName="city" placeholder="Ex.: Porto" />
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                  Telefone público (opcional)
+                  <input
+                    gfField
+                    type="tel"
+                    maxlength="30"
+                    formControlName="phone"
+                    placeholder="Ex.: +351 220 000 000"
+                  />
+                  @if (profileForm.controls.phone.touched && profileForm.controls.phone.invalid) {
+                    <span class="text-xs text-danger">
+                      Indique pelo menos um algarismo. Use apenas algarismos, espaços e os símbolos
+                      +, -, ( ).
+                    </span>
+                  }
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium">
+                  Email público (opcional)
+                  <input
+                    gfField
+                    type="email"
+                    maxlength="200"
+                    formControlName="email"
+                    placeholder="Ex.: contacto@exemplo.pt"
+                  />
+                  @if (profileForm.controls.email.touched && profileForm.controls.email.invalid) {
+                    <span class="text-xs text-danger">Indique um email válido ou deixe vazio.</span>
+                  }
+                </label>
+
+                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
+                  Horário de funcionamento (opcional)
+                  <textarea
+                    gfField
+                    rows="3"
+                    maxlength="500"
+                    formControlName="openingHours"
+                    placeholder="Ex.: Segunda a sexta: 09:00–19:00&#10;Sábado: 09:00–13:00"
+                  ></textarea>
+                  <span class="text-xs font-normal text-muted">Até 500 caracteres.</span>
+                </label>
+              </div>
+
+              <!-- Destaques -->
+              <div class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-semibold text-ink">Destaques do gabinete</span>
+                  <gf-badge tone="neutral">{{ highlights().length }} / 6</gf-badge>
+                </div>
+                <div class="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    gfField
+                    type="text"
+                    maxlength="80"
+                    aria-label="Novo destaque"
+                    placeholder="Ex.: Estacionamento gratuito nas proximidades"
+                    [value]="newHighlight()"
+                    [disabled]="highlights().length >= 6 || profileSaving()"
+                    (input)="onHighlightInput($any($event.target).value)"
+                    (keydown.enter)="$event.preventDefault(); addHighlight()"
+                    class="min-w-0 flex-1"
+                  />
+                  <button
+                    gfButton
+                    variant="secondary"
+                    type="button"
+                    [disabled]="
+                      highlights().length >= 6 || !newHighlight().trim() || profileSaving()
+                    "
+                    (click)="addHighlight()"
+                  >
+                    Adicionar destaque
+                  </button>
+                </div>
+                @if (highlightError(); as hlErr) {
+                  <p class="m-0 text-xs text-danger" role="alert">{{ hlErr }}</p>
+                }
+                @if (highlights().length) {
+                  <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                    @for (item of highlights(); track $index) {
+                      <li
+                        class="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-3 py-2 text-sm"
+                      >
+                        <span class="min-w-0 wrap-anywhere text-ink">{{ item }}</span>
+                        <button
+                          gfButton
+                          variant="quiet"
+                          type="button"
+                          [attr.aria-label]="'Remover destaque ' + item"
+                          [disabled]="profileSaving()"
+                          (click)="removeHighlight($index)"
+                        >
+                          Remover
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p class="m-0 text-xs text-muted">
+                    Adicione até 6 pontos curtos (máximo 80 caracteres cada).
+                  </p>
+                }
+              </div>
+
+              <!-- Secções visíveis -->
+              <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
+                <legend class="mb-1 text-sm font-semibold text-ink">
+                  Secções visíveis na página pública
+                </legend>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label
+                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                  >
+                    <input
+                      type="checkbox"
+                      formControlName="showServices"
+                      class="size-5 shrink-0 accent-brand-700"
+                    />
+                    <span class="text-sm font-medium text-ink">Mostrar serviços</span>
+                  </label>
+                  <label
+                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                  >
+                    <input
+                      type="checkbox"
+                      formControlName="showTeam"
+                      class="size-5 shrink-0 accent-brand-700"
+                    />
+                    <span class="text-sm font-medium text-ink">Mostrar equipa</span>
+                  </label>
+                  <label
+                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                  >
+                    <input
+                      type="checkbox"
+                      formControlName="showEquipment"
+                      class="size-5 shrink-0 accent-brand-700"
+                    />
+                    <span class="text-sm font-medium text-ink">Mostrar equipamentos</span>
+                  </label>
+                  <label
+                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                  >
+                    <input
+                      type="checkbox"
+                      formControlName="showContacts"
+                      class="size-5 shrink-0 accent-brand-700"
+                    />
+                    <span class="text-sm font-medium text-ink">Mostrar contactos e horários</span>
+                  </label>
+                </div>
+                <p class="m-0 text-xs text-muted">
+                  A secção de equipamentos mostra apenas máquinas ativas marcadas como públicas em
+                  Configuração. Os preços nunca são publicados.
+                </p>
+              </fieldset>
+
+              @if (profileError()) {
+                <gf-alert tone="danger">
+                  {{ profileError() }}
+                  @if (profileStale()) {
+                    <button
+                      gfButton
+                      variant="secondary"
+                      type="button"
+                      class="mt-2 block"
+                      (click)="loadProfile()"
+                    >
+                      Atualizar dados da página pública
+                    </button>
+                  }
+                </gf-alert>
+              }
+              @if (profileNotice()) {
+                <gf-alert tone="success">{{ profileNotice() }}</gf-alert>
+              }
+
+              <div class="flex justify-end pt-1">
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="submit"
+                  [disabled]="profileForm.invalid || profileSaving()"
+                >
+                  {{ profileSaving() ? 'A guardar…' : 'Guardar página pública' }}
+                </button>
+              </div>
+            </form>
+          }
+        </section>
       }
     </div>
   `,
@@ -291,8 +588,9 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
 export class OnlineBookingSettingsPage implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly clinic = inject(ClinicApi);
+  private readonly fb = inject(FormBuilder);
   protected readonly origin = location.origin;
-  protected readonly form = inject(FormBuilder).nonNullable.group({
+  protected readonly form = this.fb.nonNullable.group({
     enabled: [false],
     slug: ['', [Validators.required, Validators.pattern(/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/)]],
     minNoticeHours: [12, [Validators.required, Validators.min(0), Validators.max(168)]],
@@ -300,6 +598,34 @@ export class OnlineBookingSettingsPage implements OnInit {
     intro: [''],
     privacyNotice: ['', [Validators.maxLength(6000)]],
   });
+  protected readonly profileForm = this.fb.nonNullable.group({
+    tagline: ['', [Validators.maxLength(120)]],
+    about: ['', [Validators.maxLength(2000)]],
+    addressLine: ['', [Validators.maxLength(200)]],
+    postalCode: ['', [Validators.maxLength(20)]],
+    city: ['', [Validators.maxLength(100)]],
+    phone: [
+      '',
+      [Validators.maxLength(30), Validators.pattern(/^(?:\s*|\s*(?=.*\d)[0-9+\s()-]+)$/)],
+    ],
+    email: ['', [Validators.email, Validators.maxLength(200)]],
+    openingHours: ['', [Validators.maxLength(500)]],
+    showServices: [true],
+    showTeam: [true],
+    showEquipment: [false],
+    showContacts: [true],
+  });
+  protected readonly highlights = signal<string[]>([]);
+  protected readonly newHighlight = signal('');
+  protected readonly highlightError = signal<string | null>(null);
+  protected readonly profileLoading = signal(true);
+  protected readonly profileLoaded = signal(false);
+  protected readonly profileSaving = signal(false);
+  protected readonly profileError = signal<string | null>(null);
+  protected readonly profileNotice = signal<string | null>(null);
+  protected readonly profileStale = signal(false);
+  private profileVersion = 0;
+
   protected readonly services = signal<Service[]>([]);
   protected readonly selected = signal(new Set<string>());
   protected readonly loading = signal(true);
@@ -317,9 +643,24 @@ export class OnlineBookingSettingsPage implements OnInit {
     const value = this.saved();
     return value?.enabled ? `${this.origin}/marcar/${value.slug}` : null;
   });
+  protected readonly publicHomeUrl = computed(() => {
+    const value = this.saved();
+    return value?.enabled ? `/g/${encodeURIComponent(value.slug)}` : null;
+  });
+  protected readonly publicHomePath = computed(() => {
+    const slug = this.saved()?.slug || this.form.controls.slug.value || 'endereco-do-gabinete';
+    return `/g/${slug}`;
+  });
 
   async ngOnInit(): Promise<void> {
-    await this.refreshReadiness();
+    await Promise.all([
+      this.refreshReadiness(),
+      this.loadSettingsAndServices(),
+      this.loadProfile(),
+    ]);
+  }
+
+  private async loadSettingsAndServices(): Promise<void> {
     try {
       const [services, settings] = await Promise.all([
         firstValueFrom(this.clinic.services()),
@@ -344,6 +685,128 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.error.set(errorMessage(error));
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  protected async loadProfile(): Promise<void> {
+    if (!this.api.profile) {
+      this.profileLoading.set(false);
+      return;
+    }
+    this.profileLoading.set(true);
+    this.profileError.set(null);
+    this.profileStale.set(false);
+    try {
+      const profile = await firstValueFrom(this.api.profile());
+      this.applyProfile(profile);
+      this.profileLoaded.set(true);
+    } catch (error) {
+      this.profileLoaded.set(false);
+      this.profileError.set(errorMessage(error));
+    } finally {
+      this.profileLoading.set(false);
+    }
+  }
+
+  private applyProfile(profile: PublicProfile): void {
+    this.profileVersion = profile.version;
+    this.profileForm.reset({
+      tagline: profile.tagline ?? '',
+      about: profile.about ?? '',
+      addressLine: profile.addressLine ?? '',
+      postalCode: profile.postalCode ?? '',
+      city: profile.city ?? '',
+      phone: profile.phone ?? '',
+      email: profile.email ?? '',
+      openingHours: profile.openingHours ?? '',
+      showServices: profile.showServices,
+      showTeam: profile.showTeam,
+      showEquipment: profile.showEquipment,
+      showContacts: profile.showContacts,
+    });
+    this.highlights.set([...(profile.highlights ?? [])]);
+    this.newHighlight.set('');
+    this.highlightError.set(null);
+  }
+
+  protected onHighlightInput(value: string): void {
+    this.newHighlight.set(value);
+    this.highlightError.set(null);
+  }
+
+  protected addHighlight(): void {
+    const text = this.newHighlight().trim();
+    if (!text) return;
+    if (text.length > 80) {
+      this.highlightError.set('Cada destaque pode ter no máximo 80 caracteres.');
+      return;
+    }
+    if (this.highlights().length >= 6) {
+      this.highlightError.set('Já atingiu o limite de 6 destaques.');
+      return;
+    }
+    this.highlights.update((current) => [...current, text]);
+    this.newHighlight.set('');
+    this.highlightError.set(null);
+  }
+
+  protected removeHighlight(index: number): void {
+    this.highlights.update((current) => current.filter((_, i) => i !== index));
+    this.highlightError.set(null);
+  }
+
+  protected async saveProfile(): Promise<void> {
+    this.profileForm.markAllAsTouched();
+    if (this.profileForm.invalid || this.profileSaving()) return;
+    const draft = this.newHighlight().trim();
+    if (draft) {
+      if (draft.length > 80) {
+        this.highlightError.set('O destaque por adicionar excede 80 caracteres.');
+        return;
+      }
+      if (this.highlights().length >= 6) {
+        this.highlightError.set(
+          'Já atingiu o limite de 6 destaques. Remova um destaque ou limpe o texto por adicionar antes de guardar.',
+        );
+        return;
+      }
+      this.highlights.update((current) => [...current, draft]);
+      this.newHighlight.set('');
+      this.highlightError.set(null);
+    }
+    this.profileSaving.set(true);
+    this.profileError.set(null);
+    this.profileNotice.set(null);
+    this.profileStale.set(false);
+    const v = this.profileForm.getRawValue();
+    try {
+      const saved = await firstValueFrom(
+        this.api.saveProfile({
+          tagline: v.tagline.trim() || null,
+          about: v.about.trim() || null,
+          addressLine: v.addressLine.trim() || null,
+          postalCode: v.postalCode.trim() || null,
+          city: v.city.trim() || null,
+          phone: v.phone.trim() || null,
+          email: v.email.trim() || null,
+          openingHours: v.openingHours.trim() || null,
+          highlights: this.highlights(),
+          showServices: v.showServices,
+          showTeam: v.showTeam,
+          showEquipment: v.showEquipment,
+          showContacts: v.showContacts,
+          version: this.profileVersion,
+        }),
+      );
+      this.applyProfile(saved);
+      this.profileNotice.set('Página pública guardada.');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 412) {
+        this.profileStale.set(true);
+      }
+      this.profileError.set(errorMessage(error));
+    } finally {
+      this.profileSaving.set(false);
     }
   }
 

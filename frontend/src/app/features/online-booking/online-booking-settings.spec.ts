@@ -1,15 +1,35 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { AvailabilityApi } from '../availability/availability-api';
-import { OnlineBookingApi } from './online-booking-api';
+import { OnlineBookingApi, PublicProfile } from './online-booking-api';
 import { OnlineBookingSettingsPage } from './online-booking-settings';
 
 describe('Preparar a marcação online', () => {
   const readiness = vi.fn();
   const saveSettings = vi.fn();
+  const profile = vi.fn();
+  const saveProfile = vi.fn();
+  const defaultProfile: PublicProfile = {
+    tagline: null,
+    about: null,
+    addressLine: null,
+    postalCode: null,
+    city: null,
+    phone: null,
+    email: null,
+    openingHours: null,
+    highlights: [],
+    showServices: true,
+    showTeam: true,
+    showEquipment: false,
+    showContacts: true,
+    version: 0,
+  };
   beforeEach(() => {
     vi.resetAllMocks();
+    profile.mockReturnValue(of(defaultProfile));
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
@@ -19,6 +39,8 @@ describe('Preparar a marcação online', () => {
           useValue: {
             readiness,
             saveSettings,
+            profile,
+            saveProfile,
             settings: () =>
               of({
                 enabled: true,
@@ -113,6 +135,249 @@ describe('Preparar a marcação online', () => {
     expect(root.textContent).not.toContain(
       'O gabinete ainda não publicou um aviso de privacidade.',
     );
+    fixture.destroy();
+  });
+
+  it('mostra link Ver página pública, gere destaques até 6 e guarda o perfil público', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const savedProfile: PublicProfile = {
+      ...defaultProfile,
+      tagline: 'Fisioterapia clínica',
+      about: 'Equipa experiente.',
+      phone: '+351 210 000 000',
+      email: 'exemplo@exemplo.pt',
+      highlights: [
+        'Destaque 1',
+        'Destaque 2',
+        'Destaque 3',
+        'Destaque 4',
+        'Destaque 5',
+        'Destaque 6',
+      ],
+      showEquipment: true,
+      version: 1,
+    };
+    saveProfile.mockReturnValue(of(savedProfile));
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const publicHomeLink = root.querySelector<HTMLAnchorElement>('a[href="/g/teste"]');
+    expect(publicHomeLink?.textContent).toContain('Ver página pública');
+
+    const tagline = root.querySelector<HTMLInputElement>('input[formcontrolname="tagline"]')!;
+    tagline.value = 'Fisioterapia clínica';
+    tagline.dispatchEvent(new Event('input'));
+
+    const about = root.querySelector<HTMLTextAreaElement>('textarea[formcontrolname="about"]')!;
+    about.value = 'Equipa experiente.';
+    about.dispatchEvent(new Event('input'));
+
+    const phone = root.querySelector<HTMLInputElement>('input[formcontrolname="phone"]')!;
+    phone.value = '+351 210 000 000';
+    phone.dispatchEvent(new Event('input'));
+
+    const email = root.querySelector<HTMLInputElement>('input[formcontrolname="email"]')!;
+    email.value = 'exemplo@exemplo.pt';
+    email.dispatchEvent(new Event('input'));
+
+    const showEquipment = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="showEquipment"]',
+    )!;
+    showEquipment.click();
+
+    const highlightInput = root.querySelector<HTMLInputElement>(
+      'input[aria-label="Novo destaque"]',
+    )!;
+    const addBtn = () =>
+      Array.from(root.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Adicionar destaque'),
+      ) as HTMLButtonElement;
+    for (let i = 1; i <= 6; i++) {
+      highlightInput.value = `Destaque ${i}`;
+      highlightInput.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      addBtn().click();
+      fixture.detectChanges();
+    }
+    expect(root.textContent).toContain('6 / 6');
+    expect(addBtn().disabled).toBe(true);
+
+    const forms = root.querySelectorAll('form');
+    forms[1].dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(saveProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tagline: 'Fisioterapia clínica',
+        about: 'Equipa experiente.',
+        phone: '+351 210 000 000',
+        email: 'exemplo@exemplo.pt',
+        showEquipment: true,
+        highlights: [
+          'Destaque 1',
+          'Destaque 2',
+          'Destaque 3',
+          'Destaque 4',
+          'Destaque 5',
+          'Destaque 6',
+        ],
+        version: 0,
+      }),
+    );
+    expect(root.textContent).toContain('Página pública guardada.');
+    fixture.destroy();
+  });
+
+  it('trata conflito 412 e erro 400 ao guardar o perfil público', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    saveProfile.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const profileForm = root.querySelectorAll('form')[1];
+    profileForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('Este registo foi alterado por outra pessoa');
+    const reloadBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Atualizar dados da página pública'),
+    );
+    expect(reloadBtn).toBeDefined();
+
+    saveProfile.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 400,
+            error: { title: 'Número de telefone inválido.' },
+          }),
+      ),
+    );
+    profileForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('Número de telefone inválido.');
+    fixture.destroy();
+  });
+
+  it('mostra erro com Tentar novamente em vez de formulário vazio quando o perfil público falha ao carregar', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    profile
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of({ ...defaultProfile, tagline: 'Carregado', version: 2 }));
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const section = root.querySelector('section[aria-labelledby="public-profile-title"]')!;
+    expect(section.querySelector('form')).toBeNull();
+    expect(section.textContent).toContain('indisponível');
+
+    const retryBtn = Array.from(section.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(retryBtn).toBeDefined();
+    retryBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(section.querySelector('form')).not.toBeNull();
+    expect(section.querySelector<HTMLInputElement>('input[formcontrolname="tagline"]')?.value).toBe(
+      'Carregado',
+    );
+    fixture.destroy();
+  });
+
+  it('rejeita telefone sem algarismos e adiciona automaticamente um destaque por guardar ao submeter', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    saveProfile.mockReturnValue(
+      of({ ...defaultProfile, highlights: ['Destaque rascunho'], version: 1 }),
+    );
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const phone = root.querySelector<HTMLInputElement>('input[formcontrolname="phone"]')!;
+    phone.value = '---';
+    phone.dispatchEvent(new Event('input'));
+    phone.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+
+    const forms = root.querySelectorAll('form');
+    forms[1].dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+    expect(saveProfile).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Indique pelo menos um algarismo');
+
+    // Clear invalid phone, type an unsaved highlight draft, and submit directly.
+    phone.value = '';
+    phone.dispatchEvent(new Event('input'));
+    const hlInput = root.querySelector<HTMLInputElement>('input[aria-label="Novo destaque"]')!;
+    hlInput.value = 'Destaque rascunho';
+    hlInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    forms[1].dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(saveProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ highlights: ['Destaque rascunho'] }),
+    );
+    expect(hlInput.value).toBe('');
+    fixture.destroy();
+  });
+
+  it('bloqueia a gravação com aviso se já houver 6 destaques e texto por adicionar', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    profile.mockReturnValue(
+      of({
+        ...defaultProfile,
+        highlights: ['D1', 'D2', 'D3', 'D4', 'D5', 'D6'],
+        version: 1,
+      }),
+    );
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.componentInstance['onHighlightInput']('Sétimo destaque');
+    fixture.detectChanges();
+
+    const forms = root.querySelectorAll('form');
+    forms[1].dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+
+    expect(saveProfile).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Já atingiu o limite de 6 destaques');
     fixture.destroy();
   });
 });
