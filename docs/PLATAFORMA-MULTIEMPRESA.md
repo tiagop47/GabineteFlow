@@ -1,19 +1,17 @@
 # ADR — Plataforma partilhada multi-empresa (2026-11-19)
 
-Estado: **Aceite com alterações pelos revisores (Codex, Argon) — 19/11/2026; aguarda aprovação final do coordenador**, antes de passar a `docs/` e de atualizar `AGENTS.md`.
-Decisão do utilizador (19/11): «Plataforma partilhada multi-empresa». Substitui as regras de 31/10 (uma empresa por instalação/VPS) e 02/11 (isolamento retirado).
-Fontes: descobertas `disc-tenancy.out.md` e `disc-infra.out.md` (Codex, com file:line), reviews `review-adr-codex.out.md` e `review-adr-argon.out.md`, histórico `f9632bf`, `b86b220`, `4da69ec`, `bbbe0ea`, migration `20261102005018_RemoveMultiCompanyIsolation`.
+Decisão do utilizador de 19/11/2026, integrada em `eb995d7`. Estado de implementação e provas no [épico](ESTADO-PRODUTO.md#épico-plataforma-multi-empresa-e-presença-pública). As instalações existentes seguem o [contrato atual](INSTALACAO-EMPRESA-UNICA.md) até à migração F6.
 
-## Contexto (factos verificados)
-- O modelo já tem `Organization` (empresa) → `Clinic` (gabinete). Pacientes, equipa, subscrição/módulos e créditos SMS pertencem à empresa; agenda, serviços, máquinas, caixa e marcação online ao gabinete. FKs compostas e exclusões de agenda já usam empresa/gabinete.
-- `InstallationCompany` recusa uma segunda empresa e vários percursos (acessos, licenças, integrações, branding) dependem dela.
-- Existiu isolamento (filtros EF nomeados + RLS + papel runtime) até 02/11. O `OrganizationDataScope` antigo dava acesso irrestrito sem `HttpContext` — defeito a não repetir.
-- Edge: Caddy 2.11 com um único `${DOMAIN}`; `AllowedHosts`, origem do portal e links também.
-- Identity: `AppUser` global com `ClinicId` de origem; funcionários já admitem o mesmo `UserId` em várias empresas (`StaffMember(OrganizationId,UserId)`, `EstablishmentAccess`); contas do portal são criadas por gabinete.
-- Hoje: o serviço `app` tem login dedicado, o Admin usa a credencial proprietária e o papel da API tem DML abrangente em `public` e `communications`. Communications usa também um `NpgsqlDataSource` próprio (créditos, salvaguardas, webhooks) que não passa por interceptores EF.
+## Contexto
+
+`Organization` agrupa gabinetes (`Clinic`). Pacientes, equipa, subscrição/módulos e créditos SMS são da empresa. Agenda, serviços, máquinas, caixa e marcação online são do gabinete. Existem FKs compostas e exclusões de agenda por empresa/gabinete.
+
+`InstallationCompany` impede a segunda empresa. Acessos, licenças, integrações e branding ainda dependem da guarda. Caddy 2.11 usa `DOMAIN`. `AllowedHosts`, origem e links do portal partem de um domínio. `AppUser` é global, com `ClinicId` de origem. Funcionários admitem várias associações via `StaffMember(OrganizationId,UserId)` e `EstablishmentAccess`; as contas do portal são por gabinete.
+
+O Admin liga-se como proprietário; a API tem login dedicado com DML abrangente em `public` e `communications`. O `NpgsqlDataSource` próprio de Communications (créditos, salvaguardas, webhooks) não passa por interceptores EF.
 
 ## Decisões
-**D1 — Tenant = empresa (`Organization`).** O gabinete continua a ser a unidade operacional de autorização dentro da empresa. Fazer do gabinete o tenant partiria o histórico de pacientes partilhado na empresa.
+**D1 — Tenant = empresa (`Organization`).** O gabinete é a unidade operacional de autorização e os pacientes são partilhados pela empresa.
 
 **D2 — Base de dados partilhada, chave `OrganizationId`, defesa em profundidade.**
 1. Toda a consulta/escrita filtra explicitamente por empresa ou por gabinete pertencente à empresa do contexto (regra de código; revisão e testes).
@@ -52,7 +50,7 @@ Validar a superfície antes de redirecionar, servir a SPA ou autenticar. Preced�
 **D9 — Plano de controlo.** `Admin.*` evolui para consola da plataforma: empresas (criar, `Active|Suspended`, slug), planos/módulos, domínios, saúde, auditoria com `OrganizationId`. Menor privilégio: sem dados clínicos/pacientes; métricas agregadas; provar o acesso mínimo com o login real do Admin. Suporte delegado fora desta fase. Continua fora da Internet pública até haver MFA/IdP.
 
 **D10 — Ordem de migração (abrir a segunda empresa é o último passo).**
-- **F1** `TenantContext` + unidade de trabalho + propriedade/políticas/papéis + percursos de workers e webhook sob RLS (movidos de F4). `InstallationCompany` fica só como guarda de provisionamento/entrada normal; os leitores de acesso e licenças (`EstablishmentAccessService`, `DatabaseEstablishmentAccessService`, `DatabaseOrganizationModules`) passam a resolver pelo `EstablishmentId`/`OrganizationId` alvo, para os testes com duas empresas não os partirem. Ver divisão abaixo.
+- **F1** `TenantContext` + unidade de trabalho + propriedade/políticas/papéis + percursos de workers e webhook sob RLS. `InstallationCompany` fica só como guarda de provisionamento/entrada normal; os leitores de acesso e licenças (`EstablishmentAccessService`, `DatabaseEstablishmentAccessService`, `DatabaseOrganizationModules`) passam a resolver pelo `EstablishmentId`/`OrganizationId` alvo, para os testes com duas empresas não os partirem. Ver divisão abaixo.
 - **F2** Hosts controlados pela plataforma, registo de domínios, resolução por host, slug de empresa, homepage, compatibilidade com links antigos; testes do Caddy 2.11.7 com SNI/Host divergentes.
 - **F3 mínimo, antes de ativar domínios personalizados:** direitos comerciais, suspensão e revogação. Consola completa depois.
 - **F4** Isolamento por conta de fornecedor (ProviderHealth por conta) e controlo de carga entre empresas.
@@ -67,10 +65,9 @@ Validar a superfície antes de redirecionar, servir a SPA ou autenticar. Preced�
 | 3. Unidade de trabalho | `ApplicationDbContext`, transações de repositórios, `TeamAdministrationService`, `CommunicationsModule`, SQL Npgsql | Mesma ligação física (pool de tamanho 1) em A → sem âmbito → B, após commit, rollback e cancelamento; savepoint, tentativa repetida, commit ambíguo, rollback conjunto de agenda, equipa e outbox |
 | 4. Percursos em segundo plano | `Communications/Delivery`, `Credits`, expiração, retenção, XD, resolução do webhook | Duas empresas com reclamação concorrente sem duplicados, reinício com `Unknown`, continuidade de lembretes/aniversários, retenção limitada à empresa, débito sem fallback, webhook da conta errada sem alteração de estado (fornecedores simulados) |
 
-**Prova.** (1) Sem PostgreSQL: build e testes unitários de resolução, autorização e orquestração com dependências simuladas; RLS, grants, migrações, pool e concorrência ficam pendentes. (2) Com PostgreSQL 18 local descartável (`GABINETEFLOW_TEST_POSTGRES`): logins reais de teste, empresas A/B semeadas pelo fixture, unidades exercitadas sob esses logins com a guarda ativa. (3) Gate com contentores: instalação/atualização pelas imagens do Compose, credenciais efetivas, workers integrais, regressões VPS. **O utilizador não autorizou contentores**, por isso o isolamento não é demonstrável de ponta a ponta; as provas (2)–(3) ficam pendentes e não se declara a plataforma pronta. Certificados públicos e renovação reais exigem ensaio ACME próprio.
+**Prova.** Sem PostgreSQL, executar build e testes unitários com dependências simuladas. No PostgreSQL 18 descartável (`GABINETEFLOW_TEST_POSTGRES`), usar logins reais de teste e duas empresas sintéticas criadas pelo fixture com a guarda normal ativa. O gate em contentores cobre instalação/atualização Compose, credenciais efetivas, workers e scripts VPS. Certificados públicos e renovação exigem ensaio ACME. Ver [bloqueios e provas pendentes](ESTADO-PRODUTO.md#épico-plataforma-multi-empresa-e-presença-pública).
 
-## Sobre-engenharia evitada
-Com um cliente pagante: começar com o host legado e poucos hosts explícitos no Caddy, emitidos no provisionamento; wildcard/on-demand só quando o volume o justificar. Adiar OIDC, identidade global do portal, planos versionados, suporte delegado e restauro seletivo automatizado. Manter já o isolamento, a revogação e a recuperação ensaiada.
+Planos versionados, suporte delegado e restauro seletivo automatizado ficam adiados. Reavaliar a emissão de certificados quando o volume justificar.
 
 ## Invariantes (critério de aceitação de qualquer fase)
 - Nenhum pedido, job, exportação, cache (incluindo chaves, rate limits e idempotência) ou log cruza empresas; testes negativos com duas empresas e o papel runtime real (SQL direto incluído).

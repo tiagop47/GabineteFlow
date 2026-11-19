@@ -14,7 +14,7 @@ Implementação: `backend/src/GabineteFlow.Communications`, com contratos públi
 | Limites e proteção contra repetição           | `SendSafeguards`, `RecipientGuard`, quotas/reservas persistentes                                             |
 | Carteira interna legada                       | `SmsCreditService`, `sms_wallets`, `sms_ledger`; não substitui o saldo da conta uSendit configurada no Admin |
 
-O host regista `AddCommunications`, integra o modelo EF e o interceptor da agenda, e fornece `ICommunicationsDatabase` e licenciamento. Há uma empresa por instalação; não existem escopos de tenant, filtros globais de empresa ou RLS. Todas as leituras/alterações mantêm âmbito explícito de empresa/gabinete. A carteira/reservas continuam a ser escritas apenas pelo módulo.
+O host regista `AddCommunications`, integra o modelo EF e o interceptor da agenda, e fornece `ICommunicationsDatabase` e licenciamento. Todas as leituras e escritas mantêm âmbito explícito de empresa/gabinete. Só o módulo escreve carteira e reservas. Para o isolamento de workers e webhooks, ver [plataforma multi-empresa](PLATAFORMA-MULTIEMPRESA.md).
 
 ## Planeamento e estados
 
@@ -35,7 +35,7 @@ O host regista `AddCommunications`, integra o modelo EF e o interceptor da agend
 
 ## Conta e configuração
 
-A empresa usa o subutilizador uSendit cifrado do Admin, sem fallback para `USendit__*` do `.env` nem para a conta principal. O modo SMS da conta não ativa email. O [contrato recebido](USENDIT-SUBUTILIZADORES.md) descreve AuthenticateUser, HTTPS POST, identificadores persistentes, remetente e parâmetros do fornecedor; não é prova de acesso à conta real.
+A empresa usa o subutilizador uSendit cifrado do Admin, sem fallback para `USendit__*` do `.env` nem para a conta principal. O modo SMS da conta não ativa email. [Protocolo uSendit](USENDIT-SUBUTILIZADORES.md).
 
 Email usa `Mailgun__ApiKey`, `Mailgun__Domain`, `Mailgun__FromEmail`, `Mailgun__BaseUrl` e `Mailgun__WebhookSigningKey`. O modo global `Communications__Delivery__Mode` controla o percurso global/email; SMS usa a conta configurada no Admin. Sem configuração completa, o canal falha fechado.
 
@@ -76,6 +76,6 @@ SMS tem reconciliação de aceitação; a entrega final via DR Forwarder não es
 
 ## Retenção e verificação
 
-Outbox terminada: 180 dias por omissão (`Retention:OutboxDays`); aniversários pelo menos 370. Pendentes/em processamento/desconhecidas não são purgadas. Reservas ficam pelo menos o maior de 370 e OutboxDays, conservando proteção quando há mensagens antigas por tratar/reconciliar na mesma empresa/canal. Quotas guardam cerca de 35 dias; recibos de webhook dois dias.
+Outbox terminada: 180 dias por omissão (`Retention:OutboxDays`); aniversários pelo menos 370. Pendentes/em processamento/desconhecidas não são purgadas. Reservas ficam pelo menos o maior de 370 e OutboxDays, conservando proteção quando há mensagens antigas por tratar/reconciliar na mesma empresa/canal. Quotas guardam cerca de 35 dias.
 
 Testes e fixtures em `Infrastructure.Integration.Tests` usam fornecedores substituídos e bases isoladas. Preflight não contacta o fornecedor. Provas reais e limitações atuais em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
