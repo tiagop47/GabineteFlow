@@ -1,12 +1,11 @@
 # Artigos e caixa de vendas
 
-Pedido do cliente (01/11/2026): carregar artigos, importá-los do XD quando houver, e vender numa caixa de botões, com e sem XD.
+Catálogo e POS funcionam com ou sem importação do XD.
 
 ## Decisões do utilizador
 
-- **«Finalizar» só regista a venda e imprime um talão.** O talão diz que não é fatura e a aplicação não acompanha se a fatura foi emitida. A GabineteFlow não é software de faturação certificado, por isso a fatura é emitida à parte (XD ou Portal das Finanças). A clínica deve confirmar este procedimento com o contabilista.
-- **Sem stock na 1.ª versão.** Nada lê nem escreve quantidades.
-- **Escrita no XD:** nenhuma. Artigos, famílias e vendas nunca são escritos no XD.
+- **«Finalizar» regista a venda e imprime um talão.** O talão indica que não é fatura. A fatura é emitida à parte (XD ou Portal das Finanças), sem acompanhamento no POS. A GabineteFlow não é software de faturação certificado. A clínica deve confirmar o procedimento com o contabilista.
+- **XD:** artigos, famílias e vendas são só de leitura. O POS não lê nem escreve quantidades em stock.
 
 ## Regras de negócio (no Domain)
 
@@ -42,9 +41,11 @@ Corpos e parâmetros usam tipos próprios (`docs/API-TIPOS-E-CONSULTAS.md`): o J
 
 ### Resultado desconhecido
 
-Um timeout ou falha de rede não diz se a venda foi gravada. O POS guarda a intenção antes de enviar — chave, método, cliente e artigos com quantidades, apenas identificadores técnicos, sem nomes, contactos, notas ou preços — em `sessionStorage`, por utilizador e gabinete; se não conseguir guardar, não envia. Enquanto a intenção estiver por confirmar ficam bloqueadas as alterações ao carrinho, ao cliente e ao método, e o utilizador escolhe entre **verificar**, **repetir** (mesma chave e mesmo corpo) ou **descartar**. A verificação usa o endpoint por chave: uma venda encontrada fecha a intenção e mostra o talão; um 404 mantém a intenção e diz que ainda não há venda. Não há reenvio automático nem chave nova enquanto a intenção persistir. Uma resposta 4xx conhecida (409 excluído) prova que nada foi gravado: liberta a intenção e permite corrigir o carrinho. A entrada só é removida após confirmação ou rejeição conhecidas; uma entrada ilegível mantém o bloqueio e exige descarte explícito do utilizador. Isto não substitui a idempotência do servidor, que continua a ser a garantia contra cobranças duplicadas.
+Em timeout ou falha de rede, o estado da venda pode ser desconhecido. Antes de enviar, o POS grava em `sessionStorage`, por utilizador e gabinete, a chave, o método, o ID do cliente e os IDs/quantidades dos artigos. Sem nomes, contactos, notas ou preços. Se não conseguir gravar, não envia.
 
-## Importação do XD (Codex)
+Enquanto a intenção persistir, bloquear alterações a carrinho, cliente e método. O utilizador pode **verificar** por chave, **repetir** com a mesma chave e corpo ou **descartar** explicitamente. Uma venda encontrada fecha a intenção e mostra o talão. Um 404 na verificação mantém a intenção e informa o utilizador. Uma rejeição 4xx conhecida do envio, exceto 409, liberta a intenção para corrigir. Sem reenvio automático ou chave nova. Uma entrada ilegível mantém o bloqueio até descarte explícito. O servidor garante idempotência.
+
+## Importação do XD
 
 Só leitura, em transação `READ ONLY`, sem linhas no log. Ação do Admin: `POST /api/articles/import-xd`, com auditoria e contagens no retorno. Sem XD configurado, o erro é o já usado para XD indisponível, e o resto da caixa continua a funcionar.
 
@@ -59,7 +60,7 @@ Esquema confirmado na base de demonstração (versão real do cliente por confir
 | `items`        | `NetPrice1`                     | `decimal(18,6)`             | Sem IVA; não usar                               |
 | `items`        | `Tax1`                          | `int`                       | → `xconfigtaxes.Id`                             |
 | `items`        | `Discontinued`                  | `tinyint(1)`                | Pode ser `NULL`: tratar como falso              |
-| `items`        | `ItemType`                      | `int`                       | 0 nos 62 artigos com grupo; 15 nos 12 sem grupo |
+| `items`        | `ItemType`                      | `int`                       | Tipo 15 excluído                                |
 | `itemsgroups`  | `Id`, `IdParent`, `ParentOrder` | `int`                       | Árvore; `IdParent = 0` é a raiz                 |
 | `itemsgroups`  | `Description`                   | `varchar(30)`               | Nome da família                                 |
 | `itemsgroups`  | `Inactive`                      | `tinyint(1)`                | Família inativa                                 |
@@ -67,10 +68,10 @@ Esquema confirmado na base de demonstração (versão real do cliente por confir
 
 Observações que afetam o mapeamento:
 
-- `RetailPrice1` inclui IVA: 20,00 com `NetPrice1` 16,26 a 23 %, embora `TaxInclude` seja 0 em quase todos. **Não confiar em `TaxInclude`.**
+- Usar `RetailPrice1` com IVA, independentemente de `TaxInclude`.
 - `ItemType = 15` não tem grupo nem preço e não se sabe o que representa: fica de fora até se confirmar.
-- O XD não tem campo próprio de produto ou serviço. Serviço é o artigo cuja família raiz se chama «Serviços»; o resto é produto. Nos dados de demonstração esta divisão parece arbitrária, por isso não a usar para mais nada.
-- `AskingPrice` e `StockControl` estão marcados em muitos artigos e são ignorados nesta versão.
+- O XD não tem campo próprio de produto ou serviço. Serviço é o artigo cuja família raiz se chama «Serviços»; o resto é produto. Usar a classificação só no catálogo.
+- Ignorar `AskingPrice` e `StockControl`.
 
 Regras:
 

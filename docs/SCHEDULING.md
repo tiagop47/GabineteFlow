@@ -22,9 +22,9 @@ Em «Nova marcação», falhar a leitura de serviços/profissionais mostra erro 
 
 `POST /api/appointments/{id}/attendance` recebe `{ state: "Arrived" | "InService" }`, CSRF e `If-Match`. Presença progride `Expected → Arrived → InService`, apenas em Scheduled/Confirmed, com incremento de versão e auditoria `Appointment.AttendanceChanged` na mesma transação. Reagendar repõe Expected. Estado comercial/ocupação mantém-se: chegada e atendimento não libertam o recurso. Funcionário só altera as próprias consultas; líder/receção podem gerir as do gabinete. Versão obsoleta: 412; transição inválida: 400; consulta de colega pelo funcionário: 404.
 
-**Diagnóstico de concorrência:** as exclusões PostgreSQL já usam `(ClinicId, PractitionerId, intervalo)`, `(StaffOrganizationId, StaffMemberId, intervalo)` e, independentemente, `(OrganizationId, PatientId, intervalo)`. Não existe exclusão global apenas de hora no schema versionado. Dois colaboradores/clientes distintos são permitidos à mesma hora; o mesmo cliente continua impedido de duas consultas simultâneas. Mensagens de conflito passam a identificar cliente ou funcionário, evitando a ambiguidade anterior. Mantêm-se locks distribuídos, idempotência, buffers entre gabinetes e fronteira de organização. Não foi criado um parâmetro para ultrapassar sobreposições reais.
+**Sobreposições.** As exclusões PostgreSQL usam `(ClinicId, PractitionerId, intervalo)`, `(StaffOrganizationId, StaffMemberId, intervalo)` e `(OrganizationId, PatientId, intervalo)`. Colaboradores e clientes distintos podem ter consultas simultâneas. O conflito identifica cliente ou funcionário e não pode ser ignorado. Ver [concorrência](#concorrência).
 
-Migration operacional `TeamAgendaAttendance` acrescenta Attendance com default Expected e CHECK. Aplicar antes de executar a nova API; não aplicada automaticamente à base de utilização. A UI usa as primitivas partilhadas de `shared/ui/primitives.ts`, os tokens verdes e Tailwind; não depende de CSS visual específico da Agenda. Impressão e configurações de largura não são alteradas por este lote.
+Aplicar `TeamAgendaAttendance` antes da API que usa presenças. Acrescenta `Attendance` com default `Expected` e CHECK. A UI usa as primitivas e tokens partilhados; impressão e preferências de largura mantêm os contratos respetivos.
 
 `backend/src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj` é um módulo interno da aplicação. Referencia apenas Domain e não depende de ASP.NET, EF, Identity ou integrações externas. Contém a coordenação das marcações (`AppointmentApplication`), o contrato `IAppointmentRepository` e as regras de disponibilidade (`PractitionerAvailability`).
 
@@ -57,7 +57,7 @@ PUT exige CSRF e a versão obtida por GET, incluindo 0 para a primeira gravaçã
 
 ## Máquinas
 
-Decisão do utilizador de 15/11/2026: uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um funcionário ou conta. Um serviço pode exigir **uma máquina específica** (`Service.EquipmentId`); há sempre um profissional e não existe tempo de preparação/limpeza. Máquinas equivalentes não somam vagas.
+Uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um funcionário ou conta. Um serviço pode exigir **uma máquina específica** (`Service.EquipmentId`); há sempre um profissional e não existe tempo de preparação/limpeza. Máquinas equivalentes não somam vagas.
 
 - A marcação copia `EquipmentId` do serviço ao ser criada. Mudar a máquina do serviço depois não move marcações existentes; reagendar mantém a máquina da marcação.
 - A máquina tem de estar livre durante toda a duração, além do profissional. A restrição `appointment_equipment_overlap` (mesmo filtro das restrições de profissional/paciente: pedidos online pendentes, canceladas e faltas não ocupam) é a garantia final; o lock da máquina ordena criações, reagendamentos, aprovações e alterações da própria máquina.
@@ -86,7 +86,7 @@ Além dos locks de profissional por gabinete, paciente e colaborador têm coorde
 
 ## Migração e verificação
 
-Aplicar a migration operacional `PractitionerAvailability` antes de publicar esta versão. Não altera as marcações existentes nem cria horários automaticamente. Não foi aplicada à base de produção.
+Aplicar `PractitionerAvailability` antes da API que usa disponibilidade. Conserva as marcações e não gera horários automaticamente.
 
 Os testes PostgreSQL usam bases descartáveis e verificam criação, reagendamento, versões, papéis, isolamento por gabinete e concorrência entre gravação de horário e criação de marcação. Os testes do módulo verificam limites, pausas, datas de ausência e mudança de hora. Os testes Angular verificam gravação, preservação do formulário perante conflitos e respostas antigas após troca de profissional.
 
