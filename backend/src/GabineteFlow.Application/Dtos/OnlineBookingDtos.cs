@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using GabineteFlow.Domain.Entities;
+
 namespace GabineteFlow.Application.Dtos;
 
 /// <summary>Module code licensed per organization in the Admin panel.</summary>
@@ -31,6 +34,16 @@ public sealed record SaveOnlineBookingSettings(
 /// <summary>Clinic and organization behind a public booking address. Resolved with system access only.</summary>
 public sealed record PublicBookingTarget(Guid ClinicId, Guid OrganizationId);
 
+public sealed record PublicHomeContent(
+    string ClinicName,
+    string TimeZone,
+    string? Intro,
+    PublicProfile? Profile,
+    IReadOnlyList<PublicHomeService> Services,
+    IReadOnlyList<PublicPractitioner> Team,
+    IReadOnlyList<PublicHomeEquipment> Equipment
+);
+
 public sealed record PublicService(Guid Id, string Name, int DurationMinutes);
 
 public sealed record PublicPractitioner(Guid Id, string Name, string? ImageUrl = null);
@@ -53,6 +66,78 @@ public sealed record PublicBookingPage(
 );
 
 public sealed record PublicBookingPrivacy(string? PrivacyNotice);
+
+/// <summary>Public homepage content as the clinic edits it. Version 0 means never saved.</summary>
+public sealed record PublicProfileView(
+    string? Tagline,
+    string? About,
+    string? AddressLine,
+    string? PostalCode,
+    string? City,
+    string? Phone,
+    string? Email,
+    string? OpeningHours,
+    IReadOnlyList<string> Highlights,
+    bool ShowServices,
+    bool ShowTeam,
+    bool ShowEquipment,
+    bool ShowContacts,
+    int Version
+);
+
+public sealed record SavePublicProfile(
+    string? Tagline,
+    string? About,
+    string? AddressLine,
+    string? PostalCode,
+    string? City,
+    string? Phone,
+    string? Email,
+    string? OpeningHours,
+    IReadOnlyList<string>? Highlights,
+    [property: JsonRequired] bool ShowServices,
+    [property: JsonRequired] bool ShowTeam,
+    [property: JsonRequired] bool ShowEquipment,
+    [property: JsonRequired] bool ShowContacts,
+    [property: JsonRequired] int Version
+);
+
+public sealed record PublicHomeContacts(
+    string? AddressLine,
+    string? PostalCode,
+    string? City,
+    string? Phone,
+    string? Email,
+    string? OpeningHours
+);
+
+/// <summary>Published, active service. Never the price.</summary>
+public sealed record PublicHomeService(
+    Guid Id,
+    string Name,
+    int DurationMinutes,
+    string? Description,
+    string? Category
+);
+
+public sealed record PublicHomeEquipment(Guid Id, string Name, string? Description);
+
+/// <summary>Anonymous homepage of one clinic. Hidden sections arrive empty (or null) from the server; never
+/// prices, patients, appointments, notes, staff contacts or unpublished/inactive items.</summary>
+public sealed record PublicHomePage(
+    string ClinicName,
+    string Slug,
+    string TimeZone,
+    string? Tagline,
+    string? About,
+    string? Intro,
+    PublicHomeContacts? Contacts,
+    IReadOnlyList<string> Highlights,
+    IReadOnlyList<PublicHomeService> Services,
+    IReadOnlyList<PublicPractitioner> Team,
+    IReadOnlyList<PublicHomeEquipment> Equipment,
+    bool BookingAvailable
+);
 
 public sealed record PublicSlot(
     Guid PractitionerId,

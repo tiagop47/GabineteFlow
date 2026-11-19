@@ -42,7 +42,7 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.Equal(3, lastPatients.Items.Count);
         var repeated = await store.PatientsPageAsync(clinic, prefix, 1, 10, default);
         Assert.Equal(patients.Items.Select(x => x.Id), repeated.Items.Select(x => x.Id));
-        var services = await store.ServicesPageAsync(clinic, prefix, 2, 10, default);
+        var services = await store.ServicesPageAsync(clinic, prefix, 2, 10, null, default);
         var practitioners = await store.PractitionersPageAsync(clinic, prefix, 3, 10, default);
         Assert.Equal(23, services.TotalCount);
         Assert.Equal(10, services.Items.Count);
@@ -50,7 +50,7 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.Equal(23, practitioners.TotalCount);
         Assert.Equal(3, practitioners.Items.Count);
         Assert.All(practitioners.Items, x => Assert.Equal(clinic, x.ClinicId));
-        var empty = await store.ServicesPageAsync(clinic, prefix + "-absent", 5, 10, default);
+        var empty = await store.ServicesPageAsync(clinic, prefix + "-absent", 5, 10, null, default);
         Assert.Empty(empty.Items);
         Assert.Equal(0, empty.TotalCount);
         Assert.Equal(1, empty.Page);

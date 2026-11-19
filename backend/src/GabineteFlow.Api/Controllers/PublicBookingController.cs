@@ -22,6 +22,14 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
         return Ok(await booking.GetPageAsync(slug, ct));
     }
 
+    /// <summary>Public homepage of the same address; hidden sections are already removed by the server.</summary>
+    [HttpGet("home")]
+    public async Task<ActionResult<PublicHomePage>> Home(string slug, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetHomeAsync(slug, ct));
+    }
+
     [HttpGet("privacy")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct) =>

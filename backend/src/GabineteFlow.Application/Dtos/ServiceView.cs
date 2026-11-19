@@ -9,5 +9,6 @@ public sealed record ServiceView(
     bool Active,
     Guid? TypeId = null,
     int Version = 1,
-    Guid? EquipmentId = null
+    Guid? EquipmentId = null,
+    string? Description = null
 );

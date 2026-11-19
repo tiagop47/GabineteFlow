@@ -11,6 +11,7 @@ public sealed class CatalogTypeConfiguration : IEntityTypeConfiguration<CatalogT
         ClinicEntityConfiguration.Configure(builder);
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Kind).HasMaxLength(20);
+        builder.Property(x => x.Description).HasMaxLength(CatalogType.DescriptionMaxLength);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder
             .HasIndex(x => new

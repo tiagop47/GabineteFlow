@@ -1,4 +1,5 @@
 using GabineteFlow.Application.Security;
+using Microsoft.AspNetCore.Authorization;
 
 namespace GabineteFlow.Api.Middleware;
 
@@ -21,6 +22,10 @@ public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
     {
         if (
             context.Request.Path.StartsWithSegments("/api")
+            && !(
+                context.Request.Path.StartsWithSegments("/api/public")
+                && context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null
+            )
             && context.User.Identity?.IsAuthenticated == true
             && context.User.HasClaim(x => x.Type == PasswordPolicy.MustChangeClaim)
             && !Allowed.Any(path => context.Request.Path.Equals(path, StringComparison.OrdinalIgnoreCase))

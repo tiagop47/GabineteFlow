@@ -51,15 +51,6 @@ public sealed class ClinicApplication(
             ct
         );
 
-    private async Task ValidateType(Guid clinic, Guid? typeId, string kind, CancellationToken ct)
-    {
-        if (typeId is null)
-            return;
-        var type = await store.GetCatalogTypeAsync(clinic, typeId.Value, ct);
-        if (type is null || type.Kind != kind)
-            throw new DomainException("O tipo selecionado não pertence a este catálogo do gabinete.");
-    }
-
     public async Task<PatientView> UpdatePatientAsync(
         ClinicContext context,
         Guid id,
@@ -72,22 +63,31 @@ public sealed class ClinicApplication(
         Guid id,
         UpdateService request,
         CancellationToken ct
-    )
-    {
-        await ValidateType(context.ClinicId, request.TypeId, "Service", ct);
-        return (await store.UpdateServiceAsync(context, id, request, ct)).ToDto();
-    }
+    ) => (await store.UpdateServiceAsync(context, id, request, ct)).ToDto();
+
+    public async Task<ServiceView> SetServiceActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    ) => (await store.SetServiceActiveAsync(context, id, request, ct)).ToDto();
+
+    public async Task<CatalogTypeView> SetCatalogTypeActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    ) => ToView(await store.SetCatalogTypeActiveAsync(context, id, request, ct));
+
+    private static CatalogTypeView ToView(CatalogType type) =>
+        new(type.Id, type.Kind, type.Name, type.Version, type.Active, type.Description);
 
     public async Task<PractitionerView> UpdatePractitionerAsync(
         ClinicContext context,
         Guid id,
         UpdatePractitioner request,
         CancellationToken ct
-    )
-    {
-        await ValidateType(context.ClinicId, request.TypeId, "Practitioner", ct);
-        return (await store.UpdatePractitionerAsync(context, id, request, ct)).ToDto();
-    }
+    ) => (await store.UpdatePractitionerAsync(context, id, request, ct)).ToDto();
 
     public async Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(
         Guid clinic,
@@ -100,9 +100,9 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        var type = new CatalogType(context.ClinicId, request.Kind, request.Name);
+        var type = new CatalogType(context.ClinicId, request.Kind, request.Name, request.Description);
         await store.AddCatalogTypeAsync(type, context.ActorId, ct);
-        return new(type.Id, type.Kind, type.Name, type.Version);
+        return ToView(type);
     }
 
     public async Task<CatalogTypeView> UpdateCatalogTypeAsync(
@@ -113,7 +113,7 @@ public sealed class ClinicApplication(
     )
     {
         var type = await store.UpdateCatalogTypeAsync(context, id, request, ct);
-        return new(type.Id, type.Kind, type.Name, type.Version);
+        return ToView(type);
     }
 
     private static string PageQuery(string? query, int page, int pageSize)
@@ -140,10 +140,25 @@ public sealed class ClinicApplication(
         string? query,
         int page,
         int pageSize,
+        string? status,
         CancellationToken ct
     )
     {
-        return await store.ServicesPageAsync(clinic, PageQuery(query, page, pageSize), page, pageSize, ct);
+        bool? active = status?.Trim().ToLowerInvariant() switch
+        {
+            null or "" or "all" => null,
+            "active" => true,
+            "inactive" => false,
+            _ => throw new DomainException("Estado inválido: use active, inactive ou all."),
+        };
+        return await store.ServicesPageAsync(
+            clinic,
+            PageQuery(query, page, pageSize),
+            page,
+            pageSize,
+            active,
+            ct
+        );
     }
 
     public async Task<PagedResult<PractitionerView>> PractitionersPageAsync(
@@ -607,7 +622,6 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        await ValidateType(context.ClinicId, request.TypeId, "Service", ct);
         var service = request.ToEntity(context.ClinicId);
         await store.AddServiceAsync(service, context.ActorId, ct);
         return service.ToDto();
@@ -619,7 +633,6 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        await ValidateType(context.ClinicId, request.TypeId, "Practitioner", ct);
         var practitioner = request.ToEntity(context.ClinicId);
         await store.AddPractitionerAsync(practitioner, context.ActorId, ct);
         return practitioner.ToDto();
