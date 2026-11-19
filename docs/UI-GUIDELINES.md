@@ -1,12 +1,8 @@
 # Guia de UI do frontend (Angular)
 
-Fonte única de verdade para o aspeto e o comportamento da interface. Qualquer ecrã novo ou alterado segue este guia; quando o guia não cobre um caso, decide-se aqui primeiro e só depois no código.
-
-Objetivo de produto: um gabinete deve sentir que o GabineteFlow é **calmo, claro e fiável**. A receção trabalha depressa, com interrupções, muitas vezes num portátil pequeno ou no telemóvel. Consistência não é estética: é a pessoa saber onde está o botão principal em qualquer ecrã.
-
 ## 1. Âmbito
 
-As regras seguintes aplicam-se à interface atual. Tokens, componentes e validação vivem no repositório; não são um plano de migração pendente.
+Qualquer ecrã novo ou alterado segue este guia. Decidir aqui os casos novos antes de implementar. Manter percursos claros e consistentes para a receção, incluindo portátil e telemóvel.
 
 ## 2. Tailwind CSS v4 e componentes partilhados
 
@@ -89,7 +85,7 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 ## 5. Componentes (`src/app/shared/ui/`)
 
-Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_PRIMITIVES` para componentes standalone. Usa exclusivamente tokens de `src/tokens.css` e Tailwind v4; sem biblioteca, pedidos externos ou CSS por feature. Controlos mantêm semântica HTML nativa. Fonte mínima 12px; foco visível nos controlos.
+Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_PRIMITIVES` para componentes standalone. Usa exclusivamente tokens de `src/tokens.css` e Tailwind v4; sem biblioteca, pedidos externos ou CSS por feature. Controlos mantêm semântica HTML nativa. Ver requisitos de [acessibilidade](#7-acessibilidade-mínimo-verificado-no-e2e-com-axe).
 
 | Primitiva  | Utilização                                                                                                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -123,7 +119,7 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 - Letra mínima 12px; corpo 16px nos campos (evita zoom automático no iOS). O mesmo script falha qualquer `font-size` abaixo de 12px em `frontend/src`; exceção única e documentada: o talão térmico (`shared/thermal-ticket.ts`), impresso em papel de 80mm, onde 10–11px mantém o ticket dentro da rolagem.
 - Foco visível em tudo o que é interativo (`focus-visible:outline-2 outline-offset-2 outline-brand-700`, igual nas primitivas e nos controlos legados; ≥3:1 sobre surface, canvas e subtle, verificado por `npm run lint:contrast`).
 - Alvos de toque ≥ 40px no telemóvel.
-- Todos os campos com rótulo associado; ícones-botão com `aria-label`; estado nunca só por cor.
+- Associar rótulo e erro ao campo. Botões só com ícone precisam de `aria-label`. Mostrar estados com texto.
 - Navegação completa por teclado; diálogos devolvem o foco ao elemento que os abriu e a mudança de rota coloca o foco no conteúdo principal (`#main`) e anuncia o título.
 
 ## 8. Responsivo
@@ -145,8 +141,6 @@ Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeir
 A proteção contra regressões visuais corre localmente sem contentores via `npm run e2e:visual` (`frontend/playwright.visual.config.ts`, API simulada, relógio/fuso fixos, `390`/`1024`/`1440`, estados carregado/vazio/erro/carga, `axe-core` e auditoria de overflow/alvos). Só atualizar baselines com `npm run e2e:visual:update` depois de confirmar que as diferenças são intencionais.
 
 Para E2E funcionais ponta-a-ponta (incluindo `frontend/e2e/responsive.spec.ts`), usar `scripts/E2E-Local.ps1` com stack descartável autorizada; acrescentar rotas novas a `responsive.spec.ts` e à suite visual. Usar só dados sintéticos e ambiente de testes autorizado. Não criar contentores nem executar auxiliares de preparação sem confirmar o seu efeito.
-
-Camadas de CSS (`theme`, `base`, `legacy`, `components`, `utilities`) e preflight seguem a implementação atual. O nome técnico da camada `legacy` não significa que o respetivo CSS possa ser apagado sem revisão visual.
 
 ## 11. Checklist de revisão de UI (copiar para cada PR)
 
