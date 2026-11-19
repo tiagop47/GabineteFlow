@@ -7,6 +7,8 @@ namespace GabineteFlow.Domain.Entities;
 /// slot and wait for the reception to accept them.</summary>
 public sealed partial class OnlineBookingSettings
 {
+    public const int PrivacyNoticeMaxLength = 6000;
+
     private OnlineBookingSettings() { }
 
     public OnlineBookingSettings(Guid clinicId, string slug)
@@ -24,6 +26,7 @@ public sealed partial class OnlineBookingSettings
     public int MaxDaysAhead { get; private set; } = 30;
     public List<Guid> ServiceIds { get; private set; } = [];
     public string? Intro { get; private set; }
+    public string? PrivacyNotice { get; private set; }
     public int Version { get; private set; } = 1;
 
     public void Update(
@@ -32,7 +35,8 @@ public sealed partial class OnlineBookingSettings
         int minNoticeHours,
         int maxDaysAhead,
         IEnumerable<Guid> serviceIds,
-        string? intro
+        string? intro,
+        string? privacyNotice = null
     )
     {
         if (minNoticeHours is < 0 or > 168)
@@ -47,12 +51,19 @@ public sealed partial class OnlineBookingSettings
         var text = intro?.Trim();
         if (text?.Length > 300)
             throw new DomainException("Mensagem de apresentação: máximo 300 caracteres.");
+        var notice = privacyNotice?.Trim();
+        if (notice?.Length > PrivacyNoticeMaxLength)
+            throw new DomainException($"Aviso de privacidade: máximo {PrivacyNoticeMaxLength} caracteres.");
+        if (notice?.Contains('\0') == true)
+            throw new DomainException("O aviso de privacidade contém um carácter inválido.");
         Enabled = enabled;
         Slug = ValidSlug(slug);
         MinNoticeHours = minNoticeHours;
         MaxDaysAhead = maxDaysAhead;
         ServiceIds = services;
         Intro = string.IsNullOrEmpty(text) ? null : text;
+        if (notice is not null)
+            PrivacyNotice = notice.Length == 0 ? null : notice;
         Version++;
     }
 

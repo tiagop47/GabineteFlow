@@ -1,6 +1,14 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
@@ -43,15 +51,21 @@ export class Reports {
   private cashRequestVersion = 0;
 
   protected readonly blindForm = inject(FormBuilder).nonNullable.group({
-    countedCash: [0, [Validators.required, Validators.min(0)]],
-    countedCard: [
-      0,
-      [Validators.required, Validators.min(-999999999.99), Validators.max(999999999.99)],
-    ],
-    countedMbWay: [
-      0,
-      [Validators.required, Validators.min(-999999999.99), Validators.max(999999999.99)],
-    ],
+    countedCash: new FormControl<number | null>(null, [
+      Validators.required,
+      Validators.min(0),
+      Validators.max(999999999.99),
+    ]),
+    countedCard: new FormControl<number | null>(null, [
+      Validators.required,
+      Validators.min(-999999999.99),
+      Validators.max(999999999.99),
+    ]),
+    countedMbWay: new FormControl<number | null>(null, [
+      Validators.required,
+      Validators.min(-999999999.99),
+      Validators.max(999999999.99),
+    ]),
     notes: [''],
   });
 
@@ -60,18 +74,25 @@ export class Reports {
     Temporal.PlainDate.from(this.cashDate()).with({ day: 1 }).toString(),
   );
   protected readonly actTo = signal<string>(this.cashDate());
-  protected readonly activity = signal<ActivityReport | null>(null);
+  private readonly activityResult = signal<{
+    from: string;
+    to: string;
+    report: ActivityReport;
+  } | null>(null);
+  protected readonly activity = computed(() => {
+    const result = this.activityResult();
+    return result?.from === this.actFrom() && result.to === this.actTo() ? result : null;
+  });
   protected readonly loadingActivity = signal(false);
+  protected readonly activityError = signal('');
+  private activityRequestVersion = 0;
 
   constructor() {
     effect(() => {
-      // Auto-load activity when switching to activity tab if empty
-      if (
-        this.session.hasModule('Reports') &&
-        this.activeTab() === 'activity' &&
-        !this.activity()
-      ) {
-        void this.loadActivity();
+      if (this.session.hasModule('Reports') && this.activeTab() === 'activity') {
+        untracked(() => {
+          if (!this.activityResult() && !this.loadingActivity()) void this.loadActivity();
+        });
       }
     });
     void this.loadCashClosure();
@@ -127,6 +148,8 @@ export class Reports {
 
   async submitBlindClose(): Promise<void> {
     if (this.blindForm.invalid || this.busy()) return;
+    const { countedCash, countedCard, countedMbWay, notes } = this.blindForm.getRawValue();
+    if (countedCash === null || countedCard === null || countedMbWay === null) return;
     const requestVersion = ++this.cashRequestVersion;
     this.busy.set(true);
     this.error.set('');
@@ -134,14 +157,13 @@ export class Reports {
     this.showThermalClose.set(false);
 
     try {
-      const val = this.blindForm.getRawValue();
       const res = await firstValueFrom(
         this.api.blindCashClose({
           date: this.cashDate(),
-          countedCash: val.countedCash,
-          countedCard: val.countedCard,
-          countedMbWay: val.countedMbWay,
-          notes: val.notes,
+          countedCash,
+          countedCard,
+          countedMbWay,
+          notes,
         }),
       );
       if (requestVersion === this.cashRequestVersion) this.blindResult.set(res);
@@ -166,6 +188,7 @@ export class Reports {
 
   printA4(): void {
     if (this.activeTab() === 'cash-close' && (!this.blindResult() || this.busy())) return;
+    if (this.activeTab() === 'activity' && !this.activity()) return;
     window.print();
   }
 
@@ -176,25 +199,27 @@ export class Reports {
 
   // Activity Report methods
   async loadActivity(): Promise<void> {
+    const requestVersion = ++this.activityRequestVersion;
+    const from = this.actFrom();
+    const to = this.actTo();
+    this.activityResult.set(null);
     this.loadingActivity.set(true);
-    this.error.set('');
+    this.activityError.set('');
     try {
       const zone = this.session.timeZone();
-      const start = Temporal.PlainDate.from(this.actFrom())
-        .toZonedDateTime(zone)
-        .toInstant()
-        .toString();
-      const end = Temporal.PlainDate.from(this.actTo())
+      const start = Temporal.PlainDate.from(from).toZonedDateTime(zone).toInstant().toString();
+      const end = Temporal.PlainDate.from(to)
         .add({ days: 1 })
         .toZonedDateTime(zone)
         .toInstant()
         .toString();
-      const rep = await firstValueFrom(this.api.activityReport(start, end));
-      this.activity.set(rep);
+      const report = await firstValueFrom(this.api.activityReport(start, end));
+      if (requestVersion === this.activityRequestVersion)
+        this.activityResult.set({ from, to, report });
     } catch (err) {
-      this.error.set(errorMessage(err));
+      if (requestVersion === this.activityRequestVersion) this.activityError.set(errorMessage(err));
     } finally {
-      this.loadingActivity.set(false);
+      if (requestVersion === this.activityRequestVersion) this.loadingActivity.set(false);
     }
   }
 

@@ -101,6 +101,38 @@ describe('Criar paciente durante uma marcação', () => {
     fill('administrativeNotes', 'Prefere contacto por email.');
   }
 
+  it('distingue erro de vazio e repete a pesquisa com o mesmo nome', async () => {
+    api.patients.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    mount();
+    fixture.componentInstance['search'].setValue('Maria');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('A procurar pacientes');
+    await vi.waitFor(() => expect(api.patients).toHaveBeenCalledWith('Maria'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Nenhum paciente encontrado');
+    click('Tentar novamente');
+    await vi.waitFor(() => expect(api.patients).toHaveBeenCalledTimes(2));
+    fixture.detectChanges();
+    expect(api.patients).toHaveBeenLastCalledWith('Maria');
+    expect(fixture.nativeElement.textContent).toContain('Nenhum paciente encontrado');
+  });
+
+  it('protege o rascunho e só abre a pesquisa ao alterar o paciente', () => {
+    mount(patient);
+    expect(fixture.nativeElement.querySelector('input[type=search]')).toBeNull();
+    fillBooking();
+    const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');
+    click('Cancelar');
+    click('Continuar a editar');
+    expect(input('expectedPrice').value).toBe('52.5');
+    click('Alterar');
+    expect(fixture.nativeElement.querySelector('input[type=search]')).not.toBeNull();
+    click('Cancelar');
+    expect(closed).not.toHaveBeenCalled();
+    click('Descartar marcação');
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it.each(['services', 'practitioners'] as const)(
     'distingue falha de %s de configuração vazia e mantém a saída acessível',
     (catalog) => {
@@ -179,12 +211,34 @@ describe('Criar paciente durante uma marcação', () => {
     },
   );
 
+  it('apresenta os campos de texto e seleção com o tamanho de campo do produto', () => {
+    mount(patient);
+    for (const name of [
+      'serviceId',
+      'startsAt',
+      'practitionerId',
+      'durationMinutes',
+      'expectedPrice',
+      'administrativeNotes',
+    ]) {
+      expect(input(name).classList).toContain('text-base');
+    }
+    expect(fixture.nativeElement.querySelector('[data-booking-skeleton]')).toBeNull();
+    const primaries = Array.from(
+      fixture.nativeElement.querySelectorAll('button[gfButton]') as NodeListOf<HTMLButtonElement>,
+    ).filter((b) => !b.closest('[hidden]') && b.classList.contains('bg-brand-700'));
+    expect(primaries.map((b) => b.textContent?.trim())).toEqual(['Guardar marcação']);
+  });
+
   it('não anuncia vazio nem mostra formulário enquanto falta concluir uma leitura', () => {
     const services = new Subject<Service[]>();
     api.services.mockReturnValue(services);
     api.practitioners.mockReturnValue(of([]));
     mount(patient);
     expect(fixture.nativeElement.textContent).toContain('A preparar a marcação');
+    const status = fixture.nativeElement.querySelector('p[role="status"]') as HTMLElement;
+    expect(status.classList).toContain('sr-only');
+    expect(fixture.nativeElement.querySelector('[data-booking-skeleton]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('É necessário configurar');
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
     const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');

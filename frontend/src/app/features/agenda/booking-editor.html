@@ -7,9 +7,22 @@
   (saved)="patientCreated($event)"
 />
 } @else {
-<gf-dialog title="Nova marcação" [busy]="busy()" (closed)="closed.emit()">
+<gf-dialog
+  [title]="confirmDiscard() ? 'Descartar a marcação?' : 'Nova marcação'"
+  [busy]="busy()"
+  (closed)="confirmDiscard() ? continueEditing() : requestClose()"
+>
   @if (loading()) {
-  <p class="text-muted" role="status">A preparar a marcação…</p>
+  <p class="sr-only" role="status">A preparar a marcação.</p>
+  <div aria-hidden="true" data-booking-skeleton>
+    <gf-skeleton width="quarter" />
+    <gf-skeleton class="mt-2" />
+    <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+      @for (field of [1, 2, 3, 4]; track field) {
+      <div><gf-skeleton width="half" /><gf-skeleton class="mt-2" /></div>
+      }
+    </div>
+  </div>
   } @else if (catalogError()) {
   <gf-alert tone="danger">
     <p>Não foi possível carregar os serviços e profissionais.</p>
@@ -26,17 +39,21 @@
     >Abrir configuração</a
   >
   } } @else {
-  <form [formGroup]="form" (ngSubmit)="submit()">
+  <form [hidden]="confirmDiscard()" [formGroup]="form" (ngSubmit)="submit()">
     <fieldset [disabled]="busy()" class="plain-fieldset">
       <div class="patient-select">
+        @if (!selected()) {
         <label
           >Paciente<input
+            gfField
+            #searchField
             [formControl]="search"
             type="search"
             placeholder="Pesquisar nome ou NIF"
             maxlength="100"
             autocomplete="off"
         /></label>
+        }
         <div class="patient-create">
           <button type="button" class="text-button" (click)="creatingPatient.set(true)">
             <gf-icon name="plus" />Novo paciente
@@ -48,8 +65,15 @@
           ><span
             ><strong>{{ patient.name }}</strong
             ><small>{{ patient.phone || patient.email || 'Paciente selecionado' }}</small></span
-          ><button type="button" class="text-button" (click)="selected.set(null)">Alterar</button>
+          ><button type="button" class="text-button" (click)="changePatient()">Alterar</button>
         </div>
+        } @else if (searching()) {
+        <p class="help" role="status">A procurar pacientes…</p>
+        } @else if (searchError()) {
+        <p class="field-error" role="alert">{{ searchError() }}</p>
+        <button gfButton type="button" variant="secondary" (click)="retrySearch()">
+          Tentar novamente
+        </button>
         } @else {
         <div class="patient-options" role="group" aria-label="Resultados da pesquisa">
           @for (patient of patients(); track patient.id) {
@@ -65,13 +89,11 @@
           </p>
           }
         </div>
-        } @if (searchError()) {
-        <p class="field-error" role="alert">{{ searchError() }}</p>
         }
       </div>
       <div class="form-grid">
         <label class="full"
-          >Serviço<select formControlName="serviceId" required>
+          >Serviço<select gfField formControlName="serviceId" required>
             <option value="">Escolher serviço</option>
             @for (service of services(); track service.id) {
             <option [value]="service.id">{{ service.name }}</option>
@@ -79,13 +101,14 @@
           </select></label
         ><label
           >Data e hora<input
+            gfField
             type="datetime-local"
             formControlName="startsAt"
             required
             min="2000-01-01T00:00"
             max="2100-12-31T23:59" /></label
         ><label
-          >Profissional<select formControlName="practitionerId" required>
+          >Profissional<select gfField formControlName="practitionerId" required>
             <option value="">Escolher profissional</option>
             @for (practitioner of practitioners(); track practitioner.id) {
             <option [value]="practitioner.id">{{ practitioner.name }}</option>
@@ -93,6 +116,7 @@
           </select></label
         ><label
           >Duração (minutos)<input
+            gfField
             type="number"
             formControlName="durationMinutes"
             min="5"
@@ -100,6 +124,7 @@
             required /></label
         ><label
           >Valor previsto (€)<input
+            gfField
             type="number"
             formControlName="expectedPrice"
             min="0"
@@ -110,6 +135,7 @@
           >Observações administrativas
           <span class="help">Opcional. Não incluir informação clínica.</span
           ><textarea
+            gfField
             formControlName="administrativeNotes"
             maxlength="1000"
             rows="2"
@@ -126,11 +152,18 @@
     <p class="alert" role="alert">{{ error() }}</p>
     }
     <div class="form-actions">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="requestClose()"
+      >
         Cancelar</button
       ><button
+        gfButton
+        variant="primary"
         type="submit"
-        class="primary"
         [disabled]="busy() || loading() || !services().length || !practitioners().length"
       >
         <gf-icon name="check" />{{ busy() ? 'A guardar…' : 'Guardar marcação' }}
@@ -140,6 +173,16 @@
   } @if (loading() || catalogError() || !services().length || !practitioners().length) {
   <div class="mt-4 flex justify-end">
     <button gfButton variant="secondary" (click)="closed.emit()">Cancelar</button>
+  </div>
+  } @if (confirmDiscard()) {
+  <p>Os dados que introduziu nesta marcação serão perdidos.</p>
+  <div class="form-actions">
+    <button gfButton variant="secondary" type="button" (click)="closed.emit()">
+      Descartar marcação
+    </button>
+    <button #continueButton gfButton variant="primary" type="button" (click)="continueEditing()">
+      Continuar a editar
+    </button>
   </div>
   }
 </gf-dialog>

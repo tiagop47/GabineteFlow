@@ -186,6 +186,29 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
                 ></textarea>
               </label>
 
+              <label class="flex flex-col gap-1 text-sm font-medium">
+                Aviso de privacidade
+                <textarea
+                  gfField
+                  rows="6"
+                  maxlength="6000"
+                  formControlName="privacyNotice"
+                  aria-describedby="online-booking-privacy-help"
+                ></textarea>
+                <span id="online-booking-privacy-help" class="text-sm font-normal text-muted">
+                  Este texto é público quando a página está ativa. Identifique a entidade
+                  responsável e o contacto de privacidade. Inclua finalidades, bases legais,
+                  destinatários e transferências, prazos de conservação, direitos e como reclamar à
+                  CNPD. Use texto simples e evite dados de pacientes.
+                </span>
+              </label>
+              @if (!savedPrivacyNotice()) {
+                <gf-alert tone="warning">
+                  O gabinete ainda não publicou um aviso de privacidade. Guarde o aviso do gabinete
+                  antes de divulgar a página aos clientes.
+                </gf-alert>
+              }
+
               <gf-alert tone="info">
                 Só aparecem profissionais com horário configurado em Horários. Os pacientes não
                 recebem SMS nem email: a receção confirma cada pedido por telefone e aceita-o na
@@ -275,6 +298,7 @@ export class OnlineBookingSettingsPage implements OnInit {
     minNoticeHours: [12, [Validators.required, Validators.min(0), Validators.max(168)]],
     maxDaysAhead: [30, [Validators.required, Validators.min(1), Validators.max(180)]],
     intro: [''],
+    privacyNotice: ['', [Validators.maxLength(6000)]],
   });
   protected readonly services = signal<Service[]>([]);
   protected readonly selected = signal(new Set<string>());
@@ -286,6 +310,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected readonly readiness = signal<OnlineBookingReadiness | null>(null);
   protected readonly editing = signal<Practitioner | null>(null);
   protected readonly photoPerson = signal<{ id: string; name: string } | null>(null);
+  protected readonly savedPrivacyNotice = signal(false);
   private readonly saved = signal<{ slug: string; enabled: boolean } | null>(null);
   private version = 0;
   protected readonly publicUrl = computed(() => {
@@ -309,9 +334,11 @@ export class OnlineBookingSettingsPage implements OnInit {
           minNoticeHours: settings.minNoticeHours,
           maxDaysAhead: settings.maxDaysAhead,
           intro: settings.intro ?? '',
+          privacyNotice: settings.privacyNotice ?? '',
         });
         this.selected.set(new Set(settings.serviceIds));
         this.saved.set({ slug: settings.slug, enabled: settings.enabled });
+        this.savedPrivacyNotice.set(!!settings.privacyNotice);
       }
     } catch (error) {
       this.error.set(errorMessage(error));
@@ -361,12 +388,14 @@ export class OnlineBookingSettingsPage implements OnInit {
         this.api.saveSettings({
           ...value,
           intro: value.intro.trim() || null,
+          privacyNotice: value.privacyNotice.trim(),
           serviceIds: [...this.selected()],
           version: this.version,
         }),
       );
       this.version = result.version;
       this.saved.set({ slug: result.slug, enabled: result.enabled });
+      this.savedPrivacyNotice.set(!!result.privacyNotice);
       this.notice.set(
         result.enabled
           ? 'Guardado. A página de marcação está ativa.'

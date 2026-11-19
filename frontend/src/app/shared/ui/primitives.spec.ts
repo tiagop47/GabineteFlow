@@ -58,6 +58,30 @@ describe('Primitivas partilhadas', () => {
     expect(html.querySelector('th')!.scope).toBe('col');
     expect(html.textContent).toContain('Sem registos');
   });
+  it('usa os raios do contrato: campos e botões radius-md, cartões radius-lg', () => {
+    const fixture = TestBed.createComponent(Example);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const classes = (selector: string) => html.querySelector(selector)!.className.split(/\s+/);
+    expect(classes('input')).toContain('rounded-md');
+    expect(classes('button')).toContain('rounded-md');
+    expect(classes('[gfCard]')).toContain('rounded-lg');
+    expect(classes('[gfCard]')).not.toContain('rounded-md');
+  });
+  it('mostra o mesmo anel de foco em campos e botões', () => {
+    const fixture = TestBed.createComponent(Example);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    for (const selector of ['input', 'button']) {
+      const classes = html.querySelector(selector)!.classList;
+      for (const ring of [
+        'focus-visible:outline-2',
+        'focus-visible:outline-offset-2',
+        'focus-visible:outline-brand-700',
+      ])
+        expect(classes.contains(ring)).toBe(true);
+    }
+  });
   it('esconde o esqueleto de carregamento de quem usa leitor de ecrã', () => {
     const fixture = TestBed.createComponent(Example);
     fixture.detectChanges();

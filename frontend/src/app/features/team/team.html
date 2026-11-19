@@ -3,9 +3,9 @@
   [description]="mode === 'employees' ? 'Contas de acesso e papel de cada pessoa em cada gabinete.' : mode === 'establishments' ? 'Gabinetes e espaços de trabalho da sua empresa.' : 'Gabinetes da empresa e papel de cada colaborador.'"
 />
 @if (error()) {
-<p class="error" role="alert">{{ error() }}</p>
+<gf-alert tone="danger">{{ error() }}</gf-alert>
 } @if (notice()) {
-<p class="notice" role="status">{{ notice() }}</p>
+<gf-alert tone="success">{{ notice() }}</gf-alert>
 } @if (mode !== 'employees') {
 <section class="panel establishments-panel">
   <div class="panel-header">
@@ -34,7 +34,7 @@
         </button>
       </div>
       } @empty {
-      <p class="subtle">Nenhum gabinete registado para a organização.</p>
+      <gf-empty-state title="Nenhum gabinete registado para a organização" />
       }
     </div>
     <div class="new-establishment-box">
@@ -42,6 +42,7 @@
       <form [formGroup]="establishmentForm" (ngSubmit)="createEstablishment()">
         <label
           >Nome do gabinete<input
+            gfField
             formControlName="name"
             maxlength="100"
             required
@@ -49,7 +50,7 @@
         /></label>
         <label
           >Fuso horário
-          <select formControlName="timeZone">
+          <select gfField formControlName="timeZone">
             <option value="Europe/Lisbon">Europe/Lisbon (Portugal Continental)</option>
             <option value="Atlantic/Madeira">Atlantic/Madeira (Madeira)</option>
             <option value="Atlantic/Azores">Atlantic/Azores (Açores)</option>
@@ -60,7 +61,9 @@
         <p class="error" role="alert">Indique o nome do gabinete (até 100 caracteres).</p>
         }
         <button
-          class="primary"
+          gfButton
+          type="submit"
+          [variant]="mode === 'establishments' ? 'primary' : 'secondary'"
           [disabled]="busy() || creatingEstablishment() || establishmentForm.invalid"
         >
           {{ creatingEstablishment() ? 'A criar gabinete…' : 'Criar gabinete' }}
@@ -70,9 +73,9 @@
   </div>
   @if (editingEstablishment(); as est) {
   <form class="edit-grid" [formGroup]="establishmentEditForm" (ngSubmit)="saveEstablishment()">
-    <label>Nome do gabinete<input formControlName="name" maxlength="100" required /></label>
+    <label>Nome do gabinete<input gfField formControlName="name" maxlength="100" required /></label>
     <label
-      >Fuso horário<select formControlName="timeZone">
+      >Fuso horário<select gfField formControlName="timeZone">
         <option value="Europe/Lisbon">Europe/Lisbon</option>
         <option value="Atlantic/Madeira">Atlantic/Madeira</option>
         <option value="Atlantic/Azores">Atlantic/Azores</option>
@@ -80,12 +83,12 @@
       </select></label
     >
     <label
-      >Estado<select formControlName="active">
+      >Estado<select gfField formControlName="active">
         <option [ngValue]="true">Ativo</option>
         <option [ngValue]="false" [disabled]="est.id === session.user()?.clinicId">Suspenso</option>
       </select></label
     >
-    <button class="primary" [disabled]="busy() || establishmentEditForm.invalid">
+    <button class="secondary" [disabled]="busy() || establishmentEditForm.invalid">
       Guardar gabinete
     </button>
     <button
@@ -112,7 +115,7 @@
       opcionais.
     </p>
     <form (submit)="$event.preventDefault(); load()">
-      <label>Pesquisar por nome<input [formControl]="query" maxlength="100" /></label
+      <label>Pesquisar por nome<input gfField [formControl]="query" maxlength="100" /></label
       ><button class="secondary" [disabled]="loading()">Pesquisar</button>
     </form>
     <div class="team-filter-bar">
@@ -122,8 +125,17 @@
       </label>
     </div>
     @if (loading()) {
-    <p role="status">A carregar funcionários…</p>
-    } @for (member of members(); track member.id) {
+    <p class="sr-only" role="status">A carregar funcionários.</p>
+    @if (members().length === 0) {
+    <div class="grid gap-2" aria-hidden="true">
+      @for (row of skeletonRows; track row) {
+      <div gfCard class="grid gap-2 p-3">
+        <gf-skeleton width="half" />
+        <gf-skeleton width="three-quarters" />
+      </div>
+      }
+    </div>
+    } } @for (member of members(); track member.id) {
     <button
       type="button"
       class="member secondary"
@@ -139,9 +151,17 @@
       >
       }
     </button>
-    } @empty { @if (!loading()) {
-    <p>Ainda não existem funcionários para esta pesquisa.</p>
-    } }
+    } @empty { @if (!loading() && !error()) { @if (query.value.trim()) {
+    <gf-empty-state
+      title="Sem resultados"
+      description="Não encontrámos funcionários com esse nome."
+    />
+    } @else {
+    <gf-empty-state
+      title="Ainda não existem funcionários"
+      description="Use «Novo funcionário» para criar a primeira conta."
+    />
+    } } }
     <div class="actions">
       <button class="secondary" [disabled]="loading() || page() <= 1" (click)="load(page() - 1)">
         Anterior</button
@@ -163,10 +183,11 @@
     </p>
     <form [formGroup]="createForm" (ngSubmit)="create()">
       <label
-        >Nome<input formControlName="name" maxlength="100" required autocomplete="name"
+        >Nome<input gfField formControlName="name" maxlength="100" required autocomplete="name"
       /></label>
       <label
         >Nome de acesso<input
+          gfField
           formControlName="username"
           maxlength="100"
           required
@@ -174,6 +195,7 @@
       /></label>
       <label
         >Email da conta (opcional)<input
+          gfField
           type="email"
           formControlName="email"
           maxlength="254"
@@ -185,6 +207,7 @@
       >
       <label
         >Palavra-passe inicial<input
+          gfField
           type="password"
           formControlName="password"
           minlength="15"
@@ -193,7 +216,7 @@
         /><small>Mínimo 15 caracteres, com uma maiúscula e 3 números.</small></label
       >
       <label
-        >Gabinete inicial<select formControlName="establishmentId">
+        >Gabinete inicial<select gfField formControlName="establishmentId">
           @for (est of establishments(); track est.id) { @if (est.active) {
           <option [value]="est.id">{{ est.name }}</option>
           } }
@@ -201,6 +224,7 @@
       >
       <label
         >Tempo de deslocação entre gabinetes (minutos)<input
+          gfField
           type="number"
           formControlName="transferBufferMinutes"
           min="0"
@@ -212,7 +236,7 @@
         Preencha os campos obrigatórios e confirme o tamanho da palavra-passe.
       </p>
       }
-      <button class="primary" [disabled]="busy()">
+      <button gfButton variant="primary" type="submit" [disabled]="busy()">
         {{ busy() ? 'A guardar…' : 'Criar funcionário' }}
       </button>
     </form>
@@ -227,9 +251,10 @@
     'Confirmado' : 'Por confirmar' }} }
   </p>
   <form class="edit-grid" [formGroup]="editForm" (ngSubmit)="save()">
-    <label>Nome<input formControlName="name" maxlength="100" required /></label>
+    <label>Nome<input gfField formControlName="name" maxlength="100" required /></label>
     <label
       >Deslocação (minutos)<input
+        gfField
         type="number"
         formControlName="transferBufferMinutes"
         min="0"
@@ -239,7 +264,7 @@
     <label class="check"
       ><input type="checkbox" formControlName="active" /> Funcionário ativo</label
     >
-    <button class="primary" [disabled]="busy()">Guardar funcionário</button>
+    <button class="secondary" [disabled]="busy()">Guardar funcionário</button>
   </form>
   @if (!isLeaderSelf(member)) {
   <h3>O que pode ver</h3>
@@ -292,18 +317,18 @@
     }
   </div>
   } @empty {
-  <p>Sem atribuições individuais de acesso aos gabinetes.</p>
+  <gf-empty-state title="Sem atribuições individuais de acesso aos gabinetes" />
   }
   <form class="edit-grid" [formGroup]="assignmentForm" (ngSubmit)="assign()">
     <label
-      >Estabelecimento<select formControlName="establishmentId">
+      >Estabelecimento<select gfField formControlName="establishmentId">
         @for (est of establishments(); track est.id) { @if (est.active) {
         <option [value]="est.id">{{ est.name }}</option>
         } }
       </select></label
     >
     <label
-      >Papel<select formControlName="role">
+      >Papel<select gfField formControlName="role">
         <option value="Practitioner">Funcionário</option>
         <option value="Reception">Receção</option>
         <option value="Admin">Responsável do gabinete</option>
@@ -311,7 +336,7 @@
     >
     @if (roleChoice() === 'Practitioner') {
     <label
-      >Perfil de agenda<select formControlName="practitionerId">
+      >Perfil de agenda<select gfField formControlName="practitionerId">
         <option value="">
           {{ currentProfile() ? 'Manter ' + profileLabel(currentProfile()!) : 'Criar perfil novo com
           o nome da pessoa' }}
@@ -322,7 +347,7 @@
       </select></label
     >
     }
-    <button class="primary" [disabled]="busy() || !member.active || assignmentForm.invalid">
+    <button class="secondary" [disabled]="busy() || !member.active || assignmentForm.invalid">
       Guardar acesso
     </button>
   </form>

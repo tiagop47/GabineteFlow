@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 
 test('criar paciente, configurar serviço, marcar, reagendar e cancelar através da interface', async ({
   page,
-}) => {
+}, testInfo) => {
   const username = process.env['GF_E2E_USER'];
   const password = process.env['GF_E2E_PASSWORD'];
   if (!username || !password)
@@ -16,7 +16,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await expect(page).toHaveURL(/entrar/);
   await page.goto('/entrar');
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
   await expect(page).toHaveURL(/\/hoje$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
@@ -34,11 +34,23 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.getByLabel('Nome do serviço', { exact: true }).fill(`Sessão ${suffix}`);
   await page.getByLabel('Valor padrão (€)').fill('35');
   await page.getByRole('button', { name: 'Adicionar serviço' }).click();
-  await expect(page.locator('.success[role="status"]')).toContainText('Serviço criado');
-  await page.getByRole('button', { name: 'Novo profissional', exact: true }).click();
-  await page.getByLabel('Nome', { exact: true }).fill(`Profissional ${suffix}`);
-  await page.getByRole('button', { name: 'Adicionar profissional' }).click();
-  await expect(page.locator('.success[role="status"]')).toContainText('Profissional criado');
+  await expect(page.locator('gf-alert[tone="success"]').getByRole('status')).toContainText(
+    'Serviço criado',
+  );
+  await page.getByRole('link', { name: 'Criar e gerir funcionários', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Funcionários' })).toBeVisible();
+  const newEmployeePanel = page
+    .locator('section.panel')
+    .filter({ has: page.getByRole('heading', { name: 'Novo funcionário' }) });
+  await newEmployeePanel.getByLabel('Nome', { exact: true }).fill(`Profissional ${suffix}`);
+  await newEmployeePanel
+    .getByLabel('Nome de acesso', { exact: true })
+    .fill(`profissional.${suffix}`);
+  await newEmployeePanel.getByLabel(/Palavra-passe inicial/).fill(`Gf!${suffix}987A`);
+  await newEmployeePanel.getByRole('button', { name: 'Criar funcionário', exact: true }).click();
+  await expect(page.locator('gf-alert[tone="success"]').getByRole('status')).toContainText(
+    'Conta de funcionário criada',
+  );
   await page.getByRole('link', { name: 'Pacientes', exact: true }).click();
   await page.getByRole('button', { name: 'Novo paciente', exact: true }).click();
   await page.getByLabel('Nome', { exact: true }).fill(`Paciente ${suffix}`);
@@ -70,12 +82,23 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   // A second resource and client are test fixtures; book through the real resource-column UI.
   const csrf = (await (await page.request.get('/api/auth/csrf')).json()).token;
   const headers = { 'X-CSRF-TOKEN': csrf };
-  const professionalResponse = await page.request.post('/api/practitioners', {
+  const me = await (await page.request.get('/api/auth/me')).json();
+  const professionalResponse = await page.request.post('/api/team/members', {
     headers,
-    data: { name: `Colega ${suffix}` },
+    data: {
+      name: `Colega ${suffix}`,
+      username: `colega.${suffix}`,
+      password: `Gf!${suffix}654A`,
+      establishmentId: me.clinicId,
+      transferBufferMinutes: 0,
+    },
   });
   expect(professionalResponse.status()).toBe(201);
-  const colleague = await professionalResponse.json();
+  const practitionersList = await (await page.request.get('/api/practitioners')).json();
+  const practitionersItems: { id: string; name: string }[] =
+    practitionersList.items ?? practitionersList;
+  const colleague = practitionersItems.find((item) => item.name === `Colega ${suffix}`)!;
+  expect(colleague).toBeDefined();
   const patientResponse = await page.request.post('/api/patients', {
     headers,
     data: { name: `Cliente paralelo ${suffix}`, phone: '919876543' },
@@ -127,7 +150,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
     element.scrollTop = 15 * 4 * 44;
   });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: 'test-results/agenda-desktop.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('agenda-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText('Detalhes da marcação')).toBeVisible();
   await expect(dialog.locator('a[href="tel:+351910000000"]')).toBeVisible();
@@ -138,8 +161,8 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await expect(
     dialog.getByRole('button', { name: 'Iniciar atendimento', exact: true }),
   ).toBeVisible();
-  await dialog.getByRole('button', { name: /Registar Pagamento/ }).click();
-  await dialog.getByRole('button', { name: /Confirmar.*Emitir Talão/ }).click();
+  await dialog.getByRole('button', { name: 'Registar pagamento', exact: true }).click();
+  await dialog.getByRole('button', { name: /Confirmar e emitir talão/ }).click();
   const receipt = page.getByRole('dialog', { name: 'Talão de Recebimento', exact: true });
   await expect(receipt).toBeVisible();
   await receipt
@@ -148,7 +171,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
     .click();
   await expect(receipt).not.toBeVisible();
   await expect(dialog.getByText(/Pagamento registado ·/)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /Registar Pagamento/ })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /Registar pagamento/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Reimprimir talão', exact: true }).click();
   await expect(receipt).toBeVisible();
   await receipt
@@ -159,7 +182,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
   await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText(/Pagamento registado ·/)).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /Registar Pagamento/ })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /Registar pagamento/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Confirmar presença' }).click();
   await dialog.getByRole('button', { name: 'Sim, continuar' }).click();
   await expect(dialog.locator('gf-status')).toHaveText('Confirmada');
@@ -231,12 +254,12 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
     ).toBe(true);
   }
   await expectWeeklyCardsContained();
-  await page.screenshot({ path: 'test-results/agenda-week-desktop.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('agenda-week-desktop.png'), fullPage: true });
   const accessibility = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
     .analyze();
   await writeFile(
-    'test-results/accessibility.json',
+    testInfo.outputPath('accessibility.json'),
     JSON.stringify(accessibility.violations, null, 2),
   );
   expect(accessibility.violations.map((v) => ({ id: v.id, count: v.nodes.length }))).toEqual([]);
@@ -245,9 +268,9 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
-  await page.screenshot({ path: 'test-results/agenda-week-mobile.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('agenda-week-mobile.png'), fullPage: true });
   await page.getByRole('button', { name: 'Dia', exact: true }).click();
-  await page.screenshot({ path: 'test-results/agenda-mobile.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('agenda-mobile.png'), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
@@ -266,7 +289,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await expect(
     page.getByRole('heading', { name: 'Gerir o gabinete e a equipa', exact: true }),
   ).toBeVisible();
-  await page.screenshot({ path: 'test-results/personal-desktop.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('personal-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(async () => {
     await Promise.all(
@@ -278,7 +301,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
         .map((animation) => animation.finished.catch(() => {})),
     );
   });
-  await page.screenshot({ path: 'test-results/personal-mobile.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('personal-mobile.png'), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );

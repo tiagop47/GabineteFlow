@@ -1,6 +1,15 @@
 <gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="closed.emit()">
   @if (loading()) {
-  <p class="loading" role="status">A carregar marcação…</p>
+  <p class="sr-only" role="status">A carregar a marcação.</p>
+  <div aria-hidden="true" data-detail-skeleton>
+    <gf-skeleton width="half" />
+    <gf-skeleton class="mt-2" width="quarter" />
+    <div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+      @for (item of [1, 2, 3, 4]; track item) {
+      <div><gf-skeleton width="quarter" /><gf-skeleton class="mt-2" width="three-quarters" /></div>
+      }
+    </div>
+  </div>
   } @else if (data(); as details) {
   <div class="detail-title">
     <div>
@@ -59,7 +68,7 @@
       administração.
     </p>
     @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
-    <button class="secondary" [disabled]="busy()" (click)="authorizeClinicalAccess()">
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="authorizeClinicalAccess()">
       Autorizar acesso clínico
     </button>
     }
@@ -81,7 +90,7 @@
   >
     <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
     <p class="my-2">O recebimento desta consulta já está guardado.</p>
-    <button class="secondary" [disabled]="busy()" (click)="reprintPayment()">
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
       Reimprimir talão
     </button>
   </div>
@@ -91,20 +100,23 @@
     role="status"
   >
     @if (details.appointment.expectedPrice === 0) {
-    <strong>Consulta Liquidada · 0,00 € (Isenta)</strong>
+    <strong>Consulta liquidada · 0,00 € (isenta)</strong>
     <p class="my-2">Esta consulta foi liquidada como gratuita/isenta de cobrança.</p>
     } @else {
     <strong>Pagamento registado</strong>
     <p class="my-2">O detalhe do recibo não está disponível. Atualize os dados para o consultar.</p>
-    <button class="secondary" [disabled]="busy()" (click)="reload()">Atualizar dados</button>
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="reload()">
+      Atualizar dados
+    </button>
     }
   </div>
   } @if (session.can('Appointments.Manage')) { @if (paying()) {
   <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
-    <h3>Registar Pagamento</h3>
+    <h3>Registar pagamento</h3>
     <div class="form-grid">
       <label
         >Valor integral (€)<input
+          gfField
           type="number"
           step="0.01"
           min="0.01"
@@ -113,7 +125,7 @@
           readonly
       /></label>
       <label
-        >Método de Pagamento<select formControlName="method" required>
+        >Método de pagamento<select gfField formControlName="method" required>
           @for (opt of paymentMethodOptions; track opt.value) {
           <option [value]="opt.value">{{ opt.label }}</option>
           }
@@ -125,7 +137,8 @@
       suportados.
     </p>
     <label
-      >Notas / Observações<input
+      >Notas<input
+        gfField
         type="text"
         formControlName="notes"
         placeholder="Ex: Consulta dentária, talão…"
@@ -134,11 +147,17 @@
     <p class="field-error">Indique um valor válido superior a zero.</p>
     }
     <div class="form-actions">
-      <button class="secondary" type="button" [disabled]="busy()" (click)="cancelPayment()">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="cancelPayment()"
+      >
         Voltar
       </button>
-      <button class="primary" type="submit" [disabled]="busy()">
-        {{ busy() ? 'A registar…' : 'Confirmar & Emitir Talão' }}
+      <button gfButton variant="primary" type="submit" [disabled]="busy()">
+        {{ busy() ? 'A registar…' : 'Confirmar e emitir talão' }}
       </button>
     </div>
   </form>
@@ -151,9 +170,15 @@
       continuam a ser verificados.
     </p>
     <div class="form-grid">
-      <label>Data e hora<input type="datetime-local" formControlName="startsAt" required /></label
+      <label
+        >Data e hora<input
+          gfField
+          type="datetime-local"
+          formControlName="startsAt"
+          required /></label
       ><label
         >Duração (minutos)<input
+          gfField
           type="number"
           min="5"
           max="480"
@@ -165,9 +190,15 @@
     <p class="field-error">Indique uma data e duração entre 5 e 480 minutos.</p>
     }
     <div class="form-actions">
-      <button class="secondary" type="button" [disabled]="busy()" (click)="rescheduling.set(false)">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="rescheduling.set(false)"
+      >
         Voltar</button
-      ><button class="primary" type="submit" [disabled]="busy()">
+      ><button gfButton variant="primary" type="submit" [disabled]="busy()">
         {{ busy() ? 'A guardar…' : 'Guardar novo horário' }}
       </button>
     </div>
@@ -182,8 +213,9 @@
     </p>
     }
     <div class="form-actions">
-      <button class="secondary" [disabled]="busy()" (click)="confirming.set(null)">Voltar</button
-      ><button class="primary" [disabled]="busy()" (click)="action(actionName)">
+      <button gfButton variant="secondary" [disabled]="busy()" (click)="confirming.set(null)">
+        Voltar</button
+      ><button gfButton variant="primary" [disabled]="busy()" (click)="action(actionName)">
         {{ busy() ? 'A guardar…' : 'Sim, continuar' }}
       </button>
     </div>
@@ -191,32 +223,44 @@
   } @else {
   <div class="action-grid">
     @if (!details.appointment.attendance || details.appointment.attendance === 'Expected') {
-    <button class="secondary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
       Registar chegada
     </button>
     } @else if (details.appointment.attendance === 'Arrived') {
-    <button class="secondary" [disabled]="busy()" (click)="recordAttendance('InService')">
+    <button
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="recordAttendance('InService')"
+    >
       Iniciar atendimento
     </button>
     } @if (details.appointment.status === 'Scheduled') {
-    <button class="primary" (click)="confirming.set('confirm')">Confirmar presença</button> } @if
-    (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded) { @if
-    (details.appointment.expectedPrice === 0) {<button
-      class="secondary"
+    <button
+      gfButton
+      [variant]="started() ? 'secondary' : 'primary'"
+      (click)="confirming.set('confirm')"
+    >
+      Confirmar presença
+    </button>
+    } @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded)
+    { @if (details.appointment.expectedPrice === 0) {<button
+      gfButton
+      variant="secondary"
       [disabled]="busy()"
       (click)="settleFree()"
     >
-      ✓ Liquidar Consulta Gratuita (0,00 €)</button
-    >} @else {<button class="secondary" (click)="startPayment()">Registar Pagamento</button>}}
-    <button class="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if (started()) {
-    <button class="primary" [disabled]="busy()" (click)="confirming.set('complete')">
+      Liquidar consulta gratuita (0,00 €)</button
+    >} @else {<button gfButton variant="secondary" (click)="startPayment()">
+      Registar pagamento</button
+    >}} <button gfButton variant="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if
+    (started()) {
+    <button gfButton variant="primary" [disabled]="busy()" (click)="confirming.set('complete')">
       {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
-    ><button class="secondary" (click)="confirming.set('no-show')">Registar falta</button> }<button
-      class="danger-button"
-      (click)="confirming.set('cancel')"
-    >
-      Cancelar marcação
+    ><button gfButton variant="secondary" (click)="confirming.set('no-show')">
+      Registar falta
     </button>
+    }<button class="danger-button" (click)="confirming.set('cancel')">Cancelar marcação</button>
   </div>
   @if (!started()) {
   <p class="help">Pode concluir a consulta e libertar o tempo restante depois da hora de início.</p>
@@ -224,12 +268,12 @@
   !details.payment && !details.appointment.paymentRecorded) {
   <div class="action-grid">
     @if (details.appointment.expectedPrice === 0) {
-    <button class="primary" type="button" [disabled]="busy()" (click)="settleFree()">
-      ✓ Liquidar Consulta Gratuita (0,00 €)
+    <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="settleFree()">
+      Liquidar consulta gratuita (0,00 €)
     </button>
     } @else {
-    <button class="primary" type="button" (click)="startPayment()">
-      Registar Pagamento & Emitir Talão
+    <button gfButton variant="primary" type="button" (click)="startPayment()">
+      Registar pagamento e emitir talão
     </button>
     }
   </div>

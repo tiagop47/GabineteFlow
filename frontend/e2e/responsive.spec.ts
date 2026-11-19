@@ -176,9 +176,10 @@ async function seed(page: Page) {
 async function open(page: Page, route: string) {
   if (route === 'paciente') {
     await page.goto('/pacientes');
-    await page.waitForLoadState('networkidle');
     const first = page.locator('a[href^="/pacientes/"]').first();
-    if (await first.count()) await first.click();
+    await expect(first).toBeVisible();
+    await first.click();
+    await expect(page).toHaveURL(/\/pacientes\/[^/]+$/);
     await expect(page.getByText('A carregar ficha')).toHaveCount(0);
   } else {
     await page.goto('/' + route);
@@ -193,7 +194,7 @@ test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', asy
   await page.setViewportSize(viewports[0]);
   await page.goto('/entrar');
   await page.getByLabel('Utilizador', { exact: true }).fill(process.env['GF_E2E_USER']!);
-  await page.getByLabel('Password', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
   await expect(page).toHaveURL(/\/hoje$/);
 

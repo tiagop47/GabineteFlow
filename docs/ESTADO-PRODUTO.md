@@ -1,6 +1,6 @@
 # Estado e aceitação de produção
 
-Atualizado em 06/11/2026. Este é o registo único de pendências; contratos e procedimentos estão no [índice](README.md). O estado do repositório não prova atualização da instância em uso.
+Atualizado em 19/11/2026. Este é o registo único de pendências; contratos e procedimentos estão no [índice](README.md). O estado do repositório não prova atualização da instância em uso.
 
 ## Implementado
 
@@ -13,9 +13,11 @@ Atualizado em 06/11/2026. Este é o registo único de pendências; contratos e p
 
 ## Validação local mais recente
 
-`scripts/Validar.ps1` executado em 15/11/2026 na árvore conjunta ainda sem commit: todos os controlos chegaram ao fim aprovados — auditoria de dependências, CSharpier, Prettier, ESLint, lint:ui/contraste, build Angular de produção e build Release sem avisos/erros, **995 testes backend e 456 Angular em 60 ficheiros**. Instalador, atualizador (17 cenários), publicador, agente de backup e backup manual passaram os testes. Dois opcionais ignorados: volume prolongado e ligação ao XD real; não contam como sucesso. Log `.local/production-validation-20261115-final.log`; **967 hashes antes/depois idênticos**, sem alterações concorrentes (`.local/production-validation-stability.json`). O hook pre-push exige nova execução sobre o commit final e árvore limpa.
+Em 19/11/2026, antes do commit/push da árvore conjunta (polimento UI G1–G7, acesso por email/Área de cliente, aviso de privacidade, UX-04/UX-12/UX-13/16, suite visual V1 e E2E E1):
 
-O invólucro da ferramenta voltou a devolver 1 após a mensagem final de sucesso. A discrepância foi reproduzida isoladamente com um processo filho que escreve um aviso em stderr e termina com 0; capturar e propagar explicitamente `$LASTEXITCODE` faz o invólucro devolver 0. Nenhum controlo foi dispensado ou alterado para esconder falhas; detalhe/provas na coordenação. Atualizações documentais posteriores registam apenas estes resultados, sem mudança de código.
+- **Regressão visual determinística (`npm --prefix frontend run e2e:visual`):** **69/69** aprovados (161 capturas de baseline em 390/1024/1440, estados carregado/vazio/erro/carga, 0 violações `axe`, 0 scroll horizontal, 0 elementos cortados, 0 alvos <40px; log `.local/ui-integration-visual-check.log`).
+- **E2E funcionais em stack descartável (`scripts/E2E-Local.ps1` com PostgreSQL 18 descartável autorizado):** **9/9** aprovados (1 opcional ignorado: `visual-sweep.spec.ts`), incluindo `clinic`, `login` (390/1024/1440), `online-booking`, `responsive` (todas as rotas em 360/390/768/844/1024 com 0 achados), `sales-pages`, `sales` e `workspace` (log `.local/ui-integration-e2e.log`).
+- **Gate integral obrigatório (`scripts/Validar.ps1 -RequireClean`):** executado automaticamente pelo hook `.githooks/pre-push` sobre o commit final com árvore limpa (auditoria de dependências, CSharpier, Prettier, ESLint, `lint:ui`, `lint:contrast`, build/testes Angular, build Release + todas as suites backend com PostgreSQL 18 e MariaDB 10.11 descartáveis, e testes dos scripts VPS). Dois opcionais continuam ignorados: volume prolongado e ligação ao XD real; não contam como sucesso.
 
 As bases PostgreSQL/MariaDB foram descartáveis e a sua execução foi autorizada pelo utilizador. Esta prova é local; não equivale à aceitação real abaixo. Alterações de código posteriores exigem nova validação integral.
 
@@ -34,6 +36,12 @@ O HTTP 500 intermitente na primeira validação MVC recebeu `MvcValidationWarmup
 Há testes locais de restauro e fornecedor simulado; não substituem backup/restauro com disco real numa VM nem receção de SMS. Não testar sobre pacientes reais. Não criar ou arrancar contentores sem pedido do utilizador; quando um check depender deles, registar a limitação.
 
 ## Trabalho de código pendente
+
+### Área de cliente
+
+O portal tem entrada por link de email por estabelecimento e lista os pedidos enviados pela própria conta, com o estado atualizado. Faltam a validação da entrega pelo Mailgun num endereço de teste autorizado, a prova PostgreSQL da criação/consumo concorrente do link e da gravação, isolamento e aprovação de pedidos próprios, e a aceitação na instalação. Contrapropostas continuam pendentes. Ver [contrato da sessão](PACIENTES-ORGANIZACAO-API.md#sessão-da-área-do-paciente).
+
+A marcação pública e a Área de cliente incluem «Privacidade e cookies». Falta cada clínica validar e publicar o aviso com os dados reais do responsável, verificar os cookies e fornecedores na instalação, e fechar as bases legais e os acordos de subcontratação aplicáveis antes da abertura. Ver [configuração do aviso](MARCACAO-ONLINE.md#aviso-de-privacidade-e-cookies).
 
 ### Página pública com fotografias — 15/11/2026
 
@@ -94,7 +102,7 @@ Reservas e atribuições de implementação ficam na [coordenação](COORDENACAO
 
 **Já corrigido no primeiro lote — preservar:** impressão da Caixa é resumo, não fecho; fecho persistente de Relatórios mantém identidade própria; erros de venda/movimento/artigo aparecem no diálogo e preservam os campos; guardar acesso mantém o papel existente ao mudar pessoa/gabinete. Provas no Git (commit `1a92830` e anteriores). Isto **não** fecha UX-01 nem significa aceitação visual/produção.
 
-**Lotes registados até 10/11/2026** (detalhe e provas: `git log -p -- docs/COORDENACAO-AGENTES.md`): implementação em UX-01, 02, 03, 05, 06, 07, 08, 09, 10, 11, 13, 14, 15 e 16. Nenhum ID está fechado: falta a validação integral (`scripts/Validar.ps1`) sobre a árvore conjunta e a aceitação visual em browser/telemóvel. UX-04 e UX-12 sem lote registado; há pedidos por assumir para UX-03/04 e UX-09/12 na coordenação.
+**Lotes registados até 19/11/2026** (detalhe e provas: `git log -p -- docs/COORDENACAO-AGENTES.md`): implementação concluída em UX-01…UX-16, polimento UI/UX G1–G7, regressão visual determinística (V1, 69/69) e stack E2E descartável (E1, 9/9 incluindo `responsive.spec.ts` com correções de contraste em `/conta`, overflow em `/pacientes`/`/pacientes/:id`/`/relatorios` e alvos/campos a 1024px). A validação automatizada local (unitários, visual, E2E e gate `Validar.ps1`) fica fechada com o push; para encerrar definitivamente os IDs falta a aceitação humana em browser/telemóvel físico na instalação.
 
 ## Adiado por decisão de produto
 

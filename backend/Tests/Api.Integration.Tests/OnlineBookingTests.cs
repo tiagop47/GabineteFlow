@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Infrastructure.Services;
@@ -26,6 +28,78 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Guid[] Practitioners,
         DateOnly Day
     );
+
+    [PostgresFact]
+    public async Task Portal_reads_only_its_own_submissions_and_retains_them_after_approval()
+    {
+        var s = await Configure(practitioners: 1);
+        using var staff = s.Staff;
+        using var visitor = Anonymous();
+        var slots = await Slots(visitor, s, null);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var booking = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+        var target = await booking.ResolveAsync(s.Slug, default);
+        const string owner = "portal-account-a";
+        const string other = "portal-account-b";
+        var request = new OnlineBookingRequest(
+            s.Service,
+            s.Practitioners[0],
+            slots[0].ToString("O"),
+            "Pessoa de teste",
+            "918000081",
+            "partilhado@example.invalid",
+            true
+        );
+        var key = Guid.NewGuid().ToString("N");
+        var receipt = await booking.RequestAsync(target, request, key, owner, default);
+        Assert.Equal(receipt, await booking.RequestAsync(target, request, key, owner, default));
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            booking.RequestAsync(target, request, key, other, default)
+        );
+        await booking.RequestAsync(
+            target,
+            request with
+            {
+                StartsAt = slots[1].ToString("O"),
+                Phone = "918000082",
+            },
+            Guid.NewGuid().ToString("N"),
+            other,
+            default
+        );
+        await booking.RequestAsync(
+            s.Slug,
+            request with
+            {
+                StartsAt = slots[2].ToString("O"),
+                Phone = "918000083",
+            },
+            Guid.NewGuid().ToString("N"),
+            default
+        );
+
+        var first = Assert.Single((await booking.ListPortalRequestsAsync(target, owner, 1, default)).Items);
+        Assert.Equal(PortalBookingStatus.Pending, first.Status);
+        Assert.Equal(slots[0], first.StartsAt);
+        var second = Assert.Single((await booking.ListPortalRequestsAsync(target, other, 1, default)).Items);
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(slots[1], second.StartsAt);
+        Assert.Empty((await booking.ListPortalRequestsAsync(target, owner, 2, default)).Items);
+        var queued = Assert.Single(await PendingFrom(s, "918000081"));
+        using var approval = await Send(
+            staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{first.Id}/approve",
+            null,
+            version: queued.GetProperty("version").GetInt32()
+        );
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+        var accepted = Assert.Single(
+            (await booking.ListPortalRequestsAsync(target, owner, 1, default)).Items
+        );
+        Assert.Equal(first with { Status = PortalBookingStatus.Accepted }, accepted);
+    }
 
     [PostgresFact]
     public async Task Equivalent_phone_formats_share_one_pending_limit_under_concurrency()

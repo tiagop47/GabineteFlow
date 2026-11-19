@@ -36,4 +36,9 @@
 
   --shadow-card: 0 1px 2px rgb(36 59 50 / 0.06);
   --shadow-overlay: 0 12px 32px rgb(36 59 50 / 0.18);
+
+  /* Motion: micro for hover/state changes, panel for drawers and menus. prefers-reduced-motion turns both off. */
+  --duration-micro: 150ms;
+  --duration-panel: 200ms;
+  --ease-motion: cubic-bezier(0, 0, 0.2, 1);
 }

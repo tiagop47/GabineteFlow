@@ -19,6 +19,16 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.Attendance).HasMaxLength(20).HasDefaultValue("Expected");
         builder.Property(x => x.Origin).HasMaxLength(20).HasDefaultValue("Staff");
         builder.Property(x => x.PendingApproval).HasDefaultValue(false);
+        builder.Property(x => x.PortalRequestOwnerId).HasMaxLength(450);
+        builder
+            .HasIndex(x => new
+            {
+                x.ClinicId,
+                x.PortalRequestOwnerId,
+                x.StartsAt,
+                x.Id,
+            })
+            .HasFilter("\"PortalRequestOwnerId\" IS NOT NULL");
         // Reception queue of online requests to accept or decline.
         builder
             .HasIndex(x => new { x.ClinicId, x.StartsAt })
@@ -50,7 +60,7 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         });
         // Organization-wide month counts (communications summary, admin metrics).
         builder.HasIndex(x => new { x.OrganizationId, x.StartsAt });
-        OrganizationPatientConfiguration.Configure(builder);
+        OrganizationPatientConfiguration.Configure(builder, nameof(Appointment.Patient));
         builder
             .HasOne<Service>()
             .WithMany()
@@ -58,7 +68,7 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
         builder
-            .HasOne<Practitioner>()
+            .HasOne(x => x.Practitioner)
             .WithMany()
             .HasForeignKey(x => new { x.ClinicId, x.PractitionerId })
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })

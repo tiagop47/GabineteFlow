@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi, TeamMember } from '../../core/team-api';
@@ -693,5 +693,37 @@ describe('Equipa e Gabinetes da organização', () => {
     instance['query'].setValue('  ana  ');
     await instance['load'](2);
     expect(mockTeamApi.list).toHaveBeenLastCalledWith('ana', 2, false);
+  });
+  it('anuncia a carga da equipa com esqueletos sem texto solto', async () => {
+    mockTeamApi.list.mockReturnValue(NEVER);
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.sr-only[role="status"]')?.textContent).toContain(
+      'A carregar funcionários.',
+    );
+    expect(compiled.querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
+    expect(compiled.querySelector('gf-empty-state')).toBeNull();
+  });
+
+  it('distingue equipa vazia de pesquisa sem resultados', async () => {
+    const fixture = TestBed.createComponent(Team);
+    const instance = fixture.componentInstance;
+    await instance['load']();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).toContain('Ainda não existem funcionários');
+    instance['query'].setValue('zé');
+    await instance['load']();
+    fixture.detectChanges();
+    expect(compiled.textContent).toContain('Não encontrámos funcionários com esse nome.');
+    expect(compiled.querySelectorAll('gf-skeleton').length).toBe(0);
+    expect(compiled.querySelectorAll('.primary').length).toBe(0);
+    const primaries = Array.from(
+      compiled.querySelectorAll<HTMLButtonElement>('button[gfButton]'),
+    ).filter((b) => b.classList.contains('bg-brand-700'));
+    expect(primaries.map((b) => b.textContent?.trim())).toEqual(['Criar funcionário']);
   });
 });

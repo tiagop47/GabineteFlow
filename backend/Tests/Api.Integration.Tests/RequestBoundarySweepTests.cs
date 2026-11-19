@@ -3,8 +3,13 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using GabineteFlow.Api.Middleware;
+using GabineteFlow.Api.PatientPortal;
+using GabineteFlow.Application.Abstractions;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -15,7 +20,12 @@ namespace GabineteFlow.Api.Integration.Tests;
 /// so a request that gets past the HTTP boundary fails the test instead of being answered.</summary>
 public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
 {
-    private sealed record WriteEndpoint(HttpMethod Method, string Path, bool HasBody)
+    private sealed record WriteEndpoint(
+        HttpMethod Method,
+        string Path,
+        bool HasBody,
+        bool UsesPatientPortal = false
+    )
     {
         public override string ToString() => $"{Method} {Path}";
     }
@@ -61,14 +71,28 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
     [Fact]
     public async Task Every_endpoint_with_a_body_answers_400_to_unacceptable_json_without_business_calls()
     {
-        using var factory = new ControllerTests.ControllerFactory();
-        var endpoints = WriteEndpoints(factory.Services).Where(x => x.HasBody).ToList();
+        using var root = new ControllerTests.ControllerFactory();
+        using var portalFactory = root.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.PostConfigure<CookieAuthenticationOptions>(
+                    PatientPortalSession.Scheme,
+                    options => options.ForwardAuthenticate = "Test"
+                )
+            )
+        );
+        var endpoints = WriteEndpoints(root.Services).Where(x => x.HasBody).ToList();
         output.WriteLine($"{endpoints.Count} endpoints com corpo");
         Assert.NotEmpty(endpoints);
         var failures = new List<string>();
         foreach (var endpoint in endpoints)
         {
-            using var client = factory.Client();
+            using var client = endpoint.UsesPatientPortal
+                ? portalFactory.CreateClient(
+                    new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+                )
+                : root.Client();
+            if (endpoint.UsesPatientPortal)
+                client.DefaultRequestHeaders.Add("X-Test-Role", IPatientPortalIdentity.Role);
             var token = await CsrfToken(client);
             foreach (var (name, body) in UnacceptableBodies)
             {
@@ -83,7 +107,7 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
             }
         }
         Assert.True(failures.Count == 0, "Sem 400:\n" + string.Join('\n', failures));
-        factory.Repository.VerifyNoOtherCalls();
+        root.Repository.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -113,7 +137,9 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
             .Select(x => new WriteEndpoint(
                 new HttpMethod(x.HttpMethod!),
                 "/" + FillRoute(x),
-                x.ParameterDescriptions.Any(p => p.Source == BindingSource.Body)
+                x.ParameterDescriptions.Any(p => p.Source == BindingSource.Body),
+                x.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>()
+                    .Any(a => a.AuthenticationSchemes == PatientPortalSession.Scheme)
             ))
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ThenBy(x => x.Method.Method, StringComparer.Ordinal)

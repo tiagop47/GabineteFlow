@@ -1,27 +1,21 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  catchError,
-  debounceTime,
-  distinctUntilChanged,
-  firstValueFrom,
-  forkJoin,
-  of,
-  startWith,
-  switchMap,
-  tap,
-} from 'rxjs';
+import { catchError, firstValueFrom, forkJoin, of, startWith, switchMap, timer } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
@@ -59,6 +53,12 @@ export class BookingEditor implements OnInit {
   protected readonly catalogError = signal('');
   protected readonly error = signal('');
   protected readonly searchError = signal('');
+  protected readonly searching = signal(true);
+  protected readonly confirmDiscard = signal(false);
+  private readonly injector = inject(Injector);
+  private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
+  private readonly continueButton = viewChild<ElementRef<HTMLButtonElement>>('continueButton');
+  private previousFocus: HTMLElement | null = null;
   protected readonly search = new FormControl('', { nonNullable: true });
   protected readonly form = inject(FormBuilder).nonNullable.group({
     serviceId: ['', Validators.required],
@@ -70,7 +70,36 @@ export class BookingEditor implements OnInit {
   });
   private lastBody = '';
   private key = crypto.randomUUID();
+  protected changePatient(): void {
+    this.selected.set(null);
+    this.search.setValue('');
+    afterNextRender(() => this.searchField()?.nativeElement.focus(), { injector: this.injector });
+  }
+  protected requestClose(): void {
+    if (
+      this.form.dirty ||
+      this.selected()?.id !== this.initialPatient()?.id ||
+      this.search.value.trim()
+    ) {
+      this.previousFocus =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.confirmDiscard.set(true);
+      afterNextRender(() => this.continueButton()?.nativeElement.focus(), {
+        injector: this.injector,
+      });
+    } else {
+      this.closed.emit();
+    }
+  }
+  protected continueEditing(): void {
+    this.confirmDiscard.set(false);
+    afterNextRender(() => this.previousFocus?.focus(), { injector: this.injector });
+  }
+  protected retrySearch(): void {
+    this.search.setValue(this.search.value);
+  }
   protected newPatientName(): string {
+    if (this.selected()) return '';
     const query = this.search.value.trim();
     return /\p{L}/u.test(query) ? query : '';
   }
@@ -86,23 +115,27 @@ export class BookingEditor implements OnInit {
     this.search.valueChanges
       .pipe(
         startWith(''),
-        debounceTime(250),
-        distinctUntilChanged(),
-        tap(() => this.searchError.set('')),
-        switchMap((query) =>
-          (this.session.ownAgendaOnly()
-            ? this.api.bookingPatients(query)
-            : this.api.patients(query)
-          ).pipe(
+        switchMap((query) => {
+          this.searchError.set('');
+          this.searching.set(true);
+          return timer(250).pipe(
+            switchMap(() =>
+              this.session.ownAgendaOnly()
+                ? this.api.bookingPatients(query)
+                : this.api.patients(query),
+            ),
             catchError((e) => {
               this.searchError.set(errorMessage(e));
               return of([]);
             }),
-          ),
-        ),
+          );
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((patients) => this.patients.set(patients.filter((p) => p.active)));
+      .subscribe((patients) => {
+        this.patients.set(patients.filter((p) => p.active));
+        this.searching.set(false);
+      });
     this.form.controls.serviceId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((id) => {

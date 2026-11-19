@@ -45,6 +45,29 @@ describe('Horário do profissional', () => {
     return fixture;
   }
 
+  it('mostra marcadores durante a leitura e usa campos do produto no formulário', async () => {
+    const pending = new Subject<Availability>();
+    api.get.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(AvailabilityEditor);
+    fixture.componentRef.setInput('practitioner', { id: initial.practitionerId, name: 'Ana' });
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('[role="status"]')?.textContent).toContain('A carregar horário.');
+    expect(element.querySelector('[data-testid="availability-loading"]')).not.toBeNull();
+    expect(element.querySelector('form')).toBeNull();
+
+    pending.next({ ...initial, windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: 780 }] });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.querySelector('[data-testid="availability-loading"]')).toBeNull();
+    const fields = Array.from(element.querySelectorAll('select, input:not([type="checkbox"])'));
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(field.classList).toContain('text-base');
+  });
+
   it('grava intervalos semanais com a versão lida e bloqueia novas gravações enquanto aguarda', async () => {
     const response = new Subject<Availability>();
     api.update.mockReturnValue(response);

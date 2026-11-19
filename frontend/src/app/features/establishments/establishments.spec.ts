@@ -97,6 +97,38 @@ describe('Escolha de gabinete', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
+  it('durante a leitura anuncia a carga com marcadores e sem estado vazio', () => {
+    auth.establishments.mockReturnValue(new Promise(() => undefined));
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('A carregar gabinetes.');
+    expect(el.querySelector('[data-testid="establishments-loading"] gf-skeleton')).not.toBeNull();
+    expect(el.querySelector('gf-empty-state')).toBeNull();
+    expect(el.textContent).not.toContain('GABINETEFLOW');
+  });
+
+  it('distingue a falha de leitura do estado vazio e permite tentar novamente', async () => {
+    auth.establishments.mockRejectedValueOnce(new Error('Sem ligação'));
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(el.querySelector('gf-empty-state')).toBeNull();
+
+    auth.establishments.mockResolvedValueOnce([]);
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Tentar novamente'))!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(auth.establishments).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelector('gf-empty-state')?.textContent).toContain('Sem gabinetes ativos');
+  });
+
   it('apresenta ecrã de conta suspensa com email de contacto quando todos os gabinetes estão suspensos', async () => {
     auth.establishments.mockResolvedValue([
       {

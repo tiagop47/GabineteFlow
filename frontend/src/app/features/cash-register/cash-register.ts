@@ -24,7 +24,7 @@ import {
 } from '../../core/models';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
+import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-cash-register',
@@ -39,7 +39,9 @@ import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
     PageHeader,
     UiAlert,
     UiButton,
+    UiEmptyState,
     UiField,
+    UiSkeleton,
   ],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
@@ -53,6 +55,7 @@ export class CashRegister {
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
   private loadVersion = 0;
+  protected readonly skeletons = [1, 2, 3, 4];
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);

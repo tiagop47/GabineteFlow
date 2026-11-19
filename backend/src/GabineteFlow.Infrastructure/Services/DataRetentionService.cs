@@ -69,6 +69,10 @@ public sealed class DataRetentionService(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var now = clock.GetUtcNow();
+        await DeleteAsync(
+            () => db.PatientPortalLinks.Where(x => x.ExpiresAt <= now).OrderBy(x => x.ExpiresAt),
+            ct
+        );
         var idempotencyCutoff = now.AddDays(-IdempotencyDays);
         var idempotency = await DeleteAsync(
             () => db.IdempotencyRecords.Where(x => x.CreatedAt < idempotencyCutoff).OrderBy(x => x.CreatedAt),

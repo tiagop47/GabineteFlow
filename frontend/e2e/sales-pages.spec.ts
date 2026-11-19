@@ -12,7 +12,7 @@ test('no telemóvel, muitos artigos ficam em páginas curtas', async ({ page }) 
 
   await page.goto('/vendas');
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
   await expect(page.getByRole('heading', { name: 'POS' })).toBeVisible();
 

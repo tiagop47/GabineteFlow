@@ -2,15 +2,12 @@
   <section class="intro">
     <a class="login-brand" href="/">+ gabinete<span>flow</span></a>
     <div>
-      <span class="eyebrow">A SUA CONTA</span>
       <h1>A sua palavra-passe,<br /><em>só sua.</em></h1>
       <p>Escolha uma palavra-passe que só você conhece. Ao guardar, as outras sessões terminam.</p>
     </div>
-    <span class="intro-footer">PENSADO PARA QUEM CUIDA DE PESSOAS.</span>
   </section>
   <section class="login-side">
     <form [formGroup]="form" (ngSubmit)="submit()">
-      <span class="eyebrow">{{ forced() ? 'ANTES DE CONTINUAR' : 'ALTERAR PALAVRA-PASSE' }}</span>
       <h2>{{ forced() ? 'Escolha a sua palavra-passe' : 'Alterar palavra-passe' }}</h2>
       @if (forced()) {
       <p class="subtle">

@@ -287,6 +287,51 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task<PortalBookingRequests> ListPortalRequestsAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        int page,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        const int pageSize = 30;
+        var (_, timeZone) = await GetClinicAsync(target.ClinicId, ct);
+        var items = await db
+            .Appointments.AsNoTracking()
+            .Where(appointment =>
+                appointment.ClinicId == target.ClinicId
+                && appointment.OrganizationId == target.OrganizationId
+                && appointment.Origin == "Online"
+                && appointment.PortalRequestOwnerId == ownerId
+                && !appointment.Patient.IsAnonymized
+            )
+            .OrderByDescending(appointment => appointment.StartsAt)
+            .ThenByDescending(appointment => appointment.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize + 1)
+            .Select(appointment => new PortalBookingRequest(
+                appointment.Id,
+                appointment.StartsAt,
+                appointment.ServiceName,
+                appointment.Practitioner.Name,
+                appointment.PendingApproval
+                    ? appointment.OnlineRequestExpiresAt > now
+                        ? PortalBookingStatus.Pending
+                        : PortalBookingStatus.Cancelled
+                    : appointment.Status == AppointmentStatus.Cancelled
+                        ? PortalBookingStatus.Cancelled
+                        : appointment.Status == AppointmentStatus.Completed
+                            ? PortalBookingStatus.Completed
+                            : appointment.Status == AppointmentStatus.NoShow
+                                ? PortalBookingStatus.NoShow
+                                : PortalBookingStatus.Accepted
+            ))
+            .ToListAsync(ct);
+
+        return new(timeZone, items.Take(pageSize).ToArray(), items.Count > pageSize);
+    }
+
     public async Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(
         Guid clinic,
         DateTimeOffset now,

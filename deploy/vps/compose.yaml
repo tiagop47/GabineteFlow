@@ -13,6 +13,8 @@ x-application: &application
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
+    PatientPortal__PublicOrigin: https://${DOMAIN:?Defina DOMAIN}
+    PatientPortal__MailgunTrackingDisabled: ${PatientPortal__MailgunTrackingDisabled:-false}
     Deployment__Revision: ${DEPLOY_REVISION:-development}
     # One company per installation, configured once in the Admin panel.
     # Owner account: only migrate uses it. The running API overrides it below.

@@ -23,7 +23,7 @@ export class UiButton {
   readonly layout = input<'inline' | 'stack'>('inline');
   protected readonly classes = computed(
     () =>
-      `inline-flex min-h-10 gap-2 rounded-sm border px-3 py-2 text-sm font-semibold no-underline disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start text-left whitespace-normal' : 'items-center justify-center'} ${
+      `inline-flex min-h-10 gap-2 rounded-md border px-3 py-2 text-sm font-semibold no-underline disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start text-left whitespace-normal' : 'items-center justify-center'} ${
         {
           primary: 'border-brand-700 bg-brand-700 text-white hover:bg-brand-800',
           secondary: 'border-line bg-surface text-ink hover:bg-subtle',
@@ -38,14 +38,14 @@ export class UiButton {
   selector: 'input[gfField], select[gfField], textarea[gfField]',
   host: {
     // line-strong: a control boundary needs 3:1 (WCAG 1.4.11); 16px text avoids the iOS zoom on focus.
-    class: `min-h-10 w-full rounded-sm border border-line-strong bg-surface px-3 py-2 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
+    class: `min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
   },
 })
 export class UiField {}
 
 @Directive({
   selector: '[gfCard]',
-  host: { class: 'min-w-0 rounded-md border border-line bg-surface text-ink' },
+  host: { class: 'min-w-0 rounded-lg border border-line bg-surface text-ink' },
 })
 export class UiCard {}
 

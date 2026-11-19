@@ -32,6 +32,7 @@ import { BookingEditor } from './booking-editor';
 import { AppointmentDetail } from './appointment-detail';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { PageHeader } from '../../shared/ui/page-header';
 import { Dialog } from '../../shared/dialog';
 import { placeAgendaEntries } from './agenda-layout';
 import { OnlineRequests } from './online-requests';
@@ -47,6 +48,7 @@ import { ReceptionActions } from './reception-actions';
     ListPages,
     OnlineRequests,
     ReceptionActions,
+    PageHeader,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './agenda.html',
@@ -90,6 +92,7 @@ export class Agenda {
     minute: number;
   } | null>(null);
   protected readonly statusLabels = STATUS_LABELS;
+  protected readonly skeletonRows = [1, 2, 3, 4, 5, 6];
   protected readonly dateLabel = dateLabel;
   protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;

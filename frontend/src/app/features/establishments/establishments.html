@@ -1,7 +1,6 @@
 <main class="selection-layout">
   @if (allSuspended()) {
   <section aria-labelledby="suspended-heading" class="suspended-section">
-    <span class="eyebrow">GABINETEFLOW</span>
     <h1 id="suspended-heading">Conta suspensa</h1>
     <p class="suspended-message">
       A subscrição da sua organização encontra-se suspensa ou sem acesso ativo neste momento.
@@ -13,21 +12,22 @@
       </p>
       <a [href]="'mailto:' + supportEmail()" class="support-email-link">{{ supportEmail() }}</a>
     </div>
-    <button type="button" class="secondary" (click)="logout()" [disabled]="busy()">
-      Terminar sessão
-    </button>
+    <button gfButton type="button" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
   </section>
   } @else {
   <section aria-labelledby="selection-heading">
-    <span class="eyebrow">GABINETEFLOW</span>
     <h1 id="selection-heading">Escolher gabinete</h1>
     <p>Selecione o gabinete em que vai trabalhar.</p>
-    @if (error()) {
-    <p class="alert" role="alert">{{ error() }}</p>
-    <button type="button" (click)="load()" [disabled]="busy()">Atualizar estabelecimentos</button>
-    } @if (busy()) {
-    <p role="status">A carregar…</p>
-    }
+    @if (busy()) {
+    <p class="sr-only" role="status">
+      {{ choices().length ? 'A abrir o gabinete.' : 'A carregar gabinetes.' }}
+    </p>
+    } @if (error()) {
+    <gf-alert tone="danger">{{ error() }}</gf-alert>
+    <button gfButton class="retry" type="button" (click)="load()" [disabled]="busy()">
+      Tentar novamente
+    </button>
+    } @if (choices().length) {
     <ul>
       @for (choice of choices(); track choice.id) {
       <li>
@@ -41,11 +41,22 @@
           <small>A subscrição da empresa não permite acesso neste momento.</small> }
         </button>
       </li>
-      } @empty { @if (!busy() && !error()) {
-      <li>Não tem acesso a gabinetes ativos. Contacte a administração da sua organização.</li>
-      } }
+      }
     </ul>
-    <button type="button" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
+    } @else if (busy()) {
+    <div class="loading-list" data-testid="establishments-loading">
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+    </div>
+    } @else if (!error()) {
+    <gf-empty-state
+      title="Sem gabinetes ativos"
+      description="Não tem acesso a gabinetes ativos. Contacte a administração da sua organização."
+    />
+    }
+    <button gfButton variant="quiet" type="button" (click)="logout()" [disabled]="busy()">
+      Terminar sessão
+    </button>
   </section>
   }
 </main>

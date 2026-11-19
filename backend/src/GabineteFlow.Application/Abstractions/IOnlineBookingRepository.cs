@@ -74,4 +74,12 @@ public interface IOnlineBookingRepository
     );
 
     Task<int> CountPendingByPhoneAsync(Guid clinic, string phone, DateTimeOffset now, CancellationToken ct);
+
+    Task<PortalBookingRequests> ListPortalRequestsAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        int page,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
 }

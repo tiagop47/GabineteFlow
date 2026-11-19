@@ -1,5 +1,14 @@
+.page-header > div:first-child {
+  min-width: 0;
+}
+
+.page-header h1 {
+  overflow-wrap: anywhere;
+}
+
 .patient-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   border-bottom: 2px solid var(--color-line);
   margin-bottom: 20px;
@@ -34,7 +43,7 @@
 .tab-badge {
   background: var(--color-subtle);
   color: var(--color-brand-800);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   padding: 2px 7px;
   border-radius: 999px;
   font-weight: 600;
@@ -89,7 +98,7 @@
 }
 
 .clinical-type-pill {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 4px;
@@ -121,7 +130,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 4px;
@@ -150,7 +159,7 @@
   border: 1px solid var(--color-line);
   border-radius: 7px;
   padding: 12px 14px;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .clinical-box.diagnosis {
@@ -165,7 +174,7 @@
 
 .box-title {
   display: block;
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -186,7 +195,7 @@
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--color-subtle);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--color-muted);
 }
 

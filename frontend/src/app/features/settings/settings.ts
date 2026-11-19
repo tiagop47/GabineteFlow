@@ -12,14 +12,25 @@ import { errorMessage } from '../../core/errors';
 import { euros } from '../../core/clinic-time';
 import { Icon } from '../../shared/icon';
 import { AvailabilityEditor } from '../availability/availability-editor';
+import { PageHeader } from '../../shared/ui/page-header';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 @Component({
   selector: 'gf-settings',
-  imports: [ReactiveFormsModule, Icon, RouterLink, Pagination, AvailabilityEditor],
+  imports: [
+    ReactiveFormsModule,
+    Icon,
+    RouterLink,
+    Pagination,
+    AvailabilityEditor,
+    PageHeader,
+    UI_PRIMITIVES,
+  ],
   templateUrl: './settings.html',
   styleUrl: './settings.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Settings {
+  protected readonly skeletonRows = [1, 2, 3];
   protected readonly availabilityPractitioner = signal<Practitioner | null>(null);
   protected readonly session = inject(Session);
   protected readonly workspace = signal<Workspace | null>(null);

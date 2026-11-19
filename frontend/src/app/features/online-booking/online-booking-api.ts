@@ -9,6 +9,7 @@ export interface OnlineBookingSettings {
   maxDaysAhead: number;
   serviceIds: string[];
   intro: string | null;
+  privacyNotice?: string | null;
   version: number;
 }
 
@@ -40,6 +41,7 @@ export interface PublicBookingPage {
   maxDaysAhead: number;
   services: { id: string; name: string; durationMinutes: number }[];
   practitioners: PublicPractitioner[];
+  privacyNotice?: string | null;
 }
 
 export interface PublicSlot {

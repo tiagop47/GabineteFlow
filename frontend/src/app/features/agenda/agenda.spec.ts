@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
@@ -110,6 +110,40 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance['cancelledGroup']()).toEqual([]);
   });
+  it('mostra o título visível e uma só ação principal no cabeçalho', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const header = html.querySelector('gf-page-header')!;
+    expect(header.querySelector('h1')?.classList).not.toContain('sr-only');
+    expect(header.querySelector('button')?.textContent).toContain('Nova marcação');
+    const primaries = Array.from(html.querySelectorAll('button[gfButton]')).filter((button) =>
+      button.classList.contains('bg-brand-700'),
+    );
+    expect(primaries).toHaveLength(1);
+    const pressed = html.querySelector('[aria-label="Vista da agenda"] [aria-pressed="true"]');
+    expect(pressed?.textContent?.trim()).toBe('Dia');
+  });
+
+  it('não oferece nova marcação no cabeçalho sem permissão para marcar', async () => {
+    TestBed.inject(Session).user.update((user) => ({
+      ...user!,
+      capabilities: ['Agenda.ReadOwn', 'Agenda.ReadBoard'],
+    }));
+    const fixture = await mount();
+    expect(fixture.nativeElement.querySelector('gf-page-header button')).toBeNull();
+  });
+
+  it('mostra esqueletos e um estado acessível enquanto a agenda carrega', () => {
+    api.teamAgenda.mockReturnValue(new Subject());
+    const fixture = TestBed.createComponent(Agenda);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const status = html.querySelector('p[role="status"]') as HTMLElement;
+    expect(status.textContent).toContain('A carregar a agenda');
+    expect(status.classList).toContain('sr-only');
+    expect(html.querySelector('[data-agenda-skeleton]')).not.toBeNull();
+  });
+
   it('mantém os dados do mesmo período e avisa quando a atualização falha', async () => {
     const fixture = await mount();
     api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));

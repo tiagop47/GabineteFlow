@@ -34,7 +34,7 @@
       ><gf-icon name="search" /><input
         type="search"
         [formControl]="list.query"
-        placeholder="Pesquisar nome ou NIF (pesquisa local e XD)…"
+        placeholder="Pesquisar por nome ou NIF…"
         maxlength="100" /></label
     ><span class="help">Até 10 pacientes por página</span>
   </div>
@@ -46,47 +46,98 @@
     (pageChange)="list.move($event)"
   />
   @if (list.error()) {
-  <p class="alert" role="alert">{{ list.error() }}</p>
-  <button class="secondary" (click)="list.reload()">Tentar novamente</button> }@else if
-  (list.loading()) {
-  <p class="loading" role="status">A procurar pacientes…</p>
-  }@else {
-  <div class="patient-table">
-    <div class="patient-table-heading">
-      <span>Paciente</span><span>Contacto</span><span>NIF</span><span></span>
-    </div>
-    @for (patient of list.items(); track patient.id) {
-    <a class="patient-row" [routerLink]="['/pacientes', patient.id]"
-      ><div class="patient-name">
-        <span class="avatar">{{ patient.name.slice(0, 1).toUpperCase() }}</span
-        ><strong>{{ patient.name }}</strong>
-      </div>
-      <span>{{ patient.phone || patient.email || 'Por preencher' }}</span
-      ><span>{{ patient.taxNumber || '—' }}</span><gf-icon name="chevron"
-    /></a>
-    }@empty {
-    <div class="empty">
-      <gf-icon name="people" />
-      <h3>
-        {{ list.query.value ? 'Não encontrámos esse paciente.' : 'A primeira ficha começa aqui.' }}
-      </h3>
-      <p>
-        {{ list.query.value ? 'Experimente outro nome ou NIF.' : 'Crie um paciente ou importe a sua
-        carteira de clientes do XD.' }}
-      </p>
-      @if (xdAvailable() && !list.query.value) {
-      <div class="mt-4 flex flex-wrap justify-center gap-3">
-        <button class="primary" (click)="syncing.set(true)">
-          <gf-icon name="link" />Importar clientes do XD
-        </button>
-        <button class="secondary" (click)="editor.set(true)">Criar novo paciente local</button>
-      </div>
-      }@else if (!list.query.value) {
-      <button class="primary" (click)="editor.set(true)">Criar paciente</button>
+  <gf-alert tone="danger" class="mt-4">{{ list.error() }}</gf-alert>
+  <button gfButton variant="secondary" class="mt-3" (click)="list.reload()">
+    Tentar novamente
+  </button>
+  }@else if (list.loading()) {
+  <p class="sr-only" role="status">A procurar pacientes.</p>
+  <table
+    gfTable
+    class="table-cards pointer-events-none mt-4"
+    aria-hidden="true"
+    data-testid="patients-skeleton"
+  >
+    <thead>
+      <tr>
+        <th scope="col">Paciente</th>
+        <th scope="col">Contacto</th>
+        <th scope="col">NIF</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of skeletonRows; track row) {
+      <tr>
+        <td>
+          <div class="flex items-center gap-3">
+            <gf-skeleton shape="circle" /><gf-skeleton class="flex-1" width="three-quarters" />
+          </div>
+        </td>
+        <td data-label="Contacto"><gf-skeleton width="three-quarters" /></td>
+        <td data-label="NIF"><gf-skeleton width="half" /></td>
+      </tr>
       }
-    </div>
-    }
+    </tbody>
+  </table>
+  }@else if (list.items().length) {
+  <div class="overflow-x-auto">
+    <table gfTable class="table-cards mt-4">
+      <caption class="sr-only">
+        Pacientes
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Paciente</th>
+          <th scope="col">Contacto</th>
+          <th scope="col">NIF</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (patient of list.items(); track patient.id) {
+        <tr>
+          <td>
+            <a
+              class="flex min-h-10 items-center gap-3 font-semibold text-ink no-underline"
+              [routerLink]="['/pacientes', patient.id]"
+              ><span class="avatar" aria-hidden="true"
+                >{{ patient.name.slice(0, 1).toUpperCase() }}</span
+              ><span class="wrap-anywhere">{{ patient.name }}</span></a
+            >
+          </td>
+          <td data-label="Contacto" class="text-muted">
+            {{ patient.phone || patient.email || 'Por preencher' }}
+          </td>
+          <td data-label="NIF" class="text-muted">{{ patient.taxNumber || '—' }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
   </div>
+  }@else if (list.query.value) {
+  <gf-empty-state
+    title="Não encontrámos esse paciente."
+    description="Experimente outro nome ou NIF."
+  />
+  }@else {
+  <gf-empty-state
+    title="A primeira ficha começa aqui."
+    [description]="
+      xdAvailable()
+        ? 'Crie um paciente ou importe a sua carteira de clientes do XD.'
+        : 'Crie a primeira ficha de paciente.'
+    "
+  >
+    @if (xdAvailable()) {
+    <div class="mt-4 flex flex-wrap justify-center gap-3">
+      <button class="primary" (click)="syncing.set(true)">
+        <gf-icon name="link" />Importar clientes do XD
+      </button>
+      <button class="secondary" (click)="editor.set(true)">Criar novo paciente local</button>
+    </div>
+    }@else {
+    <button class="primary mt-4" (click)="editor.set(true)">Criar paciente</button>
+    }
+  </gf-empty-state>
   }
 </section>
 @if (editor()) { <gf-patient-editor (closed)="editor.set(false)" (saved)="created($event)" /> } @if

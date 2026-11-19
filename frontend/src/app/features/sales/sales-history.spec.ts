@@ -70,6 +70,14 @@ describe('Sales history', () => {
     api.sales.mockReturnValue(of([sale('s1', 10), sale('s2', 5, true)]));
   });
 
+  it('shows a day without sales as an empty state', async () => {
+    api.sales.mockReturnValue(of([]));
+    const { fixture } = await start();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('gf-empty-state')?.textContent,
+    ).toContain('Não há vendas neste dia');
+  });
+
   it('adds up only the sales that stand', async () => {
     const { fixture } = await start();
     const text = fixture.nativeElement.textContent;

@@ -54,7 +54,7 @@
   color: var(--color-ink);
 }
 .mod-badge {
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   padding: 2px 8px;
@@ -119,11 +119,6 @@
 }
 .quick-type-inline input {
   flex: 1;
-  font-size: 0.8125rem;
-  padding: 7px 10px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
 }
 .compact {
   padding: 6px 12px !important;
@@ -145,7 +140,7 @@
   margin-top: 8px;
 }
 .preset-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--color-muted);
   margin-right: 4px;

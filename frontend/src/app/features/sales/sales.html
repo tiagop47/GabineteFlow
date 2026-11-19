@@ -16,7 +16,12 @@
   A caixa de hoje ainda não foi aberta. <a routerLink="/caixa">Abrir caixa</a>
 </p>
 } @if (error()) {
-<p class="alert" role="alert">{{ error() }}</p>
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
+  <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
+    Tentar novamente
+  </button>
+</div>
 } @if (recoveryUnreadable()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
   <gf-alert tone="danger" class="min-w-0 flex-1"
@@ -41,7 +46,23 @@
   </div>
 </div>
 } @if (loading()) {
-<p class="loading">A carregar artigos…</p>
+<p class="sr-only" role="status">A carregar artigos.</p>
+<div class="sales-layout" aria-hidden="true">
+  <div class="panel sales-catalog">
+    <gf-skeleton width="half" />
+    <gf-skeleton width="three-quarters" />
+    <div class="sales-tiles">
+      @for (tile of skeletonTiles; track tile) {
+      <gf-skeleton shape="block" />
+      }
+    </div>
+  </div>
+  <div class="panel sales-basket">
+    <gf-skeleton width="quarter" />
+    <gf-skeleton />
+    <gf-skeleton width="half" />
+  </div>
+</div>
 } @else {
 <div class="sales-layout">
   <section class="panel sales-catalog" aria-label="Artigos">
@@ -63,6 +84,7 @@
     <label class="sales-search">
       Procurar artigo
       <input
+        gfField
         type="search"
         autocomplete="off"
         placeholder="Nome ou código"
@@ -102,13 +124,20 @@
       [pageSize]="pageSize()"
       (pageChange)="goToPage($event)"
     />
-    } @if (!tileCount()) {
-    <p class="sales-empty">
-      @if (search().trim()) { Nenhum artigo encontrado. } @else if (articles().length) { Sem artigos
-      nesta família. } @else { Ainda não há artigos para vender. @if (isAdmin()) {
-      <a routerLink="/artigos">Criar ou importar artigos</a>. } }
-    </p>
-    }
+    } @if (!tileCount() && !error()) { @if (search().trim()) {
+    <gf-empty-state
+      title="Nenhum artigo encontrado"
+      description="Experimente outro nome ou código."
+    />
+    } @else if (articles().length) {
+    <gf-empty-state title="Sem artigos nesta família" />
+    } @else {
+    <gf-empty-state title="Ainda não há artigos para vender">
+      @if (isAdmin()) {
+      <a class="mt-2 inline-block" routerLink="/artigos">Criar ou importar artigos</a>
+      }
+    </gf-empty-state>
+    } }
   </section>
 
   <aside class="panel sales-basket" aria-label="Artigos da venda">
@@ -166,6 +195,7 @@
     <label>
       Nome
       <input
+        gfField
         type="text"
         name="newPatientName"
         maxlength="100"
@@ -177,6 +207,7 @@
     <label>
       Telemóvel
       <input
+        gfField
         type="tel"
         name="newPatientPhone"
         maxlength="30"
@@ -187,6 +218,7 @@
     <label>
       NIF
       <input
+        gfField
         type="text"
         name="newPatientTax"
         maxlength="30"
@@ -216,6 +248,7 @@
   <label>
     Nome, telefone ou NIF
     <input
+      gfField
       type="search"
       autocomplete="off"
       [ngModel]="patientQuery()"
@@ -268,6 +301,7 @@
   <label>
     Método de pagamento
     <select
+      gfField
       [ngModel]="method()"
       (ngModelChange)="method.set($event)"
       [disabled]="busy() || !!pending()"

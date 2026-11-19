@@ -21,17 +21,19 @@ import {
 } from '../../core/team-api';
 import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { TeamAgendaSetup } from './team-agenda-setup';
 
 @Component({
   selector: 'gf-team',
-  imports: [ReactiveFormsModule, PageHeader, TeamAgendaSetup, Dialog],
+  imports: [ReactiveFormsModule, PageHeader, TeamAgendaSetup, Dialog, UI_PRIMITIVES],
   templateUrl: './team.html',
   styleUrl: './team.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Team {
+  protected readonly skeletonRows = [1, 2, 3];
   private readonly api = inject(TeamApi);
   private readonly auth = inject(Auth);
   protected readonly session = inject(Session);

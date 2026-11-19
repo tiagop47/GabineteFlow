@@ -130,8 +130,10 @@ describe('Recebimento da consulta', () => {
     const buttons = Array.from(
       fixture.nativeElement.querySelectorAll('button'),
     ) as HTMLButtonElement[];
-    const settleBtn = buttons.find((b) => b.textContent?.includes('Liquidar Consulta Gratuita'));
-    expect(settleBtn).not.toBeNull();
+    const settleBtn = buttons.find(
+      (b) => b.textContent?.trim() === 'Liquidar consulta gratuita (0,00 €)',
+    );
+    expect(settleBtn).toBeDefined();
 
     component.startPayment();
     await fixture.whenStable();
@@ -139,8 +141,8 @@ describe('Recebimento da consulta', () => {
 
     expect(api.settleFreeAppointment).toHaveBeenCalledTimes(1);
     expect(api.addCashMovement).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.textContent).toContain('Consulta Liquidada · 0,00 € (Isenta)');
-    expect(fixture.nativeElement.textContent).not.toContain('Registar Pagamento');
+    expect(fixture.nativeElement.textContent).toContain('Consulta liquidada · 0,00 € (isenta)');
+    expect(fixture.nativeElement.textContent).not.toContain('Registar pagamento');
   });
 
   it.each([35, undefined])(
@@ -150,8 +152,8 @@ describe('Recebimento da consulta', () => {
       api.appointment.mockReturnValue(of({ ...details, appointment: paid, payment: null }));
       const fixture = mount();
       expect(fixture.nativeElement.textContent).toContain('Pagamento registado');
-      expect(fixture.nativeElement.textContent).not.toContain('Isenta');
-      expect(fixture.nativeElement.textContent).not.toContain('Registar Pagamento');
+      expect(fixture.nativeElement.textContent).not.toContain('isenta');
+      expect(fixture.nativeElement.textContent).not.toContain('Registar pagamento');
       expect(fixture.nativeElement.textContent).not.toContain('Reimprimir talão');
       fixture.componentInstance.startPayment();
       expect(api.addCashMovement).not.toHaveBeenCalled();

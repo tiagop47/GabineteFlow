@@ -129,6 +129,14 @@ public static class DependencyInjection
             .AddDefaultTokenProviders()
             .AddClaimsPrincipalFactory<ClinicClaimsFactory>();
 
+        builder.Services.AddScoped<IPatientPortalIdentity, PatientPortalIdentity>();
+        builder
+            .Services.AddAuthentication()
+            .AddCookie(
+                PatientPortal.PatientPortalSession.Scheme,
+                PatientPortal.PatientPortalSession.Configure
+            );
+
         builder.Services.Configure<DataProtectionTokenProviderOptions>(o =>
             o.TokenLifespan = TimeSpan.FromMinutes(30)
         );
@@ -227,6 +235,8 @@ public static class DependencyInjection
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10));
             o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("patient-portal-link", 5, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("patient-portal-redeem", 10, TimeSpan.FromMinutes(1));
         });
     }
 
