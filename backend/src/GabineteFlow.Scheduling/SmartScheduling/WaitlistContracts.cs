@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using GabineteFlow.Domain.Exceptions;
+
 namespace GabineteFlow.Scheduling.SmartScheduling;
 
 public sealed record AddWaitlistEntry(
@@ -39,7 +42,37 @@ public sealed record WaitlistSuggestion(
     string PatientName,
     string? PatientPhone,
     DateTimeOffset StartsAt,
-    DateTimeOffset EndsAt
+    DateTimeOffset EndsAt,
+    Guid ServiceId,
+    Guid PractitionerId,
+    Guid? EquipmentId
 );
 
-public sealed record ApproveWaitlistSuggestion(Guid VacancyId, int Version);
+public sealed record ApproveWaitlistSuggestion(
+    Guid VacancyId,
+    int Version,
+    [property: JsonRequired] DateTimeOffset StartsAt,
+    [property: JsonRequired] DateTimeOffset EndsAt,
+    [property: JsonRequired] Guid ServiceId,
+    [property: JsonRequired] Guid PractitionerId,
+    [property: JsonRequired] Guid? EquipmentId
+)
+{
+    public void EnsureMatches(
+        DateTimeOffset startsAt,
+        DateTimeOffset endsAt,
+        Guid serviceId,
+        Guid practitionerId,
+        Guid? equipmentId
+    )
+    {
+        if (
+            StartsAt != startsAt
+            || EndsAt != endsAt
+            || ServiceId != serviceId
+            || PractitionerId != practitionerId
+            || EquipmentId != equipmentId
+        )
+            throw new ConflictException("A sugestão mudou. Atualize as vagas e confirme o novo horário.");
+    }
+}

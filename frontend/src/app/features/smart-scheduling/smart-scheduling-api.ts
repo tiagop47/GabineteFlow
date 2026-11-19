@@ -31,6 +31,9 @@ export interface Suggestion {
   patientPhone: string | null;
   startsAt: string;
   endsAt: string;
+  serviceId: string;
+  practitionerId: string;
+  equipmentId: string | null;
 }
 @Injectable({ providedIn: 'root' })
 export class SmartSchedulingApi {
@@ -63,6 +66,11 @@ export class SmartSchedulingApi {
     return this.http.post<Appointment>(`${this.base}/waitlist/${suggestion.entryId}/approve`, {
       vacancyId,
       version: suggestion.version,
+      startsAt: suggestion.startsAt,
+      endsAt: suggestion.endsAt,
+      serviceId: suggestion.serviceId,
+      practitionerId: suggestion.practitionerId,
+      equipmentId: suggestion.equipmentId,
     });
   }
 }
