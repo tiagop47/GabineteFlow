@@ -12,6 +12,7 @@ import { catchError, firstValueFrom, switchMap, throwError } from 'rxjs';
 import { User } from './models';
 
 const QUIET_AUTH = new HttpContextToken(() => false);
+export const PUBLIC_ANONYMOUS = new HttpContextToken(() => false);
 const selectionStorageKey = 'gabineteflow.establishment';
 const defaultStorageKey = 'gabineteflow.default_establishment';
 function storedEstablishment(): string | null {
@@ -261,7 +262,9 @@ export class Auth {
   }
 }
 export const apiInterceptor: HttpInterceptorFn = (request, next) => {
-  if (!request.url.startsWith('/api/')) return next(request);
+  if (!request.url.startsWith('/api/') || request.context.get(PUBLIC_ANONYMOUS)) {
+    return next(request);
+  }
   const direct = new HttpClient(inject(HttpBackend));
   const session = inject(Session);
   const router = inject(Router);

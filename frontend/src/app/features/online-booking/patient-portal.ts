@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -41,7 +42,7 @@ interface PortalRequests {
 
 @Component({
   selector: 'gf-patient-portal',
-  imports: [ReactiveFormsModule, BookingPrivacy, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, RouterLink, BookingPrivacy, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   template: `
@@ -52,16 +53,19 @@ interface PortalRequests {
       [class.max-w-lg]="!session()"
       [class.max-w-3xl]="session()"
     >
-      <a gfButton variant="quiet" class="self-start" [href]="bookingUrl()">
-        <span aria-hidden="true">←</span> Voltar às marcações
-      </a>
+      <nav class="flex flex-wrap items-center gap-2" aria-label="Navegação">
+        <a gfButton variant="quiet" [routerLink]="['/g', slug()]">
+          <span aria-hidden="true">←</span> Página inicial
+        </a>
+        <a gfButton variant="quiet" [routerLink]="['/marcar', slug()]"> Marcação online </a>
+      </nav>
       <section
         gfCard
         class="flex flex-col gap-6 p-5 shadow-card sm:p-8"
         aria-labelledby="portal-title"
       >
         <header>
-          <h1 id="portal-title" class="m-0 text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 id="portal-title" class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
             Área de cliente
           </h1>
         </header>
@@ -85,7 +89,13 @@ interface PortalRequests {
             >
               Os meus pedidos
             </h2>
-            <a gfButton variant="primary" [href]="bookingUrl() + '?conta=1'">Fazer um pedido</a>
+            <a
+              gfButton
+              variant="primary"
+              [routerLink]="['/marcar', slug()]"
+              [queryParams]="{ conta: '1' }"
+              >Fazer um pedido</a
+            >
           </div>
           @if (loadingRequests()) {
             <p role="status" class="m-0">A carregar os pedidos…</p>
@@ -101,26 +111,68 @@ interface PortalRequests {
             </button>
           } @else if (requests(); as result) {
             @if (result.items.length) {
-              <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-                @for (item of result.items; track item.id) {
-                  <li
-                    class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
-                  >
-                    <div class="min-w-0">
-                      <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
-                      <time class="mt-1 block text-sm" [attr.datetime]="item.startsAt">
-                        {{ appointmentDate(item.startsAt, result.timeZone) }}
-                      </time>
-                      <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
-                        {{ item.practitionerName }}
-                      </p>
-                    </div>
-                    <gf-badge class="shrink-0" [tone]="requestStatuses[item.status].tone">
-                      {{ requestStatuses[item.status].label }}
-                    </gf-badge>
-                  </li>
+              <div class="flex flex-col gap-6">
+                @if (groupedRequests().upcoming.length) {
+                  <section class="flex flex-col gap-2" aria-labelledby="portal-upcoming-title">
+                    <h3
+                      id="portal-upcoming-title"
+                      class="m-0 text-sm font-semibold tracking-wide text-muted uppercase"
+                    >
+                      Próximas
+                    </h3>
+                    <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+                      @for (item of groupedRequests().upcoming; track item.id) {
+                        <li
+                          class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
+                        >
+                          <div class="min-w-0">
+                            <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
+                            <time class="mt-1 block text-sm" [attr.datetime]="item.startsAt">
+                              {{ appointmentDate(item.startsAt, result.timeZone) }}
+                            </time>
+                            <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
+                              {{ item.practitionerName }}
+                            </p>
+                          </div>
+                          <gf-badge class="shrink-0" [tone]="requestStatuses[item.status].tone">
+                            {{ requestStatuses[item.status].label }}
+                          </gf-badge>
+                        </li>
+                      }
+                    </ul>
+                  </section>
                 }
-              </ul>
+                @if (groupedRequests().past.length) {
+                  <section class="flex flex-col gap-2" aria-labelledby="portal-past-title">
+                    <h3
+                      id="portal-past-title"
+                      class="m-0 text-sm font-semibold tracking-wide text-muted uppercase"
+                    >
+                      Anteriores
+                    </h3>
+                    <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+                      @for (item of groupedRequests().past; track item.id) {
+                        <li
+                          class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
+                        >
+                          <div class="min-w-0">
+                            <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
+                            <time class="mt-1 block text-sm" [attr.datetime]="item.startsAt">
+                              {{ appointmentDate(item.startsAt, result.timeZone) }}
+                            </time>
+                            <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
+                              {{ item.practitionerName }}
+                            </p>
+                          </div>
+                          <gf-badge class="shrink-0" [tone]="requestStatuses[item.status].tone">
+                            {{ requestStatuses[item.status].label }}
+                          </gf-badge>
+                        </li>
+                      }
+                    </ul>
+                  </section>
+                }
+              </div>
             } @else if (requestedPage() === 1) {
               <p class="m-0">Ainda não tem pedidos feitos nesta área de cliente.</p>
             } @else {
@@ -207,8 +259,12 @@ interface PortalRequests {
   `,
 })
 export class PatientPortal implements OnInit {
+  private static readonly pastStatuses = new Set<keyof typeof requestStatuses>([
+    'Cancelled',
+    'Completed',
+    'NoShow',
+  ]);
   readonly slug = input.required<string>();
-  protected readonly bookingUrl = computed(() => `/marcar/${encodeURIComponent(this.slug())}`);
   protected readonly email = new FormControl('', {
     nonNullable: true,
     validators: [Validators.required, Validators.email, Validators.maxLength(254)],
@@ -219,6 +275,23 @@ export class PatientPortal implements OnInit {
   protected readonly error = signal('');
   protected readonly session = signal<string | null>(null);
   protected readonly requests = signal<PortalRequests | null>(null);
+  protected readonly groupedRequests = computed(() => {
+    const result = this.requests();
+    if (!result) return { upcoming: [], past: [] };
+    const now = Date.now();
+    const upcoming: PortalRequests['items'] = [];
+    const past: PortalRequests['items'] = [];
+    for (const item of result.items) {
+      if (PatientPortal.pastStatuses.has(item.status) || Date.parse(item.startsAt) < now) {
+        past.push(item);
+      } else {
+        upcoming.push(item);
+      }
+    }
+    upcoming.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    past.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+    return { upcoming, past };
+  });
   protected readonly loadingRequests = signal(false);
   protected readonly requestsError = signal(false);
   protected readonly requestedPage = signal(1);

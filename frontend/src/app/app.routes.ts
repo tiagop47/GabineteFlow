@@ -20,6 +20,12 @@ export const routes: Routes = [
       import('./features/establishments/establishments').then((m) => m.Establishments),
   },
   {
+    // Public clinic homepage: anonymous, outside the authenticated shell.
+    path: 'g/:slug',
+    title: 'GabineteFlow',
+    loadComponent: () => import('./features/online-booking/public-home').then((m) => m.PublicHome),
+  },
+  {
     // Public booking page: anonymous, outside the authenticated shell.
     path: 'marcar/:slug',
     title: 'Marcação online',

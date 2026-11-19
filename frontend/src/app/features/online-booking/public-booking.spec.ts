@@ -1,6 +1,7 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { addDays, today } from '../../core/clinic-time';
 import { OnlineBookingApi, OnlineBookingReceipt, PublicSlot } from './online-booking-api';
@@ -87,6 +88,7 @@ describe('Marcação online para o cliente', () => {
     TestBed.configureTestingModule({
       imports: [PublicBooking],
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: OnlineBookingApi, useValue: api },
@@ -385,5 +387,75 @@ describe('Marcação online para o cliente', () => {
     expect(text()).toContain('Verifique o número');
     expect(text()).toContain('É necessário autorizar');
     expect(api.request).not.toHaveBeenCalled();
+  });
+
+  it('pré-seleciona o serviço indicado em ?servico quando existe na lista pública', async () => {
+    fixture.destroy();
+    api.slots.mockClear();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('servico', 'service');
+    fixture.detectChanges();
+    await settle();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('Avaliação');
+    expect(api.slots).toHaveBeenCalledTimes(1);
+    expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), null);
+  });
+
+  it('ignora silenciosamente ?servico quando o identificador não existe na lista pública', async () => {
+    fixture.destroy();
+    api.slots.mockClear();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('servico', 'servico-inexistente');
+    fixture.detectChanges();
+    await settle();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
+    expect(api.slots).not.toHaveBeenCalled();
+  });
+
+  it('pré-seleciona ?profissional válido, combina com ?servico, ignora inválido e liga a /g/:slug', async () => {
+    const backLink = fixture.nativeElement.querySelector('a[href="/g/gabinete"]');
+    expect(backLink?.textContent).toContain('Página inicial');
+
+    // ?profissional alone keeps Step 0 without fetching slots, then filters slots when service is chosen.
+    fixture.destroy();
+    api.slots.mockClear();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('profissional', 'rui');
+    fixture.detectChanges();
+    await settle();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('Rui');
+    expect(api.slots).not.toHaveBeenCalled();
+    click('Avaliação');
+    await settle();
+    expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), 'rui');
+
+    // ?servico + ?profissional combined jumps to Step 1 filtered to rui.
+    fixture.destroy();
+    api.slots.mockClear();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('servico', 'service');
+    fixture.componentRef.setInput('profissional', 'rui');
+    fixture.detectChanges();
+    await settle();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
+    expect((fixture.nativeElement.querySelector('select') as HTMLSelectElement).value).toBe('rui');
+    expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), 'rui');
+
+    // Unknown ?profissional is silently ignored.
+    fixture.destroy();
+    api.slots.mockClear();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('servico', 'service');
+    fixture.componentRef.setInput('profissional', 'nao-existe');
+    fixture.detectChanges();
+    await settle();
+    expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), null);
   });
 });

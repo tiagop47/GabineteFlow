@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { PatientPortal } from './patient-portal';
 
 describe('Área de cliente', () => {
@@ -19,7 +20,7 @@ describe('Área de cliente', () => {
     previousUrl = location.href;
     TestBed.configureTestingModule({
       imports: [PatientPortal],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
     fixture = TestBed.createComponent(PatientPortal);
     fixture.componentRef.setInput('slug', 'gabinete');
@@ -121,5 +122,77 @@ describe('Área de cliente', () => {
     });
     await settle();
     expect(fixture.nativeElement.textContent).toContain('Não há mais pedidos nesta página');
+  });
+
+  it('agrupa pedidos em Próximas (ascendente) e Anteriores (descendente, incluindo cancelados futuros) e liga a /g/:slug', async () => {
+    fixture.detectChanges();
+    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    const day = 24 * 60 * 60 * 1000;
+    const soon = new Date(Date.now() + 2 * day).toISOString();
+    const later = new Date(Date.now() + 7 * day).toISOString();
+    const futureCancelled = new Date(Date.now() + 5 * day).toISOString();
+    const recentPast = new Date(Date.now() - 1 * day).toISOString();
+    const olderPast = new Date(Date.now() - 10 * day).toISOString();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'futuro-longe',
+          startsAt: later,
+          serviceName: 'Consulta sexta',
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+        {
+          id: 'futuro-cancelado',
+          startsAt: futureCancelled,
+          serviceName: 'Cancelada futura',
+          practitionerName: 'Ana',
+          status: 'Cancelled',
+        },
+        {
+          id: 'futuro-perto',
+          startsAt: soon,
+          serviceName: 'Consulta segunda',
+          practitionerName: 'Ana',
+          status: 'Pending',
+        },
+        {
+          id: 'passado-antigo',
+          startsAt: olderPast,
+          serviceName: 'Consulta antiga',
+          practitionerName: 'Rui',
+          status: 'NoShow',
+        },
+        {
+          id: 'passado-recente',
+          startsAt: recentPast,
+          serviceName: 'Consulta recente',
+          practitionerName: 'Rui',
+          status: 'Completed',
+        },
+      ],
+    });
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('a[href="/g/gabinete"]')?.textContent).toContain('Página inicial');
+    const upcomingItems = Array.from(
+      root.querySelectorAll('section[aria-labelledby="portal-upcoming-title"] li'),
+    ).map((li) => li.textContent?.trim() ?? '');
+    const pastItems = Array.from(
+      root.querySelectorAll('section[aria-labelledby="portal-past-title"] li'),
+    ).map((li) => li.textContent?.trim() ?? '');
+
+    expect(upcomingItems).toHaveLength(2);
+    expect(upcomingItems[0]).toContain('Consulta segunda');
+    expect(upcomingItems[1]).toContain('Consulta sexta');
+
+    expect(pastItems).toHaveLength(3);
+    expect(pastItems[0]).toContain('Cancelada futura');
+    expect(pastItems[1]).toContain('Consulta recente');
+    expect(pastItems[2]).toContain('Consulta antiga');
   });
 });

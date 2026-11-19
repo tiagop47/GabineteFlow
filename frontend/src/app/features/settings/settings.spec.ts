@@ -212,16 +212,79 @@ describe('Máquinas na configuração', () => {
     );
   });
 
-  it('desativa e reativa sem confirmação, preservando o nome', async () => {
+  it('desativa e reativa sem confirmação, preservando nome, publicação e descrição', async () => {
     const { fixture, el } = await render();
     button(el, 'Desativar').click();
     await fixture.whenStable();
-    expect(api['saveEquipment']).toHaveBeenCalledWith({ name: 'Laser 1', active: false }, laser);
+    expect(api['saveEquipment']).toHaveBeenCalledWith(
+      { name: 'Laser 1', active: false, published: false, publicDescription: null },
+      laser,
+    );
     button(el, 'Reativar').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenLastCalledWith(
-      { name: 'Laser antigo', active: true },
+      { name: 'Laser antigo', active: true, published: false, publicDescription: null },
       old,
+    );
+  });
+
+  it('mostra etiqueta Pública apenas quando ativa e publicada, valida campos em separado e atualiza versão em edição', async () => {
+    const publishedInactive = {
+      id: 'pub-old',
+      name: 'Laser inativo',
+      active: false,
+      published: true,
+      publicDescription: 'Oculto',
+      version: 2,
+    };
+    const publishedActive = {
+      id: 'pub-act',
+      name: 'Laser ativo',
+      active: true,
+      published: true,
+      publicDescription: 'Visível',
+      version: 1,
+    };
+    api['equipment'].mockReturnValue(of([publishedActive, publishedInactive]));
+    api['saveEquipment'].mockReturnValueOnce(of({ ...publishedActive, active: false, version: 2 }));
+
+    const { fixture, el } = await render();
+    const badges = Array.from(
+      el.querySelectorAll('section[aria-labelledby="equipment-heading"] gf-badge'),
+    ).map((b) => b.textContent?.trim());
+    expect(badges).toEqual(['Pública']);
+
+    // Edit active machine, then toggle it: editingEquipment version must refresh to 2 so next save avoids 412.
+    const editButtons = Array.from(el.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Editar máquina',
+    );
+    (editButtons[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    button(el, 'Desativar').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Test per-field description validation error (valid name, >300 chars description).
+    const desc = el.querySelector<HTMLTextAreaElement>(
+      'textarea[formcontrolname="publicDescription"]',
+    )!;
+    desc.value = 'x'.repeat(301);
+    desc.dispatchEvent(new Event('input'));
+    button(el, 'Guardar máquina').click();
+    fixture.detectChanges();
+    expect(el.querySelector('#equipment-name-error')).toBeNull();
+    expect(el.querySelector('#equipment-description-error')?.textContent).toContain('300');
+
+    // Fix description and save: must pass refreshed version 2!
+    desc.value = 'Descrição válida';
+    desc.dispatchEvent(new Event('input'));
+    api['saveEquipment'].mockReturnValueOnce(of({ ...publishedActive, active: false, version: 3 }));
+    button(el, 'Guardar máquina').click();
+    await fixture.whenStable();
+    expect(api['saveEquipment']).toHaveBeenLastCalledWith(
+      expect.objectContaining({ publicDescription: 'Descrição válida' }),
+      expect.objectContaining({ id: 'pub-act', version: 2 }),
     );
   });
 
@@ -251,5 +314,234 @@ describe('Máquinas na configuração', () => {
     const { el } = await render();
     expect(el.textContent).not.toContain('Ainda não há máquinas');
     expect(button(el, 'Tentar novamente')).toBeTruthy();
+  });
+
+  it('edita visibilidade pública e descrição pública da máquina', async () => {
+    const { fixture, el } = await render();
+    button(el, 'Editar máquina').click();
+    fixture.detectChanges();
+    const published = el.querySelector<HTMLInputElement>('input[formcontrolname="published"]')!;
+    published.click();
+    const desc = el.querySelector<HTMLTextAreaElement>(
+      'textarea[formcontrolname="publicDescription"]',
+    )!;
+    desc.value = 'Laser de díodo clínico.';
+    desc.dispatchEvent(new Event('input'));
+    button(el, 'Guardar máquina').click();
+    await fixture.whenStable();
+    expect(api['saveEquipment']).toHaveBeenCalledWith(
+      {
+        name: 'Laser 1',
+        active: true,
+        published: true,
+        publicDescription: 'Laser de díodo clínico.',
+      },
+      laser,
+    );
+  });
+});
+
+describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
+  const activeType = {
+    id: 't-active',
+    kind: 'Service' as const,
+    name: 'Fisioterapia',
+    active: true,
+    version: 1,
+  };
+  const archivedType = {
+    id: 't-archived',
+    kind: 'Service' as const,
+    name: 'Terapia antiga',
+    active: false,
+    version: 2,
+  };
+  const activeService = {
+    id: 'svc-1',
+    name: 'Avaliação',
+    description: 'Consulta inicial',
+    durationMinutes: 45,
+    price: 50,
+    active: true,
+    version: 3,
+    typeId: 't-archived',
+    equipmentId: null,
+  };
+  const inactiveService = {
+    id: 'svc-2',
+    name: 'Serviço antigo',
+    description: null,
+    durationMinutes: 30,
+    price: 30,
+    active: false,
+    version: 4,
+    typeId: null,
+    equipmentId: null,
+  };
+  const page = (items: unknown[]) => ({
+    items,
+    page: 1,
+    pageSize: 10,
+    totalCount: items.length,
+    totalPages: 1,
+  });
+
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    api = {
+      workspace: vi.fn(() => of({ id: 'clinic', name: 'Gabinete', timeZone: 'Europe/Lisbon' })),
+      servicesPage: vi.fn(() => of(page([activeService, inactiveService]))),
+      practitionersPage: vi.fn(() => of(page([]))),
+      catalogTypes: vi.fn(() => of([activeType, archivedType])),
+      equipment: vi.fn(() => of([])),
+      setServiceActive: vi.fn(() => of({ ...activeService, active: false, version: 4 })),
+      setCatalogTypeActive: vi.fn(() => of({ ...activeType, active: false, version: 2 })),
+      createService: vi.fn(() => of(activeService)),
+      updateService: vi.fn(() => of(activeService)),
+    };
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      organizationId: 'company',
+      organizationRole: 'Leader',
+      capabilities: ['Team.Manage'],
+      activeModules: ['Core'],
+    });
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  function button(el: HTMLElement, text: string): HTMLButtonElement {
+    const found = Array.from(el.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === text,
+    );
+    if (!found) throw new Error(`Sem botão «${text}»`);
+    return found as HTMLButtonElement;
+  }
+
+  it('filtra serviços por estado, pede confirmação para desativar e trata 412', async () => {
+    const { fixture, el } = await render();
+    expect(api['servicesPage']).toHaveBeenCalledWith('', 1, 10, 'all');
+    expect(el.querySelector('#workspace-services')?.textContent).toContain('Ativo');
+    expect(el.querySelector('#workspace-services')?.textContent).toContain('Inativo');
+
+    button(el, 'Ativos').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(api['servicesPage']).toHaveBeenLastCalledWith('', 1, 10, 'active');
+
+    button(el, 'Inativos').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(api['servicesPage']).toHaveBeenLastCalledWith('', 1, 10, 'inactive');
+
+    // Deactivation asks confirmation first.
+    button(el, 'Desativar').click();
+    fixture.detectChanges();
+    expect(api['setServiceActive']).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Desativar «Avaliação»? As marcações existentes mantêm-se');
+
+    button(el, 'Confirmar desativação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api['setServiceActive']).toHaveBeenCalledWith(activeService, false);
+
+    // 412 error on reactivate displays stale version message inside #workspace-services with working reload.
+    api['setServiceActive'].mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 412 })),
+    );
+    api['servicesPage'].mockClear();
+    button(el, 'Reativar').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const servicesSection = el.querySelector('#workspace-services')!;
+    expect(servicesSection.textContent).toContain('Este registo foi alterado por outra pessoa');
+    button(servicesSection as HTMLElement, 'Atualizar serviços').click();
+    await fixture.whenStable();
+    expect(api['servicesPage']).toHaveBeenCalled();
+
+    // Toggling active state of an open edited service refreshes its version (prevents self-inflicted 412).
+    const editButtons = Array.from(servicesSection.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Editar',
+    );
+    (editButtons[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    button(servicesSection as HTMLElement, 'Desativar').click();
+    fixture.detectChanges();
+    button(servicesSection as HTMLElement, 'Confirmar desativação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    el.querySelector<HTMLFormElement>('#service-create-form form')!.dispatchEvent(
+      new Event('submit'),
+    );
+    await fixture.whenStable();
+    expect(api['updateService']).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'svc-1', version: 4 }),
+      expect.any(Object),
+    );
+  });
+
+  it('oculta tipos arquivados em novos serviços mas preserva o atual com etiqueta (arquivado)', async () => {
+    const { fixture, el } = await render();
+
+    // New service form hides archived type.
+    button(el, 'Novo serviço').click();
+    fixture.detectChanges();
+    const newOptions = Array.from(
+      el.querySelectorAll<HTMLOptionElement>('#service-type-select option'),
+    ).map((o) => o.textContent?.trim());
+    expect(newOptions).toContain('Fisioterapia');
+    expect(newOptions.some((o) => o?.includes('Terapia antiga'))).toBe(false);
+
+    // Editing service that already uses archived type keeps it labelled "(arquivado)".
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const editOptions = Array.from(
+      el.querySelectorAll<HTMLOptionElement>('#service-type-select option'),
+    ).map((o) => o.textContent?.trim());
+    expect(editOptions).toContain('Terapia antiga (arquivado)');
+
+    // Description is sent on update.
+    const desc = el.querySelector<HTMLTextAreaElement>('textarea[formcontrolname="description"]')!;
+    desc.value = 'Descrição atualizada';
+    desc.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('#service-create-form form')!.dispatchEvent(
+      new Event('submit'),
+    );
+    await fixture.whenStable();
+    expect(api['updateService']).toHaveBeenCalledWith(
+      activeService,
+      expect.objectContaining({ description: 'Descrição atualizada' }),
+    );
+
+    // Archive and restore catalog types, refreshing editingType version when open.
+    const editTypeBtns = Array.from(el.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Editar tipo',
+    );
+    (editTypeBtns[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    button(el, 'Arquivar').click();
+    await fixture.whenStable();
+    expect(api['setCatalogTypeActive']).toHaveBeenCalledWith(activeType, false);
+    expect(fixture.componentInstance['editingType']()?.version).toBe(2);
+
+    button(el, 'Restaurar').click();
+    await fixture.whenStable();
+    expect(api['setCatalogTypeActive']).toHaveBeenLastCalledWith(archivedType, true);
   });
 });

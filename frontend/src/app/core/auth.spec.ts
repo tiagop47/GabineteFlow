@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
+import { OnlineBookingApi } from '../features/online-booking/online-booking-api';
 import { apiInterceptor, Auth, Session } from './auth';
 describe('Segurança HTTP', () => {
   let http: HttpClient;
@@ -273,5 +274,64 @@ describe('Segurança HTTP', () => {
     expect(await pending).toBe(true);
     expect(session.defaultEstablishmentId()).toBe('active');
     expect(session.user()?.clinicId).toBe('active');
+  });
+  it('envia GETs públicos anónimos sem contexto de equipa nem efeitos na sessão e preserva POST com CSRF', () => {
+    const session = TestBed.inject(Session);
+    const api = TestBed.inject(OnlineBookingApi);
+    const user = {
+      id: 'u',
+      name: 'Ana',
+      roles: ['Admin'],
+      clinicId: 'est-staff',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    };
+    session.user.set(user);
+    session.selectEstablishment('est-staff');
+
+    const failed = vi.fn();
+    api.home('clinica-a').subscribe({ error: failed });
+    const homeReq = requests.expectOne('/api/public/booking/clinica-a/home');
+    expect(homeReq.request.headers.has('X-Establishment-Id')).toBe(false);
+    expect(homeReq.request.withCredentials).toBe(false);
+    homeReq.flush({}, { status: 401, statusText: 'Unauthorized' });
+    expect(failed).toHaveBeenCalledOnce();
+    expect(session.user()).toBe(user);
+    expect(session.establishmentId()).toBe('est-staff');
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    api.privacy('clinica-a').subscribe();
+    const privacyReq = requests.expectOne('/api/public/booking/clinica-a/privacy');
+    expect(privacyReq.request.headers.has('X-Establishment-Id')).toBe(false);
+    expect(privacyReq.request.withCredentials).toBe(false);
+    privacyReq.flush({ privacyNotice: null });
+
+    api
+      .request(
+        'clinica-a',
+        {
+          serviceId: 's1',
+          practitionerId: null,
+          startsAt: '2026-11-20T10:00:00Z',
+          name: 'Cliente Teste',
+          phone: '+351912345678',
+          email: null,
+          consent: true,
+          website: '',
+        },
+        'idem-1',
+      )
+      .subscribe();
+    requests.expectOne('/api/auth/csrf').flush({ token: 'csrf-public' });
+    const postReq = requests.expectOne('/api/public/booking/clinica-a/requests');
+    expect(postReq.request.headers.get('X-CSRF-TOKEN')).toBe('csrf-public');
+    expect(postReq.request.headers.get('Idempotency-Key')).toBe('idem-1');
+    postReq.flush({
+      reference: 'REF-1',
+      startsAt: '2026-11-20T10:00:00Z',
+      endsAt: '2026-11-20T10:30:00Z',
+      serviceName: 'Consulta',
+      practitionerName: 'Ana',
+    });
   });
 });
