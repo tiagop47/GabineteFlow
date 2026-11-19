@@ -1,4 +1,7 @@
 using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -110,5 +113,80 @@ public sealed class SmsBalanceReadingTests
         Assert.Equal(Now, reading.ReadAt);
         Assert.Equal(Now.AddHours(1), reading.CheckedAt);
         Assert.Equal("usendit_unavailable", reading.LastError);
+    }
+}
+
+public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
+{
+    private sealed class ClosedGate : IDeliveryGate
+    {
+        public bool SendingEnabled => false;
+    }
+
+    private sealed class Database(ApplicationDbContext context) : ICommunicationsDatabase
+    {
+        public DbContext Context => context;
+    }
+
+    [PostgresFact]
+    public async Task GetHealth_groups_and_orders_recent_failures_on_PostgreSQL()
+    {
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        await db.Database.MigrateAsync();
+
+        var clinicId = Guid.NewGuid();
+        var orgId = Guid.NewGuid();
+        db.Clinics.Add(new Clinic(clinicId, "Clínica Saúde"));
+        db.Set<ClinicOrganization>().Add(new ClinicOrganization(clinicId, orgId));
+
+        var first = OutboxMessage.Create(
+            clinicId,
+            orgId,
+            "sms",
+            "+351910000001",
+            "Utente A",
+            null,
+            "Lembrete",
+            "health-test-1-" + clinicId
+        );
+        first.MarkRejected("provider_timeout");
+
+        var second = OutboxMessage.Create(
+            clinicId,
+            orgId,
+            "sms",
+            "+351910000002",
+            "Utente B",
+            null,
+            "Lembrete",
+            "health-test-2-" + clinicId
+        );
+        second.MarkRejected("provider_timeout");
+
+        var third = OutboxMessage.Create(
+            clinicId,
+            orgId,
+            "sms",
+            "+351910000003",
+            "Utente C",
+            null,
+            "Lembrete",
+            "health-test-3-" + clinicId
+        );
+        third.MarkRejected("invalid_number");
+
+        db.Set<OutboxMessage>().AddRange(first, second, third);
+        await db.SaveChangesAsync();
+
+        var service = new CommunicationsService(new Database(db), new ClosedGate());
+        var health = await service.GetHealthAsync(clinicId, default);
+
+        Assert.Equal(3, health.FailedLast24Hours);
+        Assert.Equal(2, health.RecentFailures.Count);
+        Assert.Equal(new CommunicationFailureCount("provider_timeout", 2), health.RecentFailures[0]);
+        Assert.Equal(new CommunicationFailureCount("invalid_number", 1), health.RecentFailures[1]);
     }
 }

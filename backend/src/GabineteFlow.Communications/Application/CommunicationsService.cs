@@ -144,13 +144,14 @@ internal sealed class CommunicationsService(
         );
         var unknown = await messages.CountAsync(m => m.Status == OutboxMessageStatus.Unknown, ct);
         var since = now.AddHours(-24);
-        var failures = await messages
+        var failureRows = await messages
             .Where(m => m.Status == OutboxMessageStatus.Failed && m.FailedAt >= since)
             .GroupBy(m => m.LastError ?? "Motivo não registado")
-            .Select(g => new CommunicationFailureCount(g.Key, g.Count()))
+            .Select(g => new { Reason = g.Key, Count = g.Count() })
             .OrderByDescending(x => x.Count)
             .Take(5)
             .ToListAsync(ct);
+        var failures = failureRows.Select(x => new CommunicationFailureCount(x.Reason, x.Count)).ToList();
         var failed = await messages.CountAsync(
             m => m.Status == OutboxMessageStatus.Failed && m.FailedAt >= since,
             ct
