@@ -63,8 +63,16 @@ Decisão do utilizador de 15/11/2026: uma máquina é um recurso físico de **um
 - A máquina tem de estar livre durante toda a duração, além do profissional. A restrição `appointment_equipment_overlap` (mesmo filtro das restrições de profissional/paciente: pedidos online pendentes, canceladas e faltas não ocupam) é a garantia final; o lock da máquina ordena criações, reagendamentos, aprovações e alterações da própria máquina.
 - Pesquisa de vagas (interna e pública) devolve só horas em que profissional **e** máquina estão livres; o JSON não muda. Serviço com máquina desativada não oferece vagas.
 - Desativar uma máquina conserva as marcações existentes e a sua proteção; bloqueia novas marcações, reagendamentos e aprovações com essa máquina (409). Um serviço novo ou alterado só pode escolher uma máquina ativa do gabinete (400); manter uma já desativada é permitido.
-- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` (líder; corpo `{name}` / `{name, active, version}`; 409 nome repetido, 412 versão obsoleta). Serviços aceitam `equipmentId` opcional em criação e alteração; um cliente que omita o campo numa alteração remove a máquina do serviço.
+- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` (líder). Criação recebe `name` e, opcionalmente, `published` e `publicDescription`. Alteração recebe `name`, `active` e `version`, mais os campos públicos opcionais. Omiti-los conserva os valores atuais. Nome repetido devolve 409 e versão obsoleta devolve 412. A publicação segue o [contrato da página pública](MARCACAO-ONLINE.md#perfil-público-e-publicação).
+- Na criação de um serviço, `equipmentId` é opcional. Numa alteração, omitir `equipmentId` conserva a máquina atual e enviar `null` retira a associação.
 - Migration operacional `Equipment`: cria a tabela, colunas anuláveis e a restrição; não altera dados existentes.
+
+## Serviços e tipos de catálogo
+
+- Serviços aceitam `description` em texto simples, até 500 caracteres. Na alteração, omitir o campo conserva a descrição e enviar `null` ou texto vazio limpa-a.
+- `GET /api/services/page?status=active|inactive|all` filtra pelo estado no servidor. A omissão equivale a `all` e um valor desconhecido devolve 400. Os resultados incluem `active` e `description`.
+- `PUT /api/services/{id}/active` recebe `{ active, version }` com autorização Admin e CSRF. Devolve o serviço atualizado, 404 fora do gabinete e 412 para versão obsoleta. Desativar retira o serviço da oferta pública e conserva as marcações existentes. Reativar com uma máquina associada inativa devolve 400.
+- `PUT /api/catalog-types/{id}/active` recebe `{ active, version }` com autorização Admin e CSRF para arquivar ou restaurar tipos de serviço ou profissional. Um tipo arquivado pode ficar associado à entidade que já o usa. Escolhê-lo para uma nova associação devolve 400. A lista conserva os tipos arquivados e expõe `active`. A descrição opcional do tipo tem até 300 caracteres.
 
 ## Concorrência
 

@@ -40,6 +40,13 @@ Vi a tua migration **`20261115155815_OnlineBookingPhotos`**: Up contém apenas t
 
 ## Reservas e pedidos
 
+### 2026-11-19 — Claude Code (coordenação) + Gemini — Homepage pública, serviços e Agenda Inteligente, lote 1 (verificação concluída)
+
+Verificação e contratos por Codex em `integ/lote1` (`3b83c51` sobre `7283884`), com `wt/homepage-backend` (`5044ed3`), `wt/homepage-frontend` (`19be914`) e `wt/smart-scheduling` (`e0262c3`).
+Angular 541/541. Backend 796 aprovados, 248 ignorados e 22 falhas no fixture Admin sem PostgreSQL. Builds, lints, Prettier em LF, CSharpier, EF e diff-check aprovados.
+Visual 70/74. Onze referências atualizadas e cinco conservadas pela regressão de Configuração a 390/1024 px. Editor do perfil e Agenda Inteligente com API simulada 6/6.
+PostgreSQL, gate e aceitação humana pendentes. Reservas libertadas. Logs em `.local/lote1-*.log`. Sem commit, push ou deploy.
+
 ### 2026-11-19 — Claude Code / Gemini — Regressão visual, E2E reproduzíveis e integração G1–G7 (concluído; reservas libertadas)
 
 Lotes G7, V1 e E1 executados por Gemini Argon e integrados por Gemini após limite de quota do Claude Code. **G7** (123/123 Vitest, `.local/ui-g7.log`); **V1** (`frontend/e2e/visual/**`, `playwright.visual.config.ts`, `e2e:visual`); **E1** (`scripts/E2E-Local.ps1`, `scripts/e2e/`, `frontend/e2e/*.spec.ts`). Integração corrigiu os defeitos reais detetados por V1/E1: contraste WCAG AA em `/conta` (`login.css`), overflow em `/pacientes`, `/pacientes/:id` e `/relatorios` a 1024px (`patients.html`, `patient-detail.css`, `reports.html`), alvos ≥40px/campos ≥16px a 1024px (`responsive.css`), falso positivo `sr-only` em `audit.ts` e 2 títulos de `reports.html` na suite visual.

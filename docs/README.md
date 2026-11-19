@@ -12,7 +12,8 @@
 | --------------------------------------------------------- | ------------------------------------------------------ |
 | [Manual da VPS](../deploy/vps/README.md)                  | Instalar, atualizar, HTTPS, backups e restauro         |
 | [Stack local](../deploy/local/README.md)                  | Ambiente local com a configuração de produção          |
-| [Uma empresa por instalação](INSTALACAO-EMPRESA-UNICA.md) | Empresa, gabinetes, âmbito dos dados e provisionamento |
+| [Plataforma multi-empresa](PLATAFORMA-MULTIEMPRESA.md) | Decisão de 19/11: tenant = empresa, isolamento, domínios, fases F1–F6 |
+| [Uma empresa por instalação](INSTALACAO-EMPRESA-UNICA.md) | Instalações atuais até à migração: empresa, gabinetes, âmbito dos dados e provisionamento |
 | [Contas do Admin](AUTENTICACAO-ADMIN.md)                  | Conta da plataforma, provisionamento e reposição       |
 | [Recuperação de conta](RECUPERACAO-CONTA.md)              | Mudança e reposição de passwords operacionais          |
 | [Ativar e validar SMS](SMS-ATIVACAO.md)                   | Configuração e prova de entrega controlada             |
