@@ -5,5 +5,6 @@ public sealed record CreateService(
     int DurationMinutes,
     decimal Price,
     Guid? TypeId = null,
-    Guid? EquipmentId = null
+    Guid? EquipmentId = null,
+    string? Description = null
 );

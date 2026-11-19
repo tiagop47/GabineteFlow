@@ -10,6 +10,20 @@ public static class Rules
     public static string? Optional(string? value, int max, string field) =>
         string.IsNullOrWhiteSpace(value) ? null : Text(value, max, field);
 
+    /// <summary>Optional free text shown publicly or in lists: trimmed, empty becomes null, no control characters
+    /// (line breaks only when multiline), so it cannot carry NUL or hidden terminal sequences.</summary>
+    public static string? PlainText(string? value, int max, string field, bool multiline = false)
+    {
+        var text = value?.Trim();
+        if (string.IsNullOrEmpty(text))
+            return null;
+        if (text.Length > max)
+            throw new DomainException($"{field}: máximo {max} caracteres.");
+        if (text.Any(c => char.IsControl(c) && !(multiline && (c is '\n' or '\r' or '\t'))))
+            throw new DomainException($"{field}: contém caracteres inválidos.");
+        return text;
+    }
+
     public static string? Email(string? value)
     {
         var email = Optional(value, 254, "Email");

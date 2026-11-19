@@ -37,6 +37,25 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
         CancellationToken ct
     ) => Ok(await booking.SaveSettingsAsync(context, request, ct));
 
+    [HttpGet("profile")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<PublicProfileView>> Profile(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetProfileAsync(context.ClinicId, ct));
+    }
+
+    [HttpPut("profile")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<PublicProfileView>> SaveProfile(
+        [FromBody] SavePublicProfile request,
+        CancellationToken ct
+    )
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.SaveProfileAsync(context, request, ct));
+    }
+
     [HttpGet("requests")]
     [Authorize(Policy = "Clinic")]
     public async Task<ActionResult<IReadOnlyList<PendingOnlineRequest>>> Pending(CancellationToken ct)

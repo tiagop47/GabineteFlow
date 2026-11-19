@@ -55,6 +55,18 @@ public interface IClinicApplicationService
         CreateCatalogType request,
         CancellationToken ct
     );
+    Task<ServiceView> SetServiceActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    );
+    Task<CatalogTypeView> SetCatalogTypeActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    );
     Task<CatalogTypeView> UpdateCatalogTypeAsync(
         ClinicContext context,
         Guid id,
@@ -171,12 +183,14 @@ public interface IClinicApplicationService
     /// <param name="page">Número da página.</param>
     /// <param name="pageSize">Quantidade de itens por página.</param>
     /// <param name="ct">Token de cancelamento da operação.</param>
+    /// <param name="status">active, inactive ou all (omissão: all).</param>
     /// <returns>Página de serviços com preços e durações padrão.</returns>
     Task<PagedResult<ServiceView>> ServicesPageAsync(
         Guid clinic,
         string? query,
         int page,
         int pageSize,
+        string? status,
         CancellationToken ct
     );
 

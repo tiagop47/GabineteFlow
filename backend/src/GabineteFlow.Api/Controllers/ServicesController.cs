@@ -19,8 +19,9 @@ public sealed class ServicesController(IClinicApplicationService service, Clinic
         [FromQuery] string? query,
         CancellationToken ct,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 10
-    ) => Ok(await service.ServicesPageAsync(context.ClinicId, query, page, pageSize, ct));
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? status = null
+    ) => Ok(await service.ServicesPageAsync(context.ClinicId, query, page, pageSize, status, ct));
 
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Read)]
@@ -34,6 +35,14 @@ public sealed class ServicesController(IClinicApplicationService service, Clinic
         UpdateService request,
         CancellationToken ct
     ) => Ok(await service.UpdateServiceAsync(context, id, request, ct));
+
+    [HttpPut("{id:guid}/active")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<ServiceView>> SetActive(
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    ) => Ok(await service.SetServiceActiveAsync(context, id, request, ct));
 
     [HttpPost]
     [Authorize(Policy = "Admin")]

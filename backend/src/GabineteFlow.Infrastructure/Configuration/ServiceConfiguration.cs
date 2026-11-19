@@ -23,6 +23,7 @@ public sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.Name).HasMaxLength(100);
+        builder.Property(x => x.Description).HasMaxLength(Service.DescriptionMaxLength);
         builder.Property(x => x.Price).HasPrecision(8, 2);
         builder.ToTable(t =>
         {

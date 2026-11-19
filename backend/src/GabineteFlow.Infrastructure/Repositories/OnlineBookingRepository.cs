@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
@@ -104,6 +105,37 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
     public Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>
         db.OnlineBookingSettings.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
 
+    public async Task<PublicHomeContent?> GetEnabledHomeAsync(Guid clinic, string slug, CancellationToken ct)
+    {
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await db.Database.ReadOnlyTransactionAsync(ct);
+        var home = await (
+            from settings in db.OnlineBookingSettings.AsNoTracking()
+            join establishment in db.Clinics.AsNoTracking() on settings.ClinicId equals establishment.Id
+            join profile in db.PublicProfiles.AsNoTracking()
+                on settings.ClinicId equals profile.ClinicId
+                into profiles
+            from profile in profiles.DefaultIfEmpty()
+            where settings.ClinicId == clinic && settings.Slug == slug && settings.Enabled
+            select new
+            {
+                establishment.Name,
+                establishment.TimeZone,
+                settings.Intro,
+                settings.ServiceIds,
+                Profile = profile,
+            }
+        ).SingleOrDefaultAsync(ct);
+        if (home is null)
+            return null;
+        var services = await ListHomeServicesAsync(clinic, home.ServiceIds, ct);
+        var team = await ListBookablePractitionersAsync(clinic, ct);
+        var equipment =
+            home.Profile?.ShowEquipment == true ? await ListPublishedEquipmentAsync(clinic, ct) : [];
+        await snapshot.CommitAsync(ct);
+        return new(home.Name, home.TimeZone, home.Intro, home.Profile, services, team, equipment);
+    }
+
     public async Task SaveSettingsAsync(
         OnlineBookingSettings settings,
         bool isNew,
@@ -156,12 +188,85 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         IReadOnlyList<Guid> ids,
         CancellationToken ct
     ) =>
-        await db
-            .Services.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.Active && ids.Contains(x.Id))
-            .OrderBy(x => x.Name)
+        await PublishedServices(clinic, ids)
             .Select(x => new PublicService(x.Id, x.Name, x.DurationMinutes))
             .ToListAsync(ct);
+
+    private async Task<IReadOnlyList<PublicHomeService>> ListHomeServicesAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> ids,
+        CancellationToken ct
+    ) =>
+        await PublishedServices(clinic, ids)
+            .Select(x => new PublicHomeService(
+                x.Id,
+                x.Name,
+                x.DurationMinutes,
+                x.Description,
+                db.CatalogTypes.Where(t => t.ClinicId == clinic && t.Id == x.TypeId)
+                    .Select(t => t.Name)
+                    .FirstOrDefault()
+            ))
+            .ToListAsync(ct);
+
+    // One definition for the booking page and the homepage: chosen for online booking, active, this clinic.
+    private IQueryable<Service> PublishedServices(Guid clinic, IReadOnlyList<Guid> ids) =>
+        db
+            .Services.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Active && ids.Contains(x.Id))
+            .OrderBy(x => x.Name);
+
+    private async Task<IReadOnlyList<PublicHomeEquipment>> ListPublishedEquipmentAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        await db
+            .Equipment.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Active && x.Published)
+            .OrderBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Select(x => new PublicHomeEquipment(x.Id, x.Name, x.PublicDescription))
+            .ToListAsync(ct);
+
+    public Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct) =>
+        db.PublicProfiles.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
+
+    public async Task SaveProfileAsync(
+        PublicProfile profile,
+        bool isNew,
+        ClinicContext context,
+        CancellationToken ct
+    )
+    {
+        if (profile.ClinicId != context.ClinicId)
+            throw new NotFoundException();
+        if (isNew)
+            db.PublicProfiles.Add(profile);
+        // Technical identifiers only: the profile text never goes to the audit trail.
+        db.AuditEntries.Add(
+            new(
+                context.ClinicId,
+                context.ActorId,
+                "OnlineBooking.ProfileUpdated",
+                context.ClinicId,
+                DateTimeOffset.UtcNow
+            )
+        );
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new StaleVersionException();
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Two first saves at once: the second one is stale.
+            throw new StaleVersionException();
+        }
+    }
 
     public async Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(
         Guid clinic,

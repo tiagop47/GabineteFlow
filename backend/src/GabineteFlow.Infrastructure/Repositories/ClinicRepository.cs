@@ -105,12 +105,14 @@ public sealed class ClinicRepository(
         string query,
         int page,
         int pageSize,
+        bool? active,
         CancellationToken ct
     ) =>
         PageAsync(
             db.Services.AsNoTracking()
                 .Where(x =>
                     x.ClinicId == clinic
+                    && (active == null || x.Active == active)
                     && (
                         query == ""
                         || EF.Functions.ILike(
@@ -611,17 +613,29 @@ public sealed class ClinicRepository(
 
     public async Task AddServiceAsync(Service service, string actor, CancellationToken ct)
     {
+        await using var transaction = service.TypeId is not null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        await ValidateCatalogTypeAsync(service.ClinicId, service.TypeId, "Service", null, ct);
         await EnsureActiveEquipmentAsync(service.ClinicId, service.EquipmentId, ct);
         db.Services.Add(service);
         Audit(service.ClinicId, actor, "Service.Created", service.Id);
         await Save(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
     }
 
     public async Task AddPractitionerAsync(Practitioner practitioner, string actor, CancellationToken ct)
     {
+        await using var transaction = practitioner.TypeId is not null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        await ValidateCatalogTypeAsync(practitioner.ClinicId, practitioner.TypeId, "Practitioner", null, ct);
         db.Practitioners.Add(practitioner);
         Audit(practitioner.ClinicId, actor, "Practitioner.Created", practitioner.Id);
         await Save(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
     }
 
     public async Task<CreatedAppointment?> ReplayAsync(
@@ -1140,18 +1154,66 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        await using var transaction = request.TypeId is not null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         var entity =
             await db.Services.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
             throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+        await ValidateCatalogTypeAsync(context.ClinicId, request.TypeId, "Service", entity.TypeId, ct);
         var equipment = request.EquipmentIdSpecified ? request.EquipmentId : entity.EquipmentId;
         // Keeping a machine that was later deactivated is allowed; choosing a new one requires it active.
         if (equipment != entity.EquipmentId)
             await EnsureActiveEquipmentAsync(context.ClinicId, equipment, ct);
-        entity.Update(request.Name, request.DurationMinutes, request.Price, request.TypeId, equipment);
+        var description = request.DescriptionSpecified ? request.Description : entity.Description;
+        entity.Update(
+            request.Name,
+            request.DurationMinutes,
+            request.Price,
+            request.TypeId,
+            equipment,
+            description
+        );
         Audit(context.ClinicId, context.ActorId, "Service.Updated", id);
         await Save(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return entity;
+    }
+
+    public async Task<Service> SetServiceActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = request.Active ? await db.Database.BeginTransactionAsync(ct) : null;
+        var entity =
+            await db.Services.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
+            ?? throw new NotFoundException();
+        if (entity.Version != request.Version)
+            throw new StaleVersionException();
+        if (request.Active)
+        {
+            // A service cannot come back bookable while its machine is out of service.
+            await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, entity.EquipmentId, ct);
+            await EnsureActiveEquipmentAsync(context.ClinicId, entity.EquipmentId, ct);
+            entity.Activate();
+        }
+        else
+            entity.Deactivate();
+        Audit(
+            context.ClinicId,
+            context.ActorId,
+            request.Active ? "Service.Activated" : "Service.Deactivated",
+            id
+        );
+        await Save(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         return entity;
     }
 
@@ -1162,11 +1224,15 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        await using var transaction = request.TypeId is not null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         var entity =
             await db.Practitioners.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
             throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+        await ValidateCatalogTypeAsync(context.ClinicId, request.TypeId, "Practitioner", entity.TypeId, ct);
         var teamName = await (
             from link in db.PractitionerStaffLinks
             join member in db.StaffMembers
@@ -1185,6 +1251,8 @@ public sealed class ClinicRepository(
         entity.Update(request.Name, request.TypeId);
         Audit(context.ClinicId, context.ActorId, "Practitioner.Updated", id);
         await Save(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
         return entity;
     }
 
@@ -1200,9 +1268,35 @@ public sealed class ClinicRepository(
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
             throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
-        entity.Rename(request.Name);
+        entity.Update(request.Name, request.DescriptionSpecified ? request.Description : entity.Description);
         Audit(context.ClinicId, context.ActorId, "CatalogType.Updated", id);
         await Save(ct);
+        return entity;
+    }
+
+    public async Task<CatalogType> SetCatalogTypeActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockCatalogTypeAsync(context.ClinicId, id, ct);
+        var entity =
+            await db.CatalogTypes.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
+            ?? throw new NotFoundException();
+        if (entity.Version != request.Version)
+            throw new StaleVersionException();
+        entity.SetActive(request.Active);
+        Audit(
+            context.ClinicId,
+            context.ActorId,
+            request.Active ? "CatalogType.Restored" : "CatalogType.Archived",
+            id
+        );
+        await Save(ct);
+        await transaction.CommitAsync(ct);
         return entity;
     }
 
@@ -1215,11 +1309,31 @@ public sealed class ClinicRepository(
             .Where(x => x.ClinicId == clinic)
             .OrderBy(x => x.Kind)
             .ThenBy(x => x.Name)
-            .Select(x => new CatalogTypeView(x.Id, x.Kind, x.Name, x.Version))
+            .Select(x => new CatalogTypeView(x.Id, x.Kind, x.Name, x.Version, x.Active, x.Description))
             .ToListAsync(ct);
 
-    public Task<CatalogType?> GetCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        db.CatalogTypes.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
+    private Task LockCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct) =>
+        db.Database.AdvisoryLockAsync($"catalog-type:{clinic}:{id}", ct);
+
+    private async Task ValidateCatalogTypeAsync(
+        Guid clinic,
+        Guid? typeId,
+        string kind,
+        Guid? currentTypeId,
+        CancellationToken ct
+    )
+    {
+        if (typeId is not Guid id)
+            return;
+        await LockCatalogTypeAsync(clinic, id, ct);
+        var type = await db
+            .CatalogTypes.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id && x.Kind == kind, ct);
+        if (type is null)
+            throw new DomainException("O tipo selecionado não pertence a este catálogo do gabinete.");
+        if (!type.Active && typeId != currentTypeId)
+            throw new DomainException("O tipo selecionado está arquivado. Escolha outro tipo.");
+    }
 
     public async Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct)
     {

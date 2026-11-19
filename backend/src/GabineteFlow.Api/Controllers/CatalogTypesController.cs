@@ -30,4 +30,13 @@ public sealed class CatalogTypesController(IClinicApplicationService service, Cl
         UpdateCatalogType request,
         CancellationToken ct
     ) => Ok(await service.UpdateCatalogTypeAsync(context, id, request, ct));
+
+    /// <summary>Archives (active=false) or restores a type. Archived types stay on existing records only.</summary>
+    [HttpPut("{id:guid}/active")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<CatalogTypeView>> SetActive(
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    ) => Ok(await service.SetCatalogTypeActiveAsync(context, id, request, ct));
 }
