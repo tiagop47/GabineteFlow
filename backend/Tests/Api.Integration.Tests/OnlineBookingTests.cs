@@ -581,6 +581,386 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.Equal(1, await db.PublicBookingSubmissions.CountAsync(x => x.Key == key));
     }
 
+    [PostgresFact]
+    public async Task Public_home_shows_only_this_clinic_published_active_items_and_honours_hidden_sections()
+    {
+        var s = await Configure(practitioners: 1);
+        using var staff = s.Staff;
+        var marker = Guid.NewGuid().ToString("N")[..6];
+        var unpublishedService = await Created(
+            await Send(
+                staff,
+                HttpMethod.Post,
+                "/api/services",
+                new CreateService($"Não publicado {marker}", 30, 10)
+            )
+        );
+        var shown = await Created(
+            await Send(staff, HttpMethod.Post, "/api/equipment", new { name = $"Laser {marker}" })
+        );
+        using (
+            var publish = await Send(
+                staff,
+                HttpMethod.Put,
+                $"/api/equipment/{shown}",
+                new
+                {
+                    name = $"Laser {marker}",
+                    active = true,
+                    version = 1,
+                    published = true,
+                    publicDescription = "Depilação",
+                }
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, publish.StatusCode);
+        var unpublished = await Created(
+            await Send(staff, HttpMethod.Post, "/api/equipment", new { name = $"Interna {marker}" })
+        );
+        var retired = await Created(
+            await Send(
+                staff,
+                HttpMethod.Post,
+                "/api/equipment",
+                new { name = $"Antiga {marker}", published = true }
+            )
+        );
+        var inactiveService = await Created(
+            await Send(
+                staff,
+                HttpMethod.Post,
+                "/api/services",
+                new
+                {
+                    name = $"Inativo {marker}",
+                    durationMinutes = 30,
+                    price = 99,
+                    description = "Não deve aparecer",
+                    equipmentId = retired,
+                }
+            )
+        );
+        using (
+            var retire = await Send(
+                staff,
+                HttpMethod.Put,
+                $"/api/equipment/{retired}",
+                new
+                {
+                    name = $"Antiga {marker}",
+                    active = false,
+                    version = 1,
+                }
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, retire.StatusCode);
+
+        Guid foreignService;
+        Guid foreignMachine;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var other = new Domain.Entities.Clinic(Guid.NewGuid(), $"Outro {marker}");
+            var service = new Domain.Entities.Service(other.Id, $"Alheio {marker}", 30, 10);
+            var machine = new Domain.Entities.Equipment(other.Id, $"Alheia {marker}", true);
+            db.AddRange(other, service, machine);
+            // Simulates a corrupted or forged selection: ids of another clinic and an inactive service.
+            var settings = await db.OnlineBookingSettings.SingleAsync(x => x.ClinicId == fixture.ClinicId);
+            settings.Update(true, s.Slug, 0, 180, [s.Service, inactiveService, service.Id], "Bem-vindo");
+            await db.SaveChangesAsync();
+            foreignService = service.Id;
+            foreignMachine = machine.Id;
+        }
+        var deactivate = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/services/{inactiveService}/active",
+            new ChangeActive(false, 1)
+        );
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        var deactivated = (await deactivate.Content.ReadFromJsonAsync<ServiceView>())!;
+        Assert.False(deactivated.Active);
+        Assert.Equal(
+            HttpStatusCode.PreconditionFailed,
+            (
+                await Send(
+                    staff,
+                    HttpMethod.Put,
+                    $"/api/services/{inactiveService}/active",
+                    new ChangeActive(true, 1)
+                )
+            ).StatusCode
+        );
+        // Its machine is out of service: the service cannot come back.
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await Send(
+                    staff,
+                    HttpMethod.Put,
+                    $"/api/services/{inactiveService}/active",
+                    new ChangeActive(true, deactivated.Version)
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (
+                await Send(
+                    staff,
+                    HttpMethod.Put,
+                    $"/api/services/{foreignService}/active",
+                    new ChangeActive(false, 1)
+                )
+            ).StatusCode
+        );
+
+        var profileVersion = (
+            await staff.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
+        )!.Version;
+        using (
+            var saved = await Send(
+                staff,
+                HttpMethod.Put,
+                "/api/online-booking/profile",
+                new SavePublicProfile(
+                    "Frase",
+                    null,
+                    "Rua A",
+                    null,
+                    "Faro",
+                    "289000000",
+                    null,
+                    null,
+                    ["Estacionamento"],
+                    true,
+                    true,
+                    true,
+                    true,
+                    profileVersion
+                )
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        using var visitor = Anonymous();
+        var raw = await visitor.GetStringAsync($"/api/public/booking/{s.Slug}/home");
+        var home = JsonDocument.Parse(raw).RootElement;
+        var services = home.GetProperty("services")
+            .EnumerateArray()
+            .Select(x => x.GetProperty("id").GetGuid());
+        Assert.Equal([s.Service], services);
+        Assert.DoesNotContain(unpublishedService, services);
+        var machines = home.GetProperty("equipment")
+            .EnumerateArray()
+            .Select(x => x.GetProperty("id").GetGuid());
+        Assert.Contains(shown, machines);
+        Assert.DoesNotContain(unpublished, machines);
+        Assert.DoesNotContain(retired, machines);
+        Assert.DoesNotContain(foreignMachine, machines);
+        Assert.Equal(
+            s.Practitioners,
+            home.GetProperty("team").EnumerateArray().Select(x => x.GetProperty("id").GetGuid())
+        );
+        Assert.DoesNotContain("price", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Não deve aparecer", raw);
+
+        var version = (
+            await staff.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
+        )!.Version;
+        using (
+            var hide = await Send(
+                staff,
+                HttpMethod.Put,
+                "/api/online-booking/profile",
+                new SavePublicProfile(
+                    "Frase",
+                    null,
+                    "Rua A",
+                    null,
+                    "Faro",
+                    "289000000",
+                    null,
+                    null,
+                    [],
+                    false,
+                    false,
+                    false,
+                    false,
+                    version
+                )
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, hide.StatusCode);
+        var hidden = await visitor.GetFromJsonAsync<JsonElement>($"/api/public/booking/{s.Slug}/home");
+        Assert.Equal(0, hidden.GetProperty("services").GetArrayLength());
+        Assert.Equal(0, hidden.GetProperty("team").GetArrayLength());
+        Assert.Equal(0, hidden.GetProperty("equipment").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, hidden.GetProperty("contacts").ValueKind);
+        Assert.True(hidden.GetProperty("bookingAvailable").GetBoolean());
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await visitor.GetAsync("/api/public/booking/endereco-inexistente/home")).StatusCode
+        );
+    }
+
+    [PostgresFact]
+    public async Task Home_query_rechecks_the_resolved_address_after_the_slug_changes()
+    {
+        var s = await Configure(practitioners: 1);
+        using var staff = s.Staff;
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var repository = new OnlineBookingRepository(
+            scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+        );
+        var target = await repository.FindEnabledBySlugAsync(s.Slug, default);
+        Assert.NotNull(target);
+        var newSlug = $"{s.Slug}-novo";
+        using var renamed = await Send(
+            staff,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(
+                true,
+                newSlug,
+                0,
+                180,
+                [s.Service],
+                "Nova introdução",
+                await SettingsVersion(staff)
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+
+        Assert.Null(await repository.GetEnabledHomeAsync(target.ClinicId, s.Slug, default));
+        var newHome = await repository.GetEnabledHomeAsync(target.ClinicId, newSlug, default);
+        Assert.NotNull(newHome);
+        Assert.Equal("Nova introdução", newHome.Intro);
+    }
+
+    [PostgresFact]
+    public async Task Staff_can_disable_the_page_with_a_previously_published_service_that_is_now_inactive()
+    {
+        var s = await Configure(practitioners: 1);
+        using var staff = s.Staff;
+        using var visitor = Anonymous();
+        var bookingUrl = $"/api/public/booking/{s.Slug}";
+        var published = (await visitor.GetFromJsonAsync<PublicBookingPage>(bookingUrl))!;
+        Assert.Equal(s.Service, Assert.Single(published.Services).Id);
+
+        using var deactivated = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/services/{s.Service}/active",
+            new ChangeActive(false, 1)
+        );
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        var current = (
+            await staff.GetFromJsonAsync<OnlineBookingSettingsView>("/api/online-booking/settings")
+        )!;
+        Assert.Equal([s.Service], current.ServiceIds);
+        var page = (await visitor.GetFromJsonAsync<PublicBookingPage>(bookingUrl))!;
+        Assert.Empty(page.Services);
+
+        using var response = await Send(
+            staff,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(
+                false,
+                current.Slug,
+                current.MinNoticeHours,
+                current.MaxDaysAhead,
+                current.ServiceIds,
+                current.Intro,
+                current.Version,
+                current.PrivacyNotice ?? ""
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = (await response.Content.ReadFromJsonAsync<OnlineBookingSettingsView>())!;
+        Assert.False(saved.Enabled);
+        Assert.Equal(current.ServiceIds, saved.ServiceIds);
+        Assert.Equal(current.Version + 1, saved.Version);
+        using var disabled = await visitor.GetAsync($"/api/public/booking/{s.Slug}/home");
+        Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Archived_service_type_stays_on_existing_services_but_cannot_be_newly_assigned()
+    {
+        var s = await Configure(practitioners: 1);
+        using var staff = s.Staff;
+        var marker = Guid.NewGuid().ToString("N")[..6];
+        var typeResponse = await Send(
+            staff,
+            HttpMethod.Post,
+            "/api/catalog-types",
+            new CreateCatalogType("Service", $"Arquivo {marker}")
+        );
+        var type = (await typeResponse.Content.ReadFromJsonAsync<CatalogTypeView>())!;
+        var kept = (
+            await (
+                await Send(
+                    staff,
+                    HttpMethod.Post,
+                    "/api/services",
+                    new CreateService($"Com tipo {marker}", 30, 20, type.Id)
+                )
+            ).Content.ReadFromJsonAsync<ServiceView>()
+        )!;
+        var plain = (
+            await (
+                await Send(
+                    staff,
+                    HttpMethod.Post,
+                    "/api/services",
+                    new CreateService($"Sem tipo {marker}", 30, 20)
+                )
+            ).Content.ReadFromJsonAsync<ServiceView>()
+        )!;
+        var archive = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/catalog-types/{type.Id}/active",
+            new ChangeActive(false, type.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+        Assert.False((await archive.Content.ReadFromJsonAsync<CatalogTypeView>())!.Active);
+        using var retained = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/services/{kept.Id}",
+            new UpdateService($"Com tipo {marker} 2", 30, 20, type.Id, kept.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, retained.StatusCode);
+        Assert.Equal(type.Id, (await retained.Content.ReadFromJsonAsync<ServiceView>())!.TypeId);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await Send(
+                    staff,
+                    HttpMethod.Put,
+                    $"/api/services/{plain.Id}",
+                    new UpdateService(plain.Name, 30, 20, type.Id, plain.Version)
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await Send(
+                    staff,
+                    HttpMethod.Post,
+                    "/api/services",
+                    new CreateService($"Novo {marker}", 30, 20, type.Id)
+                )
+            ).StatusCode
+        );
+        var types = await staff.GetFromJsonAsync<CatalogTypeView[]>("/api/catalog-types");
+        Assert.False(types!.Single(x => x.Id == type.Id).Active);
+    }
+
     private async Task<Setup> Configure(int practitioners, DateOnly? specificDay = null)
     {
         var staff = fixture.Client();
@@ -817,7 +1197,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
             key: Guid.NewGuid().ToString()
         );
 
-    private static async Task<HttpResponseMessage> Send(
+    internal static async Task<HttpResponseMessage> Send(
         HttpClient client,
         HttpMethod method,
         string url,

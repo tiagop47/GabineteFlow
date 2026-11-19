@@ -10,7 +10,7 @@ public static class ClinicMappers
         new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber, dto.BirthDate);
 
     public static Service ToEntity(this CreateService dto, Guid clinic) =>
-        new(clinic, dto.Name, dto.DurationMinutes, dto.Price, dto.TypeId, dto.EquipmentId);
+        new(clinic, dto.Name, dto.DurationMinutes, dto.Price, dto.TypeId, dto.EquipmentId, dto.Description);
 
     public static Practitioner ToEntity(this CreatePractitioner dto, Guid clinic) =>
         new(clinic, dto.Name, dto.TypeId);
@@ -41,7 +41,8 @@ public static class ClinicMappers
         x.Active,
         x.TypeId,
         x.Version,
-        x.EquipmentId
+        x.EquipmentId,
+        x.Description
     );
 
     public static readonly Expression<Func<Practitioner, PractitionerView>> AsPractitionerView =
@@ -91,7 +92,8 @@ public static class ClinicMappers
             entity.Active,
             entity.TypeId,
             entity.Version,
-            entity.EquipmentId
+            entity.EquipmentId,
+            entity.Description
         );
 
     public static PractitionerView ToDto(this Practitioner entity) =>
