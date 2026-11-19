@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
@@ -30,6 +32,9 @@ describe('Agenda Inteligente com aprovação humana', () => {
     patientPhone: null,
     startsAt: vacancy.startsAt,
     endsAt: vacancy.endsAt,
+    serviceId: 'service',
+    practitionerId: 'practitioner',
+    equipmentId: null,
   };
   beforeEach(() => {
     vi.resetAllMocks();
@@ -79,14 +84,100 @@ describe('Agenda Inteligente com aprovação humana', () => {
     expect(fixture.componentInstance['suggestions']()).toEqual([]);
   });
   it('conflito ao aprovar mantém a consulta por criar e obriga a nova seleção', async () => {
-    api.approve.mockReturnValue(throwError(() => new Error('Vaga ocupada')));
+    const updated = { ...suggestion, endsAt: '2030-01-07T10:45:00Z' };
+    api.suggestions.mockReturnValueOnce(of([suggestion])).mockReturnValueOnce(of([updated]));
+    api.approve.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
     const fixture = TestBed.createComponent(SmartScheduling);
+    await fixture.whenStable();
     await fixture.componentInstance['chooseVacancy'](vacancy);
     fixture.componentInstance['selectedSuggestion'].set(suggestion);
-    await fixture.componentInstance['approve']();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const heading = element.querySelector<HTMLElement>('#vacancies-heading')!;
+    await fixture.componentInstance['approve'](heading);
+    fixture.detectChanges();
     expect(api.approve).toHaveBeenCalledOnce();
     expect(fixture.componentInstance['selectedSuggestion']()).toBeNull();
     expect(fixture.componentInstance['bookedId']()).toBeNull();
     expect(fixture.componentInstance['busy']()).toBe(false);
+    expect(api.suggestions).toHaveBeenCalledTimes(2);
+    expect(element.textContent).toContain('Reveja as sugestões atualizadas');
+    expect(element.textContent).toContain('10:45');
+    expect(element.textContent).not.toContain('Criar marcação');
+    expect(document.activeElement).toBe(heading);
   });
+
+  it('distingue carregamento, falha, repetição e vazio', async () => {
+    const loading = new Subject<Vacancy[]>();
+    api.vacancies.mockReturnValueOnce(loading).mockReturnValueOnce(of([]));
+    const fixture = TestBed.createComponent(SmartScheduling);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('A carregar as vagas e a lista de espera');
+    expect(element.textContent).not.toContain('Sem vagas por preencher');
+
+    loading.error(new HttpErrorResponse({ status: 503 }));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Não foi possível carregar as vagas');
+    });
+    expect(element.textContent).not.toContain('Sem vagas por preencher');
+
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Tentar novamente'))!
+      .click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Sem vagas por preencher');
+    });
+    expect(element.textContent).toContain('Sem pedidos na lista de espera');
+    expect(element.textContent).not.toContain('Não foi possível carregar as vagas');
+  });
+
+  it('distingue horas locais iguais nos dois lados da mudança da hora', () => {
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const label = fixture.componentInstance['intervalLabel'](
+      '2030-10-27T00:30:00Z',
+      '2030-10-27T01:30:00Z',
+    );
+    expect(label).toContain('01:30 GMT+1');
+    expect(label).toContain('01:30 GMT+0');
+  });
+});
+
+it('envia os instantes apresentados e os recursos com a versão da sugestão', () => {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting()],
+  });
+  const api = TestBed.inject(SmartSchedulingApi);
+  const http = TestBed.inject(HttpTestingController);
+  api
+    .approve(
+      {
+        entryId: 'entry',
+        version: 2,
+        patientName: 'Paciente de teste',
+        patientPhone: null,
+        startsAt: '2030-01-07T10:00:00Z',
+        endsAt: '2030-01-07T10:30:00Z',
+        serviceId: 'service',
+        practitionerId: 'person',
+        equipmentId: null,
+      },
+      'vacancy',
+    )
+    .subscribe();
+  const request = http.expectOne('/api/smart-scheduling/waitlist/entry/approve');
+  expect(request.request.method).toBe('POST');
+  expect(request.request.body).toEqual({
+    vacancyId: 'vacancy',
+    version: 2,
+    startsAt: '2030-01-07T10:00:00Z',
+    endsAt: '2030-01-07T10:30:00Z',
+    serviceId: 'service',
+    practitionerId: 'person',
+    equipmentId: null,
+  });
+  request.flush({ id: 'appointment' });
+  http.verify();
 });

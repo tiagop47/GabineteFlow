@@ -39,6 +39,10 @@
       <a routerLink="/agenda" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="calendar" />{{ session.ownAgendaOnly() ? 'A minha agenda' : 'Agenda' }}</a
       >
+      } @if (session.can('Patients.Manage') && session.hasModule('SmartScheduling')) {
+      <a routerLink="/agenda-inteligente" routerLinkActive="active" ariaCurrentWhenActive="page">
+        <gf-icon name="calendar" />Agenda Inteligente
+      </a>
       } @if (session.can('Finance.Read')) {
       <a routerLink="/vendas" routerLinkActive="active" ariaCurrentWhenActive="page"
         ><gf-icon name="bag" />POS</a
