@@ -1,8 +1,35 @@
 # Marcação online — percurso público
 
-O módulo comercial `OnlineBooking` é licenciado à organização. Cada gabinete configura a sua página, serviços, antecedência e janela de marcação; as permissões da equipa continuam independentes da licença. O endereço público é `/marcar/:slug`, fora da sessão operacional.
+O módulo comercial `OnlineBooking` é licenciado à organização. Cada gabinete configura a sua página, serviços, antecedência e janela de marcação; as permissões da equipa continuam independentes da licença. A página do gabinete está em `/g/:slug` e o formulário em `/marcar/:slug`, ambos fora da sessão operacional.
 
 A partir da página pública, «Área de cliente» permite iniciar sessão por link enviado por email. «Fazer um pedido» usa o mesmo formulário e associa a submissão à conta autenticada. Em «Os meus pedidos» o cliente acompanha o serviço, o profissional, a data no fuso do gabinete e o estado atualizado pela receção. O percurso anónimo também está disponível pela página de marcação. Ver o [contrato da sessão](PACIENTES-ORGANIZACAO-API.md#sessão-da-área-do-paciente).
+
+## Página pública do gabinete
+
+`/g/:slug` usa o mesmo endereço, estado de ativação e licença da marcação online. Mostra nome, apresentação, destaques, serviços por categoria, equipa com fotografia publicada ou iniciais, máquinas, contactos e horário. As secções dependem dos dados e da configuração. Os contactos oferecem ligações de telefone, email e pesquisa de morada no OpenStreetMap. O rodapé inclui «Privacidade e cookies». A página distingue carregamento, indisponibilidade do endereço, erro de leitura e conteúdo em falta.
+
+«Marcar consulta» abre `/marcar/:slug` e fica fixa na parte inferior em telemóvel quando a marcação está disponível. «Área de cliente» abre `/marcar/:slug/conta`. O formulário pré-seleciona `?servico=<id>` e/ou `?profissional=<id>` quando os identificadores estão nas listas públicas carregadas. Só consulta vagas depois de haver um serviço selecionado. O formulário e a Área de cliente têm ligação de regresso à página do gabinete.
+
+### Perfil público e publicação
+
+Em **Marcação online → Página pública do gabinete**, o Admin edita o perfil e escolhe as secções visíveis. `GET/PUT /api/online-booking/profile` exigem gabinete autorizado e licença `OnlineBooking` e respondem com `Cache-Control: no-store`. O PUT exige CSRF e os campos `showServices`, `showTeam`, `showEquipment`, `showContacts` e `version`. A leitura inicial devolve versão 0, textos nulos, destaques vazios e as secções de serviços, equipa e contactos ligadas. O primeiro PUT usa versão 0. Versão obsoleta ou criação concorrente devolve 412. Campos obrigatórios em falta ou valores inválidos devolvem 400.
+
+Os campos opcionais em texto simples são `tagline` (120 caracteres), `about` (2000), `addressLine` (200), `postalCode` (20), `city` (100), `phone` (30), `email` (200) e `openingHours` (500). O telefone exige pelo menos um algarismo e aceita espaços e os sinais `+ ( ) -`. O email é validado. `highlights` aceita até seis destaques de 1 a 80 caracteres. O perfil tem gravação e versão próprias.
+
+Em **Configuração → Máquinas**, «Mostrar na página pública» controla `published` (desligado por omissão) e `publicDescription` aceita até 300 caracteres. A homepage só inclui máquinas ativas e publicadas do próprio gabinete quando a secção está ligada. Os cartões apresentam nome e descrição, sem fotografia ou pesquisa de vagas por máquina.
+
+### Resposta pública
+
+`GET /api/public/booking/{slug}/home` é anónimo, usa o limite `public-booking` e responde com `Cache-Control: no-store`. Um endereço inválido, desconhecido, desativado ou sem licença devolve 404. A resposta inclui `clinicName`, `slug`, `timeZone`, `tagline`, `about`, `intro` (da configuração de marcação), `highlights` e `bookingAvailable`, mais as seguintes secções.
+
+| Campo | Conteúdo publicado |
+| --- | --- |
+| `services` | Serviços ativos da seleção pública, com `id`, `name`, `durationMinutes`, `description` e `category`. |
+| `team` | Profissionais aptos para marcação, com `id`, `name` e `imageUrl` opcional. |
+| `equipment` | Máquinas ativas e publicadas, com `id`, `name` e `description`. |
+| `contacts` | `addressLine`, `postalCode`, `city`, `phone`, `email` e `openingHours` do perfil do gabinete. |
+
+O servidor devolve listas vazias para secções ocultas e `contacts: null` se os contactos estiverem ocultos ou vazios. `bookingAvailable` indica que existe pelo menos um serviço público ativo e um profissional apto, mesmo com as respetivas secções ocultas. A resposta exclui preços, pacientes, consultas, notas e contactos de funcionários. Os endpoints anónimos em `/api/public` estão isentos da exigência de alterar a palavra-passe da sessão operacional (`PasswordChangeRequired`) e mantêm as suas regras de acesso e limites.
 
 ## Experiência do cliente
 
@@ -12,7 +39,7 @@ A partir da página pública, «Área de cliente» permite iniciar sessão por l
 4. Revisão: serviço, profissional, data/horário e contactos antes do envio. É possível voltar e corrigir mantendo os dados. O telefone apresentado e o exemplo de preenchimento acompanham imediatamente alterações ao número e indicativo; rever novamente mostra os valores atuais que serão enviados, não uma cópia da primeira revisão.
 5. Comprovativo: referência devolvida pelo servidor, detalhes e estado explícito «Aguarda confirmação». Pode guardar um ficheiro de texto local, sem dados de contacto. Não equivale a consulta confirmada nem a recibo de pagamento.
 
-O resumo acompanha o percurso. A vaga só fica ocupada depois de o pedido ser aceite pela API; consultar ou escolher um horário não o reserva. A receção trata o pedido na fila existente e confirma por telefone. Não prometer confirmação automática ou entrega de SMS/email.
+O resumo acompanha o percurso. A vaga só fica ocupada quando a receção aprova o pedido. A receção trata o pedido na fila existente e confirma por telefone. Não prometer confirmação automática ou entrega de SMS/email.
 
 A barra de etapas indica a etapa atual e permite voltar às anteriores. Na Área de cliente, «Fazer um pedido» está junto ao título da lista, acima dos resultados; cada pedido mostra data, hora e estado por extenso. Ao mudar de página ou repetir a leitura, o foco volta à lista antes do carregamento. «Privacidade e cookies» abre e fecha no próprio ecrã, sem desviar o preenchimento do formulário.
 
@@ -36,7 +63,7 @@ JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG 
 
 `GET/PUT /api/online-booking/practitioners/{id}/photo` exigem Admin, gabinete autorizado e licença OnlineBooking; PUT exige CSRF. A leitura devolve `{ practitionerId, pngBase64, published, version }`; a escrita recebe `{ pngBase64, published, remove, version }`. `pngBase64=null` conserva a imagem; `remove=true` elimina-a e exige `published=false`. Versão obsoleta ou criação concorrente: 412. Identificador fora do gabinete: 404. Imagem inválida/publicação sem imagem: 400. Imagem, versão e auditoria técnica são gravadas atomicamente, sem imagem/nome de ficheiro na auditoria.
 
-`PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base. A migration correspondente é necessária antes de usar esta versão; a sua geração e aceitação ficam na coordenação/estado, sem aplicação automática à base em uso.
+`PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base. A migration `20261115155815_OnlineBookingPhotos` existe e foi aplicada no gate de 15/11 em bases descartáveis. A aplicação à instância em produção faz parte do procedimento de atualização.
 
 Provas locais e limites deste lote estão na coordenação: testes de componentes/serviços/HTTP com dados sintéticos não equivalem a persistência PostgreSQL, restauro, aceitação humana ou publicação em produção.
 
