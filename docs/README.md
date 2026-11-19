@@ -2,9 +2,9 @@
 
 ## Começar
 
-- [Estado e aceitação de produção](ESTADO-PRODUTO.md): implementado, por validar e trabalho adiado.
+- [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-empresa e presença pública, bloqueios e provas pendentes.
 - [Regras para agentes](../AGENTS.md): decisões obrigatórias e forma de trabalhar no repositório.
-- [Coordenação](COORDENACAO-AGENTES.md): reservas e passagens de trabalho atuais.
+- [Coordenação](COORDENACAO-AGENTES.md): protocolo, reservas e pedidos abertos.
 
 ## Instalação e operação
 
@@ -13,7 +13,7 @@
 | [Manual da VPS](../deploy/vps/README.md)                  | Instalar, atualizar, HTTPS, backups e restauro         |
 | [Stack local](../deploy/local/README.md)                  | Ambiente local com a configuração de produção          |
 | [Plataforma multi-empresa](PLATAFORMA-MULTIEMPRESA.md) | Decisão de 19/11: tenant = empresa, isolamento, domínios, fases F1–F6 |
-| [Uma empresa por instalação](INSTALACAO-EMPRESA-UNICA.md) | Instalações atuais até à migração: empresa, gabinetes, âmbito dos dados e provisionamento |
+| [Uma empresa por instalação](INSTALACAO-EMPRESA-UNICA.md) | Instalações atuais até F6: empresa, gabinetes, âmbito dos dados e provisionamento |
 | [Contas do Admin](AUTENTICACAO-ADMIN.md)                  | Conta da plataforma, provisionamento e reposição       |
 | [Recuperação de conta](RECUPERACAO-CONTA.md)              | Mudança e reposição de passwords operacionais          |
 | [Ativar e validar SMS](SMS-ATIVACAO.md)                   | Configuração e prova de entrega controlada             |
@@ -26,7 +26,7 @@
 | Identidade dos funcionários       | [Modelo de funcionários](MODELO-FUNCIONARIOS.md) |
 | Equipa, permissões e gabinetes    | [API de equipa e agenda](EQUIPA-E-AGENDA-API.md) |
 | Horários e marcações              | [Scheduling](SCHEDULING.md)                      |
-| Pedidos públicos                  | [Marcação online](MARCACAO-ONLINE.md)            |
+| Homepage, marcação e imagens      | [Marcação online](MARCACAO-ONLINE.md)            |
 | Fichas e histórico                | [Pacientes](PACIENTES-ORGANIZACAO-API.md)        |
 | Recebimentos de consultas         | [Pagamentos](PAGAMENTOS-CONSULTAS.md)            |
 | POS, catálogo e fecho de caixa    | [Artigos e vendas](ARTIGOS-E-VENDAS.md)          |
