@@ -123,6 +123,64 @@ public sealed class SmartSchedulingTests
         Assert.Empty(matcher.FindMatches(context, Vacancy(), [Candidate()], now.AddDays(1)));
     }
 
+    [Fact]
+    public void Approval_requires_the_interval_shown_before_a_catalogue_duration_change()
+    {
+        var candidate = Candidate();
+        var displayed = Assert.Single(matcher.FindMatches(Context(), Vacancy(), [candidate], now));
+        var approval = new ApproveWaitlistSuggestion(
+            Guid.NewGuid(),
+            1,
+            displayed.StartsAt,
+            displayed.EndsAt,
+            service,
+            practitioner,
+            null
+        );
+        approval.EnsureMatches(
+            displayed.StartsAt.ToOffset(TimeSpan.FromHours(1)),
+            displayed.EndsAt,
+            service,
+            practitioner,
+            null
+        );
+        var recomputed = Assert.Single(
+            matcher.FindMatches(Context(), Vacancy(), [candidate with { DurationMinutes = 45 }], now)
+        );
+        Assert.Equal(displayed.StartsAt, recomputed.StartsAt);
+        Assert.Throws<ConflictException>(() =>
+            approval.EnsureMatches(recomputed.StartsAt, recomputed.EndsAt, service, practitioner, null)
+        );
+    }
+
+    [Theory]
+    [InlineData("service")]
+    [InlineData("practitioner")]
+    [InlineData("equipment")]
+    public void Approval_rejects_a_changed_resource_even_when_the_interval_matches(string resource)
+    {
+        var startsAt = now.AddHours(1);
+        var endsAt = startsAt.AddMinutes(30);
+        var approval = new ApproveWaitlistSuggestion(
+            Guid.NewGuid(),
+            1,
+            startsAt,
+            endsAt,
+            service,
+            practitioner,
+            null
+        );
+        Assert.Throws<ConflictException>(() =>
+            approval.EnsureMatches(
+                startsAt,
+                endsAt,
+                resource == "service" ? Guid.NewGuid() : service,
+                resource == "practitioner" ? Guid.NewGuid() : practitioner,
+                resource == "equipment" ? Guid.NewGuid() : null
+            )
+        );
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(101)]

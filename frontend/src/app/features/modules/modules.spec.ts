@@ -48,7 +48,7 @@ describe('Módulos da organização', () => {
 
     expect(element.textContent).toContain('Comunicações');
     expect(element.textContent).not.toContain('Não foi possível verificar as licenças');
-    expect(element.textContent).not.toContain('Agenda inteligente');
+    expect(element.textContent).toContain('Agenda inteligente');
   });
 
   it('apresenta a lista quando a leitura termina sem licenças registadas', async () => {

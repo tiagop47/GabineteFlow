@@ -17,6 +17,7 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
     'Modelos de mensagem, confirmações e lembretes de consulta por SMS e email. Os envios por SMS dependem de saldo disponível.',
   OnlineBooking:
     'Página pública de agendamento e área de cliente para pedidos e consulta de marcações.',
+  SmartScheduling: 'Lista de espera e sugestões para preencher vagas de consultas canceladas.',
   Reports:
     'Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por profissional.',
   XdSync: 'Sincronização de clientes com faturação no software XD e conferência de fecho.',
@@ -117,7 +118,7 @@ export class Modules {
     this.failed.set(false);
     this.http.get<Module[]>('/api/modules').subscribe({
       next: (modules) => {
-        this.modules.set(modules.filter((module) => module.code !== 'SmartScheduling'));
+        this.modules.set(modules);
         this.session.user.update(
           (user) =>
             user && {
