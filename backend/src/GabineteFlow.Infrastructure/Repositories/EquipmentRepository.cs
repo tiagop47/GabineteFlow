@@ -17,7 +17,14 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             .Where(x => x.ClinicId == clinic)
             .OrderByDescending(x => x.Active)
             .ThenBy(x => x.Name)
-            .Select(x => new EquipmentView(x.Id, x.Name, x.Active, x.Version))
+            .Select(x => new EquipmentView(
+                x.Id,
+                x.Name,
+                x.Active,
+                x.Version,
+                x.Published,
+                x.PublicDescription
+            ))
             .ToListAsync(ct);
 
     public async Task<EquipmentView> CreateAsync(
@@ -26,11 +33,16 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         CancellationToken ct
     )
     {
-        var entity = new Equipment(context.ClinicId, request.Name);
+        var entity = new Equipment(
+            context.ClinicId,
+            request.Name,
+            request.Published,
+            request.PublicDescription
+        );
         db.Equipment.Add(entity);
         Audit(context, "Equipment.Created", entity.Id);
         await SaveAsync(ct);
-        return new(entity.Id, entity.Name, entity.Active, entity.Version);
+        return View(entity);
     }
 
     // Deactivating keeps existing bookings (and their overlap protection) but blocks new ones.
@@ -49,12 +61,27 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         if (entity.Version != request.Version)
             throw new StaleVersionException();
         var deactivated = entity.Active && !request.Active;
-        entity.Update(request.Name, request.Active);
+        entity.Update(
+            request.Name,
+            request.Active,
+            request.PublishedSpecified ? request.Published ?? false : entity.Published,
+            request.PublicDescriptionSpecified ? request.PublicDescription : entity.PublicDescription
+        );
         Audit(context, deactivated ? "Equipment.Deactivated" : "Equipment.Updated", id);
         await SaveAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(entity.Id, entity.Name, entity.Active, entity.Version);
+        return View(entity);
     }
+
+    private static EquipmentView View(Equipment entity) =>
+        new(
+            entity.Id,
+            entity.Name,
+            entity.Active,
+            entity.Version,
+            entity.Published,
+            entity.PublicDescription
+        );
 
     private void Audit(ClinicContext context, string action, Guid resource) =>
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));

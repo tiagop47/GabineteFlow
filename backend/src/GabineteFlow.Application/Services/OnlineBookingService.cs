@@ -68,8 +68,11 @@ public sealed partial class OnlineBookingService(
         else if (settings.Version != request.Version)
             throw new StaleVersionException();
         var services = request.ServiceIds ?? [];
-        var known = await booking.ListServicesAsync(context.ClinicId, services, ct);
-        if (known.Count != services.Distinct().Count())
+        var added = services.Except(settings.ServiceIds).ToArray();
+        if (
+            added.Length > 0
+            && (await booking.ListServicesAsync(context.ClinicId, added, ct)).Count != added.Length
+        )
             throw new DomainException(
                 "Um dos serviços escolhidos não existe ou está inativo neste gabinete."
             );
@@ -92,6 +95,57 @@ public sealed partial class OnlineBookingService(
         await booking.SaveSettingsAsync(settings, isNew, context, ct);
         return (await GetSettingsAsync(context.ClinicId, ct))!;
     }
+
+    public async Task<PublicProfileView> GetProfileAsync(Guid clinic, CancellationToken ct) =>
+        ProfileView(await booking.GetProfileAsync(clinic, ct) ?? new PublicProfile(clinic));
+
+    public async Task<PublicProfileView> SaveProfileAsync(
+        ClinicContext context,
+        SavePublicProfile request,
+        CancellationToken ct
+    )
+    {
+        var profile = await booking.GetProfileAsync(context.ClinicId, ct);
+        if ((profile?.Version ?? 0) != request.Version)
+            throw new StaleVersionException();
+        var isNew = profile is null;
+        profile ??= new PublicProfile(context.ClinicId);
+        profile.Update(
+            request.Tagline,
+            request.About,
+            request.AddressLine,
+            request.PostalCode,
+            request.City,
+            request.Phone,
+            request.Email,
+            request.OpeningHours,
+            request.Highlights,
+            request.ShowServices,
+            request.ShowTeam,
+            request.ShowEquipment,
+            request.ShowContacts
+        );
+        await booking.SaveProfileAsync(profile, isNew, context, ct);
+        return ProfileView(profile);
+    }
+
+    private static PublicProfileView ProfileView(PublicProfile p) =>
+        new(
+            p.Tagline,
+            p.About,
+            p.AddressLine,
+            p.PostalCode,
+            p.City,
+            p.Phone,
+            p.Email,
+            p.OpeningHours,
+            p.Highlights.ToArray(),
+            p.ShowServices,
+            p.ShowTeam,
+            p.ShowEquipment,
+            p.ShowContacts,
+            p.Version
+        );
 
     public Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(Guid clinic, CancellationToken ct) =>
         booking.ListPendingAsync(clinic, clock.GetUtcNow(), ct);
@@ -142,6 +196,42 @@ public sealed partial class OnlineBookingService(
             await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct),
             await booking.ListBookablePractitionersAsync(target.ClinicId, ct),
             settings.PrivacyNotice
+        );
+    }
+
+    /// <summary>Public homepage. Hidden sections are dropped here, on the server, so the client never receives them.
+    /// Lists reuse the booking page selection (published active services, bookable practitioners).</summary>
+    public async Task<PublicHomePage> GetHomeAsync(
+        PublicBookingTarget target,
+        string slug,
+        CancellationToken ct
+    )
+    {
+        var home =
+            await booking.GetEnabledHomeAsync(target.ClinicId, slug, ct) ?? throw new NotFoundException();
+        var profile = home.Profile ?? new PublicProfile(target.ClinicId);
+        var contacts = new PublicHomeContacts(
+            profile.AddressLine,
+            profile.PostalCode,
+            profile.City,
+            profile.Phone,
+            profile.Email,
+            profile.OpeningHours
+        );
+        var hasContacts = contacts != new PublicHomeContacts(null, null, null, null, null, null);
+        return new(
+            home.ClinicName,
+            slug,
+            home.TimeZone,
+            profile.Tagline,
+            profile.About,
+            home.Intro,
+            profile.ShowContacts && hasContacts ? contacts : null,
+            profile.Highlights.ToArray(),
+            profile.ShowServices ? home.Services : [],
+            profile.ShowTeam ? home.Team : [],
+            profile.ShowEquipment ? home.Equipment : [],
+            home.Services.Count > 0 && home.Team.Count > 0
         );
     }
 

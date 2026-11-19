@@ -175,7 +175,7 @@ public sealed class ControllerTests
         var item = new Service(factory.ClinicId, "Consulta", 30, 25);
         factory
             .Repository.Setup(r =>
-                r.ServicesPageAsync(factory.ClinicId, "Consulta", 2, 10, It.IsAny<CancellationToken>())
+                r.ServicesPageAsync(factory.ClinicId, "Consulta", 2, 10, null, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new PagedResult<ServiceView>([item.ToDto()], 2, 10, 11));
         using var client = factory.Client();
@@ -501,6 +501,10 @@ public sealed class ControllerTests
                 },
                 Scheme.Name
             );
+            if (Request.Headers.ContainsKey("X-Test-Must-Change-Password"))
+                identity.AddClaim(
+                    new Claim(GabineteFlow.Application.Security.PasswordPolicy.MustChangeClaim, "true")
+                );
             return Task.FromResult(
                 AuthenticateResult.Success(new(new ClaimsPrincipal(identity), Scheme.Name))
             );

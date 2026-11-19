@@ -48,6 +48,14 @@ public interface IClinicRepository : IAppointmentRepository
         UpdateService request,
         CancellationToken ct
     );
+
+    /// <summary>Activates or deactivates a service of this clinic; existing appointments are untouched.</summary>
+    Task<Service> SetServiceActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    );
     Task<Practitioner> UpdatePractitionerAsync(
         ClinicContext context,
         Guid id,
@@ -55,12 +63,17 @@ public interface IClinicRepository : IAppointmentRepository
         CancellationToken ct
     );
     Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct);
-    Task<CatalogType?> GetCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct);
     Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct);
     Task<CatalogType> UpdateCatalogTypeAsync(
         ClinicContext context,
         Guid id,
         UpdateCatalogType request,
+        CancellationToken ct
+    );
+    Task<CatalogType> SetCatalogTypeActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
         CancellationToken ct
     );
 
@@ -93,12 +106,14 @@ public interface IClinicRepository : IAppointmentRepository
     /// <param name="page">Número da página.</param>
     /// <param name="pageSize">Quantidade de registos por página.</param>
     /// <param name="ct">Token de cancelamento.</param>
+    /// <param name="active">Estado pedido; null devolve ativos e inativos.</param>
     /// <returns>Página de entidades <see cref="Service"/>.</returns>
     Task<PagedResult<ServiceView>> ServicesPageAsync(
         Guid clinic,
         string query,
         int page,
         int pageSize,
+        bool? active,
         CancellationToken ct
     );
 

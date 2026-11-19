@@ -10,6 +10,9 @@ public interface IOnlineBookingRepository
 
     Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct);
 
+    /// <summary>Reads the enabled homepage and its publication data from a single snapshot of this address.</summary>
+    Task<PublicHomeContent?> GetEnabledHomeAsync(Guid clinic, string slug, CancellationToken ct);
+
     /// <summary>Saves new or changed settings; a slug already used by another clinic is a conflict.</summary>
     Task SaveSettingsAsync(
         OnlineBookingSettings settings,
@@ -25,6 +28,11 @@ public interface IOnlineBookingRepository
         IReadOnlyList<Guid> ids,
         CancellationToken ct
     );
+
+    Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct);
+
+    /// <summary>Saves the homepage content; a concurrent first save or a stale version is a stale-version error.</summary>
+    Task SaveProfileAsync(PublicProfile profile, bool isNew, ClinicContext context, CancellationToken ct);
 
     /// <summary>Active practitioners with a configured working schedule; others are never offered online.</summary>
     Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(Guid clinic, CancellationToken ct);

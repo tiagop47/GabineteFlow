@@ -1021,8 +1021,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -1194,6 +1201,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PublicDescription")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<bool>("Published")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -1573,6 +1587,71 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("PublicBookingSubmissions");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.PublicProfile", b =>
+                {
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("About")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("AddressLine")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.PrimitiveCollection<List<string>>("Highlights")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("OpeningHours")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("PostalCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("ShowContacts")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ShowEquipment")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ShowServices")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ShowTeam")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Tagline")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("ClinicId");
+
+                    b.ToTable("PublicProfiles", null, t =>
+                        {
+                            t.HasCheckConstraint("public_profile_highlights", "cardinality(\"Highlights\") <= 6");
+                        });
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Sale", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1711,6 +1790,10 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("integer");
@@ -2559,6 +2642,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.PublicBookingSubmission", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.PublicProfile", b =>
                 {
                     b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
                         .WithMany()

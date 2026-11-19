@@ -18,6 +18,13 @@ public sealed class PublicBookingApplicationService(
         return await booking.GetPageAsync(target, ct);
     }
 
+    public async Task<PublicHomePage> GetHomeAsync(string slug, CancellationToken ct)
+    {
+        var valid = NormalizeSlug(slug);
+        var target = await ResolveEnabledAsync(valid, ct);
+        return await booking.GetHomeAsync(target, valid, ct);
+    }
+
     public async Task<byte[]> GetPhotoAsync(string slug, Guid practitionerId, CancellationToken ct)
     {
         var target = await ResolveAsync(slug, ct);
@@ -71,18 +78,24 @@ public sealed class PublicBookingApplicationService(
         CancellationToken ct
     ) => booking.ListPortalRequestsAsync(target, ownerId, page, ct);
 
-    public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct)
+    public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct) =>
+        await ResolveEnabledAsync(NormalizeSlug(slug), ct);
+
+    private static string NormalizeSlug(string slug)
     {
-        string valid;
         try
         {
-            valid = OnlineBookingSettings.ValidSlug(slug);
+            return OnlineBookingSettings.ValidSlug(slug);
         }
         catch (DomainException)
         {
             throw new NotFoundException();
         }
-        var target = await repository.FindEnabledBySlugAsync(valid, ct);
+    }
+
+    private async Task<PublicBookingTarget> ResolveEnabledAsync(string slug, CancellationToken ct)
+    {
+        var target = await repository.FindEnabledBySlugAsync(slug, ct);
         if (
             target is null
             || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct)
