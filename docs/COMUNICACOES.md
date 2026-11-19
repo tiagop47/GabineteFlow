@@ -39,6 +39,8 @@ A empresa usa o subutilizador uSendit cifrado do Admin, sem fallback para `USend
 
 Email usa `Mailgun__ApiKey`, `Mailgun__Domain`, `Mailgun__FromEmail`, `Mailgun__BaseUrl` e `Mailgun__WebhookSigningKey`. O modo global `Communications__Delivery__Mode` controla o percurso global/email; SMS usa a conta configurada no Admin. Sem configuração completa, o canal falha fechado.
 
+O email de acesso usa o mesmo transporte, destinatários autorizados e bloqueio por falhas. Para estes links, a utilização total após o envio tem de caber em metade de cada quota diária de email (empresa e plataforma, arredondada para baixo). As mensagens operacionais podem usar a capacidade restante até ao limite integral. No domínio de envio Mailgun, desligar a monitorização de cliques e aberturas e configurar `PatientPortal__MailgunTrackingDisabled=true` para autorizar o envio destes links. O envio é imediato. O link de acesso não entra na outbox nem no histórico de comunicações. Em caso de resultado ambíguo, não há repetição automática.
+
 | Salvaguarda         | Configuração / comportamento                                                                                                                                                       |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lista de testes     | `Communications:RestrictRecipients=true` e `AllowedRecipients:0..n`; lista vazia não permite ninguém                                                                               |

@@ -61,5 +61,28 @@ describe('Módulos da organização', () => {
 
     expect(element.textContent).not.toContain('Não foi possível verificar as licenças');
     expect(element.textContent).not.toContain('A verificar licenças…');
+    expect(element.textContent).toContain('Sem módulos registados');
+  });
+
+  it('apresenta descrições e traduz dependências técnicas para português', async () => {
+    const fixture = TestBed.createComponent(Modules);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/modules')
+      .flush([
+        { code: 'Core', name: 'Base', dependencies: [], licensed: true },
+        { code: 'OnlineBooking', name: 'Marcação online', dependencies: ['Core'], licensed: true },
+        { code: 'Reports', name: 'Relatórios', dependencies: ['Core'], licensed: false },
+      ]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('Marcação online');
+    expect(element.textContent).toContain('Requer: Base');
+    expect(element.textContent).not.toContain('Requer: Core');
+    expect(element.textContent).toContain('Ativo');
+    expect(element.textContent).toContain('Não subscrito');
+    expect(element.textContent).toContain('Página pública de agendamento');
   });
 });

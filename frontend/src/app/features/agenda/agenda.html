@@ -1,4 +1,10 @@
-<h1 class="sr-only">{{ canReadBoard() ? 'Agenda' : 'A minha agenda' }}</h1>
+<gf-page-header [title]="canReadBoard() ? 'Agenda' : 'A minha agenda'">
+  @if (!session.user()?.staffProfileRequired && session.can('Appointments.Manage')) {
+  <button actions gfButton variant="primary" (click)="openSlot(date(), 9)">
+    <gf-icon name="plus" />Nova marcação
+  </button>
+  }
+</gf-page-header>
 @if (session.hasModule('OnlineBooking') && (session.isAdmin() ||
 session.user()?.roles?.includes('Reception'))) {
 <gf-online-requests [timeZone]="session.timeZone()" (changed)="reload()" />
@@ -25,36 +31,30 @@ session.user()?.roles?.includes('Reception'))) {
       </button>
       <button gfButton variant="quiet" (click)="goToday()">Hoje</button>
     </div>
-    <div class="flex flex-wrap items-center gap-3 max-md:w-full">
-      <!-- Below md the agenda is the day view (UI-GUIDELINES §8); the switch only returns from a week left open. -->
-      <div
-        class="flex gap-1"
-        [class.max-md:hidden]="mode() === 'day'"
-        role="group"
-        aria-label="Vista da agenda"
+    <!-- Below md the agenda is the day view (UI-GUIDELINES §8); the switch only returns from a week left open. -->
+    <!-- The pressed view is marked without the primary style: the page keeps one primary action. -->
+    <div
+      class="flex gap-1"
+      [class.max-md:hidden]="mode() === 'day'"
+      role="group"
+      aria-label="Vista da agenda"
+    >
+      <button
+        gfButton
+        class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+        [attr.aria-pressed]="mode() === 'day'"
+        (click)="mode.set('day')"
       >
-        <button
-          gfButton
-          [variant]="mode() === 'day' ? 'primary' : 'secondary'"
-          [attr.aria-pressed]="mode() === 'day'"
-          (click)="mode.set('day')"
-        >
-          Dia
-        </button>
-        <button
-          gfButton
-          [variant]="mode() === 'week' ? 'primary' : 'secondary'"
-          [attr.aria-pressed]="mode() === 'week'"
-          (click)="mode.set('week')"
-        >
-          Semana
-        </button>
-      </div>
-      @if (session.can('Appointments.Manage')) {
-      <button gfButton variant="primary" class="max-md:w-full" (click)="openSlot(date(), 9)">
-        <gf-icon name="plus" />Nova marcação
+        Dia
       </button>
-      }
+      <button
+        gfButton
+        class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+        [attr.aria-pressed]="mode() === 'week'"
+        (click)="mode.set('week')"
+      >
+        Semana
+      </button>
     </div>
   </div>
   <div class="flex flex-wrap items-end gap-3 px-4 pb-4 text-sm">
@@ -124,7 +124,18 @@ session.user()?.roles?.includes('Reception'))) {
     ><button gfButton class="mt-3" (click)="reload()">Tentar novamente</button>
   </div>
   } @else if (loading()) {
-  <p class="p-4 text-sm text-muted" role="status">A carregar a agenda…</p>
+  <p class="sr-only" role="status">A carregar a agenda.</p>
+  <div class="p-4" aria-hidden="true" data-agenda-skeleton>
+    <gf-skeleton width="quarter" />
+    @for (row of skeletonRows; track row) {
+    <div class="mt-4 flex items-center gap-3">
+      <gf-skeleton class="w-16 shrink-0" /><gf-skeleton
+        class="flex-1"
+        [width]="row % 2 ? 'three-quarters' : 'half'"
+      />
+    </div>
+    }
+  </div>
   } @else { @if (!filtered().length) {<gf-empty-state
     title="Sem consultas neste período"
     description="As horas continuam disponíveis para marcação."

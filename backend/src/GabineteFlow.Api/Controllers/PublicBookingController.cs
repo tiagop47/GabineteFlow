@@ -18,8 +18,14 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
     [HttpGet]
     public async Task<ActionResult<PublicBookingPage>> Page(string slug, CancellationToken ct)
     {
+        Response.Headers.CacheControl = "no-store";
         return Ok(await booking.GetPageAsync(slug, ct));
     }
+
+    [HttpGet("privacy")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct) =>
+        Ok(await booking.GetPrivacyAsync(slug, ct));
 
     [HttpGet("slots")]
     public async Task<ActionResult<IReadOnlyList<PublicSlot>>> Slots(

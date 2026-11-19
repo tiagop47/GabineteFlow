@@ -137,6 +137,16 @@ describe('Cash register availability', () => {
       openingAmount: { (): number; set(value: number): void };
     };
     expect(fixture.nativeElement.textContent).toContain('ainda não foi aberta');
+    const primaries = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.primary'),
+    );
+    expect(primaries.map((b) => b.textContent?.trim())).toEqual(['Abrir caixa']);
+    const headerRegister = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+        'gf-page-header button',
+      ),
+    ).find((b) => b.textContent?.includes('Registar movimento'));
+    expect(headerRegister?.classList.contains('secondary')).toBe(true);
 
     const status = closedYesterday(date);
     page.startOpening(status);
@@ -158,19 +168,74 @@ describe('Cash register availability', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.cashReconciliation).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.textContent).toContain('Saldo Gaveta Esperado');
+    expect(fixture.nativeElement.textContent).toContain('Saldo esperado na gaveta');
     api.cashReconciliation.mockReturnValue(
       throwError(() => new HttpErrorResponse({ status: 503 })),
     );
     const tab = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button'),
-    ).find((b) => b.textContent?.includes('Comparativo XD'))!;
+    ).find((b) => b.textContent?.includes('Comparação com o XD'))!;
     tab.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.cashReconciliation).toHaveBeenCalledOnce();
-    expect(fixture.nativeElement.textContent).toContain('Saldo Gaveta Esperado');
+    expect(fixture.nativeElement.textContent).toContain('Saldo esperado na gaveta');
     expect(fixture.nativeElement.textContent).toContain('Tentar novamente');
+  });
+
+  it('shows a skeleton with a status while loading, then an empty state without movements', async () => {
+    const pending = new Subject<CashRegisterSummary>();
+    api.cashRegisterSummary.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[role="status"].sr-only')?.textContent).toContain(
+      'A carregar movimentos de caixa',
+    );
+    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+    pending.next(summary('2026-10-17'));
+    pending.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+    expect(page.querySelector('gf-empty-state')?.textContent).toContain(
+      'Nenhum movimento de caixa neste dia',
+    );
+  });
+
+  it('shows a load failure as a danger alert with a retry that reloads', async () => {
+    api.cashRegisterSummary.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 503 })),
+    );
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('gf-alert [role="alert"]')).not.toBeNull();
+    const retry = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    retry.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.cashRegisterSummary).toHaveBeenCalledTimes(2);
+    expect(page.querySelector('gf-alert [role="alert"]')).toBeNull();
+    expect(page.textContent).toContain('Saldo esperado na gaveta');
+  });
+
+  it('keeps one primary action in the header and the day picker labelled outside it', async () => {
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const primaries = page.querySelectorAll('gf-page-header .primary');
+    expect(primaries.length).toBe(1);
+    expect(primaries[0].textContent).toContain('Registar movimento');
+    const day = page.querySelector<HTMLInputElement>('input[type="date"]')!;
+    expect(day.closest('gf-page-header')).toBeNull();
+    expect(day.closest('label')?.textContent).toContain('Dia da caixa');
   });
 
   it('does not let an older response replace cash for the selected date', async () => {
@@ -188,6 +253,6 @@ describe('Cash register availability', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('999');
-    expect(fixture.nativeElement.textContent).toContain('Saldo Gaveta Esperado');
+    expect(fixture.nativeElement.textContent).toContain('Saldo esperado na gaveta');
   });
 });

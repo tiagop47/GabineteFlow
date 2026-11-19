@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Session } from '../../core/auth';
+import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 interface Module {
@@ -9,45 +10,85 @@ interface Module {
   dependencies: string[];
   licensed: boolean;
 }
+
+const MODULE_DESCRIPTIONS: Record<string, string> = {
+  Core: 'Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços. Incluído na subscrição base.',
+  Communications:
+    'Modelos de mensagem, confirmações e lembretes de consulta por SMS e email. Os envios por SMS dependem de saldo disponível.',
+  OnlineBooking:
+    'Página pública de agendamento e área de cliente para pedidos e consulta de marcações.',
+  Reports:
+    'Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por profissional.',
+  XdSync: 'Sincronização de clientes com faturação no software XD e conferência de fecho.',
+};
+
+const DEPENDENCY_NAMES: Record<string, string> = {
+  Core: 'Base',
+  Communications: 'Comunicações',
+  Reports: 'Relatórios',
+  XdSync: 'Integração XD',
+  OnlineBooking: 'Marcação online',
+  SmartScheduling: 'Agenda inteligente',
+};
+
 @Component({
   selector: 'gf-modules',
-  imports: [...UI_PRIMITIVES],
+  imports: [PageHeader, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<div class="space-y-4">
-    <h1 class="text-2xl font-semibold">Módulos da organização</h1>
-    <p>
-      As licenças aplicam-se a todos os gabinetes da empresa. Para ativar um módulo, contacte a
-      administração da plataforma.
-    </p>
-    @if (failed()) {
-      <gf-alert tone="danger"
-        >Não foi possível verificar as licenças.
-        <button gfButton variant="secondary" class="mt-2" (click)="load()">Tentar novamente</button>
-      </gf-alert>
-    }
-    @if (loading()) {
-      <p class="text-sm text-muted" role="status">A verificar licenças…</p>
-    }
-    @for (module of modules(); track module.code) {
-      <section gfCard class="flex flex-wrap items-center justify-between gap-3 p-4">
-        <div>
-          <h2 class="font-semibold">{{ module.name }}</h2>
-          @if (module.code === 'Communications') {
-            <p class="text-sm text-muted">
-              Inclui SMS e email. Os envios dependem da configuração de cada canal e, no caso de
-              SMS, de saldo disponível.
-            </p>
-          }
-          @if (module.dependencies.length) {
-            <p class="text-sm text-muted">Requer: {{ module.dependencies.join(', ') }}</p>
-          }
+  template: `
+    <div class="mx-auto max-w-4xl space-y-6">
+      <gf-page-header
+        title="Módulos da organização"
+        description="As licenças aplicam-se a todos os gabinetes da empresa. Para ativar um módulo, contacte a administração da plataforma."
+      />
+      @if (failed()) {
+        <gf-alert tone="danger">
+          Não foi possível verificar as licenças.
+          <button gfButton variant="secondary" class="mt-2" (click)="load()">
+            Tentar novamente
+          </button>
+        </gf-alert>
+      }
+      @if (loading()) {
+        <p class="sr-only" role="status">A verificar licenças…</p>
+        <div class="space-y-3" aria-hidden="true">
+          <section gfCard class="p-4">
+            <gf-skeleton width="half" />
+            <gf-skeleton class="mt-2" width="three-quarters" />
+          </section>
+          <section gfCard class="p-4">
+            <gf-skeleton width="half" />
+            <gf-skeleton class="mt-2" width="three-quarters" />
+          </section>
         </div>
-        <gf-badge [tone]="module.licensed ? 'success' : 'neutral'">{{
-          module.licensed ? 'Ativo' : 'Não subscrito'
-        }}</gf-badge>
-      </section>
-    }
-  </div>`,
+      } @else if (!failed() && modules().length === 0) {
+        <gf-empty-state
+          title="Sem módulos registados"
+          description="Não existem módulos configurados para a organização."
+        />
+      }
+      @for (module of modules(); track module.code) {
+        <section gfCard class="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div class="max-w-2xl min-w-0">
+            <h2 class="m-0 text-base font-semibold">{{ module.name }}</h2>
+            @if (description(module.code)) {
+              <p class="mt-1 mb-0 text-sm text-muted">
+                {{ description(module.code) }}
+              </p>
+            }
+            @if (module.dependencies.length) {
+              <p class="mt-1 mb-0 text-xs text-muted">
+                {{ dependenciesText(module.dependencies) }}
+              </p>
+            }
+          </div>
+          <gf-badge [tone]="module.licensed ? 'success' : 'neutral'">{{
+            module.licensed ? 'Ativo' : 'Não subscrito'
+          }}</gf-badge>
+        </section>
+      }
+    </div>
+  `,
 })
 export class Modules {
   protected readonly modules = signal<Module[]>([]);
@@ -58,6 +99,16 @@ export class Modules {
 
   constructor() {
     this.load();
+  }
+
+  protected description(code: string): string {
+    return MODULE_DESCRIPTIONS[code] ?? '';
+  }
+
+  protected dependenciesText(dependencies: string[]): string {
+    if (!dependencies.length) return '';
+    const translated = dependencies.map((dep) => DEPENDENCY_NAMES[dep] ?? dep).join(', ');
+    return dependencies.length === 1 ? `Requer: ${translated}` : `Requisitos: ${translated}`;
   }
 
   /** Read-only retry: licenses are never changed from this screen. */

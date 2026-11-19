@@ -13,7 +13,7 @@ async function login(page: Page) {
     throw new Error('Configure GF_E2E_USER e GF_E2E_PASSWORD numa base de testes.');
   await page.goto('/caixa');
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
   await expect(page).not.toHaveURL(/entrar/);
 }
@@ -50,6 +50,10 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await opening.getByRole('button', { name: 'Confirmar abertura' }).click();
   await expect(page.getByText('Caixa aberta.')).toBeVisible();
   await expect(page.getByText('A caixa de hoje ainda não foi aberta')).toHaveCount(0);
+  const initialSummary = await (await page.request.get('/api/cash-register/summary')).json();
+  const baseDrawer = Number(initialSummary.expectedCashDrawer);
+  const formatAmount = (value: number) =>
+    value.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   await page.goto('/vendas');
   await expect(page.getByText('A caixa de hoje ainda não foi aberta')).toHaveCount(0);
@@ -90,7 +94,7 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await page.goto('/caixa');
   await expect(page.getByText(/Venda [0-9A-F]{8}/)).toBeVisible();
   await expect(page.getByText('Abertura de caixa', { exact: true })).toBeVisible();
-  await expect(page.getByText('45,00').first()).toBeVisible();
+  await expect(page.getByText(formatAmount(baseDrawer + 25)).first()).toBeVisible();
   await shot(page, '6-caixa');
 
   await page.goto('/pacientes');
@@ -118,7 +122,7 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await shot(page, '6c-historico');
   await page.goto('/caixa');
   await expect(page.getByText(/Anulação da venda/)).toBeVisible();
-  await expect(page.getByText('20,00').first()).toBeVisible();
+  await expect(page.getByText(formatAmount(baseDrawer)).first()).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/vendas');

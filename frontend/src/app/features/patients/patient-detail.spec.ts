@@ -4,10 +4,15 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { ClinicalRecord, User } from '../../core/models';
+import {
+  ClinicalRecord,
+  PagedResult,
+  PatientAppointmentHistoryItem,
+  User,
+} from '../../core/models';
 import { Pagination } from '../../shared/pagination';
 import { PatientDetail } from './patient-detail';
 
@@ -74,8 +79,8 @@ describe('Ficha do paciente', () => {
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(clinicalTimeline).not.toHaveBeenCalled();
-    expect(text).not.toContain('Prontuário');
-    expect(text).toContain('Consultas do Paciente');
+    expect(text).not.toContain('Registo clínico e evolução');
+    expect(text).toContain('Consultas do paciente');
     fixture.destroy();
   });
 
@@ -85,8 +90,8 @@ describe('Ficha do paciente', () => {
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(clinicalTimeline).toHaveBeenCalledWith('patient');
-    expect(text).toContain('Prontuário');
-    expect(text).toContain('Evolução e Anamnese');
+    expect(text).toContain('Registo clínico e evolução');
+    expect(text).toContain('Evolução e anamnese');
     fixture.destroy();
   });
 
@@ -101,8 +106,8 @@ describe('Ficha do paciente', () => {
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(clinicalTimeline).toHaveBeenCalledTimes(1);
-    expect(text).not.toContain('Prontuário');
-    expect(text).toContain('Consultas do Paciente');
+    expect(text).not.toContain('Registo clínico e evolução');
+    expect(text).toContain('Consultas do paciente');
     fixture.destroy();
   });
 });
@@ -154,6 +159,86 @@ describe('Histórico do paciente', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(history).toHaveBeenLastCalledWith('patient', 2, 20);
+    fixture.destroy();
+  });
+});
+
+describe('Estados do histórico de consultas', () => {
+  function setupHistory(history: () => Observable<PagedResult<PatientAppointmentHistoryItem>>) {
+    const load = vi.fn(history);
+    TestBed.configureTestingModule({
+      imports: [PatientDetail],
+      providers: [
+        provideRouter([]),
+        {
+          provide: Session,
+          useValue: {
+            user: signal<User | null>(userWith(['Reception'])),
+            can: () => false,
+            isAdmin: () => false,
+            timeZone: () => 'Europe/Lisbon',
+          },
+        },
+        {
+          provide: ClinicApi,
+          useValue: {
+            patient: () =>
+              of({
+                id: 'patient',
+                name: 'Ana',
+                active: true,
+                phone: null,
+                email: null,
+                taxNumber: null,
+              }),
+            patientAppointmentHistory: load,
+            clinicalTimeline: () => of([]),
+          },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(PatientDetail);
+    fixture.componentRef.setInput('id', 'patient');
+    fixture.detectChanges();
+    return { fixture, load, element: fixture.nativeElement as HTMLElement };
+  }
+
+  it('mostra skeleton e estado anunciado enquanto carrega', () => {
+    const { fixture, element } = setupHistory(() => NEVER);
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('A carregar consultas.');
+    expect(
+      element.querySelector('[data-testid="appointments-skeleton"]')?.getAttribute('aria-hidden'),
+    ).toBe('true');
+    fixture.destroy();
+  });
+
+  it('mostra o erro num alerta e volta a pedir ao tentar novamente', () => {
+    const { fixture, element, load } = setupHistory(() =>
+      throwError(() => new Error('Falha de rede')),
+    );
+    fixture.detectChanges();
+
+    expect(element.querySelector('gf-alert [role="alert"]')).not.toBeNull();
+    const calls = load.mock.calls.length;
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Tentar novamente'))!
+      .click();
+    fixture.detectChanges();
+    expect(load.mock.calls.length).toBe(calls + 1);
+    fixture.destroy();
+  });
+
+  it('mostra estado vazio quando não há consultas', () => {
+    const { fixture, element } = setupHistory(() =>
+      of({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 }),
+    );
+    fixture.detectChanges();
+
+    expect(element.querySelector('gf-empty-state')?.textContent).toContain(
+      'Ainda sem consultas registadas.',
+    );
     fixture.destroy();
   });
 });

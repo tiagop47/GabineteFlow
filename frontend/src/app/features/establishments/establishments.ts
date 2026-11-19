@@ -2,9 +2,11 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, EstablishmentChoice, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { UiAlert, UiButton, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-establishments',
+  imports: [UiAlert, UiButton, UiEmptyState, UiSkeleton],
   templateUrl: './establishments.html',
   styleUrl: './establishments.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -45,4 +45,46 @@ if (process.argv.includes('--write-baseline')) {
     process.exitCode = 1;
   }
 }
+
+// Global stylesheets in src/ (tokens.css defines the palette and is the only file exempt). Every
+// colour must be a token; the hex values that remain are listed here, with their reason and count.
+// More occurrences than allowed fail; fewer fail under --strict so the list never hides new ones.
+const globalAllowed = {
+  'styles.css': {
+    // @media print: A4 reports and the 80mm thermal ticket print black on white, whatever the tokens.
+    '#ffffff': 1,
+    '#000000': 1,
+    '#fff': 2,
+    '#000': 1,
+  },
+  // WhatsApp's own green identifies the contact action (label in ink, 6.06:1; see lint:contrast).
+  'styles-components.css': { '#25d366': 1 },
+};
+const globalDir = new URL('../src/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+let globalFailures = 0;
+for (const name of readdirSync(globalDir).filter((n) => n.endsWith('.css') && n !== 'tokens.css')) {
+  const css = readFileSync(join(globalDir, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const counts = {};
+  for (const [hex] of css.matchAll(/#[0-9a-fA-F]{3,8}\b/g))
+    counts[hex.toLowerCase()] = (counts[hex.toLowerCase()] ?? 0) + 1;
+  const allowed = globalAllowed[name] ?? {};
+  for (const hex of new Set([...Object.keys(counts), ...Object.keys(allowed)])) {
+    const [found, limit] = [counts[hex] ?? 0, allowed[hex] ?? 0];
+    if (found > limit) {
+      console.error(
+        `src/${name}: ${hex} ${found}× (permitido ${limit}) — use um token de tokens.css.`,
+      );
+      globalFailures++;
+    } else if (found < limit && process.argv.includes('--strict')) {
+      console.error(
+        `src/${name}: ${hex} ${found}× (lista permite ${limit}) — reduza a lista em lint-ui.mjs.`,
+      );
+      globalFailures++;
+    }
+  }
+}
+console.log(
+  `CSS global: ${globalFailures ? `${globalFailures} cor(es) fora dos tokens` : 'só tokens e exceções listadas'}.`,
+);
+if (globalFailures) process.exitCode = 1;
 if (process.argv.includes('--strict') && total > 0) process.exit(1);

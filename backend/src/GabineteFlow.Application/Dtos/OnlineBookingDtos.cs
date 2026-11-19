@@ -13,7 +13,8 @@ public sealed record OnlineBookingSettingsView(
     int MaxDaysAhead,
     IReadOnlyList<Guid> ServiceIds,
     string? Intro,
-    int Version
+    int Version,
+    string? PrivacyNotice = null
 );
 
 public sealed record SaveOnlineBookingSettings(
@@ -23,7 +24,8 @@ public sealed record SaveOnlineBookingSettings(
     int MaxDaysAhead,
     IReadOnlyList<Guid> ServiceIds,
     string? Intro,
-    int Version
+    int Version,
+    string? PrivacyNotice = null
 );
 
 /// <summary>Clinic and organization behind a public booking address. Resolved with system access only.</summary>
@@ -46,8 +48,11 @@ public sealed record PublicBookingPage(
     int MinNoticeHours,
     int MaxDaysAhead,
     IReadOnlyList<PublicService> Services,
-    IReadOnlyList<PublicPractitioner> Practitioners
+    IReadOnlyList<PublicPractitioner> Practitioners,
+    string? PrivacyNotice = null
 );
+
+public sealed record PublicBookingPrivacy(string? PrivacyNotice);
 
 public sealed record PublicSlot(
     Guid PractitionerId,
@@ -93,4 +98,27 @@ public sealed record OnlineBookingReceipt(
     DateTimeOffset EndsAt,
     string ServiceName,
     string PractitionerName
+);
+
+public enum PortalBookingStatus
+{
+    Pending,
+    Accepted,
+    Cancelled,
+    Completed,
+    NoShow,
+}
+
+public sealed record PortalBookingRequest(
+    Guid Id,
+    DateTimeOffset StartsAt,
+    string ServiceName,
+    string PractitionerName,
+    PortalBookingStatus Status
+);
+
+public sealed record PortalBookingRequests(
+    string TimeZone,
+    IReadOnlyList<PortalBookingRequest> Items,
+    bool HasMore
 );

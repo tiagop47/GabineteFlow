@@ -14,24 +14,20 @@
   flex-wrap: wrap;
 }
 
-.date-selector {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  padding: 0.4rem 0.75rem;
-  border-radius: 8px;
-  font-size: 0.95rem;
+.cash-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
 }
 
-.date-selector input[type='date'] {
-  border: none;
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  outline: none;
-  cursor: pointer;
+.cash-date {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 14rem;
 }
 
 /* KPI Cards Grid */
@@ -66,8 +62,6 @@
 
 .kpi-label {
   font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--color-muted);
   margin-bottom: 0.35rem;
   font-weight: 600;
@@ -171,7 +165,6 @@
   font-weight: 600;
   color: var(--color-muted);
   font-size: 0.85rem;
-  text-transform: uppercase;
 }
 
 .data-table tr:last-child td {
@@ -250,16 +243,6 @@
   border-bottom: none;
   padding-top: 0.75rem;
   margin-top: 0.5rem;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 3rem 1rem;
-  color: var(--color-muted);
-}
-
-.empty-state p {
-  margin-bottom: 1rem;
 }
 
 @media screen and (max-width: 720px) {

@@ -1,10 +1,10 @@
-@if (error()) {
-<p class="error no-print" role="alert">{{ error() }}</p>
+@if ((activeTab() === 'cash-close' ? error() : activityError()); as message) {
+<p class="error no-print" role="alert">{{ message }}</p>
 } @if (!session.hasModule('Reports')) {
 <div class="panel module-upgrade-card">
   <div class="upgrade-header">
-    <span class="upgrade-badge">MÓDULO ADICIONAL</span>
-    <h2>Pacote de Relatórios & Auditoria Clínica</h2>
+    <span class="upgrade-badge">Módulo adicional</span>
+    <h2>Relatórios e auditoria</h2>
     <p class="lead">
       O módulo de relatórios avançados, fecho de caixa cego e conferência fiscal não se encontra
       ativo na subscrição deste espaço de trabalho.
@@ -15,7 +15,7 @@
     <div class="upgrade-item">
       <div class="icon-circle"><gf-icon name="wallet" /></div>
       <div>
-        <h3>Fecho de Caixa Cego com Dupla Conferência</h3>
+        <h3>Fecho de caixa cego com dupla conferência</h3>
         <p>
           Obriga a contagem física de numerário, multibanco e MBWay sem exibição prévia dos valores
           do sistema, evitando quebras e discrepâncias de caixa.
@@ -26,7 +26,7 @@
     <div class="upgrade-item">
       <div class="icon-circle"><gf-icon name="chart" /></div>
       <div>
-        <h3>Reconciliação Fiscal com XD Software</h3>
+        <h3>Reconciliação fiscal com o XD</h3>
         <p>
           Cruzamento automático dos valores recebidos na clínica com a faturação real emitida no XD,
           discriminado por método de pagamento e por colaborador.
@@ -37,7 +37,7 @@
     <div class="upgrade-item">
       <div class="icon-circle"><gf-icon name="people" /></div>
       <div>
-        <h3>Produtividade Clínica e Vendas</h3>
+        <h3>Produtividade e vendas</h3>
         <p>
           Métricas de faturação total, número de consultas concluídas, taxa de comparência e valor
           médio por profissional e serviço.
@@ -48,7 +48,7 @@
     <div class="upgrade-item">
       <div class="icon-circle"><gf-icon name="printer" /></div>
       <div>
-        <h3>Impressão A4 e Talão Térmico de 80mm</h3>
+        <h3>Impressão A4 e talão térmico de 80 mm</h3>
         <p>
           Emissão de folhas oficiais A4 para arquivo e talões térmicos diretos de 80mm prontos para
           anexar ao envelope de caixa físico.
@@ -62,7 +62,7 @@
       <strong>Como ativar este módulo?</strong>
       <p>
         Este pacote é modular e pode ser adicionado ou removido a qualquer momento no
-        <strong>Portal de Administração</strong> (gestão de subscrições da organização), ou
+        <strong>portal de administração</strong> (gestão de subscrições da organização), ou
         solicitando a ativação à equipa comercial.
       </p>
     </div>
@@ -88,7 +88,7 @@
       <gf-icon name="printer" /> Imprimir relatório de fecho (A4)
     </button>
     } @else {
-    <button type="button" class="primary" (click)="printA4()">
+    <button type="button" class="primary" [disabled]="!activity()" (click)="printA4()">
       <gf-icon name="printer" /> Imprimir relatório de atividade (A4)
     </button>
     }
@@ -103,7 +103,7 @@
     [class.active]="activeTab() === 'cash-close'"
     (click)="activeTab.set('cash-close')"
   >
-    <gf-icon name="wallet" /> Fecho de Caixa Cego & Reconciliação XD
+    <gf-icon name="wallet" /> Fecho de caixa e reconciliação XD
   </button>
   <button
     type="button"
@@ -111,7 +111,7 @@
     [class.active]="activeTab() === 'activity'"
     (click)="activeTab.set('activity')"
   >
-    <gf-icon name="chart" /> Produtividade Clínica & Vendas
+    <gf-icon name="chart" /> Produtividade e vendas
   </button>
 </div>
 
@@ -121,17 +121,17 @@
     <div>
       <h1 class="m-0 text-2xl text-ink">{{ session.user()?.clinicName || 'GabineteFlow' }}</h1>
       <p class="m-0 mt-1 text-sm text-muted">
-        {{ activeTab() === 'cash-close' ? 'Relatório Oficial de Fecho de Caixa & Reconciliação
-        Fiscal' : 'Relatório de Atividade & Produção Clínica' }}
+        {{ activeTab() === 'cash-close' ? 'Relatório de fecho de caixa e reconciliação fiscal' :
+        'Relatório de atividade e produção' }}
       </p>
     </div>
     <div class="text-right text-sm">
       <p class="m-0"><strong>Emitido a:</strong> {{ nowFormatted() }}</p>
       <p class="m-0 mt-1"><strong>Operador:</strong> {{ session.user()?.name || 'Operador' }}</p>
       @if (activeTab() === 'cash-close') {
-      <p class="m-0 mt-1"><strong>Data do Fecho:</strong> {{ cashDate() }}</p>
-      } @else {
-      <p class="m-0 mt-1"><strong>Período:</strong> {{ actFrom() }} a {{ actTo() }}</p>
+      <p class="m-0 mt-1"><strong>Data do fecho:</strong> {{ cashDate() }}</p>
+      } @else if (activity(); as result) {
+      <p class="m-0 mt-1"><strong>Período:</strong> {{ result.from }} a {{ result.to }}</p>
       }
     </div>
   </div>
@@ -144,14 +144,14 @@
   <div class="blind-box no-print">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <h3 class="m-0 mb-1">Conferência de Fim de Dia (Contagem Cega)</h3>
+        <h3 class="m-0 mb-1">Conferência de fim de dia (contagem cega)</h3>
         <p class="subtle m-0">
           Insira o dinheiro real apurado na gaveta e os totais dos terminais sem consultar
-          previamente o esperado.
+          previamente o esperado. Introduza 0 quando o total contado for zero.
         </p>
       </div>
       <div class="flex items-center gap-2">
-        <label for="cash-date-input" class="text-sm font-medium">Data do Caixa:</label>
+        <label for="cash-date-input" class="text-sm font-medium">Data do caixa:</label>
         <input
           id="cash-date-input"
           type="date"
@@ -196,15 +196,22 @@
     >
       <div class="form-grid-3">
         <label>
-          <span>Dinheiro Físico Contado (Notas + Moedas) *</span>
+          <span>Dinheiro físico contado (notas + moedas) *</span>
           <div class="field-currency">
-            <input type="number" step="0.01" min="0" formControlName="countedCash" required />
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              max="999999999.99"
+              formControlName="countedCash"
+              required
+            />
             <span class="curr-symbol">€</span>
           </div>
         </label>
 
         <label>
-          <span>Total líquido TPA / Multibanco *</span>
+          <span>Total líquido TPA / multibanco *</span>
           <div class="field-currency">
             <input
               type="number"
@@ -241,7 +248,7 @@
 
       <div class="mt-4">
         <label>
-          <span>Observações / Justificação de Diferença (opcional)</span>
+          <span>Observações / justificação de diferença (opcional)</span>
           <input
             type="text"
             formControlName="notes"
@@ -252,7 +259,7 @@
 
       <div class="mt-5 flex justify-end">
         <button type="submit" class="primary" [disabled]="busy() || blindForm.invalid">
-          {{ busy() ? 'A conferir…' : 'Conferir & Gerar Relatório de Fecho' }}
+          {{ busy() ? 'A conferir…' : 'Conferir e gerar relatório de fecho' }}
         </button>
       </div>
     </form>
@@ -281,7 +288,7 @@
         }
       </h2>
       <p class="m-0 mt-1 text-sm">
-        Diferença Total Global (Dinheiro + TPA + MBWay):
+        Diferença total (dinheiro + TPA + MBWay):
         <strong
           >{{ res.totalDifference >= 0 ? '+' : '' }}{{ res.totalDifference | number: '1.2-2' }}
           €</strong
@@ -296,82 +303,84 @@
   </div>
 
   <!-- Tabela Oficial de Reconciliação de Fecho -->
-  <table class="report-table table-cards">
-    <thead>
-      <tr>
-        <th>Método de Pagamento</th>
-        <th class="num">Contagem Física</th>
-        <th class="num">GabineteFlow (Esperado)</th>
-        <th class="num">XD Faturação (Emitido)</th>
-        <th class="num">Diferença de Caixa</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><strong>Numerário / Dinheiro na Gaveta</strong></td>
-        <td class="num" data-label="Contagem Física">
-          <strong>{{ res.countedCash | number: '1.2-2' }} €</strong>
-        </td>
-        <td class="num" data-label="GabineteFlow (Esperado)">
-          {{ res.expectedCash | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="XD Faturação (Emitido)">
-          {{ getXdMethodAmount('Dinheiro') | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="Diferença de Caixa">
-          <strong
-            >{{ res.cashDifference >= 0 ? '+' : '' }}{{ res.cashDifference | number: '1.2-2' }}
-            €</strong
-          >
-        </td>
-      </tr>
-      <tr>
-        <td><strong>Terminal Multibanco / TPA</strong></td>
-        <td class="num" data-label="Contagem Física">
-          <strong>{{ res.countedCard | number: '1.2-2' }} €</strong>
-        </td>
-        <td class="num" data-label="GabineteFlow (Esperado)">
-          {{ res.expectedCard | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="XD Faturação (Emitido)">
-          {{ getXdMethodAmount('Multibanco') | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="Diferença de Caixa">
-          {{ (res.countedCard - res.expectedCard) >= 0 ? '+' : '' }}{{ (res.countedCard -
-          res.expectedCard) | number: '1.2-2' }} €
-        </td>
-      </tr>
-      <tr>
-        <td><strong>MBWay</strong></td>
-        <td class="num" data-label="Contagem Física">
-          <strong>{{ res.countedMbWay | number: '1.2-2' }} €</strong>
-        </td>
-        <td class="num" data-label="GabineteFlow (Esperado)">
-          {{ res.expectedMbWay | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="XD Faturação (Emitido)">
-          {{ getXdMethodAmount('MBWay') | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="Diferença de Caixa">
-          {{ (res.countedMbWay - res.expectedMbWay) >= 0 ? '+' : '' }}{{ (res.countedMbWay -
-          res.expectedMbWay) | number: '1.2-2' }} €
-        </td>
-      </tr>
-      <tr class="total-row">
-        <td>TOTAL GERAL</td>
-        <td class="num">{{ res.totalCounted | number: '1.2-2' }} €</td>
-        <td class="num">{{ res.expectedTotal | number: '1.2-2' }} €</td>
-        <td class="num">{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</td>
-        <td class="num">
-          {{ res.totalDifference >= 0 ? '+' : '' }}{{ res.totalDifference | number: '1.2-2' }} €
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="overflow-x-auto">
+    <table class="report-table table-cards">
+      <thead>
+        <tr>
+          <th>Método de pagamento</th>
+          <th class="num">Contagem física</th>
+          <th class="num">GabineteFlow (esperado)</th>
+          <th class="num">XD faturação (emitido)</th>
+          <th class="num">Diferença de caixa</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Numerário / dinheiro na gaveta</strong></td>
+          <td class="num" data-label="Contagem física">
+            <strong>{{ res.countedCash | number: '1.2-2' }} €</strong>
+          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">
+            {{ res.expectedCash | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="XD faturação (emitido)">
+            {{ getXdMethodAmount('Dinheiro') | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="Diferença de caixa">
+            <strong
+              >{{ res.cashDifference >= 0 ? '+' : '' }}{{ res.cashDifference | number: '1.2-2' }}
+              €</strong
+            >
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Terminal multibanco / TPA</strong></td>
+          <td class="num" data-label="Contagem física">
+            <strong>{{ res.countedCard | number: '1.2-2' }} €</strong>
+          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">
+            {{ res.expectedCard | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="XD faturação (emitido)">
+            {{ getXdMethodAmount('Multibanco') | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="Diferença de caixa">
+            {{ (res.countedCard - res.expectedCard) >= 0 ? '+' : '' }}{{ (res.countedCard -
+            res.expectedCard) | number: '1.2-2' }} €
+          </td>
+        </tr>
+        <tr>
+          <td><strong>MBWay</strong></td>
+          <td class="num" data-label="Contagem física">
+            <strong>{{ res.countedMbWay | number: '1.2-2' }} €</strong>
+          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">
+            {{ res.expectedMbWay | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="XD faturação (emitido)">
+            {{ getXdMethodAmount('MBWay') | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="Diferença de caixa">
+            {{ (res.countedMbWay - res.expectedMbWay) >= 0 ? '+' : '' }}{{ (res.countedMbWay -
+            res.expectedMbWay) | number: '1.2-2' }} €
+          </td>
+        </tr>
+        <tr class="total-row">
+          <td>Total geral</td>
+          <td class="num">{{ res.totalCounted | number: '1.2-2' }} €</td>
+          <td class="num">{{ res.expectedTotal | number: '1.2-2' }} €</td>
+          <td class="num">{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</td>
+          <td class="num">
+            {{ res.totalDifference >= 0 ? '+' : '' }}{{ res.totalDifference | number: '1.2-2' }} €
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 
   <!-- Auditoria com Faturação XD -->
   <div class="mt-6 rounded-md border border-line bg-subtle p-4">
-    <h4 class="m-0 mb-2 text-ink">Auditoria de Faturação com o XD Software</h4>
+    <h4 class="m-0 mb-2 text-ink">Auditoria de faturação com o XD</h4>
     @if (res.reconciliation.xdConnected) {
     <p class="m-0 text-sm text-ink">
       Base de dados do XD ligada e sincronizada. Total de documentos fiscais emitidos no dia:
@@ -389,12 +398,12 @@
   <!-- Assinaturas para Relatório A4 Impresso -->
   <div class="signature-row">
     <div class="signature-box">
-      <p class="m-0"><strong>Operador de Caixa</strong></p>
+      <p class="m-0"><strong>Operador de caixa</strong></p>
       <p class="m-0 mt-1 text-muted">{{ session.operatorName(res.closedBy) }}</p>
     </div>
     <div class="signature-box">
-      <p class="m-0"><strong>Gerência / Contabilidade</strong></p>
-      <p class="m-0 mt-1 text-muted">Visto de Auditoria</p>
+      <p class="m-0"><strong>Gerência / contabilidade</strong></p>
+      <p class="m-0 mt-1 text-muted">Visto de auditoria</p>
     </div>
   </div>
   }
@@ -408,15 +417,15 @@
   <div class="blind-box no-print">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <h3 class="m-0 mb-1">Filtrar Período de Atividade</h3>
+        <h3 class="m-0 mb-1">Filtrar período de atividade</h3>
         <p class="subtle m-0">
           Consulte o volume de consultas e faturação por profissional e especialidade.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="secondary" (click)="setRangeToday()">Hoje</button>
-        <button type="button" class="secondary" (click)="setRangeThisWeek()">Esta Semana</button>
-        <button type="button" class="secondary" (click)="setRangeThisMonth()">Este Mês</button>
+        <button type="button" class="secondary" (click)="setRangeThisWeek()">Esta semana</button>
+        <button type="button" class="secondary" (click)="setRangeThisMonth()">Este mês</button>
       </div>
     </div>
 
@@ -430,16 +439,16 @@
         <input type="date" [value]="actTo()" (change)="onActToChange($event)" />
       </label>
       <button type="button" class="primary" [disabled]="loadingActivity()" (click)="loadActivity()">
-        {{ loadingActivity() ? 'A calcular…' : 'Atualizar Relatório' }}
+        {{ loadingActivity() ? 'A calcular…' : 'Atualizar relatório' }}
       </button>
     </div>
   </div>
 
-  @if (activity(); as act) {
+  @if (activity()?.report; as act) {
   <!-- KPIs do Período -->
   <div class="kpi-grid mx-0 my-6">
     <div class="kpi-card">
-      <span class="kpi-label">Total Marcações</span>
+      <span class="kpi-label">Total de marcações</span>
       <span class="kpi-value">{{ act.totalAppointments }}</span>
       <span class="kpi-sub"
         >{{ act.completedAppointments }} concluídas · {{ act.cancelledAppointments }}
@@ -448,117 +457,121 @@
     </div>
 
     <div class="kpi-card">
-      <span class="kpi-label">Faturação Concluída</span>
+      <span class="kpi-label">Faturação concluída</span>
       <span class="kpi-value">{{ act.totalCompletedRevenue | number: '1.2-2' }} €</span>
       <span class="kpi-sub">Valor de consultas já realizadas</span>
     </div>
 
     <div class="kpi-card">
-      <span class="kpi-label">Faturação Prevista</span>
+      <span class="kpi-label">Faturação prevista</span>
       <span class="kpi-value">{{ act.totalExpectedRevenue | number: '1.2-2' }} €</span>
       <span class="kpi-sub">Total incluindo agendadas</span>
     </div>
 
     <div class="kpi-card highlight">
-      <span class="kpi-label">Taxa de Comparência</span>
+      <span class="kpi-label">Taxa de comparência</span>
       <span class="kpi-value">{{ act.attendanceRatePercent | number: '1.1-1' }}%</span>
       <span class="kpi-sub">{{ act.noShowAppointments }} faltas não justificadas</span>
     </div>
   </div>
 
   <!-- Tabela por Profissional -->
-  <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por Profissional de Saúde</h3>
-  <table class="report-table table-cards">
-    <thead>
-      <tr>
-        <th>Profissional</th>
-        <th class="num">Total Consultas</th>
-        <th class="num">Concluídas</th>
-        <th class="num">Faltas (No-Show)</th>
-        <th class="num">Faturação Concluída</th>
-        <th class="num">Faturação Prevista</th>
-        <th class="num">% da Clínica</th>
-      </tr>
-    </thead>
-    <tbody>
-      @for (p of act.byPractitioner; track p.practitionerId) {
-      <tr>
-        <td><strong>{{ p.practitionerName }}</strong></td>
-        <td class="num" data-label="Total Consultas">{{ p.totalAppointments }}</td>
-        <td class="num" data-label="Concluídas">{{ p.completedAppointments }}</td>
-        <td
-          class="num"
-          data-label="Faltas (No-Show)"
-          [style.fontWeight]="p.noShowAppointments > 0 ? '700' : 'normal'"
-        >
-          {{ p.noShowAppointments }}
-        </td>
-        <td class="num font-semibold" data-label="Faturação Concluída">
-          {{ p.completedRevenue | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="Faturação Prevista">
-          {{ p.expectedRevenue | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="% da Clínica">
-          {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) * 100
-          | number: '1.1-1') : '0.0' }}%
-        </td>
-      </tr>
-      } @empty {
-      <tr>
-        <td colspan="7" class="p-8 text-center text-muted">
-          Nenhuma marcação encontrada no período selecionado.
-        </td>
-      </tr>
-      }
-    </tbody>
-  </table>
+  <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por profissional de saúde</h3>
+  <div class="overflow-x-auto">
+    <table class="report-table table-cards">
+      <thead>
+        <tr>
+          <th>Profissional</th>
+          <th class="num">Total de consultas</th>
+          <th class="num">Concluídas</th>
+          <th class="num">Faltas</th>
+          <th class="num">Faturação concluída</th>
+          <th class="num">Faturação prevista</th>
+          <th class="num">% da clínica</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (p of act.byPractitioner; track p.practitionerId) {
+        <tr>
+          <td><strong>{{ p.practitionerName }}</strong></td>
+          <td class="num" data-label="Total de consultas">{{ p.totalAppointments }}</td>
+          <td class="num" data-label="Concluídas">{{ p.completedAppointments }}</td>
+          <td
+            class="num"
+            data-label="Faltas"
+            [style.fontWeight]="p.noShowAppointments > 0 ? '700' : 'normal'"
+          >
+            {{ p.noShowAppointments }}
+          </td>
+          <td class="num font-semibold" data-label="Faturação concluída">
+            {{ p.completedRevenue | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="Faturação prevista">
+            {{ p.expectedRevenue | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="% da clínica">
+            {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) *
+            100 | number: '1.1-1') : '0.0' }}%
+          </td>
+        </tr>
+        } @empty {
+        <tr>
+          <td colspan="7" class="p-8 text-center text-muted">
+            Nenhuma marcação encontrada no período selecionado.
+          </td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 
   <!-- Tabela por Serviço -->
-  <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por Tipo de Serviço</h3>
-  <table class="report-table table-cards">
-    <thead>
-      <tr>
-        <th>Serviço / Procedimento</th>
-        <th class="num">Total Consultas</th>
-        <th class="num">Concluídas</th>
-        <th class="num">Faturação Concluída</th>
-        <th class="num">Preço Médio Praticado</th>
-      </tr>
-    </thead>
-    <tbody>
-      @for (s of act.byService; track s.serviceId) {
-      <tr>
-        <td><strong>{{ s.serviceName }}</strong></td>
-        <td class="num" data-label="Total Consultas">{{ s.totalAppointments }}</td>
-        <td class="num" data-label="Concluídas">{{ s.completedAppointments }}</td>
-        <td class="num font-semibold" data-label="Faturação Concluída">
-          {{ s.completedRevenue | number: '1.2-2' }} €
-        </td>
-        <td class="num" data-label="Preço Médio Praticado">
-          {{ s.completedAppointments > 0 ? (s.completedRevenue / s.completedAppointments | number:
-          '1.2-2') : '0.00' }} €
-        </td>
-      </tr>
-      } @empty {
-      <tr>
-        <td colspan="5" class="p-8 text-center text-muted">
-          Nenhum serviço registado no período selecionado.
-        </td>
-      </tr>
-      }
-    </tbody>
-  </table>
+  <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por tipo de serviço</h3>
+  <div class="overflow-x-auto">
+    <table class="report-table table-cards">
+      <thead>
+        <tr>
+          <th>Serviço / procedimento</th>
+          <th class="num">Total de consultas</th>
+          <th class="num">Concluídas</th>
+          <th class="num">Faturação concluída</th>
+          <th class="num">Preço médio praticado</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (s of act.byService; track s.serviceId) {
+        <tr>
+          <td><strong>{{ s.serviceName }}</strong></td>
+          <td class="num" data-label="Total de consultas">{{ s.totalAppointments }}</td>
+          <td class="num" data-label="Concluídas">{{ s.completedAppointments }}</td>
+          <td class="num font-semibold" data-label="Faturação concluída">
+            {{ s.completedRevenue | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="Preço médio praticado">
+            {{ s.completedAppointments > 0 ? (s.completedRevenue / s.completedAppointments | number:
+            '1.2-2') : '0.00' }} €
+          </td>
+        </tr>
+        } @empty {
+        <tr>
+          <td colspan="5" class="p-8 text-center text-muted">
+            Nenhum serviço registado no período selecionado.
+          </td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
 
   <!-- Assinaturas para Relatório A4 Impresso -->
   <div class="signature-row">
     <div class="signature-box">
-      <p class="m-0"><strong>Direção Clínica</strong></p>
-      <p class="m-0 mt-1 text-muted">Aprovação de Atividade</p>
+      <p class="m-0"><strong>Direção clínica</strong></p>
+      <p class="m-0 mt-1 text-muted">Aprovação de atividade</p>
     </div>
     <div class="signature-box">
-      <p class="m-0"><strong>Administração / Gerência</strong></p>
-      <p class="m-0 mt-1 text-muted">Visto de Auditoria</p>
+      <p class="m-0"><strong>Administração / gerência</strong></p>
+      <p class="m-0 mt-1 text-muted">Visto de auditoria</p>
     </div>
   </div>
   }

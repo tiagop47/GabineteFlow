@@ -156,6 +156,16 @@ public static class CommunicationsModule
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UsenditSmsGateway>>()
         ));
         services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
+        services.AddSingleton<IPatientPortalLinkDelivery>(sp => new PatientPortalLinkDelivery(
+            sp.GetRequiredService<IDeliveryGate>(),
+            new SendSafeguards(
+                sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
+                new PortalEmailBudget(sp.GetRequiredService<SmsAccountConfiguration>()),
+                sp.GetRequiredService<TimeProvider>()
+            ),
+            sp.GetRequiredService<IEmailGateway>(),
+            configuration
+        ));
         services.AddScoped<AppointmentNotificationInterceptor>();
         services.AddSingleton(sp => new OutboxProcessor(
             sp.GetRequiredService<IServiceScopeFactory>(),

@@ -38,6 +38,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
     public DbSet<PublicBookingSubmission> PublicBookingSubmissions => Set<PublicBookingSubmission>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
+    internal DbSet<PatientPortalLink> PatientPortalLinks => Set<PatientPortalLink>();
     public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries =>
         Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
 
@@ -130,6 +131,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.HasPostgresExtension("pg_trgm");
 
         model.ApplyConfiguration(new AppUserConfiguration());
+        model.ApplyConfiguration(new PatientPortalLinkConfiguration());
         model.ApplyConfiguration(new ClinicConfiguration());
         model.ApplyConfiguration(new ClinicOrganizationConfiguration());
         model.ApplyConfiguration(new StaffMemberConfiguration());

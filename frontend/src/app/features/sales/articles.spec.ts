@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article } from '../../core/models';
 import { Articles } from './articles';
@@ -103,6 +103,41 @@ describe('Articles', () => {
     expect(page.articlePages.items().map((x) => x.id)).toEqual(['a24']);
   });
 
+  it('shows an empty catalogue, and a search without results, as empty states', async () => {
+    api.articles.mockReturnValue(of([]));
+    const empty = await start();
+    expect(
+      (empty.nativeElement as HTMLElement).querySelector(
+        '[aria-labelledby="articles-heading"] gf-empty-state',
+      )?.textContent,
+    ).toContain('Ainda não há artigos');
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [Articles],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    api.articles.mockReturnValue(of([article]));
+    const fixture = await start();
+    (
+      fixture.componentInstance as unknown as { articleSearch: { set(value: string): void } }
+    ).articleSearch.set('inexistente');
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(
+      element.querySelector('[aria-labelledby="articles-heading"] gf-empty-state')?.textContent,
+    ).toContain('Nenhum artigo encontrado');
+    expect(element.querySelector('table')).toBeNull();
+  });
+
+  it('shows a load failure as a danger alert instead of an empty catalogue', async () => {
+    api.articles.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('gf-alert [role="alert"]')).not.toBeNull();
+    expect(element.textContent).not.toContain('Ainda não há artigos');
+  });
+
   it('sends the version it read when editing', async () => {
     api.updateArticle.mockReturnValue(of(article));
     const fixture = await start();
@@ -113,6 +148,48 @@ describe('Articles', () => {
     page.openForm(article);
     await page.save();
     expect(api.updateArticle.mock.calls[0][1].version).toBe(3);
+  });
+
+  it('shows the skeleton only on the first load and keeps the table with aria-busy on reload after saving', async () => {
+    const initialArticles = new Subject<Article[]>();
+    api.articles.mockReturnValueOnce(initialArticles);
+    const fixture = TestBed.createComponent(Articles);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('gf-skeleton')).not.toBeNull();
+    expect(element.querySelector('table')).toBeNull();
+
+    initialArticles.next([article]);
+    initialArticles.complete();
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    expect(element.querySelector('gf-skeleton')).toBeNull();
+    expect(element.querySelector('table')?.textContent).toContain('Creme');
+
+    const reloadArticles = new Subject<Article[]>();
+    const updated = { ...article, version: 4, name: 'Creme hidratante' };
+    api.updateArticle.mockReturnValue(of(updated));
+    api.articles.mockReturnValueOnce(reloadArticles);
+    const page = fixture.componentInstance as unknown as {
+      openForm(article: Article | null): void;
+      save(): Promise<void>;
+    };
+    page.openForm(article);
+    const saving = page.save();
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+
+    expect(element.querySelector('gf-skeleton')).toBeNull();
+    expect(element.querySelector('table')?.textContent).toContain('Creme');
+    expect(element.querySelectorAll('section[aria-busy="true"]').length).toBe(2);
+
+    reloadArticles.next([updated]);
+    reloadArticles.complete();
+    await saving;
+    fixture.detectChanges();
+
+    expect(element.querySelectorAll('section[aria-busy="true"]').length).toBe(0);
+    expect(element.querySelector('table')?.textContent).toContain('Creme hidratante');
   });
 
   it.each([null, article])(

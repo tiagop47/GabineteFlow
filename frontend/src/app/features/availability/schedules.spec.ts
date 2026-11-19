@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Availability, AvailabilityApi } from './availability-api';
 import { Schedules } from './schedules';
@@ -90,6 +90,21 @@ describe('Horários', () => {
 
     expect(element.textContent).toContain('Ainda não existem perfis de agenda');
     expect(element.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('durante a leitura anuncia a carga e mostra marcadores sem estado vazio', async () => {
+    api.practitioners.mockReturnValueOnce(new Subject<never>());
+    const fixture = TestBed.createComponent(Schedules);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('h1')?.textContent).toContain('Horários');
+    expect(element.querySelector('[role="status"]')?.textContent).toContain(
+      'A carregar funcionários.',
+    );
+    expect(element.querySelector('[data-testid="schedules-loading"] gf-skeleton')).not.toBeNull();
+    expect(element.textContent).not.toContain('Ainda não existem perfis de agenda');
+    expect(element.textContent).not.toMatch(/GESTÃO DO GABINETE/);
   });
 
   it('não substitui o profissional enquanto o horário tem alterações por guardar', async () => {

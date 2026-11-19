@@ -43,7 +43,16 @@ public sealed partial class OnlineBookingService(
 
     public async Task<OnlineBookingSettingsView?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>
         await booking.GetSettingsAsync(clinic, ct) is { } s
-            ? new(s.Enabled, s.Slug, s.MinNoticeHours, s.MaxDaysAhead, s.ServiceIds, s.Intro, s.Version)
+            ? new(
+                s.Enabled,
+                s.Slug,
+                s.MinNoticeHours,
+                s.MaxDaysAhead,
+                s.ServiceIds,
+                s.Intro,
+                s.Version,
+                s.PrivacyNotice
+            )
             : null;
 
     public async Task<OnlineBookingSettingsView> SaveSettingsAsync(
@@ -77,7 +86,8 @@ public sealed partial class OnlineBookingService(
             request.MinNoticeHours,
             request.MaxDaysAhead,
             services,
-            request.Intro
+            request.Intro,
+            request.PrivacyNotice
         );
         await booking.SaveSettingsAsync(settings, isNew, context, ct);
         return (await GetSettingsAsync(context.ClinicId, ct))!;
@@ -85,6 +95,13 @@ public sealed partial class OnlineBookingService(
 
     public Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(Guid clinic, CancellationToken ct) =>
         booking.ListPendingAsync(clinic, clock.GetUtcNow(), ct);
+
+    public Task<PortalBookingRequests> ListPortalRequestsAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        int page,
+        CancellationToken ct
+    ) => booking.ListPortalRequestsAsync(target, ownerId, page, clock.GetUtcNow(), ct);
 
     public async Task<AppointmentView> ApproveAsync(
         ClinicContext context,
@@ -123,8 +140,15 @@ public sealed partial class OnlineBookingService(
             settings.MinNoticeHours,
             settings.MaxDaysAhead,
             await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct),
-            await booking.ListBookablePractitionersAsync(target.ClinicId, ct)
+            await booking.ListBookablePractitionersAsync(target.ClinicId, ct),
+            settings.PrivacyNotice
         );
+    }
+
+    public async Task<PublicBookingPrivacy> GetPrivacyAsync(PublicBookingTarget target, CancellationToken ct)
+    {
+        var settings = await Settings(target, ct);
+        return new(settings.PrivacyNotice);
     }
 
     /// <summary>Free slots on one local day, within the notice window and the practitioners' working hours.</summary>
@@ -183,7 +207,8 @@ public sealed partial class OnlineBookingService(
         PublicBookingTarget target,
         OnlineBookingRequest request,
         string key,
-        CancellationToken ct
+        CancellationToken ct,
+        string? portalOwnerId = null
     )
     {
         key = Rules.Text(key, 64, "Idempotency-Key");
@@ -194,15 +219,16 @@ public sealed partial class OnlineBookingService(
             Email = Rules.Email(request.Email),
             StartsAt = AppointmentApplication.ParseInstant(request.StartsAt).ToString("O"),
         };
-        var hash = Convert.ToHexString(
-            SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical)))
-        );
+        var payload = JsonSerializer.Serialize(canonical);
+        // Keep legacy anonymous hashes and bind signed-in retries to the original account.
+        var hashInput = portalOwnerId is null ? payload : $"portal:{portalOwnerId}:{payload}";
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hashInput)));
         return booking.ExecuteRequestAsync(
             target.ClinicId,
             key,
             hash,
             clock.GetUtcNow(),
-            () => SubmitAsync(target, canonical, key, ct),
+            () => SubmitAsync(target, canonical, key, ct, portalOwnerId),
             ct
         );
     }
@@ -211,7 +237,8 @@ public sealed partial class OnlineBookingService(
         PublicBookingTarget target,
         OnlineBookingRequest request,
         string key,
-        CancellationToken ct
+        CancellationToken ct,
+        string? portalOwnerId
     )
     {
         if (!string.IsNullOrEmpty(request.Website))
@@ -275,7 +302,8 @@ public sealed partial class OnlineBookingService(
             ),
             $"{key}:{free[0].Id:N}",
             ct,
-            onlineRequest: true
+            onlineRequest: true,
+            portalOwnerId: portalOwnerId
         );
         var view = created.Appointment;
         return new(

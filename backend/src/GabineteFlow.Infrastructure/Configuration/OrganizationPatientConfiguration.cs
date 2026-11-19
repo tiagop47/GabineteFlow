@@ -6,12 +6,12 @@ namespace GabineteFlow.Infrastructure.Configuration;
 
 internal static class OrganizationPatientConfiguration
 {
-    public static void Configure<T>(EntityTypeBuilder<T> builder)
+    public static void Configure<T>(EntityTypeBuilder<T> builder, string? patientNavigation = null)
         where T : ClinicEntity
     {
         builder.Property<Guid>("OrganizationId");
         builder
-            .HasOne<Patient>()
+            .HasOne<Patient>(patientNavigation)
             .WithMany()
             .HasForeignKey("OrganizationId", "PatientId")
             .HasPrincipalKey(nameof(Patient.OrganizationId), nameof(Patient.Id))

@@ -41,4 +41,18 @@ A validação integral fornece PostgreSQL e MariaDB descartáveis próprios, com
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
 ```
 
+## Frontend: unitários, regressão visual e E2E
+
+Na pasta `frontend/` (ou com `npm --prefix frontend`):
+
+- **Unitários (Vitest):** `npm test` (ou filtrado com `npx ng test --watch=false --include <ficheiro>`).
+- **Regressão visual determinística (Playwright + Edge headless, sem contentores):** `npm run e2e:visual`. Corre sobre API simulada (`frontend/e2e/visual/mock-api.ts`), relógio/fuso fixos e viewports `390`, `1024` e `1440` (carregado, vazio, erro e carga), validando capturas, `axe-core`, ausência de scroll horizontal e alvos de toque. Para atualizar baselines após alterações visuais revistas e intencionais: `npm run e2e:visual:update`.
+- **E2E funcionais em stack descartável (cria contentor PostgreSQL 18 descartável; requer autorização):**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/E2E-Local.ps1
+```
+
+O script compila frontend/API/Admin para artefactos próprios, arranca um PostgreSQL 18 descartável (nunca a base de desenvolvimento), aplica migrations, provisiona empresa e líder pelo caminho oficial do Admin, executa `frontend/e2e/*.spec.ts` e remove o contentor no fim.
+
 O histórico de contagens antigas fica no Git. O estado de aceitação atual está em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).

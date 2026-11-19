@@ -1,0 +1,125 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { PatientPortal } from './patient-portal';
+
+describe('Área de cliente', () => {
+  const endpoint = '/api/patient-portal/session/gabinete';
+  const privacy = '/api/public/booking/gabinete/privacy';
+  let fixture: ComponentFixture<PatientPortal>;
+  let http: HttpTestingController;
+  let previousUrl: string;
+
+  async function settle() {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    previousUrl = location.href;
+    TestBed.configureTestingModule({
+      imports: [PatientPortal],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    fixture = TestBed.createComponent(PatientPortal);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    history.replaceState(null, '', previousUrl);
+    fixture.destroy();
+  });
+
+  it('pede o link com email e apresenta uma resposta neutra', async () => {
+    fixture.detectChanges();
+    http
+      .expectOne(privacy)
+      .flush({ privacyNotice: 'Responsável: Gabinete de teste <privacidade>' });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    const summary = fixture.nativeElement.querySelector('summary') as HTMLElement;
+    expect(summary.textContent).toContain('Privacidade e cookies');
+    summary.click();
+    expect(fixture.nativeElement.textContent).toContain('Gabinete de teste <privacidade>');
+    expect(fixture.nativeElement.querySelector('privacidade')).toBeNull();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    const email = form.querySelector('input')!;
+    email.value = 'pessoa@example.invalid';
+    email.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+    await settle();
+    const request = http.expectOne(endpoint + '/link');
+    expect(request.request.body).toEqual({ email: 'pessoa@example.invalid' });
+    expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('anonymous');
+    request.flush(null, { status: 202, statusText: 'Accepted' });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Consulte o seu email');
+  });
+
+  it('retira o segredo do endereço e só o consome depois de confirmar', async () => {
+    history.replaceState(null, '', '/marcar/gabinete/conta#link=token-de-teste');
+    fixture.detectChanges();
+    http.expectOne(privacy).flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    expect(location.hash).toBe('');
+    http.expectNone(endpoint + '/redeem');
+    const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    button.click();
+    http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+    await settle();
+    const request = http.expectOne(endpoint + '/redeem');
+    expect(request.request.body).toEqual({ token: 'token-de-teste' });
+    request.flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Peça um novo link de acesso');
+    expect(fixture.nativeElement.querySelector('input[type=email]')).not.toBeNull();
+  });
+
+  it('mostra estado e hora no fuso do gabinete, pagina e permite repetir uma falha', async () => {
+    fixture.detectChanges();
+    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('A carregar os pedidos');
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: true,
+      items: [
+        {
+          id: 'pedido-1',
+          startsAt: '2026-07-10T13:00:00Z',
+          serviceName: 'Avaliação',
+          practitionerName: 'Ana',
+          status: 'Pending',
+        },
+      ],
+    });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Avaliação');
+    expect(fixture.nativeElement.textContent).toContain('Aguarda confirmação');
+    expect(fixture.nativeElement.querySelector('time').textContent).toContain('14:00');
+    const click = (label: string) =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+        .find((button) => button.textContent?.includes(label))!
+        .click();
+    click('Seguinte');
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    http
+      .expectOne(endpoint + '/requests?page=2')
+      .flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar os pedidos');
+    click('Tentar novamente');
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    http.expectOne(endpoint + '/requests?page=2').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [],
+    });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Não há mais pedidos nesta página');
+  });
+});

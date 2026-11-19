@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { AppointmentDetails } from '../../core/models';
@@ -89,11 +89,58 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(fixture.nativeElement.querySelector('gf-own-clinical-records')).toBeNull();
   });
 
+  it('mostra esqueletos e um estado acessível enquanto carrega a marcação', async () => {
+    api.appointment.mockReturnValue(new Subject<AppointmentDetails>());
+    const fixture = await render();
+    const status = fixture.nativeElement.querySelector('p[role="status"]') as HTMLElement;
+    expect(status.textContent).toContain('A carregar a marcação');
+    expect(status.classList).toContain('sr-only');
+    expect(fixture.nativeElement.querySelector('[data-detail-skeleton]')).not.toBeNull();
+  });
+
+  it('tem uma só ação principal quando a consulta já começou', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
+    const fixture = await render();
+    const primaries = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.action-grid button[gfButton]',
+      ) as NodeListOf<HTMLElement>,
+    ).filter((button) => button.classList.contains('bg-brand-700'));
+    expect(primaries.map((button) => button.textContent?.trim())).toEqual([
+      'Terminar agora e libertar agenda',
+    ]);
+    const confirm = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.action-grid button[gfButton]',
+      ) as NodeListOf<HTMLElement>,
+    ).find((button) => button.textContent?.includes('Confirmar presença'))!;
+    expect(confirm.classList).toContain('bg-surface');
+    expect(confirm.classList).not.toContain('bg-brand-700');
+  });
+
+  it('usa minúsculas no recebimento e campos com o tamanho do produto', async () => {
+    const fixture = await render();
+    Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((item) => item.textContent?.includes('Registar pagamento'))!
+      .click();
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Método de pagamento');
+    expect(text).toContain('Confirmar e emitir talão');
+    expect(text).not.toContain('&');
+    expect(text).not.toContain('Notas / Observações');
+    for (const name of ['amount', 'method', 'notes']) {
+      expect(
+        fixture.nativeElement.querySelector(`[formcontrolname="${name}"]`).classList,
+      ).toContain('text-base');
+    }
+  });
+
   it('apresenta o valor integral como não editável no formulário de recebimento', async () => {
     const fixture = await render();
     const button = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
-    ).find((item) => item.textContent?.includes('Registar Pagamento'))!;
+    ).find((item) => item.textContent?.includes('Registar pagamento'))!;
     button.click();
     fixture.detectChanges();
     const amount = fixture.nativeElement.querySelector(

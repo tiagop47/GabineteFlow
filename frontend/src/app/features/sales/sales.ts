@@ -30,7 +30,7 @@ import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert } from '../../shared/ui/primitives';
+import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 
 interface CartLine {
@@ -46,7 +46,19 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 
 @Component({
   selector: 'gf-sales',
-  imports: [FormsModule, RouterLink, Dialog, Icon, PageHeader, Pagination, ThermalTicket, UiAlert],
+  imports: [
+    FormsModule,
+    RouterLink,
+    Dialog,
+    Icon,
+    PageHeader,
+    Pagination,
+    ThermalTicket,
+    UiAlert,
+    UiEmptyState,
+    UiField,
+    UiSkeleton,
+  ],
   templateUrl: './sales.html',
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -60,6 +72,7 @@ export class Sales implements OnInit {
   protected readonly euros = euros;
   protected readonly methods = PAYMENT_METHOD_OPTIONS;
   protected readonly loading = signal(true);
+  protected readonly skeletonTiles = [1, 2, 3, 4, 5, 6];
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly paymentError = signal('');

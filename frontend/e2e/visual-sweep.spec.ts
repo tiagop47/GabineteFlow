@@ -27,7 +27,7 @@ const widths = [
 async function login(page: Page) {
   await page.goto('/entrar');
   await page.getByLabel('Utilizador', { exact: true }).fill(process.env['GF_E2E_USER']!);
-  await page.getByLabel('Password', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(process.env['GF_E2E_PASSWORD']!);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
   await expect(page).toHaveURL(/\/hoje$/);
 }
@@ -50,8 +50,9 @@ test('capturas de todas as rotas para revisão visual', async ({ page }) => {
         // The first patient's record: forms, history and clinical sections.
         await page.goto('/pacientes');
         const first = page.locator('a[href^="/pacientes/"]').first();
-        if (!(await first.count())) continue;
+        await expect(first).toBeVisible();
         await first.click();
+        await expect(page).toHaveURL(/\/pacientes\/[^/]+$/);
       } else {
         await page.goto('/' + route);
       }

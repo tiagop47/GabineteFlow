@@ -1,14 +1,33 @@
-<main class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 md:py-12">
+<main
+  id="main"
+  tabindex="-1"
+  class="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 md:gap-6 md:py-12"
+>
   @if (loadError()) {
   <gf-empty-state title="Página de marcação indisponível" [description]="loadError()!" />
   } @else if (page(); as p) {
-  <header class="flex flex-col gap-2 border-b border-line pb-6">
-    <p class="m-0 text-sm text-brand-700">Marcação online · Sem criar conta</p>
-    <h1 class="m-0 text-2xl font-semibold tracking-tight md:text-3xl">{{ p.clinicName }}</h1>
-    <p class="m-0 text-base text-muted">
-      {{ p.intro || 'Escolha o serviço e o horário que lhe dão mais jeito. Nós tratamos do resto.'
-      }}
-    </p>
+  <header
+    class="flex flex-col gap-4 rounded-lg border border-line bg-brand-50 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-8"
+  >
+    <div class="min-w-0">
+      <p class="m-0 text-sm font-semibold text-brand-700">
+        Marcação online@if (!portalBooking()) { · Sem criar conta }
+      </p>
+      <h1 class="m-0 mt-2 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-4xl">
+        {{ p.clinicName }}
+      </h1>
+      <p class="m-0 mt-3 max-w-lg text-base leading-relaxed text-muted">
+        {{ p.intro || 'Escolha o serviço e a hora que lhe dão mais jeito.' }}
+      </p>
+    </div>
+    <a
+      gfButton
+      variant="secondary"
+      class="shrink-0 self-start"
+      [href]="'/marcar/' + slug() + '/conta'"
+    >
+      {{ portalBooking() ? 'Os meus pedidos' : 'Área de cliente' }}
+    </a>
   </header>
   @if (!p.practitioners.length && !receipt()) {
   <section gfCard class="p-6">
@@ -29,6 +48,14 @@
       Guarde a referência <strong>{{ r.reference }}</strong>. O gabinete irá contactá-lo por
       telefone para confirmar a consulta.
     </p>
+    @if (portalBooking()) {
+    <p class="m-0">
+      Acompanhe o estado em
+      <a class="font-medium text-brand-700 underline" [href]="'/marcar/' + slug() + '/conta'">
+        Os meus pedidos </a
+      >.
+    </p>
+    }
     <dl class="m-0 grid gap-4 rounded-sm bg-subtle p-4 sm:grid-cols-2">
       <div>
         <dt class="text-sm text-muted">Serviço</dt>
@@ -59,19 +86,19 @@
     </p>
   </section>
   } @else {
-  <nav aria-label="Etapas da marcação">
-    <ol class="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4">
+  <nav class="rounded-lg border border-line bg-surface p-1" aria-label="Etapas da marcação">
+    <ol class="m-0 grid list-none grid-cols-2 gap-1 p-0 sm:grid-cols-4">
       @for (label of labels; track $index) {
-      <li>
+      <li class="min-w-0 rounded-md" [class.bg-brand-100]="step() === $index">
         <button
           gfButton
           class="w-full"
-          [variant]="step() === $index ? 'primary' : 'secondary'"
+          variant="quiet"
           [attr.aria-current]="step() === $index ? 'step' : null"
           [disabled]="$index > step() || sending()"
           (click)="go($index)"
         >
-          {{ $index + 1 }}. {{ label }}
+          {{ label }}
         </button>
       </li>
       }
@@ -80,7 +107,7 @@
   <div class="grid items-start gap-6 lg:grid-cols-3">
     <section
       gfCard
-      class="flex flex-col gap-5 p-4 md:p-6 lg:col-span-2"
+      class="flex flex-col gap-5 p-4 shadow-card sm:p-6 lg:col-span-2"
       aria-labelledby="step-title"
       [attr.aria-busy]="sending()"
     >
@@ -88,7 +115,7 @@
         #stepHeading
         id="step-title"
         tabindex="-1"
-        class="m-0 text-xl font-semibold focus-visible:outline-brand-700"
+        class="m-0 text-2xl font-semibold tracking-tight focus-visible:outline-brand-700"
       >
         {{ labels[step()] }}
       </h2>
@@ -111,12 +138,19 @@
         @for (s of services(); track s.id) {
         <button
           gfButton
-          layout="stack"
-          [variant]="serviceId() === s.id ? 'primary' : 'secondary'"
+          variant="secondary"
+          class="min-h-16 px-4 text-left"
           (click)="chooseService(s.id)"
         >
-          <span class="text-base wrap-anywhere">{{ s.name }}</span>
-          <span class="text-sm font-normal">{{ s.durationMinutes }} minutos · Ver horários →</span>
+          <span class="flex w-full items-center justify-between gap-4">
+            <span class="min-w-0">
+              <span class="block text-base wrap-anywhere">{{ s.name }}</span>
+              <span class="mt-1 block text-sm font-normal text-muted">
+                {{ s.durationMinutes }} minutos
+              </span>
+            </span>
+            <span class="shrink-0 text-lg text-brand-700" aria-hidden="true">→</span>
+          </span>
         </button>
         } @empty {
         <gf-empty-state
@@ -230,6 +264,7 @@
       <p class="m-0 text-sm text-muted">
         Precisamos apenas destes dados para gerir o pedido e o contactar.
       </p>
+      <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
       <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="review()">
         <label class="flex flex-col gap-1 text-sm font-medium"
           >Nome completo
@@ -247,15 +282,13 @@
         <div class="flex flex-col gap-1 text-sm font-medium">
           <label for="public-phone">Telemóvel</label>
           <div class="flex gap-2">
-            <select
-              formControlName="countryCode"
-              aria-label="Indicativo do país"
-              class="border-edge w-44 shrink-0 rounded-md border bg-canvas px-2 py-2 text-sm text-ink"
-            >
-              @for (c of countryCodes; track c.code) {
-              <option [value]="c.code">{{ c.flag }} {{ c.name }} ({{ c.code }})</option>
-              }
-            </select>
+            <div class="w-32 shrink-0 sm:w-44">
+              <select gfField formControlName="countryCode" aria-label="Indicativo do país">
+                @for (c of countryCodes; track c.code) {
+                <option [value]="c.code">{{ c.code }} · {{ c.name }}</option>
+                }
+              </select>
+            </div>
             <input
               id="public-phone"
               gfField
@@ -267,7 +300,7 @@
               required
               [placeholder]="selectedPhonePlaceholder()"
               aria-describedby="phone-help"
-              class="flex-1"
+              class="min-w-0 flex-1"
             />
           </div>
           <span id="phone-help" class="text-sm font-normal text-muted"
@@ -295,7 +328,9 @@
           autocomplete="off"
           aria-hidden="true"
         />
-        <label class="flex items-start gap-2 text-sm">
+        <label
+          class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md bg-subtle p-3 text-sm"
+        >
           <input
             type="checkbox"
             formControlName="consent"
@@ -350,7 +385,7 @@
       </button>
       } }
     </section>
-    <aside gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-label="Resumo da marcação">
+    <aside gfCard class="flex flex-col gap-4 p-4 sm:p-6" aria-label="Resumo da marcação">
       <h2 class="m-0 text-lg font-semibold">O seu pedido</h2>
       @if (service(); as s) {
       <div>
@@ -373,7 +408,7 @@
       </button>
       }
       <p class="m-0 border-t border-line pt-4 text-sm text-muted">
-        Sem criar conta. Sem pagamento online. O gabinete irá confirmar o pedido por telefone.
+        O gabinete confirma o pedido por telefone.
       </p>
     </aside>
   </div>

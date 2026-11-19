@@ -121,7 +121,7 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 
 - Contraste WCAG AA: texto normal ≥ 4.5:1, texto grande e ícones ≥ 3:1. Os pares texto/fundo dos tokens foram medidos (muted 5,1–5,8; estados sobre o fundo suave 4,6–5,8; branco sobre brand-700 8,5). Cores novas só com medição. Verificação automática com `npm run lint:contrast` (`frontend/scripts/contrast-audit.mjs`): recalcula estes pares a partir de `tokens.css` e falha abaixo do mínimo, correndo também no gate `scripts/Validar.ps1`.
 - Letra mínima 12px; corpo 16px nos campos (evita zoom automático no iOS). O mesmo script falha qualquer `font-size` abaixo de 12px em `frontend/src`; exceção única e documentada: o talão térmico (`shared/thermal-ticket.ts`), impresso em papel de 80mm, onde 10–11px mantém o ticket dentro da rolagem.
-- Foco visível em tudo o que é interativo (`focus-visible:ring-2 ring-brand-500 ring-offset-2`).
+- Foco visível em tudo o que é interativo (`focus-visible:outline-2 outline-offset-2 outline-brand-700`, igual nas primitivas e nos controlos legados; ≥3:1 sobre surface, canvas e subtle, verificado por `npm run lint:contrast`).
 - Alvos de toque ≥ 40px no telemóvel.
 - Todos os campos com rótulo associado; ícones-botão com `aria-label`; estado nunca só por cor.
 - Navegação completa por teclado; diálogos devolvem o foco ao elemento que os abriu e a mudança de rota coloca o foco no conteúdo principal (`#main`) e anuncia o título.
@@ -140,9 +140,11 @@ Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeir
 
 ## 10. Verificação
 
-`npm run format:check`, `npm run lint`, `npm run lint:ui`, `npm run build` e `npm test` são validações locais. `lint:ui` é estrito; não atualizar a baseline para esconder violações. Não há GitHub Actions.
+`npm run format:check`, `npm run lint`, `npm run lint:ui`, `npm run lint:contrast`, `npm run build` e `npm test` são validações locais. `lint:ui` é estrito; não atualizar a baseline para esconder violações. Não há GitHub Actions.
 
-Rever os percursos alterados em 390px, 1024px e 1440px, incluindo erro/vazio/carregamento. A revisão responsiva e axe está em `frontend/e2e/responsive.spec.ts`; acrescentar rotas novas. Usar só dados sintéticos e ambiente de testes autorizado. Não criar contentores nem executar auxiliares de preparação sem confirmar o seu efeito.
+A proteção contra regressões visuais corre localmente sem contentores via `npm run e2e:visual` (`frontend/playwright.visual.config.ts`, API simulada, relógio/fuso fixos, `390`/`1024`/`1440`, estados carregado/vazio/erro/carga, `axe-core` e auditoria de overflow/alvos). Só atualizar baselines com `npm run e2e:visual:update` depois de confirmar que as diferenças são intencionais.
+
+Para E2E funcionais ponta-a-ponta (incluindo `frontend/e2e/responsive.spec.ts`), usar `scripts/E2E-Local.ps1` com stack descartável autorizada; acrescentar rotas novas a `responsive.spec.ts` e à suite visual. Usar só dados sintéticos e ambiente de testes autorizado. Não criar contentores nem executar auxiliares de preparação sem confirmar o seu efeito.
 
 Camadas de CSS (`theme`, `base`, `legacy`, `components`, `utilities`) e preflight seguem a implementação atual. O nome técnico da camada `legacy` não significa que o respetivo CSS possa ser apagado sem revisão visual.
 

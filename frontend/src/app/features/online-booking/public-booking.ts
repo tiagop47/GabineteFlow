@@ -1,4 +1,4 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -24,6 +24,7 @@ import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PublicAvailability } from './public-availability';
+import { BookingPrivacy } from './booking-privacy';
 import {
   COUNTRY_DIAL_CODES,
   DEFAULT_COUNTRY_CODE,
@@ -46,14 +47,16 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
 
 @Component({
   selector: 'gf-public-booking',
-  imports: [ReactiveFormsModule, PublicAvailability, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, PublicAvailability, BookingPrivacy, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-booking.html',
 })
 export class PublicBooking implements OnInit {
   readonly slug = input.required<string>();
+  readonly conta = input<string>();
   private readonly api = inject(OnlineBookingApi);
+  private readonly portalHttp = new HttpClient(inject(HttpBackend));
   private readonly destroy = inject(DestroyRef);
   private readonly cancelSlots = new Subject<void>();
   private revision = 0;
@@ -120,6 +123,7 @@ export class PublicBooking implements OnInit {
   protected readonly slotError = signal<string | null>(null);
   protected readonly searchNotice = signal<string | null>(null);
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
+  protected readonly portalBooking = computed(() => this.conta() === '1');
   protected readonly firstDay = computed(() => (this.page() ? today(this.page()!.timeZone) : ''));
   protected readonly lastDay = computed(() =>
     this.page() ? addDays(this.firstDay(), this.page()!.maxDaysAhead) : '',
@@ -298,16 +302,19 @@ export class PublicBooking implements OnInit {
     this.sending.set(true);
     this.error.set(null);
     try {
-      this.receipt.set(
-        await firstValueFrom(
-          this.api
-            .request(this.slug(), body, this.requestKey)
-            .pipe(takeUntilDestroyed(this.destroy)),
-        ),
-      );
+      const request = this.portalBooking()
+        ? await this.requestFromPortal(body)
+        : this.api.request(this.slug(), body, this.requestKey);
+      this.receipt.set(await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroy))));
     } catch (error) {
       if (this.destroy.destroyed) return;
-      this.error.set(errorMessage(error));
+      const sessionExpired =
+        this.portalBooking() && error instanceof HttpErrorResponse && error.status === 401;
+      this.error.set(
+        sessionExpired
+          ? 'A sessão terminou. Volte à Área de cliente para entrar.'
+          : errorMessage(error),
+      );
       if (error instanceof HttpErrorResponse && error.status === 409) {
         this.move(1);
         await this.loadSlots();
@@ -316,6 +323,17 @@ export class PublicBooking implements OnInit {
       this.sending.set(false);
     }
   }
+
+  private async requestFromPortal(body: Parameters<OnlineBookingApi['request']>[1]) {
+    const endpoint = `/api/patient-portal/session/${encodeURIComponent(this.slug())}`;
+    const { token } = await firstValueFrom(
+      this.portalHttp.get<{ token: string }>(endpoint).pipe(takeUntilDestroyed(this.destroy)),
+    );
+    return this.portalHttp.post<OnlineBookingReceipt>(endpoint + '/requests', body, {
+      headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': this.requestKey },
+    });
+  }
+
   protected downloadReceipt(): void {
     const r = this.receipt();
     if (!r) return;

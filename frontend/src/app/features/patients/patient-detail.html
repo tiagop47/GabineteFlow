@@ -1,26 +1,25 @@
 <a routerLink="/pacientes" class="back-link"><gf-icon name="arrow" />Todos os pacientes</a>
 @if (patientError()) {
-<p class="alert" role="alert">{{ patientError() }}</p>
+<gf-alert tone="danger" class="mt-4">{{ patientError() }}</gf-alert>
 } @else if (patient(); as p) {
 <div class="page-header">
   <div>
-    <span class="eyebrow">FICHA DO PACIENTE</span>
     <h1>{{ p.name }}</h1>
     <p class="subtle">Acompanhamento clínico, histórico de consultas e dados do paciente.</p>
   </div>
   <div class="header-actions">
-    <button class="secondary" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
+    <button gfButton variant="quiet" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
       Editar paciente
     </button>
-    <a routerLink="/comunicacoes" class="secondary inline-flex items-center gap-1.5 no-underline">
-      <gf-icon name="message" />Enviar Mensagem
+    <a gfButton variant="quiet" routerLink="/comunicacoes">
+      <gf-icon name="message" />Enviar mensagem
     </a>
     @if (canManageClinical()) {
-    <button class="secondary" [disabled]="!p.active" (click)="openNewRecord()">
+    <button gfButton variant="secondary" [disabled]="!p.active" (click)="openNewRecord()">
       <gf-icon name="fileText" />Novo registo clínico
     </button>
     }
-    <button class="primary" [disabled]="!p.active" (click)="editor.set(true)">
+    <button gfButton variant="primary" [disabled]="!p.active" (click)="editor.set(true)">
       <gf-icon name="plus" />Marcar consulta
     </button>
   </div>
@@ -85,7 +84,7 @@
         (click)="activeTab.set('clinical')"
       >
         <gf-icon name="fileText" />
-        Prontuário & Evolução @if (records().length > 0) {
+        Registo clínico e evolução @if (records().length > 0) {
         <span class="tab-badge">{{ records().length }}</span>
         }
       </button>
@@ -97,7 +96,7 @@
         (click)="activeTab.set('appointments')"
       >
         <gf-icon name="calendar" />
-        Consultas & Agenda
+        Consultas e agenda
       </button>
       @if (session.can('Finance.Read')) {
       <button
@@ -117,15 +116,24 @@
     @if (activeTab() === 'purchases') {
     <div class="section-title">
       <div>
-        <span class="eyebrow">HISTÓRICO DE COMPRAS</span>
         <h2>Compras no POS</h2>
       </div>
     </div>
     @if (purchasesLoading()) {
-    <p class="loading" role="status">A carregar compras…</p>
+    <p class="sr-only" role="status">A carregar compras.</p>
+    <div class="clinical-list" aria-hidden="true" data-testid="purchases-skeleton">
+      @for (row of skeletonCards; track row) {
+      <div class="clinical-card">
+        <gf-skeleton width="half" />
+        <gf-skeleton class="mt-3" width="three-quarters" />
+      </div>
+      }
+    </div>
     } @else if (purchasesError()) {
-    <p class="alert" role="alert">{{ purchasesError() }}</p>
-    <button class="secondary" (click)="loadPurchases()">Tentar novamente</button>
+    <gf-alert tone="danger" class="mt-4">{{ purchasesError() }}</gf-alert>
+    <button gfButton variant="secondary" class="mt-3" (click)="loadPurchases()">
+      Tentar novamente
+    </button>
     } @else {
     <div class="clinical-list">
       @for (sale of purchasePages.items(); track sale.id) {
@@ -144,7 +152,10 @@
         }
       </article>
       } @empty {
-      <p class="help">Este cliente ainda não tem compras neste gabinete.</p>
+      <gf-empty-state
+        title="Sem compras."
+        description="Este cliente ainda não tem compras neste gabinete."
+      />
       }
     </div>
     <gf-list-pages [list]="purchasePages" label="Páginas de compras" />
@@ -154,8 +165,7 @@
     @if (activeTab() === 'clinical') {
     <div class="section-title">
       <div>
-        <span class="eyebrow">HISTÓRICO CLÍNICO</span>
-        <h2>Evolução e Anamnese</h2>
+        <h2>Evolução e anamnese</h2>
       </div>
       @if (canManageClinical()) {
       <button class="secondary" [disabled]="!p.active" (click)="openNewRecord()">
@@ -165,10 +175,22 @@
     </div>
 
     @if (recordsLoading()) {
-    <p class="loading" role="status">A carregar prontuário clínico…</p>
+    <p class="sr-only" role="status">A carregar prontuário clínico.</p>
+    <div class="clinical-list" aria-hidden="true" data-testid="records-skeleton">
+      @for (row of skeletonCards; track row) {
+      <div class="clinical-card">
+        <gf-skeleton width="quarter" />
+        <gf-skeleton class="mt-3" width="half" />
+        <gf-skeleton class="mt-4" />
+        <gf-skeleton class="mt-2" width="three-quarters" />
+      </div>
+      }
+    </div>
     } @else if (recordsError()) {
-    <p class="alert" role="alert">{{ recordsError() }}</p>
-    <button class="secondary" (click)="reloadRecords()">Tentar novamente</button>
+    <gf-alert tone="danger" class="mt-4">{{ recordsError() }}</gf-alert>
+    <button gfButton variant="secondary" class="mt-3" (click)="reloadRecords()">
+      Tentar novamente
+    </button>
     } @else {
     <div class="clinical-list">
       @for (rec of recordPages.items(); track rec.id) {
@@ -228,18 +250,16 @@
         </footer>
       </article>
       } @empty {
-      <div class="empty">
-        <gf-icon name="fileText" />
-        <h3>Sem registos clínicos.</h3>
-        <p>
-          Registe a primeira consulta, anamnese ou notas de evolução clínica para este paciente.
-        </p>
+      <gf-empty-state
+        title="Sem registos clínicos."
+        description="Registe a primeira consulta, anamnese ou notas de evolução clínica para este paciente."
+      >
         @if (canManageClinical()) {
-        <button class="primary" [disabled]="!p.active" (click)="openNewRecord()">
+        <button class="primary mt-4" [disabled]="!p.active" (click)="openNewRecord()">
           <gf-icon name="plus" />Novo registo clínico
         </button>
         }
-      </div>
+      </gf-empty-state>
       }
     </div>
     <gf-list-pages [list]="recordPages" label="Páginas de registos clínicos" />
@@ -249,8 +269,7 @@
     @if (activeTab() === 'appointments') {
     <div class="section-title">
       <div>
-        <span class="eyebrow">HISTÓRICO NA ORGANIZAÇÃO</span>
-        <h2>Consultas do Paciente</h2>
+        <h2>Consultas do paciente</h2>
       </div>
       <div class="header-actions">
         <button class="secondary" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
@@ -260,10 +279,19 @@
     </div>
 
     @if (loading()) {
-    <p class="loading" role="status">A carregar consultas…</p>
+    <p class="sr-only" role="status">A carregar consultas.</p>
+    <div class="timeline" aria-hidden="true" data-testid="appointments-skeleton">
+      @for (row of skeletonCards; track row) {
+      <div class="py-3">
+        <gf-skeleton width="quarter" />
+        <gf-skeleton class="mt-2" width="half" />
+        <gf-skeleton class="mt-2" width="three-quarters" />
+      </div>
+      }
+    </div>
     } @else if (error()) {
-    <p class="alert" role="alert">{{ error() }}</p>
-    <button class="secondary" (click)="reload()">Tentar novamente</button>
+    <gf-alert tone="danger" class="mt-4">{{ error() }}</gf-alert>
+    <button gfButton variant="secondary" class="mt-3" (click)="reload()">Tentar novamente</button>
     } @else {
     <gf-pagination
       [page]="historyPage()"
@@ -293,11 +321,10 @@
         <gf-status [status]="item.appointment.status" />
       </button>
       } @empty {
-      <div class="empty">
-        <gf-icon name="calendar" />
-        <h3>Ainda sem consultas registadas.</h3>
-        <p>As consultas realizadas em qualquer gabinete da organização aparecem aqui.</p>
-      </div>
+      <gf-empty-state
+        title="Ainda sem consultas registadas."
+        description="As consultas realizadas em qualquer gabinete da organização aparecem aqui."
+      />
       }
     </div>
     }
@@ -326,7 +353,22 @@
 } @if (session.isAdmin()) {
 <gf-patient-privacy [patient]="p" (changed)="reload()" />
 } } @else {
-<p class="loading" role="status">A carregar ficha…</p>
+<p class="sr-only" role="status">A carregar ficha.</p>
+<div class="mt-4" aria-hidden="true" data-testid="patient-skeleton">
+  <gf-skeleton width="quarter" />
+  <gf-skeleton class="mt-3" width="half" />
+  <div class="patient-layout mt-6">
+    <div class="panel">
+      <gf-skeleton shape="circle" />
+      <gf-skeleton class="mt-4" width="half" />
+      <gf-skeleton class="mt-2" width="three-quarters" />
+    </div>
+    <div class="panel">
+      <gf-skeleton width="quarter" />
+      <gf-skeleton class="mt-4" shape="block" />
+    </div>
+  </div>
+</div>
 } @if (detail(); as appointmentId) {
 <gf-appointment-detail [id]="appointmentId" (closed)="detail.set(null)" (changed)="reload()" />
 }

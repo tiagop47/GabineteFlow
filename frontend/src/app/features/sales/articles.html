@@ -15,18 +15,34 @@
 </gf-page-header>
 
 @if (notice()) {
-<p class="success" role="status">{{ notice() }}</p>
+<gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
-<p class="alert" role="alert">{{ error() }}</p>
-} @if (loading()) {
-<p class="loading">A carregar artigos…</p>
-} @else {
-<section class="panel" aria-labelledby="families-heading">
+<gf-alert tone="danger" class="mb-4">{{ error() }}</gf-alert>
+} @if (initialLoading()) {
+<p class="sr-only" role="status">A carregar artigos.</p>
+<div aria-hidden="true">
+  <div class="panel">
+    <gf-skeleton width="quarter" />
+    <gf-skeleton class="mt-4" width="three-quarters" />
+    <gf-skeleton class="mt-2" width="half" />
+  </div>
+  <div class="panel mt-6">
+    <gf-skeleton width="quarter" />
+    <gf-skeleton class="mt-4" />
+    <gf-skeleton class="mt-2" />
+    <gf-skeleton class="mt-2" width="three-quarters" />
+  </div>
+</div>
+} @else { @if (refreshing()) {
+<p class="sr-only" role="status">A atualizar artigos.</p>
+}
+<section class="panel" aria-labelledby="families-heading" [attr.aria-busy]="refreshing()">
   <h2 id="families-heading">Famílias</h2>
   <form class="form-grid" (submit)="$event.preventDefault(); addFamily()">
     <label>
       Nome da família
       <input
+        gfField
         type="text"
         maxlength="60"
         name="familyName"
@@ -37,6 +53,7 @@
     <label>
       Dentro de
       <select
+        gfField
         name="familyParent"
         [ngModel]="familyParent()"
         (ngModelChange)="familyParent.set($event)"
@@ -51,6 +68,9 @@
       Adicionar família
     </button>
   </form>
+  @if (!familyPages.total()) {
+  <gf-empty-state title="Ainda não há famílias" />
+  }
   <ul class="sales-families">
     @for (family of familyPages.items(); track family.id) {
     <li>
@@ -74,14 +94,18 @@
   <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
 </section>
 
-<section class="panel mt-6" aria-labelledby="articles-heading">
+<section class="panel mt-6" aria-labelledby="articles-heading" [attr.aria-busy]="refreshing()">
   <h2 id="articles-heading">Artigos</h2>
-  @if (!articles().length) {
-  <p class="sales-empty">Ainda não há artigos.</p>
-  } @else {
+  @if (!articles().length) { @if (!error()) {
+  <gf-empty-state
+    title="Ainda não há artigos"
+    description="Crie um artigo novo ou importe-os do XD."
+  />
+  } } @else {
   <label class="sales-search">
     Procurar artigo
     <input
+      gfField
       type="search"
       name="articleSearch"
       autocomplete="off"
@@ -91,8 +115,11 @@
     />
   </label>
   @if (!articlePages.total()) {
-  <p class="sales-empty">Nenhum artigo encontrado.</p>
-  }
+  <gf-empty-state
+    title="Nenhum artigo encontrado"
+    description="Experimente outro nome ou código."
+  />
+  } @else {
   <div>
     <table class="report-table table-cards">
       <thead>
@@ -138,6 +165,7 @@
       </tbody>
     </table>
   </div>
+  }
   <gf-list-pages [list]="articlePages" label="Páginas de artigos" />
   }
 </section>
@@ -155,30 +183,38 @@
     <div class="form-grid">
       <label>
         Nome
-        <input type="text" formControlName="name" maxlength="200" required />
+        <input gfField type="text" formControlName="name" maxlength="200" required />
       </label>
       <label>
         Código (opcional)
-        <input type="text" formControlName="code" maxlength="25" />
+        <input gfField type="text" formControlName="code" maxlength="25" />
       </label>
       <label>
         Preço com IVA (€)
-        <input type="number" step="0.01" min="0" formControlName="price" required />
+        <input gfField type="number" step="0.01" min="0" formControlName="price" required />
       </label>
       <label>
         Taxa de IVA (%)
-        <input type="number" step="0.01" min="0" max="100" formControlName="taxRate" required />
+        <input
+          gfField
+          type="number"
+          step="0.01"
+          min="0"
+          max="100"
+          formControlName="taxRate"
+          required
+        />
       </label>
       <label>
         Tipo
-        <select formControlName="kind">
+        <select gfField formControlName="kind">
           <option value="Product">Produto</option>
           <option value="Service">Serviço</option>
         </select>
       </label>
       <label>
         Família
-        <select formControlName="familyId">
+        <select gfField formControlName="familyId">
           <option value="">Sem família</option>
           @for (family of activeFamilies(); track family.id) {
           <option [value]="family.id">{{ family.label }}</option>

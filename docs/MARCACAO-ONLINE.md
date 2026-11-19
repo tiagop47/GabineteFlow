@@ -2,6 +2,8 @@
 
 O módulo comercial `OnlineBooking` é licenciado à organização. Cada gabinete configura a sua página, serviços, antecedência e janela de marcação; as permissões da equipa continuam independentes da licença. O endereço público é `/marcar/:slug`, fora da sessão operacional.
 
+A partir da página pública, «Área de cliente» permite iniciar sessão por link enviado por email. «Fazer um pedido» usa o mesmo formulário e associa a submissão à conta autenticada. Em «Os meus pedidos» o cliente acompanha o serviço, o profissional, a data no fuso do gabinete e o estado atualizado pela receção. O percurso anónimo também está disponível pela página de marcação. Ver o [contrato da sessão](PACIENTES-ORGANIZACAO-API.md#sessão-da-área-do-paciente).
+
 ## Experiência do cliente
 
 1. Serviço: nome e duração reais do catálogo autorizado; pesquisa por nome quando há mais de cinco serviços, ignorando acentos.
@@ -11,6 +13,16 @@ O módulo comercial `OnlineBooking` é licenciado à organização. Cada gabinet
 5. Comprovativo: referência devolvida pelo servidor, detalhes e estado explícito «Aguarda confirmação». Pode guardar um ficheiro de texto local, sem dados de contacto. Não equivale a consulta confirmada nem a recibo de pagamento.
 
 O resumo acompanha o percurso. A vaga só fica ocupada depois de o pedido ser aceite pela API; consultar ou escolher um horário não o reserva. A receção trata o pedido na fila existente e confirma por telefone. Não prometer confirmação automática ou entrega de SMS/email.
+
+A barra de etapas indica a etapa atual e permite voltar às anteriores. Na Área de cliente, «Fazer um pedido» está junto ao título da lista, acima dos resultados; cada pedido mostra data, hora e estado por extenso. Ao mudar de página ou repetir a leitura, o foco volta à lista antes do carregamento. «Privacidade e cookies» abre e fecha no próprio ecrã, sem desviar o preenchimento do formulário.
+
+### Aviso de privacidade e cookies
+
+Em **Marcação online → Aviso de privacidade**, o Admin do gabinete guarda o aviso em texto simples, até 6000 caracteres. O aviso aparece em «Privacidade e cookies», antes dos campos de contacto na marcação e na Área de cliente. O próprio gabinete prepara e valida o texto para a instalação, incluindo a identidade e os contactos do responsável, finalidades e bases legais, destinatários e transferências, conservação, direitos e reclamação à CNPD. O formulário avisa se ainda falta guardar o texto. Em instalações existentes sem aviso, as páginas mostram uma indicação para pedir o aviso ao gabinete. Configure-o antes de divulgar a página ou tratar dados reais por estes percursos.
+
+O serviço publica o texto pela página pública e por `GET /api/public/booking/{slug}/privacy`, com `Cache-Control: no-store`. O endpoint devolve apenas `{ privacyNotice }` para um endereço ativo e licenciado. A configuração usa o mesmo controlo de versão da página. Um cliente de API antigo que omite `privacyNotice` conserva o texto atual. Uma string vazia remove-o. A UI mostra o conteúdo como texto, incluindo quebras de linha.
+
+A informação sobre o navegador cobre o cookie de segurança dos formulários, o cookie da Área de cliente e os ficheiros estáticos e página de indisponibilidade que o service worker pode guardar. Antes da abertura ao público, verificar a instalação no navegador, incluindo quaisquer integrações adicionadas pelo operador. Tecnologias não essenciais exigem avaliação e, quando aplicável, consentimento prévio. O aviso apoia a informação ao titular prevista no [artigo 13.º do RGPD](https://eur-lex.europa.eu/eli/reg/2016/679/oj?locale=pt); as bases legais e os contratos são definidos pela clínica e pelos prestadores conforme as responsabilidades de cada um. Ver a [nota da CNPD sobre cookies](https://www.cnpd.pt/media/x2zdus50/nota-informativa-cnpd_cookies_20210625.pdf).
 
 ### Cartões de disponibilidade e fotografias
 

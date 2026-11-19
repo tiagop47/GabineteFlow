@@ -35,6 +35,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(ICommunicationsService),
         nameof(IMessageTemplateService),
         nameof(IMailgunDeliveryReports),
+        nameof(IPatientPortalLinkDelivery),
         nameof(IRecipientPreferencesService),
         nameof(ISmsAccountSource),
         nameof(ISmsCreditAdministration),

@@ -1,0 +1,304 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import {
+  auditResponsiveLayout,
+  expectNoHorizontalOverflow,
+  ResponsiveFinding,
+  runAxeAudit,
+  stabilizePage,
+  VISUAL_VIEWPORTS,
+} from './audit';
+import { installMockApi, type MockApiOptions } from './mock-api';
+
+interface LoadedScreenCase {
+  id: string;
+  route: string;
+  options?: MockApiOptions;
+  prepare?: (page: Page) => Promise<void>;
+  ready: (page: Page) => Promise<void>;
+}
+
+const LOADED_CASES: LoadedScreenCase[] = [
+  {
+    id: 'hoje-carregado',
+    route: '/hoje',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
+      await expect(page.getByText('Marcações hoje')).toBeVisible();
+    },
+  },
+  {
+    id: 'hoje-profissional-carregado',
+    route: '/hoje',
+    options: { role: 'practitioner' },
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
+      await expect(page.getByText('Está a ver apenas a sua agenda.')).toBeVisible();
+    },
+  },
+  {
+    id: 'agenda-dia-carregado',
+    route: '/agenda',
+    ready: async (page) => {
+      await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
+      await expect(page.locator('.resource-appointment').first()).toBeVisible();
+    },
+  },
+  {
+    id: 'agenda-semana-carregado',
+    route: '/agenda',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Semana', exact: true }).click();
+    },
+    ready: async (page) => {
+      await expect(page.locator('.calendar.week')).toBeVisible();
+    },
+  },
+  {
+    id: 'agenda-profissional-carregado',
+    route: '/agenda',
+    options: { role: 'practitioner' },
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'A minha agenda' })).toBeVisible();
+      await expect(page.locator('.resource-appointment').first()).toBeVisible();
+    },
+  },
+  {
+    id: 'pacientes-lista-carregado',
+    route: '/pacientes',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Pacientes' })).toBeVisible();
+      await expect(page.getByText('Beatriz Almeida Costa')).toBeVisible();
+    },
+  },
+  {
+    id: 'pacientes-ficha-carregado',
+    route: '/pacientes/pat-1',
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Beatriz Almeida Costa' }),
+      ).toBeVisible();
+      await expect(
+        page.getByText('Reavaliação da mobilidade articular do ombro direito'),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'pacientes-ficha-rececao-carregado',
+    route: '/pacientes/pat-1',
+    options: { role: 'reception' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Beatriz Almeida Costa' }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Consultas do paciente' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'caixa-carregado',
+    route: '/caixa',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Caixa' })).toBeVisible();
+      await expect(page.getByText('Saldo esperado na gaveta')).toBeVisible();
+    },
+  },
+  {
+    id: 'vendas-carregado',
+    route: '/vendas',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'POS' })).toBeVisible();
+      await expect(page.getByText('Fita Neuromuscular Kinesio 5 m')).toBeVisible();
+    },
+  },
+  {
+    id: 'artigos-carregado',
+    route: '/artigos',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Artigos' })).toBeVisible();
+      await expect(page.getByText('Banda Elástica de Resistência Média')).toBeVisible();
+    },
+  },
+  {
+    id: 'relatorios-carregado',
+    route: '/relatorios',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Relatórios' })).toBeVisible();
+      await expect(
+        page.getByText('Contagens conferidas em todos os meios de pagamento'),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'relatorios-atividade-carregado',
+    route: '/relatorios',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: /Produtividade e vendas/ }).click();
+    },
+    ready: async (page) => {
+      await expect(page.getByText('Desempenho por profissional de saúde')).toBeVisible();
+    },
+  },
+  {
+    id: 'configuracao-carregado',
+    route: '/configuracao',
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Configuração' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
+      await expect(page.getByText('Fisioterapia Motora')).toBeVisible();
+      await expect(page.getByText('Laser Terapêutico L1', { exact: true })).toBeVisible();
+      await expect(page.getByText('Osteopata', { exact: true })).toBeVisible();
+    },
+  },
+  {
+    id: 'equipa-carregado',
+    route: '/equipa',
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Equipa e gabinetes' }),
+      ).toBeVisible();
+      await expect(page.getByText('Todos os gabinetes (2)')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Dr\. Rui Tavares/ })).toBeVisible();
+    },
+  },
+  {
+    id: 'horarios-carregado',
+    route: '/horarios',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Dra. Ana Marques' }).click();
+    },
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Horários' })).toBeVisible();
+      await expect(page.getByText('Horário de Dra. Ana Marques')).toBeVisible();
+    },
+  },
+  {
+    id: 'modulos-carregado',
+    route: '/modulos',
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Módulos da organização' }),
+      ).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: 'Marcação online' })).toBeVisible();
+    },
+  },
+  {
+    id: 'estabelecimentos-carregado',
+    route: '/estabelecimentos',
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Escolher gabinete' }),
+      ).toBeVisible();
+      await expect(page.getByText('Clínica Tejo · Porto')).toBeVisible();
+    },
+  },
+  {
+    id: 'conta-carregado',
+    route: '/conta',
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Alterar palavra-passe' }),
+      ).toBeVisible();
+    },
+  },
+  {
+    id: 'bloqueado-carregado',
+    route: '/bloqueado',
+    options: { role: 'anonymous', lockedAccount: true },
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 2, name: 'Ecrã bloqueado' })).toBeVisible();
+      await expect(page.getByText('Ana Marques')).toBeVisible();
+    },
+  },
+  {
+    id: 'marcar-publico-servicos-carregado',
+    route: '/marcar/clinica-tejo',
+    options: { role: 'anonymous' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: /Fisioterapia Motora/ })).toBeVisible();
+    },
+  },
+  {
+    id: 'marcar-publico-vagas-carregado',
+    route: '/marcar/clinica-tejo',
+    options: { role: 'anonymous' },
+    prepare: async (page) => {
+      await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
+    },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 3, name: 'Disponibilidade da equipa' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: /Pedir este horário/ }).first()).toBeVisible();
+    },
+  },
+  {
+    id: 'login-carregado',
+    route: '/entrar',
+    options: { role: 'anonymous' },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Entrada da equipa' }),
+      ).toBeVisible();
+    },
+  },
+];
+
+const auditReport: Record<
+  string,
+  { responsive: ResponsiveFinding[]; axe: Awaited<ReturnType<typeof runAxeAudit>> }
+> = {};
+
+test.afterAll(() => {
+  if (Object.keys(auditReport).length > 0) {
+    mkdirSync('../.local/ui-v1', { recursive: true });
+    writeFileSync(
+      `../.local/ui-v1/loaded-audit-${process.pid}.json`,
+      JSON.stringify(auditReport, null, 2),
+    );
+  }
+});
+
+for (const screen of LOADED_CASES) {
+  test(`${screen.id} (1440, 1024, 390)`, async ({ page }) => {
+    const api = await installMockApi(page, screen.options);
+
+    // Start at 1440px so actions like "Semana" in Agenda are visible before testing 1024 and 390.
+    const orderedViewports = [...VISUAL_VIEWPORTS].sort((a, b) => b.width - a.width);
+    await page.setViewportSize(orderedViewports[0]);
+    await page.goto(screen.route);
+    if (screen.prepare) {
+      await screen.prepare(page);
+    }
+    await screen.ready(page);
+
+    for (const viewport of orderedViewports) {
+      await page.setViewportSize(viewport);
+      await screen.ready(page);
+      await stabilizePage(page);
+
+      const label = `${screen.id}@${viewport.width}`;
+      await expect.soft(page).toHaveScreenshot(`${screen.id}-${viewport.width}.png`, {
+        fullPage: true,
+      });
+
+      await expectNoHorizontalOverflow(page, label);
+
+      if (viewport.width === 390 || viewport.width === 1440) {
+        const responsive = viewport.width === 390 ? await auditResponsiveLayout(page) : [];
+        const axe = await runAxeAudit(page);
+        if (responsive.length > 0 || axe.length > 0) {
+          auditReport[label] = { responsive, axe };
+        }
+        expect.soft(responsive, `Defeitos responsivos/alvos <40px em ${label}`).toEqual([]);
+        expect.soft(axe, `Violações axe WCAG em ${label}`).toEqual([]);
+      }
+    }
+
+    api.assertClean();
+  });
+}

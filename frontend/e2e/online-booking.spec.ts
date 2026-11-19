@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido real pendente', async ({
   page,
   playwright,
-}) => {
+}, testInfo) => {
   const staff = await playwright.request.newContext({
     baseURL: process.env['GF_E2E_URL'] ?? 'https://localhost:7247',
     ignoreHTTPSErrors: true,
@@ -38,11 +38,27 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
         price: 35,
       })
     ).json();
+    const me = await (await staff.get('/api/auth/me')).json();
     const people: { id: string; name: string }[] = [];
-    for (const name of ['Ana Online', 'Rui Online']) {
-      const person = await (
-        await write(staff, 'POST', '/api/practitioners', { name: `${name} ${marker}` })
-      ).json();
+    for (const [index, name] of ['Ana Online', 'Rui Online'].entries()) {
+      const fullName = `${name} ${marker}`;
+      let person: { id: string; name: string };
+      if (me.organizationRole === 'Leader') {
+        await write(staff, 'POST', '/api/team/members', {
+          name: fullName,
+          username: `online.${index}.${marker}`,
+          password: `Gf!${marker}${index}aZ9`,
+          establishmentId: me.clinicId,
+          transferBufferMinutes: 0,
+        });
+        const listed = await (await staff.get('/api/practitioners')).json();
+        const items: { id: string; name: string }[] = listed.items ?? listed;
+        person = items.find((item) => item.name === fullName)!;
+      } else {
+        person = await (
+          await write(staff, 'POST', '/api/practitioners', { name: fullName })
+        ).json();
+      }
       people.push(person);
       await write(staff, 'PUT', `/api/practitioners/${person.id}/availability`, {
         enforced: true,
@@ -106,7 +122,10 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
       page.getByRole('button', { name: 'Guardar alterações', exact: true }),
     ).toBeEnabled();
     await page.getByRole('button', { name: 'Fechar horário', exact: true }).click();
-    await page.screenshot({ path: 'test-results/online-booking-setup.png', fullPage: true });
+    await page.screenshot({
+      path: testInfo.outputPath('online-booking-setup.png'),
+      fullPage: true,
+    });
     await page.context().clearCookies();
     await page.goto(`/marcar/${slug}`);
     await expect(page.getByRole('heading', { name: 'Serviço', exact: true })).toBeVisible();
@@ -120,13 +139,19 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
     await page.getByLabel('Escolher dia', { exact: true }).fill(tomorrow);
     await page.getByLabel('Com quem prefere marcar?').selectOption(people[1].id);
     await expect(page.getByRole('button', { name: /09:00–09:30/ }).first()).toBeVisible();
-    await page.screenshot({ path: 'test-results/online-booking-desktop.png', fullPage: true });
+    await page.screenshot({
+      path: testInfo.outputPath('online-booking-desktop.png'),
+      fullPage: true,
+    });
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
     ).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: 'test-results/online-booking-mobile.png', fullPage: true });
+    await page.screenshot({
+      path: testInfo.outputPath('online-booking-mobile.png'),
+      fullPage: true,
+    });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
@@ -158,7 +183,10 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
     ).toEqual([]);
-    await page.screenshot({ path: 'test-results/online-booking-receipt.png', fullPage: true });
+    await page.screenshot({
+      path: testInfo.outputPath('online-booking-receipt.png'),
+      fullPage: true,
+    });
     expect(errors).toEqual([]);
   } finally {
     await staff.dispose();

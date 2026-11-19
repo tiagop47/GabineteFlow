@@ -19,10 +19,23 @@ import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-sales-history',
-  imports: [FormsModule, RouterLink, Dialog, Icon, ListPages, PageHeader, ThermalTicket],
+  imports: [
+    FormsModule,
+    RouterLink,
+    Dialog,
+    Icon,
+    ListPages,
+    PageHeader,
+    ThermalTicket,
+    UiAlert,
+    UiEmptyState,
+    UiField,
+    UiSkeleton,
+  ],
   template: `
     <gf-page-header title="Histórico de vendas" description="Consulte, reimprima e anule vendas.">
       <div actions class="sales-actions">
@@ -36,6 +49,7 @@ import { PageHeader } from '../../shared/ui/page-header';
       <label class="sales-search">
         Dia
         <input
+          gfField
           type="date"
           name="day"
           [max]="todayDate"
@@ -44,13 +58,19 @@ import { PageHeader } from '../../shared/ui/page-header';
         />
       </label>
       @if (notice()) {
-        <p class="success" role="status">{{ notice() }}</p>
+        <gf-alert tone="success">{{ notice() }}</gf-alert>
       }
       @if (error()) {
-        <p class="alert" role="alert">{{ error() }}</p>
+        <gf-alert tone="danger">{{ error() }}</gf-alert>
       }
       @if (loading()) {
-        <p class="loading" role="status">A carregar vendas…</p>
+        <p class="sr-only" role="status">A carregar vendas.</p>
+        <div aria-hidden="true">
+          <gf-skeleton width="half" />
+          <gf-skeleton class="mt-4" />
+          <gf-skeleton class="mt-2" />
+          <gf-skeleton class="mt-2" width="three-quarters" />
+        </div>
       } @else if (sales().length) {
         <p class="sales-due">
           <span>Total do dia ({{ activeCount() }} vendas)</span>
@@ -85,7 +105,7 @@ import { PageHeader } from '../../shared/ui/page-header';
         </ul>
         <gf-list-pages [list]="pages" label="Páginas de vendas" />
       } @else if (!error()) {
-        <p class="sales-empty">Não há vendas neste dia.</p>
+        <gf-empty-state title="Não há vendas neste dia" />
       }
     </section>
 
@@ -98,6 +118,7 @@ import { PageHeader } from '../../shared/ui/page-header';
         <label>
           Motivo
           <input
+            gfField
             type="text"
             name="reason"
             maxlength="500"

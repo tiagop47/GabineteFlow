@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { ActivityReport } from '../../core/models';
 import { Reports } from './reports';
 
 describe('Datas dos relatórios no fuso do gabinete', () => {
@@ -160,6 +161,10 @@ describe('Operador na conferência de caixa', () => {
     reconciliation: { xdTotal: 0, xdConnected: false, xdTotalsByMethod: [], discrepancies: [] },
   };
 
+  function enterCount(component: Reports): void {
+    component['blindForm'].patchValue({ countedCash: 0, countedCard: 0, countedMbWay: 0 });
+  }
+
   it('um dia já fechado mostra o fecho guardado, sem formulário, e só reabre com motivo', async () => {
     api.cashClosure.mockReturnValue(of(saved));
     api.reopenCashClosure.mockReturnValue(of(undefined));
@@ -209,6 +214,7 @@ describe('Operador na conferência de caixa', () => {
     );
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -230,6 +236,7 @@ describe('Operador na conferência de caixa', () => {
     );
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -262,6 +269,7 @@ describe('Operador na conferência de caixa', () => {
     );
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -294,6 +302,32 @@ describe('Operador na conferência de caixa', () => {
     input.value = date;
     input.dispatchEvent(new Event('change'));
   }
+
+  it('só envia zeros depois de os introduzir nos três campos', async () => {
+    api.blindCashClose.mockReturnValue(of(saved));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const fields = Array.from(page.querySelectorAll<HTMLInputElement>('input[type="number"]'));
+    const submit = page.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+    expect(fields.map((input) => input.value)).toEqual(['', '', '']);
+    expect(submit.disabled).toBe(true);
+    await fixture.componentInstance.submitBlindClose();
+    expect(api.blindCashClose).not.toHaveBeenCalled();
+
+    for (const input of fields) {
+      input.value = '0';
+      input.dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+    expect(submit.disabled).toBe(false);
+    submit.click();
+    await fixture.whenStable();
+    expect(api.blindCashClose).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ countedCash: 0, countedCard: 0, countedMbWay: 0 }),
+    );
+  });
 
   it('não confere nem mostra totais ou alarmes ao abrir ou mudar de data', async () => {
     const fixture = TestBed.createComponent(Reports);
@@ -351,7 +385,11 @@ describe('Operador na conferência de caixa', () => {
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    for (const [name, value] of Object.entries({ countedCard: '-40', countedMbWay: '-5' })) {
+    for (const [name, value] of Object.entries({
+      countedCash: '0',
+      countedCard: '-40',
+      countedMbWay: '-5',
+    })) {
       const input = page.querySelector(`[formControlName="${name}"]`) as HTMLInputElement;
       input.value = value;
       input.dispatchEvent(new Event('input'));
@@ -364,6 +402,7 @@ describe('Operador na conferência de caixa', () => {
 
   it.each([
     ['countedCash', '-1'],
+    ['countedCash', '1000000000'],
     ['countedCard', '-1000000000'],
     ['countedMbWay', '-1000000000'],
     ['countedCard', '1000000000'],
@@ -371,6 +410,7 @@ describe('Operador na conferência de caixa', () => {
   ])('recusa uma contagem fora dos limites em %s', async (name, value) => {
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    enterCount(fixture.componentInstance);
     const input = fixture.nativeElement.querySelector(
       `[formControlName="${name}"]`,
     ) as HTMLInputElement;
@@ -386,6 +426,7 @@ describe('Operador na conferência de caixa', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     changeDate(page, result.date);
+    enterCount(fixture.componentInstance);
     const cash = page.querySelector('[formControlName="countedCash"]') as HTMLInputElement;
     cash.value = '25';
     cash.dispatchEvent(new Event('input'));
@@ -398,7 +439,7 @@ describe('Operador na conferência de caixa', () => {
     expect(page.querySelector('.diff-banner')).toBeNull();
     expect(page.querySelector('.report-table')).toBeNull();
     expect(page.querySelector('gf-thermal-ticket')).toBeNull();
-    expect(cash.value).toBe('0');
+    expect(cash.value).toBe('');
     expect(api.blindCashClose).toHaveBeenCalledTimes(1);
     expect(
       Array.from(page.querySelectorAll<HTMLButtonElement>('.cash-actions button')).every(
@@ -417,10 +458,12 @@ describe('Operador na conferência de caixa', () => {
       fixture.detectChanges();
       const page = fixture.nativeElement as HTMLElement;
       changeDate(page, result.date);
+      enterCount(fixture.componentInstance);
       const first = fixture.componentInstance.submitBlindClose();
       changeDate(page, '2026-10-21');
       // Returning to the original date must not revive its previous request.
       changeDate(page, result.date);
+      enterCount(fixture.componentInstance);
       const second = fixture.componentInstance.submitBlindClose();
       if (outcome === 'success') old.next({ ...result, status: 'Quebra', totalDifference: -100 });
       else old.error(new Error('Resposta antiga'));
@@ -447,6 +490,7 @@ describe('Operador na conferência de caixa', () => {
       .mockReturnValueOnce(throwError(() => new Error('Falha de rede')));
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.diff-banner')).not.toBeNull();
@@ -454,5 +498,66 @@ describe('Operador na conferência de caixa', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.diff-banner')).toBeNull();
     expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+  });
+});
+
+describe('Período dos resultados de atividade', () => {
+  it('mostra e imprime o período mais recente mesmo quando outra resposta chega depois', async () => {
+    const old = new Subject<ActivityReport>();
+    const current = new Subject<ActivityReport>();
+    const activityReport = vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(current);
+    TestBed.configureTestingModule({
+      imports: [Reports],
+      providers: [
+        { provide: ClinicApi, useValue: { cashClosure: () => of(null), activityReport } },
+      ],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'operator',
+      name: 'Operador',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      activeModules: ['Reports'],
+    });
+
+    const fixture = TestBed.createComponent(Reports);
+    const component = fixture.componentInstance;
+    component['actFrom'].set('2026-11-16');
+    component['actTo'].set('2026-11-17');
+    const previous = component.loadActivity();
+    component['actFrom'].set('2026-11-17');
+    const latest = component.loadActivity();
+    component['activeTab'].set('activity');
+    const report: ActivityReport = {
+      from: '2026-11-17T00:00:00Z',
+      to: '2026-11-18T00:00:00Z',
+      totalAppointments: 1,
+      completedAppointments: 0,
+      cancelledAppointments: 0,
+      noShowAppointments: 0,
+      totalExpectedRevenue: 0,
+      totalCompletedRevenue: 0,
+      attendanceRatePercent: 0,
+      byPractitioner: [],
+      byService: [],
+    };
+    current.next(report);
+    await latest;
+    old.next({ ...report, from: '2026-11-16T00:00:00Z', totalAppointments: 7 });
+    await previous;
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('.kpi-value')?.textContent).toBe('1');
+    expect(page.querySelector('.print-only')?.textContent).toContain('2026-11-17 a 2026-11-17');
+    const from = page.querySelector<HTMLInputElement>('input[type="date"]')!;
+    from.value = '2026-11-16';
+    from.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(page.querySelector('.kpi-value')).toBeNull();
+    expect(page.querySelector<HTMLButtonElement>('.cash-actions button')?.disabled).toBe(true);
+    expect(activityReport).toHaveBeenCalledTimes(2);
   });
 });

@@ -29,7 +29,11 @@ public sealed class AuthenticationService(
         )
             return false;
         var user = await users.FindByNameAsync(request.Username);
-        if (user is null || (await directory.ListAsync(user.Id, CancellationToken.None)).Count == 0)
+        if (
+            user is null
+            || await users.IsInRoleAsync(user, IPatientPortalIdentity.Role)
+            || (await directory.ListAsync(user.Id, CancellationToken.None)).Count == 0
+        )
             return false;
         var result = await signIn.PasswordSignInAsync(user, request.Password, false, lockoutOnFailure: true);
         return result.Succeeded;

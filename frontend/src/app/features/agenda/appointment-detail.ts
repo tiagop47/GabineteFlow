@@ -29,6 +29,7 @@ import { StatusBadge } from '../../shared/status-badge';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { CashMovement, PaymentMethod, PAYMENT_METHOD_OPTIONS } from '../../core/models';
 import { OwnClinicalRecords } from './own-clinical-records';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
@@ -42,6 +43,7 @@ type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
     ThermalTicket,
     OwnClinicalRecords,
     WhatsappContact,
+    ...UI_PRIMITIVES,
   ],
   templateUrl: './appointment-detail.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

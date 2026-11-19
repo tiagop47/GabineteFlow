@@ -32,6 +32,8 @@ Application referencia Scheduling e mantém os métodos públicos de `ClinicAppl
 
 ## Utilização
 
+Em «Nova marcação», a pesquisa de pacientes distingue carga, erro e ausência de resultados. «Tentar novamente» repete a mesma pesquisa. Com um paciente selecionado, «Alterar» reabre a pesquisa e coloca o foco no campo. Fechar um rascunho alterado exige confirmar o descarte.
+
 Em **Configuração → Profissionais → Horário**, um administrador autorizado do gabinete pode definir vários intervalos por dia, pausas entre intervalos e ausências de dia inteiro. Os horários usam o fuso horário do gabinete no momento da gravação; esse fuso fica guardado com o horário. Há um preenchimento rápido para dias úteis, 09–13 e 14–18.
 
 O horário é uma referência habitual do profissional, não o horário de funcionamento do gabinete. `enforced=true` limita as sugestões automáticas de vagas aos intervalos configurados e exclui datas de ausência; com `enforced=false` ou sem horário, as sugestões não têm esse filtro. Um horário ativo sem intervalos deixa de sugerir vagas. Para atravessar a meia-noite, definir intervalos em ambos os dias; `endMinute=1440` representa o fim do dia.

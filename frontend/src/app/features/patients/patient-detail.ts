@@ -31,6 +31,7 @@ import { BookingEditor } from '../agenda/booking-editor';
 import { AppointmentDetail } from '../agenda/appointment-detail';
 import { PatientEditor } from './patient-editor';
 import { ClinicalRecordEditor } from './clinical-record-editor';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-patient-detail',
@@ -45,6 +46,7 @@ import { ClinicalRecordEditor } from './clinical-record-editor';
     AppointmentDetail,
     ClinicalRecordEditor,
     PatientEditor,
+    ...UI_PRIMITIVES,
   ],
   templateUrl: './patient-detail.html',
   styleUrls: ['./patient-detail.css'],
@@ -110,6 +112,7 @@ export class PatientDetail {
   protected readonly bookingTime = `${addDays(today(this.session.timeZone()), 1)}T09:00`;
 
   protected readonly whatsappUrl = whatsappContactUrl;
+  protected readonly skeletonCards = [1, 2, 3];
 
   constructor() {
     effect((onCleanup) => {

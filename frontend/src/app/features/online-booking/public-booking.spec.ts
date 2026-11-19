@@ -1,4 +1,5 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { addDays, today } from '../../core/clinic-time';
@@ -71,6 +72,7 @@ describe('Marcação online para o cliente', () => {
         clinicName: 'Gabinete',
         timeZone: 'Europe/Lisbon',
         intro: null,
+        privacyNotice: 'O responsável é o Gabinete de teste.',
         minNoticeHours: 0,
         maxDaysAhead: 30,
         services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
@@ -84,7 +86,11 @@ describe('Marcação online para o cliente', () => {
     api.request.mockReturnValue(of(receipt));
     TestBed.configureTestingModule({
       imports: [PublicBooking],
-      providers: [{ provide: OnlineBookingApi, useValue: api }],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: OnlineBookingApi, useValue: api },
+      ],
     });
     fixture = TestBed.createComponent(PublicBooking);
     fixture.componentRef.setInput('slug', 'gabinete');
@@ -92,6 +98,41 @@ describe('Marcação online para o cliente', () => {
     await settle();
   });
   afterEach(() => fixture.destroy());
+
+  it('envia o pedido iniciado na conta pela sessão do portal e mostra acesso aos pedidos', async () => {
+    fixture.componentRef.setInput('conta', '1');
+    fixture.detectChanges();
+    await review();
+    click('Enviar pedido de marcação');
+    const http = TestBed.inject(HttpTestingController);
+    const endpoint = '/api/patient-portal/session/gabinete';
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const request = http.expectOne(endpoint + '/requests');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf');
+    expect(request.request.headers.get('Idempotency-Key')).toBeTruthy();
+    expect(request.request.body).not.toHaveProperty('ownerId');
+    request.flush(receipt);
+    await settle();
+    expect(text()).toContain('Os meus pedidos');
+    expect(api.request).not.toHaveBeenCalled();
+    http.verify();
+  });
+
+  it('apresenta o aviso do gabinete antes de introduzir os contactos', async () => {
+    click('Avaliação');
+    await settle();
+    click('09:00');
+    const root = fixture.nativeElement as HTMLElement;
+    const summary = root.querySelector('summary')!;
+    expect(summary.textContent).toContain('Privacidade e cookies');
+    expect(
+      summary.compareDocumentPosition(root.querySelector('input[formcontrolname="name"]')!),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(summary.parentElement?.textContent).toContain('O responsável é o Gabinete de teste.');
+    expect(summary.parentElement?.textContent).toContain('Cookies e armazenamento');
+  });
 
   it('aceita o telemóvel escrito com espaços sem acusar erro ao sair do campo', () => {
     const phone = fixture.componentInstance['form'].controls.phone;

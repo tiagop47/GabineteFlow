@@ -11,9 +11,11 @@ public sealed class Appointment : ClinicEntity
         : base(clinicId) { }
 
     public Guid PatientId { get; private set; }
+    public Patient Patient { get; private set; } = null!;
     public Guid OrganizationId { get; private set; }
     public Guid ServiceId { get; private set; }
     public Guid PractitionerId { get; private set; }
+    public Practitioner Practitioner { get; private set; } = null!;
 
     /// <summary>Copied from the service at booking time; later service changes do not move existing bookings.</summary>
     public Guid? EquipmentId { get; private set; }
@@ -77,15 +79,17 @@ public sealed class Appointment : ClinicEntity
     public string Origin { get; private set; } = "Staff";
 
     public DateTimeOffset? OnlineRequestExpiresAt { get; private set; }
+    public string? PortalRequestOwnerId { get; private set; }
 
     /// <summary>Unverified request: it reserves no slot until reception approval.</summary>
     public bool PendingApproval { get; private set; }
 
-    public void MarkOnlineRequest(DateTimeOffset? now = null)
+    public void MarkOnlineRequest(DateTimeOffset? now = null, string? portalOwnerId = null)
     {
         if (Version != 1 || Status != AppointmentStatus.Scheduled)
             throw new DomainException("Só uma marcação nova pode ser um pedido online.");
         Origin = "Online";
+        PortalRequestOwnerId = portalOwnerId;
         PendingApproval = true;
         var expires = (now ?? DateTimeOffset.UtcNow).AddHours(24);
         OnlineRequestExpiresAt = expires < StartsAt ? expires : StartsAt;

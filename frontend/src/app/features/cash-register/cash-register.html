@@ -3,25 +3,17 @@
   description="Entradas e saídas do dia e conferência com a faturação do XD."
 >
   <div actions class="cash-actions">
-    <div class="date-selector">
-      <gf-icon name="calendar" />
-      <input
-        gfField
-        type="date"
-        aria-label="Dia da caixa"
-        [value]="selectedDate()"
-        (change)="onDateChange($event)"
-      />
-    </div>
-
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
       ><gf-icon name="bag" /> POS</a
     >
 
     <button
       type="button"
-      class="secondary"
-      aria-label="Registar movimento"
+      [class]="
+        opening() && !opening()!.opened && selectedDate() === opening()!.date
+          ? 'secondary'
+          : 'primary'
+      "
       (click)="openManualModal()"
     >
       <gf-icon name="plus" /> Registar movimento
@@ -39,6 +31,13 @@
   </div>
 </gf-page-header>
 
+<div class="cash-filters">
+  <label class="cash-date">
+    Dia da caixa
+    <input gfField type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
+  </label>
+</div>
+
 @if (opening(); as status) { @if (!status.opened && selectedDate() === status.date) {
 <div class="opening-banner" role="status">
   <span>
@@ -48,36 +47,57 @@
   <button type="button" class="primary" (click)="startOpening(status)">Abrir caixa</button>
 </div>
 } @if (status.opened && status.difference && selectedDate() === status.date) {
-<p class="alert" role="status">
+<gf-alert tone="warning" class="mb-4">
   A abertura de hoje difere {{ status.difference | number: '1.2-2' }} € do último fecho.
-</p>
+</gf-alert>
 } } @if (notice()) {
-<p class="success" role="status">{{ notice() }}</p>
+<gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
-<p class="alert" role="alert">{{ error() }}</p>
-<button class="text-button" (click)="loadData()">Tentar novamente</button>
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
+  <button type="button" class="secondary" [disabled]="loading()" (click)="loadData()">
+    Tentar novamente
+  </button>
+</div>
 } @if (loading()) {
-<p class="loading">A carregar movimentos de caixa…</p>
+<p class="sr-only" role="status">A carregar movimentos de caixa.</p>
+<div aria-hidden="true">
+  <div class="kpi-grid">
+    @for (item of skeletons; track item) {
+    <div class="kpi-card">
+      <gf-skeleton width="half" />
+      <gf-skeleton class="mt-3" width="three-quarters" />
+      <gf-skeleton class="mt-3" width="quarter" />
+    </div>
+    }
+  </div>
+  <div class="panel">
+    <gf-skeleton width="quarter" />
+    <gf-skeleton class="mt-4" />
+    <gf-skeleton class="mt-2" />
+    <gf-skeleton class="mt-2" width="three-quarters" />
+  </div>
+</div>
 } @else if (summary(); as sum) {
 <!-- KPI Dashboard Grid -->
 <div class="kpi-grid">
   <div class="kpi-card">
-    <span class="kpi-label">Fundo de Maneio</span>
+    <span class="kpi-label">Fundo de maneio</span>
     <span class="kpi-value">{{ sum.totalFloat | number: '1.2-2' }} €</span>
     <span class="kpi-sub">Abertura de caixa do dia</span>
   </div>
 
   <div class="kpi-card">
-    <span class="kpi-label">Total Entradas</span>
+    <span class="kpi-label">Total de entradas</span>
     <span class="kpi-value">{{ sum.totalIncome | number: '1.2-2' }} €</span>
     <span class="kpi-sub">
-      Num: {{ sum.totalCashIncome | number: '1.2-2' }} € · TPA: {{ sum.totalCardIncome | number:
-      '1.2-2' }} € · MBW: {{ sum.totalMbWayIncome | number: '1.2-2' }} €
+      Numerário: {{ sum.totalCashIncome | number: '1.2-2' }} € · TPA: {{ sum.totalCardIncome |
+      number: '1.2-2' }} € · MBW: {{ sum.totalMbWayIncome | number: '1.2-2' }} €
     </span>
   </div>
 
   <div class="kpi-card">
-    <span class="kpi-label">Saídas & Sangrias</span>
+    <span class="kpi-label">Saídas e sangrias</span>
     <span class="kpi-value"
       >{{ (sum.totalExpense + sum.totalWithdrawal) | number: '1.2-2' }} €</span
     >
@@ -88,7 +108,7 @@
   </div>
 
   <div class="kpi-card highlight">
-    <span class="kpi-label">Saldo Gaveta Esperado</span>
+    <span class="kpi-label">Saldo esperado na gaveta</span>
     <span class="kpi-value">{{ sum.expectedCashDrawer | number: '1.2-2' }} €</span>
     <span class="kpi-sub">Valor físico que deve estar na gaveta</span>
   </div>
@@ -101,9 +121,9 @@
     >
     <span class="kpi-sub">Documentos emitidos no XD</span>
     @if (!rec.xdConnected) {
-    <span class="badge-pill badge-warning">XD Desligado / Sem Ligação</span>
+    <span class="badge-pill badge-warning">XD sem ligação</span>
     } @else if (rec.difference === 0) {
-    <span class="badge-pill badge-success">✓ Reconciliado a 100%</span>
+    <span class="badge-pill badge-success">Sem diferenças</span>
     } @else {
     <span class="badge-pill badge-danger">
       Diferença: {{ rec.difference | number: '1.2-2' }} €
@@ -121,7 +141,7 @@
     [class.active]="activeTab() === 'movements'"
     (click)="selectTab('movements')"
   >
-    Movimentos do Dia ({{ sum.movements.length }})
+    Movimentos do dia ({{ sum.movements.length }})
   </button>
   <button
     type="button"
@@ -129,7 +149,7 @@
     [class.active]="activeTab() === 'reconciliation'"
     (click)="selectTab('reconciliation')"
   >
-    Auditoria & Comparativo XD
+    Comparação com o XD
   </button>
 </div>
 
@@ -137,12 +157,11 @@
 @if (activeTab() === 'movements') {
 <div class="panel">
   @if (sum.movements.length === 0) {
-  <div class="empty-state">
-    <p>Nenhum movimento de caixa registado para esta data.</p>
-    <button type="button" class="secondary" (click)="openManualModal()">
-      <gf-icon name="plus" /> Registar Primeiro Movimento
+  <gf-empty-state title="Nenhum movimento de caixa neste dia">
+    <button type="button" class="secondary mt-4" (click)="openManualModal()">
+      <gf-icon name="plus" /> Registar o primeiro movimento
     </button>
-  </div>
+  </gf-empty-state>
   } @else {
   <div class="table-responsive">
     <table class="data-table table-cards">
@@ -151,7 +170,7 @@
           <th>Hora</th>
           <th>Tipo</th>
           <th>Método</th>
-          <th>Descrição / Utente</th>
+          <th>Descrição / utente</th>
           <th>Registado por</th>
           <th class="text-right">Valor</th>
           <th class="text-center">Ações</th>
@@ -189,8 +208,8 @@
             <button
               type="button"
               class="icon-button"
-              title="Imprimir Talão Térmico"
-              aria-label="Imprimir Talão Térmico"
+              title="Imprimir talão"
+              aria-label="Imprimir talão"
               (click)="printMovementReceipt(m)"
             >
               <gf-icon name="printer" />
@@ -209,21 +228,29 @@
 
 <!-- Tab 2: XD Reconciliation -->
 @if (activeTab() === 'reconciliation') { @if (reconLoading()) {
-<p class="loading" role="status">A consultar faturação XD…</p>
+<p class="sr-only" role="status">A consultar a faturação do XD.</p>
+<div class="panel" aria-hidden="true">
+  <gf-skeleton width="quarter" />
+  <gf-skeleton class="mt-4" width="three-quarters" />
+  <gf-skeleton class="mt-2" width="three-quarters" />
+  <gf-skeleton class="mt-2" width="half" />
+</div>
 } @if (reconError()) {
-<p class="alert" role="alert">{{ reconError() }}</p>
-<button class="secondary" (click)="loadReconciliation()">Tentar novamente</button> } @if
-(reconciliation(); as rec) {
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <gf-alert tone="danger" class="min-w-0 flex-1">{{ reconError() }}</gf-alert>
+  <button type="button" class="secondary" (click)="loadReconciliation()">Tentar novamente</button>
+</div>
+} @if (reconciliation(); as rec) {
 <div class="panel">
   <div class="reconciliation-grid">
     <div class="rec-box">
-      <h4>GabineteFlow (Caixa Físico / Clínico)</h4>
+      <h4>Registado no GabineteFlow</h4>
       <div class="rec-row">
-        <span>Fundo de Maneio:</span>
+        <span>Fundo de maneio:</span>
         <span>{{ sum.totalFloat | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
-        <span>Entradas Numerário:</span>
+        <span>Entradas em numerário:</span>
         <span>{{ sum.totalCashIncome | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
@@ -235,19 +262,19 @@
         <span>{{ sum.totalMbWayIncome | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
-        <span>Transferências & Outros:</span>
+        <span>Transferências e outros:</span>
         <span>{{ (sum.totalBankTransferIncome + sum.totalOtherIncome) | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row bold">
-        <span>Total Entradas Registadas:</span>
+        <span>Total de entradas registadas:</span>
         <span>{{ sum.totalIncome | number: '1.2-2' }} €</span>
       </div>
     </div>
 
     <div class="rec-box">
-      <h4>Software de Faturação XD</h4>
+      <h4>Faturação no XD</h4>
       @if (!rec.xdConnected) {
-      <p class="alert">XD indisponível para consulta direta.</p>
+      <gf-alert tone="warning">O XD não está disponível para consulta.</gf-alert>
       } @else { @if (rec.xdTotalsByMethod.length === 0) {
       <p class="subtle">Nenhum documento faturado encontrado no XD para esta data.</p>
       } @else { @for (method of rec.xdTotalsByMethod; track method.methodName) {
@@ -257,14 +284,12 @@
       </div>
       } }
       <div class="rec-row bold">
-        <span>Total Faturado no XD:</span>
+        <span>Total faturado no XD:</span>
         <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
       </div>
       @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
       <div class="mt-4 border-t border-dashed border-line pt-2.5">
-        <h5 class="m-0 mb-2 text-xs tracking-wide text-muted uppercase">
-          Faturação por Colaborador (XD)
-        </h5>
+        <h5 class="m-0 mb-2 text-xs text-muted">Faturação por colaborador (XD)</h5>
         @for (emp of rec.xdTotalsByEmployee; track emp.employeeId) {
         <div class="rec-row">
           <span>{{ emp.employeeName }}:</span>
@@ -277,14 +302,14 @@
   </div>
 
   <div class="rec-box mt-4 bg-surface">
-    <h4>Auditoria de Fecho e Diferenças</h4>
+    <h4>Diferenças</h4>
     <div class="rec-row">
-      <span>Total Recebido GabineteFlow:</span>
+      <span>Total recebido no GabineteFlow:</span>
       <span>{{ rec.gabineteSummary.totalIncome | number: '1.2-2' }} €</span>
     </div>
     @if (rec.xdConnected) {
     <div class="rec-row">
-      <span>Total Faturado XD:</span>
+      <span>Total faturado no XD:</span>
       <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
     </div>
     <div
@@ -292,11 +317,13 @@
       [class.text-danger]="rec.difference !== 0"
       [class.text-success]="rec.difference === 0"
     >
-      <span>Diferença / Ajuste Pendente:</span>
+      <span>Diferença por conferir:</span>
       <span>{{ rec.difference | number: '1.2-2' }} €</span>
     </div>
     } @else {
-    <p class="alert">Não foi possível consultar a faturação XD. A comparação está indisponível.</p>
+    <gf-alert tone="warning"
+      >Não foi possível consultar a faturação do XD. A comparação está indisponível.</gf-alert
+    >
     }
 
     <p class="subtle mt-4 text-sm leading-snug">
@@ -314,8 +341,8 @@
   <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
     <div class="form-grid">
       <label>
-        Tipo de Movimento
-        <select formControlName="type" required>
+        Tipo de movimento
+        <select gfField formControlName="type" required>
           @for (opt of movementTypeOptions; track opt.value) {
           <option [value]="opt.value">{{ opt.label }}</option>
           }
@@ -323,8 +350,8 @@
       </label>
 
       <label>
-        Método de Pagamento
-        <select formControlName="paymentMethod" required>
+        Método de pagamento
+        <select gfField formControlName="paymentMethod" required>
           @for (opt of paymentMethodOptions; track opt.value) {
           <option [value]="opt.value">{{ opt.label }}</option>
           }
@@ -335,15 +362,16 @@
     <div class="form-grid">
       <label>
         Valor (€)
-        <input type="number" step="0.01" min="0.01" formControlName="amount" required />
+        <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />
       </label>
 
       <label>
-        Descrição / Motivo
+        Descrição ou motivo
         <input
+          gfField
           type="text"
           formControlName="notes"
-          placeholder="Ex: Pagamento consulta, compra de material, trocos..."
+          placeholder="Ex.: pagamento de consulta, compra de material, trocos"
           required
         />
       </label>
@@ -360,7 +388,7 @@
         Cancelar
       </button>
       <button type="submit" class="primary" [disabled]="busy() || manualForm.invalid">
-        {{ busy() ? 'A registar…' : 'Registar Movimento' }}
+        {{ busy() ? 'A registar…' : 'Registar movimento' }}
       </button>
     </div>
   </form>
@@ -382,6 +410,7 @@
   <label>
     Dinheiro na gaveta (€)
     <input
+      gfField
       type="number"
       step="0.01"
       min="0"

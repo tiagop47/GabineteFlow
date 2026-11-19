@@ -90,8 +90,8 @@ nav a {
   font-weight: 500;
   text-decoration: none;
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--duration-micro) var(--ease-motion),
+    color var(--duration-micro) var(--ease-motion);
 }
 nav a gf-icon {
   color: var(--color-muted);
@@ -121,9 +121,6 @@ nav a.active gf-icon {
   margin-top: auto;
   flex-shrink: 0;
   padding-top: 12px;
-}
-.quiet-note {
-  display: none;
 }
 .user-block {
   display: flex;
@@ -190,8 +187,8 @@ nav a.active gf-icon {
   color: inherit;
   cursor: pointer;
   transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
+    border-color var(--duration-micro) var(--ease-motion),
+    background var(--duration-micro) var(--ease-motion);
 }
 .establishment-switcher-btn:hover,
 .establishment-switcher-btn.open {
@@ -233,7 +230,7 @@ nav a.active gf-icon {
   place-items: center;
   margin-left: 4px;
   color: var(--color-muted);
-  transition: transform 0.2s ease;
+  transition: transform var(--duration-micro) var(--ease-motion);
 }
 .establishment-chevron.rotated {
   transform: rotate(180deg);
@@ -250,7 +247,7 @@ nav a.active gf-icon {
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-overlay);
-  animation: dropdownFadeIn 0.16s ease-out;
+  animation: dropdownFadeIn var(--duration-panel) var(--ease-motion);
 }
 @keyframes dropdownFadeIn {
   from {
@@ -267,56 +264,75 @@ nav a.active gf-icon {
   border-bottom: 1px solid var(--color-line);
 }
 .dropdown-title {
-  display: block;
+  margin: 0;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--color-ink);
 }
 .dropdown-subtitle {
-  display: block;
-  margin-top: 2px;
+  margin: 2px 0 0;
   font-size: 0.75rem;
   color: var(--color-muted);
 }
 .dropdown-list {
   max-height: 280px;
   overflow-y: auto;
+  margin: 0;
   padding: 4px 0;
+  list-style: none;
 }
 .dropdown-status {
+  margin: 0;
   padding: 14px 16px;
   font-size: 0.875rem;
   text-align: center;
   color: var(--color-muted);
 }
+.dropdown-status p {
+  margin: 0 0 8px;
+}
+.dropdown-retry {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
 .dropdown-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 16px;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.15s ease;
+  gap: 8px;
+  padding: 0 12px 0 0;
+  transition: background var(--duration-micro) var(--ease-motion);
 }
 .dropdown-item:hover,
-.dropdown-item:focus-visible {
+.dropdown-item:focus-within {
   background: var(--color-subtle);
 }
 .dropdown-item.selected {
   background: var(--color-brand-50);
 }
-.dropdown-item-info {
+.dropdown-item-main {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.dropdown-item-name-row {
-  display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dropdown-item-main:disabled {
+  cursor: progress;
 }
 .dropdown-item-name {
   overflow: hidden;
@@ -329,12 +345,8 @@ nav a.active gf-icon {
 .dropdown-item.selected .dropdown-item-name {
   font-weight: 600;
 }
-.dropdown-item-org {
-  margin-top: 1px;
-  font-size: 0.75rem;
-  color: var(--color-muted);
-}
 .default-badge {
+  flex-shrink: 0;
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--color-brand-100);
@@ -343,18 +355,10 @@ nav a.active gf-icon {
   font-weight: 600;
   white-space: nowrap;
 }
-.dropdown-item-actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
-}
 .make-default-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 4px 10px;
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 4px 12px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -363,13 +367,15 @@ nav a.active gf-icon {
   font-weight: 500;
   cursor: pointer;
 }
-.make-default-btn:hover {
+.make-default-btn:hover,
+.dropdown-retry:hover {
   background: var(--color-subtle);
 }
 .current-badge {
   display: grid;
   flex-shrink: 0;
   place-items: center;
+  margin-left: auto;
   color: var(--color-brand-700);
 }
 .dropdown-footer {
@@ -380,7 +386,7 @@ nav a.active gf-icon {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: 40px;
   color: var(--color-brand-700);
   font-size: 0.875rem;
   font-weight: 500;
@@ -450,13 +456,13 @@ main {
     transform: translateX(-100%);
     visibility: hidden;
     transition:
-      transform 0.2s ease,
-      visibility 0s linear 0.2s;
+      transform var(--duration-panel) var(--ease-motion),
+      visibility 0s linear var(--duration-panel);
   }
   .sidebar.open {
     transform: translateX(0);
     visibility: visible;
-    transition: transform 0.2s ease;
+    transition: transform var(--duration-panel) var(--ease-motion);
   }
   .nav-backdrop {
     display: block;
@@ -484,6 +490,10 @@ main {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  nav a,
+  .establishment-switcher-btn,
+  .establishment-chevron,
+  .dropdown-item,
   .sidebar,
   .sidebar.open,
   .establishment-dropdown {

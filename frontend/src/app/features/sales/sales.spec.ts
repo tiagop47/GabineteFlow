@@ -106,6 +106,12 @@ describe('Sales', () => {
     return { fixture, page: fixture.componentInstance as unknown as Page };
   }
 
+  async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+  }
+
   interface Page {
     tiles(): { families: ArticleFamily[]; articles: Article[] };
     open(family: ArticleFamily): void;
@@ -151,6 +157,56 @@ describe('Sales', () => {
     const { page } = await start();
     page.search.set('mascara');
     expect(page.tiles().articles.map((x) => x.id)).toEqual(['m']);
+  });
+
+  it('shows a skeleton with a status while the articles load', async () => {
+    const pending = new Subject<Article[]>();
+    api.articles.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Sales);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.sr-only[role="status"]')?.textContent).toContain(
+      'A carregar artigos',
+    );
+    expect(element.querySelector('gf-skeleton')).not.toBeNull();
+    pending.next([article('solto', 10)]);
+    pending.complete();
+    await settle(fixture);
+    expect(element.querySelector('gf-skeleton')).toBeNull();
+  });
+
+  it('tells an empty search apart from a catalogue without articles', async () => {
+    const { fixture, page } = await start();
+    await settle(fixture);
+    page.changeSearch('inexistente');
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('gf-empty-state')?.textContent).toContain(
+      'Nenhum artigo encontrado',
+    );
+
+    api.articles.mockReturnValue(of([]));
+    const empty = await start();
+    await settle(empty.fixture);
+    expect(
+      (empty.fixture.nativeElement as HTMLElement).querySelector('gf-empty-state')?.textContent,
+    ).toContain('Ainda não há artigos para vender');
+  });
+
+  it('shows a load failure as an alert, without the empty catalogue, and retries the read', async () => {
+    api.articles.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const { fixture } = await start();
+    await settle(fixture);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('gf-alert [role="alert"]')).not.toBeNull();
+    expect(element.querySelector('gf-empty-state')).toBeNull();
+    const retry = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    retry.click();
+    await settle(fixture);
+    expect(api.articles).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('gf-alert [role="alert"]')).toBeNull();
   });
 
   it('adds up repeated articles and removes a line at zero', async () => {

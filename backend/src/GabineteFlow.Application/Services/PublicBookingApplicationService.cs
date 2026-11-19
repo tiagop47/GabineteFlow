@@ -27,6 +27,12 @@ public sealed class PublicBookingApplicationService(
         return await photos.GetPublishedAsync(target.ClinicId, practitionerId, ct);
     }
 
+    public async Task<PublicBookingPrivacy> GetPrivacyAsync(string slug, CancellationToken ct)
+    {
+        var target = await ResolveAsync(slug, ct);
+        return await booking.GetPrivacyAsync(target, ct);
+    }
+
     public async Task<IReadOnlyList<PublicSlot>> GetSlotsAsync(
         string slug,
         Guid serviceId,
@@ -50,7 +56,22 @@ public sealed class PublicBookingApplicationService(
         return await booking.RequestAsync(target, request, key, ct);
     }
 
-    private async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct)
+    public Task<OnlineBookingReceipt> RequestAsync(
+        PublicBookingTarget target,
+        OnlineBookingRequest request,
+        string key,
+        string portalOwnerId,
+        CancellationToken ct
+    ) => booking.RequestAsync(target, request, key, ct, portalOwnerId);
+
+    public Task<PortalBookingRequests> ListPortalRequestsAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        int page,
+        CancellationToken ct
+    ) => booking.ListPortalRequestsAsync(target, ownerId, page, ct);
+
+    public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct)
     {
         string valid;
         try

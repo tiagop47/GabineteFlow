@@ -28,6 +28,14 @@ li button span {
   font-size: 0.9rem;
   opacity: 0.8;
 }
+.loading-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1.5rem;
+}
+.retry {
+  margin-block: 0.75rem 0;
+}
 button {
   cursor: pointer;
 }

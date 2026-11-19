@@ -27,6 +27,12 @@ export const routes: Routes = [
       import('./features/online-booking/public-booking').then((m) => m.PublicBooking),
   },
   {
+    path: 'marcar/:slug/conta',
+    title: 'Área de cliente · GabineteFlow',
+    loadComponent: () =>
+      import('./features/online-booking/patient-portal').then((m) => m.PatientPortal),
+  },
+  {
     // Own password: outside the shell so it is reachable while the account is restricted to this screen.
     path: 'conta',
     title: 'A minha conta · GabineteFlow',

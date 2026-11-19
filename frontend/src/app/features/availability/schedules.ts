@@ -4,30 +4,37 @@ import { Session } from '../../core/auth';
 import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
+import { PageHeader } from '../../shared/ui/page-header';
+import { UiAlert, UiButton, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
 import { AvailabilityEditor } from './availability-editor';
 
 @Component({
   selector: 'gf-schedules',
-  imports: [AvailabilityEditor, Dialog],
+  imports: [AvailabilityEditor, Dialog, PageHeader, UiAlert, UiButton, UiEmptyState, UiSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <header>
-      <span class="eyebrow">GESTÃO DO GABINETE</span>
-      <h1>Horários</h1>
-      <p>
-        Disponibilidade, intervalos e ausências em {{ session.user()?.clinicName }}. Para gerir
-        outro gabinete, troque de estabelecimento.
-      </p>
-    </header>
+    <gf-page-header
+      title="Horários"
+      [description]="
+        'Disponibilidade, intervalos e ausências em ' +
+        (session.user()?.clinicName ?? '') +
+        '. Para gerir outro gabinete, troque de estabelecimento.'
+      "
+    />
     @if (error()) {
-      <p class="error" role="alert">{{ error() }}</p>
-      <button type="button" class="secondary" (click)="load()">Tentar novamente</button>
-    }
-    @if (loading()) {
-      <p role="status">A carregar funcionários…</p>
+      <gf-alert tone="danger">{{ error() }}</gf-alert>
+      <button gfButton type="button" (click)="load()">Tentar novamente</button>
     }
     <section class="panel">
       <h2>Escolher funcionário</h2>
+      @if (loading()) {
+        <p class="sr-only" role="status">A carregar funcionários.</p>
+        <div class="loading" data-testid="schedules-loading">
+          <gf-skeleton width="quarter" />
+          <gf-skeleton width="quarter" />
+          <gf-skeleton width="quarter" />
+        </div>
+      }
       @for (person of practitioners(); track person.id) {
         <button
           type="button"
@@ -39,10 +46,10 @@ import { AvailabilityEditor } from './availability-editor';
         </button>
       } @empty {
         @if (!loading() && !error()) {
-          <p>
-            Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe
-            acesso a este gabinete.
-          </p>
+          <gf-empty-state
+            title="Sem perfis de agenda"
+            description="Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe acesso a este gabinete."
+          />
         }
       }
     </section>
@@ -74,8 +81,9 @@ import { AvailabilityEditor } from './availability-editor';
       max-width: 1200px;
       margin: auto;
     }
-    header {
-      margin-bottom: 1.5rem;
+    .loading {
+      display: grid;
+      gap: 0.75rem;
     }
     .panel {
       padding: 1.5rem;

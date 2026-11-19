@@ -11,6 +11,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
+import { UiAlert, UiField, UiSkeleton } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { Availability, AvailabilityApi } from './availability-api';
 
@@ -22,7 +23,7 @@ interface WindowRow {
 
 @Component({
   selector: 'gf-availability-editor',
-  imports: [FormsModule, Dialog],
+  imports: [FormsModule, Dialog, UiAlert, UiField, UiSkeleton],
   templateUrl: './availability-editor.html',
   styleUrl: './availability-editor.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

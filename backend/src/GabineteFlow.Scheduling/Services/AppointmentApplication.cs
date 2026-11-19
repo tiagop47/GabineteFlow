@@ -36,7 +36,8 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         ScheduleAppointment request,
         string key,
         CancellationToken ct,
-        bool onlineRequest = false
+        bool onlineRequest = false,
+        string? portalOwnerId = null
     )
     {
         Rules.Identifier(request.PatientId, "Paciente");
@@ -78,7 +79,7 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         );
         // Unverified online requests do not reserve capacity. Approval acquires the same booking locks and constraints.
         if (onlineRequest)
-            appointment.MarkOnlineRequest(clock.GetUtcNow());
+            appointment.MarkOnlineRequest(clock.GetUtcNow(), portalOwnerId);
         return await store.AddAppointmentAsync(appointment, context, key, hash, ct);
     }
 

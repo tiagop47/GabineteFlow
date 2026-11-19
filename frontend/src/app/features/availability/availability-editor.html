@@ -19,11 +19,16 @@
     </div>
   </gf-dialog>
   } @if (error()) {
-  <p class="alert" role="alert">{{ error() }}</p>
+  <gf-alert tone="danger">{{ error() }}</gf-alert>
   } @if (notice()) {
-  <p role="status">{{ notice() }}</p>
+  <gf-alert tone="success">{{ notice() }}</gf-alert>
   } @if (loading()) {
-  <p role="status">A carregar horário…</p>
+  <p class="sr-only" role="status">A carregar horário.</p>
+  <div class="loading" data-testid="availability-loading">
+    <gf-skeleton width="three-quarters" />
+    <gf-skeleton width="half" />
+    <gf-skeleton shape="block" />
+  </div>
   } @if (schedule(); as value) {
   <p>Horas no fuso {{ value.timeZone }}. Este é o horário habitual do profissional.</p>
   <form (ngSubmit)="save()">
@@ -53,17 +58,18 @@
       @for (row of rows; track $index; let i = $index) {
       <div class="window-row">
         <label
-          >Dia<select [name]="'day-' + i" [(ngModel)]="row.dayOfWeek">
+          >Dia<select gfField [name]="'day-' + i" [(ngModel)]="row.dayOfWeek">
             @for (day of days; track day.value) {
             <option [ngValue]="day.value">{{ day.label }}</option>
             }
           </select></label
         >
         <label
-          >Início<input type="time" required [name]="'start-' + i" [(ngModel)]="row.start"
+          >Início<input gfField type="time" required [name]="'start-' + i" [(ngModel)]="row.start"
         /></label>
         <label
           >Fim (HH:mm)<input
+            gfField
             type="text"
             inputmode="numeric"
             pattern="([01][0-9]|2[0-3]):[0-5][0-9]|24:00"
@@ -90,6 +96,7 @@
       <div class="actions">
         <label
           >Dia de ausência<input
+            gfField
             type="date"
             name="closedDate"
             [(ngModel)]="newClosedDate"

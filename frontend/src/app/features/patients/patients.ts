@@ -12,6 +12,7 @@ import { XdContactIssues } from './xd-contact-issues';
 import { XdImport } from './xd-import';
 import { XdSync } from './xd-sync';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-patients',
@@ -25,6 +26,7 @@ import { PageHeader } from '../../shared/ui/page-header';
     XdContactIssues,
     Pagination,
     PageHeader,
+    ...UI_PRIMITIVES,
   ],
   templateUrl: './patients.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -41,6 +43,7 @@ export class Patients {
   protected readonly syncing = signal(false);
   protected readonly syncMessage = signal('');
   protected readonly issuesRefresh = signal(0);
+  protected readonly skeletonRows = [1, 2, 3, 4, 5];
 
   constructor() {
     this.api

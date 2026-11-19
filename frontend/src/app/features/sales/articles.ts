@@ -17,7 +17,7 @@ import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert } from '../../shared/ui/primitives';
+import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -32,6 +32,9 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
     ListPages,
     PageHeader,
     UiAlert,
+    UiEmptyState,
+    UiField,
+    UiSkeleton,
   ],
   templateUrl: './articles.html',
   styleUrl: './sales.css',
@@ -48,6 +51,12 @@ export class Articles implements OnInit {
   protected readonly notice = signal('');
   protected readonly articles = signal<Article[]>([]);
   protected readonly families = signal<ArticleFamily[]>([]);
+  protected readonly initialLoading = computed(
+    () => this.loading() && !this.articles().length && !this.families().length,
+  );
+  protected readonly refreshing = computed(
+    () => this.loading() && (this.articles().length > 0 || this.families().length > 0),
+  );
   protected readonly xdAvailable = signal(false);
   protected readonly editing = signal<Article | null>(null);
   protected readonly formOpen = signal(false);

@@ -86,4 +86,33 @@ describe('Preparar a marcação online', () => {
     expect(fixture.nativeElement.textContent).toContain('1 profissional(is)');
     fixture.destroy();
   });
+
+  it('guarda o aviso público e retira o aviso de configuração em falta após sucesso', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const privacyNotice = 'Responsável: Gabinete de teste.';
+    saveSettings.mockReturnValue(of({ privacyNotice, version: 2, slug: 'teste', enabled: true }));
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('O gabinete ainda não publicou um aviso de privacidade.');
+    const field = root.querySelector(
+      'textarea[formcontrolname="privacyNotice"]',
+    ) as HTMLTextAreaElement;
+    field.value = privacyNotice;
+    field.dispatchEvent(new Event('input'));
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ privacyNotice, version: 1 }),
+    );
+    expect(root.textContent).not.toContain(
+      'O gabinete ainda não publicou um aviso de privacidade.',
+    );
+    fixture.destroy();
+  });
 });

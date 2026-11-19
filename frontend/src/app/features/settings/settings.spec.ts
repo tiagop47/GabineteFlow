@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Settings } from './settings';
 import { ClinicApi } from '../../core/clinic-api';
@@ -46,6 +46,46 @@ describe('Configuração de contas da organização', () => {
     expect(page.querySelector('a[href="/horarios"]')).not.toBeNull();
     expect(page.querySelector('#workspace-practitioners')).toBeNull();
     expect(api.practitionersPage).not.toHaveBeenCalled();
+  });
+  it('mostra esqueletos com estado anunciado enquanto carrega o gabinete e os serviços', async () => {
+    api.workspace.mockReturnValueOnce(NEVER as never);
+    api.servicesPage.mockReturnValueOnce(NEVER as never);
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const status = Array.from(page.querySelectorAll('.sr-only[role="status"]')).map((p) =>
+      p.textContent?.trim(),
+    );
+    expect(status).toContain('A carregar dados do gabinete.');
+    expect(status).toContain('A carregar serviços.');
+    expect(page.querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
+    expect(page.querySelector('.loading')).toBeNull();
+  });
+  it('usa cabeçalho de página, estado vazio, uma ação principal e campos de 16px', async () => {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('gf-page-header h1')?.textContent).toContain('Configuração');
+    expect(page.querySelector('gf-page-header a[href="/agenda"]')).not.toBeNull();
+    expect(page.querySelector('#workspace-services gf-empty-state')?.textContent).toContain(
+      'Ainda não existem serviços',
+    );
+    expect(page.querySelectorAll('.primary').length).toBe(0);
+    const primaries = () =>
+      Array.from(page.querySelectorAll<HTMLButtonElement>('button[gfButton]')).filter((b) =>
+        b.classList.contains('bg-brand-700'),
+      );
+    expect(primaries().map((b) => b.textContent?.trim())).toEqual(['Novo serviço']);
+    primaries()[0].click();
+    fixture.detectChanges();
+    expect(primaries().map((b) => b.textContent?.trim())).toEqual(['Adicionar serviço']);
+    const fields = page.querySelectorAll(
+      'input:not([type="checkbox"]):not([type="radio"]), select, textarea',
+    );
+    expect(fields.length).toBeGreaterThan(0);
+    fields.forEach((field) => expect(field.classList).toContain('text-base'));
   });
   it('não concede criação de contas a um responsável de gabinete sem liderança', async () => {
     TestBed.inject(Session).user.update((user) => ({

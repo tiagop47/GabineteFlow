@@ -24,6 +24,7 @@ public sealed class OnlineBookingSettingsConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.Slug).HasMaxLength(60);
         builder.HasIndex(x => x.Slug).IsUnique();
         builder.Property(x => x.Intro).HasMaxLength(300);
+        builder.Property(x => x.PrivacyNotice).HasMaxLength(OnlineBookingSettings.PrivacyNoticeMaxLength);
         builder.Property(x => x.Version).IsConcurrencyToken();
     }
 }

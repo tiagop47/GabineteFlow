@@ -3,13 +3,13 @@ import AxeBuilder from '@axe-core/playwright';
 
 test('configurar gabinete, refletir o nome na navegação e conservar após recarregar', async ({
   page,
-}) => {
+}, testInfo) => {
   const username = process.env['GF_E2E_USER'];
   const password = process.env['GF_E2E_PASSWORD'];
   if (!username || !password) throw new Error('Configure as credenciais de uma base de teste.');
   await page.goto('/entrar');
   await page.getByLabel('Utilizador', { exact: true }).fill(username);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no gabinete' }).click();
   await page.getByRole('link', { name: 'Configuração', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
@@ -23,11 +23,11 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
     .selectOption('custom');
   await page.getByLabel('Largura do talão (mm)', { exact: true }).fill('76');
   await page.getByRole('button', { name: 'Guardar espaço de trabalho' }).click();
-  await expect(page.locator('.success[role="status"]')).toHaveText('Espaço de trabalho guardado.');
+  await expect(page.locator('gf-alert[tone="success"]').getByRole('status')).toHaveText(
+    'Espaço de trabalho guardado.',
+  );
   await expect(
-    page
-      .getByRole('banner')
-      .getByRole('button', { name: `Espaço de trabalho ${name}`, exact: true }),
+    page.getByRole('banner').getByRole('button', { name: `Gabinete ${name}`, exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Nome do gabinete', { exact: true })).toHaveValue(name);
@@ -61,7 +61,7 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
   await ticket.getByRole('button', { name: 'Imprimir Talão', exact: true }).click();
   await expect.poll(() => page.evaluate(() => document.body.dataset['printCalls'])).toBe('1');
   const pdf = await page.pdf({
-    path: 'test-results/talao-76mm.pdf',
+    path: testInfo.outputPath('talao-76mm.pdf'),
     preferCSSPageSize: true,
     printBackground: true,
   });
@@ -69,7 +69,7 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
   expect(mediaBox).not.toBeNull();
   expect(Number(mediaBox![1])).toBeCloseTo((76 * 72) / 25.4, 0);
   expect(Number(mediaBox![2])).toBeLessThan((297 * 72) / 25.4);
-  await page.screenshot({ path: 'test-results/talao-preview.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('talao-preview.png'), fullPage: true });
   await ticket
     .locator('.ticket-actions')
     .getByRole('button', { name: 'Fechar', exact: true })
@@ -95,5 +95,5 @@ test('configurar gabinete, refletir o nome na navegação e conservar após reca
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
-  await page.screenshot({ path: 'test-results/workspace-mobile.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('workspace-mobile.png'), fullPage: true });
 });

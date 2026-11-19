@@ -49,12 +49,20 @@ const pairs = [
   ['contorno de controlo sobre superfície', 'line-strong', 'surface', 3],
   ['contorno de controlo sobre canvas', 'line-strong', 'canvas', 3],
   ['anel de foco sobre superfície', 'brand-700', 'surface', 3],
+  ['anel de foco sobre canvas', 'brand-700', 'canvas', 3],
+  ['anel de foco sobre fundo subtil', 'brand-700', 'subtle', 3],
+  ['etiquetas de estado (Confirmada)', 'brand-700', 'brand-50', 4.5],
+  ['avatar', 'brand-700', 'brand-100', 4.5],
+  // The one non-token colour on screen (styles-components.css .btn-whatsapp, allowlisted in lint-ui.mjs).
+  ['etiqueta do botão WhatsApp', 'ink', '#25d366', 4.5],
 ];
 
 let failures = 0;
 console.log('Contraste dos tokens (WCAG 2.2 AA):');
+// A literal hex stands for itself; anything else is a token name.
+const color = (name) => (name.startsWith('#') ? name : colors[name]);
 for (const [label, fg, bg, min] of pairs) {
-  const value = ratio(colors[fg], colors[bg]);
+  const value = ratio(color(fg), color(bg));
   const ok = value + 0.005 >= min;
   if (!ok) failures++;
   console.log(

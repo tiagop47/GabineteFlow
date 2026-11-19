@@ -186,8 +186,9 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 3px solid #95ad70;
-    outline-offset: 3px;
+    /* Same ring as the primitives (focus-visible:outline-2 outline-offset-2 outline-brand-700): ≥7:1 on light surfaces. */
+    outline: 2px solid var(--color-brand-700);
+    outline-offset: 2px;
   }
   h1,
   h2,
@@ -248,7 +249,7 @@
   }
   .primary {
     background: var(--color-brand-700);
-    color: #fff;
+    color: var(--color-surface);
   }
   .primary:hover {
     background: var(--color-brand-800);
@@ -259,16 +260,16 @@
     color: var(--color-ink);
   }
   .secondary:hover {
-    background: #edf1e7;
+    background: var(--color-subtle);
   }
   .danger-button {
-    background: #fcf0ed;
-    border-color: #f0d9d1;
+    background: var(--color-danger-soft);
+    border-color: var(--color-danger);
     color: var(--color-danger);
   }
   .icon-button {
-    width: 35px;
-    height: 35px;
+    width: 40px;
+    height: 40px;
     display: inline-grid;
     place-items: center;
     border: 1px solid var(--color-line);
@@ -294,22 +295,22 @@
   }
   .alert {
     padding: 13px 16px;
-    background: #fbf0eb;
-    border: 1px solid #eed4c8;
+    background: var(--color-danger-soft);
+    border: 1px solid var(--color-danger);
     border-radius: 8px;
-    color: #7f4032;
+    color: var(--color-danger);
     font-size: 12px;
     margin: 12px 0;
     line-height: 1.7;
   }
   .success {
     padding: 13px 16px;
-    background: #e8efdf;
-    border: 1px solid #d6e0c9;
+    background: var(--color-success-soft);
+    border: 1px solid var(--color-success);
     border-radius: 8px;
     font-size: 12px;
     margin: 12px 0;
-    color: #375936;
+    color: var(--color-success);
   }
   .field-error {
     font-size: 12px;
@@ -339,24 +340,25 @@
   textarea {
     width: 100%;
     min-height: 43px;
-    background: #fffefb;
-    border: 1px solid #d9dfd2;
-    border-radius: 7px;
+    background: var(--color-surface);
+    /* line-strong: a control boundary needs 3:1 (WCAG 1.4.11), as in the gfField primitive. */
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-md);
     color: var(--color-ink);
     padding: 11px 12px;
-    font-size: 13px;
+    font-size: 1rem;
   }
   input[type='checkbox'],
   input[type='radio'] {
     width: 16px;
     height: 16px;
     min-height: 16px;
-    accent-color: #18181b;
+    accent-color: var(--color-ink);
     cursor: pointer;
   }
   input:not([type='checkbox']):not([type='radio'])::placeholder,
   textarea::placeholder {
-    color: #92998e;
+    color: var(--color-muted);
   }
   textarea {
     resize: vertical;
@@ -397,8 +399,8 @@
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
-    background: #f0ede4;
-    color: #796943;
+    background: var(--color-subtle);
+    color: var(--color-ink);
   }
   .badge:before {
     content: '';
@@ -408,20 +410,20 @@
     background: currentColor;
   }
   .badge[data-status='Confirmed'] {
-    background: #e8eee1;
-    color: #486744;
+    background: var(--color-brand-50);
+    color: var(--color-brand-700);
   }
   .badge[data-status='Completed'] {
-    background: #e5efea;
-    color: #2d6752;
+    background: var(--color-success-soft);
+    color: var(--color-success);
   }
   .badge[data-status='Cancelled'] {
-    background: #eeece7;
-    color: #646258;
+    background: var(--color-subtle);
+    color: var(--color-muted);
   }
   .badge[data-status='NoShow'] {
-    background: #f9e8e2;
-    color: #a35241;
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
   }
   .empty {
     text-align: center;
@@ -432,7 +434,7 @@
     width: 30px;
     height: 30px;
     margin-bottom: 10px;
-    color: #93a18a;
+    color: var(--color-muted);
   }
   .empty h3 {
     color: var(--color-ink);
@@ -450,8 +452,8 @@
     font-size: 13px;
   }
   .avatar {
-    background: #e6ecdd;
-    color: #476443;
+    background: var(--color-brand-100);
+    color: var(--color-brand-700);
     border-radius: 10px;
     width: 35px;
     height: 35px;
@@ -515,7 +517,7 @@
     left: 20px;
     z-index: 100;
     padding: 10px;
-    background: white;
+    background: var(--color-surface);
   }
   .skip-link:focus {
     top: 10px;
@@ -574,10 +576,6 @@
     .list-row {
       flex-wrap: wrap;
     }
-    .icon-button {
-      width: 40px;
-      height: 40px;
-    }
     .text-button {
       display: inline-flex;
       align-items: center;
@@ -590,6 +588,7 @@
     *::after {
       scroll-behavior: auto !important;
       transition: none !important;
+      animation: none !important;
     }
   }
 }

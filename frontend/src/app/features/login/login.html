@@ -1,43 +1,55 @@
 <main class="login-layout">
-  <section class="intro">
-    <a class="login-brand" href="/"
-      >+ @if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span>flow</span> }</a
-    >
-    <div>
-      <span class="eyebrow">O SEU DIA, COM MAIS ESPAÇO.</span>
-      <h1>Menos gestão.<br />Mais tempo <br /><em>para cuidar.</em></h1>
-      <p>A agenda, os seus pacientes e os pequenos detalhes do dia. Tudo no mesmo lugar.</p>
+  <div class="intro">
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true">+</span>
+      @if (branding.custom()) { {{ branding.name() }} } @else { <span>gabinete<b>flow</b></span> }
     </div>
-    <span class="intro-footer">PENSADO PARA QUEM CUIDA DE PESSOAS.</span>
-  </section>
-  <section class="login-side">
+    <p class="intro-title">Menos gestão.<br />Mais tempo<br /><em>para cuidar.</em></p>
+  </div>
+  <section class="login-side" aria-labelledby="login-title">
     <form [formGroup]="form" (ngSubmit)="submit()">
-      <span class="eyebrow">BEM-VINDO AO SEU GABINETE</span>
-      <h2>Vamos começar o dia?</h2>
-      <p class="subtle">Entre com a sua conta para aceder à agenda.</p>
-      <label
-        >Utilizador<input
+      <h1 id="login-title">Entrada da equipa</h1>
+      <p class="subtle">Aceda ao seu gabinete com a sua conta.</p>
+      @let invalidUser = form.controls.username.touched && form.controls.username.invalid; @let
+      invalidPassword = form.controls.password.touched && form.controls.password.invalid;
+      <div class="field">
+        <label for="login-user">Utilizador</label>
+        <input
+          id="login-user"
           formControlName="username"
           autocomplete="username"
           required
           maxlength="256"
-          placeholder="O seu utilizador" /></label
-      ><label
-        >Password<input
+          [attr.aria-invalid]="invalidUser || null"
+          [attr.aria-describedby]="invalidUser ? 'user-error' : null"
+        />
+        @if (invalidUser) {
+        <p id="user-error" class="field-error" role="alert">Indique o seu utilizador.</p>
+        }
+      </div>
+      <div class="field">
+        <label for="login-password">Palavra-passe</label>
+        <input
+          id="login-password"
           type="password"
           formControlName="password"
           autocomplete="current-password"
           required
-          placeholder="A sua password" /></label
-      >@if (error()) {
+          [attr.aria-invalid]="invalidPassword || null"
+          [attr.aria-describedby]="invalidPassword ? 'password-error' : null"
+        />
+        @if (invalidPassword) {
+        <p id="password-error" class="field-error" role="alert">Indique a sua palavra-passe.</p>
+        }
+      </div>
+      @if (error()) {
       <p class="alert" role="alert">{{ error() }}</p>
-      }@if (form.touched && form.invalid) {
-      <p class="field-error" role="alert">Preencha o utilizador e a password.</p>
-      }<button class="primary" type="submit" [disabled]="busy()">
-        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">↗</span>
+      }
+      <button class="primary" type="submit" [disabled]="busy()">
+        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">→</span>
       </button>
       <p class="login-help">
-        Perdeu a palavra-passe ou precisa de acesso? Peça ao líder do gabinete que a reponha.
+        Para obter acesso ou repor a palavra-passe, contacte o líder do gabinete.
       </p>
     </form>
   </section>

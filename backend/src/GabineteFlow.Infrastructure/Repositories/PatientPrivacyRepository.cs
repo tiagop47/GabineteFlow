@@ -97,6 +97,13 @@ public sealed class PatientPrivacyRepository(
         if (!alreadyAnonymized)
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
+        await db
+            .Appointments.Where(x =>
+                x.OrganizationId == organizationId
+                && x.PatientId == patientId
+                && x.PortalRequestOwnerId != null
+            )
+            .ExecuteUpdateAsync(x => x.SetProperty(a => a.PortalRequestOwnerId, (string?)null), ct);
         // The XD keeps this person's data: remember which customers not to import again, unlinked from the patient.
         var customers = await db
             .CustomerReferences.Where(x =>
