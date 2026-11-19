@@ -7,8 +7,10 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -221,10 +223,9 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         );
         Assert.True(added.StatusCode == HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
         var entry = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var suggestions = await leader.GetFromJsonAsync<JsonElement>(
-            $"/api/smart-scheduling/vacancies/{vacancy}/suggestions"
-        );
-        Assert.Equal(entry, Assert.Single(suggestions.EnumerateArray()).GetProperty("entryId").GetGuid());
+        var suggestion = Assert.Single(await Suggestions(leader, vacancy));
+        Assert.Equal(entry, suggestion.EntryId);
+        var approval = Approval(vacancy, suggestion);
         using var employee = await Login(world, person.Username);
         Assert.Equal(
             HttpStatusCode.Forbidden,
@@ -235,22 +236,70 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             otherClinic,
             HttpMethod.Post,
             $"/api/smart-scheduling/waitlist/{entry}/approve",
-            new { vacancyId = vacancy, version = 1 }
+            approval
         );
         Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+
+        int messagesBefore;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            messagesBefore = await db.Set<OutboxMessage>().CountAsync(m => m.ClinicId == world.Clinic);
+        }
+        using var changed = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/services/{original.Service}",
+            new
+            {
+                name = "Appointment service",
+                durationMinutes = 30,
+                price = 35,
+                version = 1,
+            }
+        );
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        using var outdated = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/smart-scheduling/waitlist/{entry}/approve",
+            approval
+        );
+        Assert.Equal(HttpStatusCode.Conflict, outdated.StatusCode);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var row = await db.WaitlistEntries.SingleAsync(e => e.Id == entry);
+            Assert.Equal("Waiting", row.Status);
+            Assert.Equal(suggestion.Version, row.Version);
+            Assert.Null(row.AppointmentId);
+            Assert.False(await db.Appointments.AnyAsync(a => a.PatientId == waiting.Patient));
+            Assert.False(
+                await db.AuditEntries.AnyAsync(a => a.ResourceId == entry && a.Action == "Waitlist.Booked")
+            );
+            Assert.False(
+                await db.IdempotencyRecords.AnyAsync(r =>
+                    r.ClinicId == world.Clinic && r.Key == $"waitlist:{entry}"
+                )
+            );
+            Assert.Equal(
+                messagesBefore,
+                await db.Set<OutboxMessage>().CountAsync(m => m.ClinicId == world.Clinic)
+            );
+        }
+
+        var refreshed = Assert.Single(await Suggestions(leader, vacancy));
+        Assert.Equal(suggestion.StartsAt, refreshed.StartsAt);
+        Assert.Equal(suggestion.EndsAt.AddMinutes(-15), refreshed.EndsAt);
+        approval = Approval(vacancy, refreshed);
         using var secondReception = await Login(world);
         var results = await Task.WhenAll(
-            Send(
-                leader,
-                HttpMethod.Post,
-                $"/api/smart-scheduling/waitlist/{entry}/approve",
-                new { vacancyId = vacancy, version = 1 }
-            ),
+            Send(leader, HttpMethod.Post, $"/api/smart-scheduling/waitlist/{entry}/approve", approval),
             Send(
                 secondReception,
                 HttpMethod.Post,
                 $"/api/smart-scheduling/waitlist/{entry}/approve",
-                new { vacancyId = vacancy, version = 1 }
+                approval
             )
         );
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
@@ -263,11 +312,15 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             var row = await db.WaitlistEntries.SingleAsync(e => e.Id == entry);
             Assert.Equal("Booked", row.Status);
             Assert.NotNull(row.AppointmentId);
-            Assert.Single(
+            var appointment = Assert.Single(
                 await db
                     .Appointments.Where(a => a.ClinicId == world.Clinic && a.PatientId == waiting.Patient)
                     .ToListAsync()
             );
+            Assert.Equal(refreshed.StartsAt, appointment.StartsAt);
+            Assert.Equal(refreshed.EndsAt, appointment.EndsAt);
+            Assert.Equal(refreshed.PractitionerId, appointment.PractitionerId);
+            Assert.Equal(refreshed.ServiceId, appointment.ServiceId);
         }
         await using (
             var admin = new AdminDbContext(
@@ -358,18 +411,19 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             ids.Add((await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         }
         using var other = await Login(world);
+        var suggestions = (await Suggestions(leader, vacancy)).ToDictionary(s => s.EntryId);
         var responses = await Task.WhenAll(
             Send(
                 leader,
                 HttpMethod.Post,
                 $"/api/smart-scheduling/waitlist/{ids[0]}/approve",
-                new { vacancyId = vacancy, version = 1 }
+                Approval(vacancy, suggestions[ids[0]])
             ),
             Send(
                 other,
                 HttpMethod.Post,
                 $"/api/smart-scheduling/waitlist/{ids[1]}/approve",
-                new { vacancyId = vacancy, version = 1 }
+                Approval(vacancy, suggestions[ids[1]])
             )
         );
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
@@ -382,6 +436,24 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Single(rows, e => e.Status == "Booked" && e.AppointmentId != null);
         Assert.Single(rows, e => e.Status == "Waiting" && e.AppointmentId == null && e.Version == 1);
     }
+
+    private static async Task<WaitlistSuggestion[]> Suggestions(HttpClient client, Guid vacancy) =>
+        (
+            await client.GetFromJsonAsync<WaitlistSuggestion[]>(
+                $"/api/smart-scheduling/vacancies/{vacancy}/suggestions"
+            )
+        )!;
+
+    private static ApproveWaitlistSuggestion Approval(Guid vacancy, WaitlistSuggestion suggestion) =>
+        new(
+            vacancy,
+            suggestion.Version,
+            suggestion.StartsAt,
+            suggestion.EndsAt,
+            suggestion.ServiceId,
+            suggestion.PractitionerId,
+            suggestion.EquipmentId
+        );
 
     [PostgresFact]
     public async Task Employee_receives_colleague_client_without_clinical_access_and_stale_arrival_is_rejected()

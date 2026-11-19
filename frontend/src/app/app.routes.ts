@@ -56,8 +56,11 @@ export const routes: Routes = [
       },
       {
         path: 'agenda-inteligente',
-        redirectTo: '/agenda',
-        pathMatch: 'full',
+        title: 'Agenda Inteligente · GabineteFlow',
+        canActivate: [permitted('Patients.Manage'), licensed('SmartScheduling')],
+        runGuardsAndResolvers: 'always',
+        loadComponent: () =>
+          import('./features/smart-scheduling/smart-scheduling').then((m) => m.SmartScheduling),
       },
       {
         path: 'funcionarios',

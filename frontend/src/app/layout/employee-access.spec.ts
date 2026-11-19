@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { By } from '@angular/platform-browser';
@@ -12,6 +14,7 @@ import { Dialog } from '../shared/dialog';
 import { today } from '../core/clinic-time';
 import { Shell } from './shell';
 import { AvailabilityApi } from '../features/availability/availability-api';
+import { SmartSchedulingApi } from '../features/smart-scheduling/smart-scheduling-api';
 
 const employee: User = {
   id: 'employee',
@@ -46,6 +49,7 @@ describe('Área restrita do funcionário', () => {
     appointments: vi.fn(() => of<Appointment[]>([])),
     today: vi.fn(() => of(emptyDay)),
     practitioners: vi.fn(() => of([])),
+    services: vi.fn(() => of([])),
     appointment: vi.fn(),
     transition: vi.fn(),
     reschedule: vi.fn(),
@@ -59,6 +63,8 @@ describe('Área restrita do funcionário', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter(routes),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: Auth, useValue: { restore: async () => true } },
         { provide: ClinicApi, useValue: api },
         {
@@ -80,6 +86,45 @@ describe('Área restrita do funcionário', () => {
     TestBed.inject(Session).user.set(employee);
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [true, true, '/agenda-inteligente'],
+    [true, false, '/modulos?module=SmartScheduling'],
+    [false, true, '/meu-gabinete'],
+    [false, false, '/meu-gabinete'],
+  ])(
+    'Agenda Inteligente com capacidade %s e licença %s abre %s',
+    async (permitted, licensed, destination) => {
+      const session = TestBed.inject(Session);
+      session.user.set({
+        ...employee,
+        roles: permitted ? ['Reception'] : employee.roles,
+        capabilities: [...employee.capabilities!, ...(permitted ? ['Patients.Manage'] : [])],
+        activeModules: licensed ? ['Core', 'SmartScheduling'] : ['Core'],
+      });
+      const smart = TestBed.inject(SmartSchedulingApi);
+      const list = vi
+        .spyOn(smart, 'list')
+        .mockReturnValue(of({ items: [], page: 1, pageSize: 30, totalPages: 1, totalCount: 0 }));
+      vi.spyOn(smart, 'vacancies').mockReturnValue(of([]));
+      const harness = await RouterTestingHarness.create('/agenda-inteligente');
+      const html = harness.routeNativeElement!;
+      expect(TestBed.inject(Router).url).toBe(destination);
+      expect(Boolean(html.querySelector('nav a[href="/agenda-inteligente"]'))).toBe(
+        permitted && licensed,
+      );
+      if (permitted && licensed) {
+        expect(html.querySelector('h1')?.textContent).toBe('Agenda Inteligente');
+        expect(document.title).toBe('Agenda Inteligente · GabineteFlow');
+        expect(list).toHaveBeenCalledOnce();
+      } else {
+        expect(list).not.toHaveBeenCalled();
+      }
+      const http = TestBed.inject(HttpTestingController);
+      if (permitted && !licensed) http.expectOne('/api/modules').flush([]);
+      http.verify();
+    },
+  );
 
   it('mostra navegação pessoal e não apresenta gestão, finanças ou campanhas', async () => {
     const harness = await RouterTestingHarness.create('/agenda');
