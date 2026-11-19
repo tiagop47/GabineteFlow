@@ -227,8 +227,9 @@ const LOADED_CASES: LoadedScreenCase[] = [
     route: '/marcar/clinica-tejo',
     options: { role: 'anonymous' },
     ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Marcação online' })).toBeVisible();
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
+        page.locator('gf-public-header').getByText('Clínica Tejo · Lisboa'),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: /Fisioterapia Motora/ })).toBeVisible();
     },

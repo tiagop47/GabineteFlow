@@ -25,6 +25,7 @@ import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PublicAvailability } from './public-availability';
+import { PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { BookingPrivacy } from './booking-privacy';
 import {
   COUNTRY_DIAL_CODES,
@@ -48,7 +49,14 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
 
 @Component({
   selector: 'gf-public-booking',
-  imports: [ReactiveFormsModule, RouterLink, PublicAvailability, BookingPrivacy, ...UI_PRIMITIVES],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    PublicAvailability,
+    PublicHeader,
+    BookingPrivacy,
+    ...UI_PRIMITIVES,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-booking.html',
@@ -99,6 +107,7 @@ export class PublicBooking implements OnInit {
   protected readonly service = computed(() =>
     this.page()?.services.find((s) => s.id === this.serviceId()),
   );
+  protected readonly timeZoneNote = computed(() => publicTimeZoneNote(this.page()?.timeZone));
   protected readonly serviceSearch = signal('');
   protected readonly services = computed(() => {
     const normalize = (text: string) =>
@@ -201,6 +210,10 @@ export class PublicBooking implements OnInit {
     this.error.set(null);
     this.move(1);
     void this.loadSlots();
+  }
+  protected clearPractitioner(): void {
+    this.choosePractitioner('');
+    this.heading()?.nativeElement.focus();
   }
   protected choosePractitioner(id: string): void {
     this.practitionerId.set(id || null);

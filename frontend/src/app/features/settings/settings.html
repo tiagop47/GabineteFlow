@@ -53,19 +53,17 @@
       /></label>
     </fieldset>
     <div class="form-actions">
-      <button class="secondary" [disabled]="savingType()">
+      <button gfButton type="submit" [disabled]="savingType()">
         <gf-icon name="plus" />{{ editingType() ? 'Guardar tipo' : 'Adicionar tipo' }}
       </button>
       @if (editingType()) {
-      <button type="button" class="secondary" [disabled]="savingType()" (click)="cancelType()">
-        Cancelar
-      </button>
+      <button gfButton [disabled]="savingType()" (click)="cancelType()">Cancelar</button>
       }
     </div>
   </form>
   @for (t of types(); track t.id) {
-  <div class="list-row">
-    <div>
+  <div class="list-row flex-wrap justify-between">
+    <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
       <div class="flex flex-wrap items-center gap-2">
         <strong>{{ t.name }}</strong>
         <gf-badge [tone]="t.active === false ? 'neutral' : 'success'">
@@ -74,18 +72,18 @@
       </div>
       <small>{{ t.kind === 'Service' ? 'Serviços' : 'Especialidades' }}</small>
     </div>
-    <button class="text-button end" [disabled]="savingType()" (click)="editType(t)">
-      Editar tipo
-    </button>
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="savingType()"
-      (click)="toggleTypeActive(t)"
-    >
-      {{ t.active === false ? 'Restaurar' : 'Arquivar' }}
-    </button>
+    <div class="flex flex-wrap items-center gap-2">
+      <button gfButton [disabled]="savingType()" (click)="editType(t)">Editar tipo</button>
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="savingType()"
+        (click)="toggleTypeActive(t)"
+      >
+        {{ t.active === false ? 'Restaurar' : 'Arquivar' }}
+      </button>
+    </div>
   </div>
   } @empty {
   <div class="empty-types-box">
@@ -199,7 +197,6 @@
               : null
           "
       /></label>
-      @if (editingEquipment()) {
       <label
         class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
       >
@@ -216,7 +213,7 @@
           rows="2"
           maxlength="300"
           formControlName="publicDescription"
-          placeholder="Breve descrição da máquina apresentada na página pública (até 300 caracteres)…"
+          placeholder="Ex.: Laser para recuperação muscular."
           [attr.aria-describedby]="
             equipmentForm.controls.publicDescription.touched &&
             equipmentForm.controls.publicDescription.invalid
@@ -225,7 +222,6 @@
           "
         ></textarea>
       </label>
-      }
     </fieldset>
     @if (equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid) {
     <p class="field-error" id="equipment-name-error" role="alert">
@@ -238,24 +234,17 @@
     </p>
     }
     <div class="form-actions">
-      <button class="secondary" [disabled]="savingEquipment()">
+      <button gfButton type="submit" [disabled]="savingEquipment()">
         <gf-icon name="plus" />{{ editingEquipment() ? 'Guardar máquina' : 'Adicionar máquina' }}
       </button>
       @if (editingEquipment()) {
-      <button
-        type="button"
-        class="secondary"
-        [disabled]="savingEquipment()"
-        (click)="cancelEquipment()"
-      >
-        Cancelar
-      </button>
+      <button gfButton [disabled]="savingEquipment()" (click)="cancelEquipment()">Cancelar</button>
       }
     </div>
   </form>
   @for (m of equipment(); track m.id) {
-  <div class="list-row">
-    <div class="min-w-0">
+  <div class="list-row flex-wrap justify-between">
+    <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
       <div class="flex flex-wrap items-center gap-2">
         <strong>{{ m.name }}</strong>
         @if (m.active && m.published) {
@@ -270,12 +259,14 @@
       <small class="wrap-anywhere">{{ m.publicDescription }}</small>
       }
     </div>
-    <button class="text-button end" [disabled]="savingEquipment()" (click)="editEquipment(m)">
-      Editar máquina
-    </button>
-    <button class="secondary" [disabled]="savingEquipment()" (click)="toggleEquipment(m)">
-      {{ m.active ? 'Desativar' : 'Reativar' }}
-    </button>
+    <div class="flex flex-wrap items-center gap-2">
+      <button gfButton [disabled]="savingEquipment()" (click)="editEquipment(m)">
+        Editar máquina
+      </button>
+      <button gfButton [disabled]="savingEquipment()" (click)="toggleEquipment(m)">
+        {{ m.active ? 'Desativar' : 'Reativar' }}
+      </button>
+    </div>
   </div>
   } @empty { @if (!equipmentError()) {
   <gf-empty-state
@@ -284,8 +275,17 @@
   />
   } }
 </section>
-<div class="settings-layout">
-  <section class="panel" id="workspace-services" aria-labelledby="services-heading">
+<div
+  class="grid items-start gap-6"
+  [class.xl:grid-cols-3]="!!session.user()?.organizationId"
+  [class.xl:grid-cols-2]="!session.user()?.organizationId"
+>
+  <section
+    class="panel min-w-0"
+    [class.xl:col-span-2]="!!session.user()?.organizationId"
+    id="workspace-services"
+    aria-labelledby="services-heading"
+  >
     <div class="section-title">
       <h2 id="services-heading">Serviços</h2>
       <button
@@ -431,7 +431,7 @@
       }
     </div>
     <div class="mt-4 flex flex-wrap items-end justify-between gap-3">
-      <label class="min-w-0 flex-1"
+      <label class="min-w-0 flex-1 basis-64"
         >Pesquisar serviços
         <input
           gfField
@@ -490,24 +490,24 @@
     } @else {
     <div class="settings-list">
       @for (s of services.items(); track s.id) {
-      <div class="list-row">
-        <div class="min-w-0 flex-1">
+      <div class="list-row flex-wrap items-start justify-between">
+        <div class="min-w-0 flex-1 basis-64 wrap-anywhere">
           <div class="flex flex-wrap items-center gap-2">
             <strong>{{ s.name }}</strong>
             <gf-badge [tone]="s.active ? 'success' : 'neutral'">
               {{ s.active ? 'Ativo' : 'Inativo' }}
             </gf-badge>
           </div>
-          <small>{{ s.durationMinutes }} minutos</small>
+          <small class="tabular-nums">
+            {{ s.durationMinutes }} min · {{ typeName(s.typeId) }}{{ s.equipmentId ? ' · ' +
+            equipmentName(s.equipmentId) : '' }} ·
+            <span class="whitespace-nowrap">{{ euros(s.price) }}</span>
+          </small>
           @if (s.description) {
           <small class="wrap-anywhere">{{ s.description }}</small>
           }
         </div>
-        <span class="end"
-          >{{ typeName(s.typeId) }}{{ s.equipmentId ? ' · ' + equipmentName(s.equipmentId) : '' }} ·
-          {{ euros(s.price) }}</span
-        >
-        <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <div class="flex max-w-full flex-wrap items-center gap-2">
           <button
             type="button"
             gfButton
@@ -872,7 +872,7 @@
     <div class="module-card enabled">
       <div class="module-card-header">
         <strong>Base</strong>
-        <span class="mod-badge active">Ativo</span>
+        <gf-badge tone="success">Ativo</gf-badge>
       </div>
       <p class="mod-desc">
         Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços.
@@ -882,9 +882,9 @@
     <div class="module-card" [class.enabled]="session.hasModule('Communications')">
       <div class="module-card-header">
         <strong>Comunicações</strong>
-        <span class="mod-badge" [class.active]="session.hasModule('Communications')">
+        <gf-badge [tone]="session.hasModule('Communications') ? 'success' : 'neutral'">
           {{ session.hasModule('Communications') ? 'Ativo' : 'Não subscrito' }}
-        </span>
+        </gf-badge>
       </div>
       <p class="mod-desc">
         Modelos de mensagem, confirmações e lembretes por SMS e email para pacientes.
@@ -894,9 +894,9 @@
     <div class="module-card" [class.enabled]="session.hasModule('OnlineBooking')">
       <div class="module-card-header">
         <strong>Marcação online</strong>
-        <span class="mod-badge" [class.active]="session.hasModule('OnlineBooking')">
+        <gf-badge [tone]="session.hasModule('OnlineBooking') ? 'success' : 'neutral'">
           {{ session.hasModule('OnlineBooking') ? 'Ativo' : 'Não subscrito' }}
-        </span>
+        </gf-badge>
       </div>
       <p class="mod-desc">
         Página pública de agendamento e área de cliente para pedidos de consulta.
@@ -906,9 +906,9 @@
     <div class="module-card" [class.enabled]="session.hasModule('Reports')">
       <div class="module-card-header">
         <strong>Relatórios</strong>
-        <span class="mod-badge" [class.active]="session.hasModule('Reports')">
+        <gf-badge [tone]="session.hasModule('Reports') ? 'success' : 'neutral'">
           {{ session.hasModule('Reports') ? 'Ativo' : 'Não subscrito' }}
-        </span>
+        </gf-badge>
       </div>
       <p class="mod-desc">
         Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por
@@ -919,9 +919,9 @@
     <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
       <div class="module-card-header">
         <strong>Integração XD Software</strong>
-        <span class="mod-badge" [class.active]="session.hasModule('XdSync')">
+        <gf-badge [tone]="session.hasModule('XdSync') ? 'success' : 'neutral'">
           {{ session.hasModule('XdSync') ? 'Ativo' : 'Não subscrito' }}
-        </span>
+        </gf-badge>
       </div>
       <p class="mod-desc">
         Sincronização de clientes com faturação XD, conferência de fecho e vendas por colaborador.

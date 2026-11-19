@@ -6,6 +6,7 @@ import { PatientPortal } from './patient-portal';
 
 describe('Área de cliente', () => {
   const endpoint = '/api/patient-portal/session/gabinete';
+  const bookingPage = '/api/public/booking/gabinete';
   const privacy = '/api/public/booking/gabinete/privacy';
   let fixture: ComponentFixture<PatientPortal>;
   let http: HttpTestingController;
@@ -35,6 +36,7 @@ describe('Área de cliente', () => {
 
   it('pede o link com email e apresenta uma resposta neutra', async () => {
     fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
     http
       .expectOne(privacy)
       .flush({ privacyNotice: 'Responsável: Gabinete de teste <privacidade>' });
@@ -63,6 +65,7 @@ describe('Área de cliente', () => {
   it('retira o segredo do endereço e só o consome depois de confirmar', async () => {
     history.replaceState(null, '', '/marcar/gabinete/conta#link=token-de-teste');
     fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
     http.expectOne(privacy).flush(null, { status: 503, statusText: 'Unavailable' });
     await settle();
     expect(location.hash).toBe('');
@@ -81,6 +84,7 @@ describe('Área de cliente', () => {
 
   it('mostra estado e hora no fuso do gabinete, pagina e permite repetir uma falha', async () => {
     fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
     http.expectOne(privacy).flush({ privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
@@ -126,6 +130,7 @@ describe('Área de cliente', () => {
 
   it('agrupa pedidos em Próximas (ascendente) e Anteriores (descendente, incluindo cancelados futuros) e liga a /g/:slug', async () => {
     fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
     http.expectOne(privacy).flush({ privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
@@ -178,7 +183,14 @@ describe('Área de cliente', () => {
     });
     await settle();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('a[href="/g/gabinete"]')?.textContent).toContain('Página inicial');
+    const header = root.querySelector('gf-public-header')!;
+    expect(header.textContent).toContain('Gabinete de teste');
+    expect(
+      Array.from(header.querySelectorAll('a[href="/g/gabinete"]')).some((link) =>
+        link.textContent?.includes('Página inicial'),
+      ),
+    ).toBe(true);
+    expect(root.querySelector('time')?.textContent?.trim()).toMatch(/^\p{Lu}/u);
     const upcomingItems = Array.from(
       root.querySelectorAll('section[aria-labelledby="portal-upcoming-title"] li'),
     ).map((li) => li.textContent?.trim() ?? '');
@@ -194,5 +206,24 @@ describe('Área de cliente', () => {
     expect(pastItems[0]).toContain('Cancelada futura');
     expect(pastItems[1]).toContain('Consulta recente');
     expect(pastItems[2]).toContain('Consulta antiga');
+  });
+  it('mostra o estado vazio quando ainda não há pedidos, mesmo se a identidade pública falhar', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [],
+    });
+    await settle();
+    expect(fixture.nativeElement.querySelector('gf-empty-state').textContent).toContain(
+      'Ainda não tem pedidos',
+    );
+    expect(fixture.nativeElement.querySelector('gf-public-header a').textContent).toContain(
+      'Página inicial',
+    );
   });
 });

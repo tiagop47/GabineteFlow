@@ -91,7 +91,11 @@ export class ClinicApi {
           ...value,
           version: original.version,
         })
-      : this.http.post<Equipment>('/api/equipment', { name: value.name });
+      : this.http.post<Equipment>('/api/equipment', {
+          name: value.name,
+          published: value.published,
+          publicDescription: value.publicDescription,
+        });
   }
   catalogTypes() {
     return this.http.get<CatalogType[]>('/api/catalog-types');
