@@ -6,6 +6,7 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Tests.Fakes;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -357,7 +358,8 @@ public sealed class AdminConcurrencyUnitTests
             NullLogger<AdminExceptionHandler>.Instance,
             new GabineteFlow.Admin.Core.Hosting.PersistenceFailureClassifier()
         );
-        var context = new DefaultHttpContext();
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
         context.Response.Body = new MemoryStream();
         var ex = new PostgresException("transient", "ERROR", "ERROR", sqlState);
 

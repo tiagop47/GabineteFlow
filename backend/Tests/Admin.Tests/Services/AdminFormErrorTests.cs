@@ -34,7 +34,10 @@ public sealed class AdminFormErrorTests
         var repository = new Mock<IAdminRepository>();
         var organizationId = Guid.NewGuid();
         repository
-            .Setup(x => x.GetSubscriptionByOrganizationAsync(organizationId, It.IsAny<CancellationToken>()))
+            .Setup(x => x.ExecuteInTransactionAsync(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<Task> operation, CancellationToken _) => operation());
+        repository
+            .Setup(x => x.GetSubscriptionForUpdateAsync(organizationId, It.IsAny<CancellationToken>()))
             .ThrowsAsync(
                 new InvalidOperationException(
                     "Dados clínicos fictícios contact@example.invalid",
@@ -77,6 +80,11 @@ public sealed class AdminFormErrorTests
             DateTimeOffset.UtcNow
         );
         var repository = new Mock<IAdminRepository>();
+        repository
+            .Setup(x =>
+                x.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>())
+            )
+            .Returns((Func<Task<bool>> operation, CancellationToken _) => operation());
         repository
             .Setup(x => x.GetOrganizationAsync(organizationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(organization);
