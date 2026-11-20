@@ -72,4 +72,48 @@ describe('Erros HTTP', () => {
       ),
     ).toBe('O registo pedido não está disponível.');
   });
+
+  it('apresenta mensagens de regra de negócio (DomainRule) em PT-PT para 4xx', () => {
+    const traceId = '0HM0000000001:00000002';
+    const message = errorMessage(
+      new HttpErrorResponse({
+        status: 409,
+        error: {
+          code: 'DomainRule',
+          title: 'O paciente tem consultas futuras. Cancele-as antes de anonimizar.',
+          traceId,
+        },
+      }),
+    );
+    expect(message).toBe(
+      'O paciente tem consultas futuras. Cancele-as antes de anonimizar. Referência ' +
+        traceId +
+        '.',
+    );
+  });
+
+  it('ignora DomainRule em respostas 5xx', () => {
+    expect(
+      errorMessage(
+        new HttpErrorResponse({
+          status: 500,
+          error: { code: 'DomainRule', title: 'Raw infrastructure text' },
+        }),
+      ),
+    ).toBe('O serviço está temporariamente indisponível. Tente novamente.');
+  });
+
+  it('traduz StaffProfileRequired, política completa de InvalidPasswordChange e 428', () => {
+    expect(
+      errorMessage(new HttpErrorResponse({ status: 403, error: { code: 'StaffProfileRequired' } })),
+    ).toBe('A conta não está associada a um profissional ativo neste gabinete.');
+    expect(
+      errorMessage(
+        new HttpErrorResponse({ status: 400, error: { code: 'InvalidPasswordChange' } }),
+      ),
+    ).toContain('mínimo 15 caracteres, com uma maiúscula e 3 números');
+    expect(errorMessage(new HttpErrorResponse({ status: 428, error: {} }))).toBe(
+      'Atualize os dados antes de confirmar esta operação.',
+    );
+  });
 });

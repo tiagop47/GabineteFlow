@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { Auth, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
 import { Dialog } from '../shared/dialog';
@@ -29,6 +30,9 @@ import { UiAlert, UiButton, UiField } from '../shared/ui/primitives';
         <button gfButton variant="primary" type="submit" [disabled]="busy()">
           {{ busy() ? 'A entrar…' : 'Retomar sessão' }}
         </button>
+        <button gfButton variant="secondary" type="button" [disabled]="busy()" (click)="signOut()">
+          Terminar sessão e descartar alterações
+        </button>
       </form>
     </gf-dialog>
   `,
@@ -37,6 +41,7 @@ import { UiAlert, UiButton, UiField } from '../shared/ui/primitives';
 export class Reauthentication {
   protected readonly session = inject(Session);
   private readonly auth = inject(Auth);
+  private readonly router = inject(Router);
   protected readonly password = new FormControl('', {
     nonNullable: true,
     validators: Validators.required,
@@ -58,5 +63,17 @@ export class Reauthentication {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  async signOut(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await this.auth.endServerSession().catch(() => undefined);
+    } finally {
+      this.auth.clearContext();
+      this.busy.set(false);
+    }
+    await this.router.navigate(['/entrar']);
   }
 }

@@ -384,8 +384,12 @@ public static class DependencyInjection
         app.UseInternalReadiness();
         app.UseForwardedHeaders();
         app.UseMiddleware<ExcecoesMiddleware>();
-        app.UseStatusCodePages(status =>
-            HttpProblems.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode)
+        app.UseWhen(
+            ctx => ctx.Request.Path.StartsWithSegments("/api"),
+            branch =>
+                branch.UseStatusCodePages(status =>
+                    HttpProblems.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode)
+                )
         );
         app.UseMiddleware<RequestBodyLimitMiddleware>();
         if (!app.Environment.IsDevelopment())

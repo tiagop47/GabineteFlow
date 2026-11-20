@@ -129,9 +129,9 @@ public sealed class ExcecoesMiddlewareTests
             "email=patient@example.invalid phone=+351912345678 NIF=123456789 Password=private-secret";
         Exception failure = status switch
         {
-            400 => new DomainException(secret),
+            400 => new BadHttpRequestException(secret),
             403 => new UnauthorizedAccessException(secret),
-            409 => new ConflictException(secret),
+            409 => new DbUpdateException(secret, new PostgresException(secret, "ERROR", "ERROR", "23505")),
             503 => new PostgresException(secret, "ERROR", "ERROR", "40P01"),
             _ => new InvalidOperationException(secret, new Exception(secret)),
         };
@@ -210,24 +210,66 @@ public sealed class ExcecoesMiddlewareTests
     }
 
     [Theory]
-    [InlineData("admin-not-found", 404)]
-    [InlineData("admin-conflict", 409)]
-    [InlineData("subscription-limit", 409)]
+    [InlineData("domain", 400, "Confirme o nome do paciente para anonimizar.")]
+    [InlineData("conflict", 409, "O paciente tem consultas futuras. Cancele-as antes de anonimizar.")]
+    [InlineData("admin-domain", 400, "Nome comercial inválido.")]
+    [InlineData("admin-not-found", 404, "Conta não encontrada nesta organização.")]
+    [InlineData("admin-conflict", 409, "Esta empresa já tem líder.")]
+    [InlineData("subscription-limit", 409, "O limite contratado de contas ativas foi atingido.")]
+    public async Task Domain_rule_messages_reach_the_client_in_portuguese_without_logging_text(
+        string kind,
+        int expectedStatus,
+        string ruleMessage
+    )
+    {
+        Exception failure = kind switch
+        {
+            "domain" => new DomainException(ruleMessage),
+            "conflict" => new ConflictException(ruleMessage),
+            "admin-domain" => new AdminDomainException(ruleMessage),
+            "admin-not-found" => new AdminNotFoundException(ruleMessage),
+            "admin-conflict" => new AdminConflictException(ruleMessage),
+            _ => new SubscriptionLimitExceededException(ruleMessage),
+        };
+        var logger = new CapturingLogger();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
+        context.Response.Body = new MemoryStream();
+        await new ExcecoesMiddleware(
+            _ => throw failure,
+            logger,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
+
+        Assert.Equal(expectedStatus, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal(ruleMessage, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal("DomainRule", body.RootElement.GetProperty("code").GetString());
+        Assert.All(logger.Entries, entry => Assert.DoesNotContain(ruleMessage, entry.Message));
+    }
+
+    [Theory]
     [InlineData("smart-scheduling-access", 403)]
+    [InlineData("unauthorized", 403)]
     [InlineData("bad-request", 400)]
-    public async Task Specialized_errors_keep_their_status_and_do_not_expose_messages(
+    [InlineData("postgres-transient", 503)]
+    [InlineData("unexpected", 500)]
+    public async Task Infrastructure_and_access_errors_keep_their_status_and_never_expose_raw_messages(
         string kind,
         int expected
     )
     {
-        const string fakeContact = "patient@example.invalid +351912345678";
+        const string rawDetail = "SQL provider secret patient@example.invalid +351912345678";
         Exception failure = kind switch
         {
-            "admin-not-found" => new AdminNotFoundException(fakeContact),
-            "admin-conflict" => new AdminConflictException(fakeContact),
-            "subscription-limit" => new SubscriptionLimitExceededException(fakeContact),
-            "smart-scheduling-access" => new SmartSchedulingAccessException(fakeContact),
-            _ => new BadHttpRequestException(fakeContact),
+            "smart-scheduling-access" => new SmartSchedulingAccessException(rawDetail),
+            "unauthorized" => new UnauthorizedAccessException(rawDetail),
+            "bad-request" => new BadHttpRequestException(rawDetail),
+            "postgres-transient" => new PostgresException(rawDetail, "ERROR", "ERROR", "40P01"),
+            _ => new InvalidOperationException(rawDetail),
         };
         var context = await Run(failure);
         Assert.Equal(expected, context.Response.StatusCode);
@@ -235,6 +277,7 @@ public sealed class ExcecoesMiddlewareTests
         using var body = await JsonDocument.ParseAsync(context.Response.Body);
         Assert.DoesNotContain("patient@example.invalid", body.RootElement.GetRawText());
         Assert.DoesNotContain("912345678", body.RootElement.GetRawText());
+        Assert.DoesNotContain("SQL provider secret", body.RootElement.GetRawText());
     }
 
     private static async Task<DefaultHttpContext> Run(Exception failure)
