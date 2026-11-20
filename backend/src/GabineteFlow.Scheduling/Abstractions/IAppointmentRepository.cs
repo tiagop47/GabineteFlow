@@ -50,20 +50,38 @@ public interface IAppointmentRepository
     );
 
     /// <summary>
-    /// Adiciona uma nova marcação de consulta à base de dados, gravando simultaneamente
-    /// o registo de idempotência e a entrada de auditoria.
+    /// Carrega os participantes sob lock transacional, constrói e persiste uma nova marcação de consulta
+    /// juntamente com o registo de idempotência e a entrada de auditoria.
     /// </summary>
-    /// <param name="appointment">Entidade da consulta a persistir.</param>
     /// <param name="context">Contexto da clínica executora.</param>
+    /// <param name="patientId">Identificador único do paciente.</param>
+    /// <param name="serviceId">Identificador único do serviço.</param>
+    /// <param name="practitionerId">Identificador único do profissional.</param>
     /// <param name="key">Chave de idempotência associada.</param>
     /// <param name="hash">Hash do payload associado.</param>
+    /// <param name="build">Fábrica de domínio executada sobre as entidades relidas sob lock.</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Dados consolidados da consulta criada.</returns>
     Task<CreatedAppointment> AddAppointmentAsync(
-        Appointment appointment,
         ClinicContext context,
+        Guid patientId,
+        Guid serviceId,
+        Guid practitionerId,
         string key,
         string hash,
+        Func<Patient, Service, Practitioner, Appointment> build,
+        CancellationToken ct
+    );
+
+    /// <summary>
+    /// Aprova atomicamente um pedido online, opcionalmente trocando para uma ficha de paciente existente
+    /// e desativando o duplicado não verificado na mesma transação sob lock determinístico.
+    /// </summary>
+    Task<AppointmentView> ApproveOnlineAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        Guid? existingPatientId,
         CancellationToken ct
     );
 

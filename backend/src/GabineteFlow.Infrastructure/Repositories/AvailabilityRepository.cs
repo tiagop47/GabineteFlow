@@ -18,7 +18,15 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         CancellationToken ct
     ) => db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
 
-    // Order: practitioner → equipment → staff → patient. A fixed order avoids lock cycles.
+    // Order: catalog-type → practitioner → service → equipment → staff → patient (ascending Guid) → message-privacy.
+    // A fixed global order avoids lock cycles across scheduling, catalogue and privacy operations.
+    internal static Task LockServiceAsync(
+        ApplicationDbContext db,
+        Guid clinic,
+        Guid service,
+        CancellationToken ct
+    ) => db.Database.AdvisoryLockAsync($"schedule-service:{clinic}:{service}", ct);
+
     internal static async Task LockEquipmentAsync(
         ApplicationDbContext db,
         Guid clinic,
@@ -30,13 +38,39 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
             await db.Database.AdvisoryLockAsync($"schedule-equipment:{clinic}:{equipment}", ct);
     }
 
-    // Always acquire practitioner before patient; a fixed order avoids lock cycles.
+    // Always acquire practitioner/service/equipment/staff before patient, and patient before message-privacy.
     internal static Task LockPatientAsync(
         ApplicationDbContext db,
         Guid clinic,
         Guid patient,
         CancellationToken ct
     ) => db.Database.AdvisoryLockAsync($"schedule-patient:{patient}", ct);
+
+    // Deterministic Guid order prevents deadlocks when locking two patients (e.g. online duplicate merge).
+    internal static async Task LockPatientsAsync(
+        ApplicationDbContext db,
+        Guid clinic,
+        Guid first,
+        Guid? second,
+        CancellationToken ct
+    )
+    {
+        if (second is not Guid other || other == first)
+        {
+            await LockPatientAsync(db, clinic, first, ct);
+            return;
+        }
+        if (first.CompareTo(other) < 0)
+        {
+            await LockPatientAsync(db, clinic, first, ct);
+            await LockPatientAsync(db, clinic, other, ct);
+        }
+        else
+        {
+            await LockPatientAsync(db, clinic, other, ct);
+            await LockPatientAsync(db, clinic, first, ct);
+        }
+    }
 
     private async Task<string> ResolveTimeZoneAsync(
         Guid clinic,

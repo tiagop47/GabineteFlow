@@ -62,11 +62,10 @@ public sealed partial class OnlineBookingService(
     )
     {
         var settings = await booking.GetSettingsAsync(context.ClinicId, ct);
-        var isNew = settings is null;
-        if (settings is null)
-            settings = new OnlineBookingSettings(context.ClinicId, request.Slug);
-        else if (settings.Version != request.Version)
+        if ((settings?.Version ?? 0) != request.Version)
             throw new StaleVersionException();
+        var isNew = settings is null;
+        settings ??= new OnlineBookingSettings(context.ClinicId, request.Slug);
         var services = request.ServiceIds ?? [];
         var added = services.Except(settings.ServiceIds).ToArray();
         if (
@@ -157,29 +156,20 @@ public sealed partial class OnlineBookingService(
         CancellationToken ct
     ) => booking.ListPortalRequestsAsync(target, ownerId, page, clock.GetUtcNow(), ct);
 
-    public async Task<AppointmentView> ApproveAsync(
+    public Task<AppointmentView> ApproveAsync(
         ClinicContext context,
         Guid id,
         int version,
         Guid? existingPatientId,
         CancellationToken ct
-    )
-    {
-        var appointments = new AppointmentApplication(store, clock);
-        if (existingPatientId is not Guid chosen)
-            return await appointments.ApproveOnlineAsync(context, id, version, ct);
-
-        var unverified =
-            await booking.GetPendingPatientAsync(context.ClinicId, id, clock.GetUtcNow(), ct)
-            ?? throw new NotFoundException();
-        if (unverified == chosen)
-            return await appointments.ApproveOnlineAsync(context, id, version, ct);
-        var patient =
-            await store.GetPatientAsync(context.ClinicId, chosen, ct) ?? throw new NotFoundException();
-        var approved = await appointments.ApproveOnlineAsync(context, id, version, ct, patient);
-        await booking.RetireUnverifiedPatientAsync(context, unverified, clock.GetUtcNow(), ct);
-        return approved;
-    }
+    ) =>
+        new AppointmentApplication(store, clock).ApproveOnlineAsync(
+            context,
+            id,
+            version,
+            ct,
+            existingPatientId
+        );
 
     // Public side: callers run these inside the organization resolved from the public address ---------------
 
@@ -318,17 +308,24 @@ public sealed partial class OnlineBookingService(
             key,
             hash,
             clock.GetUtcNow(),
-            () => SubmitAsync(target, canonical, key, ct, portalOwnerId),
+            () => PrepareSubmissionAsync(target, canonical, ct),
+            prepared => CommitSubmissionAsync(target, canonical, prepared, key, ct, portalOwnerId),
             ct
         );
     }
 
-    private async Task<OnlineBookingReceipt> SubmitAsync(
+    private sealed record PreparedSubmission(
+        string Name,
+        string Phone,
+        string? Email,
+        DateTimeOffset Start,
+        Guid PractitionerId
+    );
+
+    private async Task<PreparedSubmission> PrepareSubmissionAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,
-        string key,
-        CancellationToken ct,
-        string? portalOwnerId
+        CancellationToken ct
     )
     {
         if (!string.IsNullOrEmpty(request.Website))
@@ -349,13 +346,9 @@ public sealed partial class OnlineBookingService(
         var (earliest, latest) = Window(settings);
         if (start < earliest || start > latest)
             throw new DomainException("Esse horário já não está disponível para marcação online.");
-        var now = clock.GetUtcNow();
-        if (await booking.CountPendingByPhoneAsync(target.ClinicId, phone, now, ct) >= MaxPendingPerPhone)
-            throw new ConflictException(
-                "Já tem pedidos à espera de confirmação. O gabinete vai contactá-lo."
-            );
 
         // Only a slot the page would offer is accepted: inside working hours and free for that practitioner.
+        // Slot search runs outside the clinic-wide public-booking lock so slow searches do not block other visitors.
         var practitioners = (await booking.ListBookablePractitionersAsync(target.ClinicId, ct))
             .Where(p => request.PractitionerId is null || p.Id == request.PractitionerId)
             .ToList();
@@ -371,13 +364,39 @@ public sealed partial class OnlineBookingService(
         var free = practitioners.Where(p => found[p.Id].Items.Any(slot => slot.StartsAt == start)).ToList();
         if (free.Count == 0)
             throw new ConflictException(Taken);
+        return new(name, phone, email, start, free[0].Id);
+    }
+
+    private async Task<OnlineBookingReceipt> CommitSubmissionAsync(
+        PublicBookingTarget target,
+        OnlineBookingRequest request,
+        PreparedSubmission prepared,
+        string key,
+        CancellationToken ct,
+        string? portalOwnerId
+    )
+    {
+        var settings = await Settings(target, ct);
+        if (!settings.ServiceIds.Contains(request.ServiceId))
+            throw new NotFoundException();
+        var now = clock.GetUtcNow();
+        var (earliest, latest) = Window(settings);
+        if (prepared.Start < earliest || prepared.Start > latest)
+            throw new DomainException("Esse horário já não está disponível para marcação online.");
+        if (
+            await booking.CountPendingByPhoneAsync(target.ClinicId, prepared.Phone, now, ct)
+            >= MaxPendingPerPhone
+        )
+            throw new ConflictException(
+                "Já tem pedidos à espera de confirmação. O gabinete vai contactá-lo."
+            );
 
         var context = new ClinicContext(target.ClinicId, Actor);
         var patient = await booking.CreateUnverifiedPatientAsync(
             target.ClinicId,
-            name,
-            phone,
-            email,
+            prepared.Name,
+            prepared.Phone,
+            prepared.Email,
             now,
             ct
         );
@@ -386,11 +405,11 @@ public sealed partial class OnlineBookingService(
             new ScheduleAppointment(
                 patient,
                 request.ServiceId,
-                free[0].Id,
-                start.ToString("O"),
+                prepared.PractitionerId,
+                prepared.Start.ToString("O"),
                 AdministrativeNotes: "Pedido online: contacto por verificar"
             ),
-            $"{key}:{free[0].Id:N}",
+            $"{key}:{prepared.PractitionerId:N}",
             ct,
             onlineRequest: true,
             portalOwnerId: portalOwnerId
