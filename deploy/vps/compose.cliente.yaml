@@ -1,0 +1,140 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-app: &app
+  image: gabineteflow-client-app:${DEPLOY_REVISION:?Defina DEPLOY_REVISION}
+  pull_policy: never
+  build:
+    context: ../..
+    dockerfile: Dockerfile
+  stop_grace_period: 45s
+  mem_limit: ${APP_MEM_LIMIT:-1g}
+  cpus: ${APP_CPU_LIMIT:-1.0}
+  pids_limit: 256
+  networks: [shared]
+  logging: *logging
+  volumes:
+    - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/keys:/data/keys
+    - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/data-protection.pfx:/run/secrets/data-protection.pfx:ro
+  environment: &app-environment
+    ASPNETCORE_ENVIRONMENT: Production
+    ASPNETCORE_URLS: http://+:8080
+    AllowedHosts: ${DOMAIN:?Defina DOMAIN}
+    PatientPortal__PublicOrigin: https://${DOMAIN:?Defina DOMAIN}
+    PatientPortal__MailgunTrackingDisabled: ${PatientPortal__MailgunTrackingDisabled:-false}
+    Deployment__Revision: ${DEPLOY_REVISION:?Defina DEPLOY_REVISION}
+    DataProtection__Path: /data/keys
+    DataProtection__CertificatePath: /run/secrets/data-protection.pfx
+    DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
+    Proxy__KnownProxies__0: 172.30.74.2
+
+x-admin: &admin
+  image: gabineteflow-client-admin:${DEPLOY_REVISION:?Defina DEPLOY_REVISION}
+  pull_policy: never
+  build:
+    context: ../..
+    dockerfile: Dockerfile.admin
+  mem_limit: ${ADMIN_MEM_LIMIT:-512m}
+  cpus: ${ADMIN_CPU_LIMIT:-1.0}
+  pids_limit: 256
+  networks: [shared]
+  logging: *logging
+  volumes:
+    - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/keys:/data/keys
+    - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/data-protection.pfx:/run/secrets/data-protection.pfx:ro
+    - ${GF_VPS_STATE:?Defina GF_VPS_STATE}/secrets/admin-tls.pfx:/run/secrets/admin-tls.pfx:ro
+  environment: &admin-environment
+    ASPNETCORE_ENVIRONMENT: Production
+    ASPNETCORE_URLS: https://+:8443
+    Kestrel__Endpoints__Http__Url: http://127.0.0.1:8080
+    Kestrel__Endpoints__Https__Url: https://+:8443
+    Kestrel__Certificates__Default__Path: /run/secrets/admin-tls.pfx
+    Kestrel__Certificates__Default__Password: ${ADMIN_TLS_PASSWORD:?Defina ADMIN_TLS_PASSWORD}
+    AllowedHosts: localhost;127.0.0.1;[::1]
+    Setup__InitializeOnStart: "false"
+    ConnectionStrings__Admin: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false
+    DataProtection__Path: /data/keys
+    IntegrationSecrets__Path: /data/keys/integrations
+    DataProtection__CertificatePath: /run/secrets/data-protection.pfx
+    DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
+    Communications__Delivery__Mode: "Off"
+    Retention__PlatformErrorDays: ${Retention__PlatformErrorDays:-90}
+    Retention__IntervalHours: ${Retention__IntervalHours:-6}
+    Retention__Enabled: ${Retention__Enabled:-true}
+
+services:
+  app:
+    <<: *app
+    restart: unless-stopped
+    networks:
+      shared:
+        aliases: ["app-${CLIENT_SLUG:?Defina CLIENT_SLUG}"]
+    environment:
+      <<: *app-environment
+      ConnectionStrings__Clinic: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_APP:?Defina DB_APP};Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD};Include Error Detail=false
+      ConnectionStrings__Entitlements: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_ENT:?Defina DB_ENT};Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD};Include Error Detail=false
+      Communications__Delivery__Mode: ${GF_DELIVERY_OVERRIDE:-${Communications__Delivery__Mode:-Off}}
+      Communications__RecipientHashKey: ${Communications__RecipientHashKey:?Defina Communications__RecipientHashKey}
+      Communications__RestrictRecipients: ${Communications__RestrictRecipients:-true}
+      Communications__AllowedRecipients__0: ${Communications__AllowedRecipients__0:-}
+      Communications__AllowedRecipients__1: ${Communications__AllowedRecipients__1:-}
+      Communications__AllowedRecipients__2: ${Communications__AllowedRecipients__2:-}
+      Communications__AllowedRecipients__3: ${Communications__AllowedRecipients__3:-}
+      Communications__Limits__SmsCreditsPerOrganizationPerDay: ${Communications__Limits__SmsCreditsPerOrganizationPerDay:-0}
+      Communications__Limits__SmsCreditsPlatformPerDay: ${Communications__Limits__SmsCreditsPlatformPerDay:-0}
+      Communications__Limits__EmailsPerOrganizationPerDay: ${Communications__Limits__EmailsPerOrganizationPerDay:-0}
+      Communications__Limits__EmailsPlatformPerDay: ${Communications__Limits__EmailsPlatformPerDay:-0}
+      Mailgun__ApiKey: ${Mailgun__ApiKey:-}
+      Mailgun__Domain: ${Mailgun__Domain:-}
+      Mailgun__FromEmail: ${Mailgun__FromEmail:-}
+      Mailgun__BaseUrl: ${Mailgun__BaseUrl:-https://api.mailgun.net/v3}
+      Mailgun__WebhookSigningKey: ${Mailgun__WebhookSigningKey:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health/internal-ready HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" "$${AllowedHosts}" >&3; head -1 <&3 | grep -q " 200 "',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  migrate:
+    <<: *app
+    profiles: [setup]
+    command: ["--migrate"]
+    environment:
+      <<: *app-environment
+      ConnectionStrings__Clinic: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false
+
+  admin:
+    <<: *admin
+    profiles: [admin]
+    restart: "no"
+    ports:
+      - "127.0.0.1:${ADMIN_LOCAL_PORT:?Defina ADMIN_LOCAL_PORT}:8443"
+
+  admin-migrate:
+    <<: *admin
+    profiles: [setup]
+    command: ["--migrate"]
+
+  admin-provision:
+    <<: *admin
+    profiles: [setup]
+    command: ["--provision-admin"]
+    environment:
+      <<: *admin-environment
+      PlatformOwner__Username: admin
+      PlatformOwner__PasswordHash: ${PLATFORM_ADMIN_PASSWORD_HASH:-}
+
+networks:
+  shared:
+    external: true
+    name: gf-plataforma-shared
