@@ -279,6 +279,11 @@
   </div>
   } } } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
+  @if (stale() && rescheduling()) {
+  <p class="help">
+    Atualizar carrega a versão mais recente e substitui o horário que estava a editar.
+  </p>
+  }
   <button class="text-button" [disabled]="busy()" (click)="reload()">
     Atualizar dados da marcação
   </button>

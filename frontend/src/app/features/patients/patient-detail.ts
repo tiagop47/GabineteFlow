@@ -1,4 +1,3 @@
-import { firstValueFrom } from 'rxjs';
 import { whatsappContactUrl } from '../../core/contact-links';
 import {
   ChangeDetectionStrategy,
@@ -78,7 +77,8 @@ export class PatientDetail {
   protected readonly purchasesLoading = signal(false);
   protected readonly purchasesError = signal('');
   protected readonly purchasePages = paged(() => this.purchases());
-  private purchasesLoadedFor = '';
+  protected readonly purchasesRefresh = signal(0);
+  private purchasesPatientId: string | null = null;
   protected readonly loading = signal(true);
   protected readonly recordsLoading = signal(true);
   protected readonly error = signal('');
@@ -174,6 +174,34 @@ export class PatientDetail {
       });
       onCleanup(() => sub.unsubscribe());
     });
+
+    effect((onCleanup) => {
+      const patientId = this.id();
+      const tab = this.activeTab();
+      const canReadFinance = this.session.can('Finance.Read');
+      this.purchasesRefresh();
+      if (this.purchasesPatientId !== patientId) {
+        this.purchases.set([]);
+        this.purchasesError.set('');
+        this.purchasesLoading.set(false);
+        this.purchasesPatientId = null;
+      }
+      if (!canReadFinance || tab !== 'purchases') return;
+      this.purchasesPatientId = patientId;
+      this.purchasesLoading.set(true);
+      this.purchasesError.set('');
+      const sub = this.api.patientSales(patientId).subscribe({
+        next: (items) => {
+          this.purchases.set(items);
+          this.purchasesLoading.set(false);
+        },
+        error: (e) => {
+          this.purchasesError.set(errorMessage(e));
+          this.purchasesLoading.set(false);
+        },
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
   }
 
   protected moveHistory(page: number): void {
@@ -197,20 +225,10 @@ export class PatientDetail {
 
   protected openPurchases(): void {
     this.activeTab.set('purchases');
-    if (this.purchasesLoadedFor !== this.id()) void this.loadPurchases();
   }
 
-  protected async loadPurchases(): Promise<void> {
-    this.purchasesLoading.set(true);
-    this.purchasesError.set('');
-    try {
-      this.purchases.set(await firstValueFrom(this.api.patientSales(this.id())));
-      this.purchasesLoadedFor = this.id();
-    } catch (error) {
-      this.purchasesError.set(errorMessage(error));
-    } finally {
-      this.purchasesLoading.set(false);
-    }
+  protected loadPurchases(): void {
+    this.purchasesRefresh.update((v) => v + 1);
   }
 
   protected purchaseDate(instant: string): string {

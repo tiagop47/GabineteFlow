@@ -1,6 +1,7 @@
 import {
   ApplicationConfig,
   LOCALE_ID,
+  inject,
   provideBrowserGlobalErrorListeners,
   provideZonelessChangeDetection,
   provideAppInitializer,
@@ -16,7 +17,7 @@ import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt-PT';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
 import { routes } from './app.routes';
-import { apiInterceptor } from './core/auth';
+import { Auth, apiInterceptor } from './core/auth';
 
 // Numbers, currency and dates in Portuguese format everywhere (1 234,50 €, 89,7 %).
 registerLocaleData(localePt);
@@ -33,6 +34,9 @@ export const appConfig: ApplicationConfig = {
     ),
     { provide: TitleStrategy, useClass: BrandedTitleStrategy },
     provideAppInitializer(loadBranding),
+    provideAppInitializer(() => {
+      inject(Auth);
+    }),
     provideHttpClient(withNoXsrfProtection(), withInterceptors([apiInterceptor])),
   ],
 };

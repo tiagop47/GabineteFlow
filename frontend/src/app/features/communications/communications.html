@@ -95,7 +95,23 @@
     </div>
   </dl>
   } @if (error()) {
-  <gf-alert tone="danger">{{ error() }}</gf-alert>
+  <gf-alert tone="danger">
+    {{ error() }} @if (templateStale()) {
+    <p class="m-0 mt-1 text-xs">
+      Atualizar carrega a versão mais recente e substitui as alterações por guardar neste modelo.
+    </p>
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      class="mt-2 block"
+      [disabled]="saving()"
+      (click)="reloadTemplates()"
+    >
+      Atualizar dados
+    </button>
+    }
+  </gf-alert>
   } @if (loadError(); as failure) {
   <gf-alert tone="danger">
     {{ failure }}
@@ -350,7 +366,23 @@
       </label>
     </div>
     @if (settingsError()) {
-    <gf-alert tone="danger">{{ settingsError() }}</gf-alert>
+    <gf-alert tone="danger">
+      {{ settingsError() }} @if (settingsStale()) {
+      <p class="m-0 mt-1 text-xs">
+        Atualizar carrega as definições mais recentes e substitui as alterações por guardar.
+      </p>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        [disabled]="saving()"
+        (click)="reloadSettings()"
+      >
+        Atualizar dados
+      </button>
+      }
+    </gf-alert>
     } @if (settingsNotice()) {
     <gf-alert tone="success">{{ settingsNotice() }}</gf-alert>
     } @if (session.isAdmin()) {

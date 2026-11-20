@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, signal } from '@angular/core';
+import { DestroyRef, computed, inject, Injectable, signal } from '@angular/core';
 import {
   HttpBackend,
   HttpClient,
@@ -8,13 +8,55 @@ import {
   HttpInterceptorFn,
 } from '@angular/common/http';
 import { CanActivateFn, Router } from '@angular/router';
-import { catchError, firstValueFrom, switchMap, throwError } from 'rxjs';
+import {
+  Observable,
+  catchError,
+  finalize,
+  firstValueFrom,
+  shareReplay,
+  switchMap,
+  throwError,
+} from 'rxjs';
 import { User } from './models';
+import { SessionSync, SessionSyncEvent } from './session-sync';
 
 const QUIET_AUTH = new HttpContextToken(() => false);
 export const PUBLIC_ANONYMOUS = new HttpContextToken(() => false);
 const selectionStorageKey = 'gabineteflow.establishment';
 const defaultStorageKey = 'gabineteflow.default_establishment';
+const screenLockStorageKey = 'gabineteflow.screen-lock';
+
+function isPublicRoute(url: string): boolean {
+  return url.startsWith('/g/') || url.startsWith('/marcar/');
+}
+
+export interface CsrfTokenResponse {
+  token: string;
+  userId?: string | null;
+}
+
+/**
+ * Coalesces concurrent CSRF token requests for the same identity so parallel writes do not race
+ * and overwrite the antiforgery cookie before the first write leaves the browser.
+ */
+@Injectable({ providedIn: 'root' })
+export class CsrfTokenLoader {
+  private inflight: { identityKey: string; request: Observable<CsrfTokenResponse> } | null = null;
+
+  load(direct: HttpClient, identityKey: string): Observable<CsrfTokenResponse> {
+    if (this.inflight && this.inflight.identityKey === identityKey) {
+      return this.inflight.request;
+    }
+    const request = direct.get<CsrfTokenResponse>('/api/auth/csrf', { withCredentials: true }).pipe(
+      finalize(() => {
+        if (this.inflight?.request === request) this.inflight = null;
+      }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
+    this.inflight = { identityKey, request };
+    return request;
+  }
+}
 function storedEstablishment(): string | null {
   try {
     return sessionStorage.getItem(selectionStorageKey) || localStorage.getItem(defaultStorageKey);
@@ -127,6 +169,75 @@ export class Session {
 export class Auth {
   private readonly http = inject(HttpClient);
   private readonly session = inject(Session);
+  private readonly router = inject(Router);
+  private readonly sessionSync = inject(SessionSync);
+  private readonly destroyRef = inject(DestroyRef);
+
+  constructor() {
+    const unsubscribe = this.sessionSync.onEvent((event) => this.handleSyncEvent(event));
+    this.destroyRef.onDestroy(unsubscribe);
+  }
+
+  private handleSyncEvent(event: SessionSyncEvent): void {
+    const url = this.router.url ?? '';
+    if (event.type === 'lock') {
+      const user = this.session.user();
+      if (user) {
+        try {
+          sessionStorage.setItem(
+            screenLockStorageKey,
+            JSON.stringify({
+              username: user.name,
+              returnUrl: url,
+              establishmentId: user.clinicId,
+            }),
+          );
+        } catch {
+          /* Locking still hides the workspace when storage is unavailable. */
+        }
+        this.clearContext();
+        if (!url.startsWith('/bloqueado') && !isPublicRoute(url)) {
+          void this.router.navigate(['/bloqueado'], { replaceUrl: true });
+        }
+        return;
+      }
+      if (this.session.establishmentId()) {
+        this.clearContext();
+        if (!url.startsWith('/bloqueado') && !url.startsWith('/entrar') && !isPublicRoute(url)) {
+          void this.router.navigate(['/bloqueado'], { replaceUrl: true });
+        }
+      }
+      return;
+    }
+    if (event.type === 'logout') {
+      try {
+        sessionStorage.removeItem(screenLockStorageKey);
+      } catch {
+        /* Ignore storage errors. */
+      }
+      const hadSession = !!this.session.user() || !!this.session.establishmentId();
+      this.clearContext();
+      if (hadSession && !url.startsWith('/entrar') && !isPublicRoute(url)) {
+        void this.router.navigate(['/entrar'], { replaceUrl: true });
+      }
+      return;
+    }
+    if (event.type === 'login') {
+      const current = this.session.user();
+      if (current && current.id !== event.userId) {
+        try {
+          sessionStorage.removeItem(screenLockStorageKey);
+        } catch {
+          /* Ignore storage errors. */
+        }
+        this.clearContext();
+        if (!url.startsWith('/entrar') && !isPublicRoute(url)) {
+          void this.router.navigate(['/entrar'], { replaceUrl: true });
+        }
+      }
+    }
+  }
+
   private acceptSession(user: User): void {
     this.session.selectEstablishment(user.clinicId);
     if (!this.session.defaultEstablishmentId()) {
@@ -182,13 +293,13 @@ export class Auth {
       this.session.selectEstablishment(def);
     }
     try {
-      this.acceptSession(
-        await firstValueFrom(
-          this.http.get<User>('/api/auth/me', {
-            context: new HttpContext().set(QUIET_AUTH, true),
-          }),
-        ),
+      const user = await firstValueFrom(
+        this.http.get<User>('/api/auth/me', {
+          context: new HttpContext().set(QUIET_AUTH, true),
+        }),
       );
+      this.acceptSession(user);
+      this.sessionSync.broadcastLogin(user.id);
     } catch (error) {
       if (!needsSelection(error)) throw error;
       try {
@@ -197,6 +308,8 @@ export class Auth {
           const target = def && items.some((i) => i.id === def) ? def : items[0].id;
           await this.selectEstablishment(target);
           this.session.setDefaultEstablishment(target);
+          const selectedUser = this.session.user();
+          if (selectedUser?.id) this.sessionSync.broadcastLogin(selectedUser.id);
           return;
         }
       } catch {
@@ -259,6 +372,7 @@ export class Auth {
   async logout(): Promise<void> {
     await this.postLogout(false);
     this.clearContext();
+    this.sessionSync.broadcastLogout();
   }
 }
 export const apiInterceptor: HttpInterceptorFn = (request, next) => {
@@ -266,6 +380,7 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
     return next(request);
   }
   const direct = new HttpClient(inject(HttpBackend));
+  const csrfLoader = inject(CsrfTokenLoader);
   const session = inject(Session);
   const router = inject(Router);
   const requestUser = session.user();
@@ -282,14 +397,42 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
       ? { setHeaders: { 'X-Establishment-Id': establishment } }
       : {}),
   });
-  // Get a fresh identity-bound token for every mutation. Never blindly retry a write.
+  // Get a fresh identity-bound token for every mutation (coalescing parallel writes). Never blindly retry a write.
   const response = ['GET', 'HEAD', 'OPTIONS'].includes(request.method)
     ? next(secured)
-    : direct
-        .get<{ token: string }>('/api/auth/csrf', { withCredentials: true })
-        .pipe(
-          switchMap(({ token }) => next(secured.clone({ setHeaders: { 'X-CSRF-TOKEN': token } }))),
-        );
+    : csrfLoader.load(direct, requestUser?.id ?? '').pipe(
+        switchMap((csrf) => {
+          if (
+            requestUser &&
+            !discoveryRoute &&
+            csrf.userId !== undefined &&
+            csrf.userId !== requestUser.id
+          ) {
+            if (requestUser === session.user()) {
+              session.user.set(null);
+              session.selectEstablishment(null);
+              session.selectionRequired.set(false);
+              if (!request.context.get(QUIET_AUTH)) {
+                void router.navigate(['/entrar'], { queryParams: { returnUrl: router.url } });
+              }
+            }
+            return throwError(
+              () =>
+                new HttpErrorResponse({
+                  status: 401,
+                  statusText: 'Unauthorized',
+                  url: request.url,
+                  error: {
+                    code: 'SessionIdentityChanged',
+                    title:
+                      'A sessão foi alterada noutro separador. Inicie sessão novamente antes de continuar.',
+                  },
+                }),
+            );
+          }
+          return next(secured.clone({ setHeaders: { 'X-CSRF-TOKEN': csrf.token } }));
+        }),
+      );
   return response.pipe(
     catchError((error: unknown) => {
       // A response from the previous establishment must not reset a newer session.

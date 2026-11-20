@@ -33,7 +33,7 @@ type RecordDraft = {
   isConfidential: boolean;
 };
 
-type CreateAttempt = { record: CreateClinicalRecord; submittedAt: number };
+type CreateAttempt = { key: string; record: CreateClinicalRecord; submittedAt: number };
 
 function isStaleVersion(error: unknown): boolean {
   return error instanceof HttpErrorResponse && error.status === 412;
@@ -41,7 +41,22 @@ function isStaleVersion(error: unknown): boolean {
 
 /** The response never arrived, so the write may or may not have happened. */
 function isUnknownOutcome(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && (error.status === 0 || error.status >= 500);
+  return (
+    error instanceof HttpErrorResponse &&
+    (error.status === 0 || error.status === 408 || error.status >= 500)
+  );
+}
+
+function sameCreateRecord(a: CreateClinicalRecord, b: CreateClinicalRecord): boolean {
+  return (
+    a.practitionerId === b.practitionerId &&
+    a.type === b.type &&
+    a.title === b.title &&
+    a.notes === b.notes &&
+    (a.diagnosis ?? null) === (b.diagnosis ?? null) &&
+    (a.prescription ?? null) === (b.prescription ?? null) &&
+    a.isConfidential === b.isConfidential
+  );
 }
 
 @Component({
@@ -147,8 +162,14 @@ export class ClinicalRecordEditor implements OnInit {
           prescription: draft.prescription.trim() || null,
           isConfidential: draft.isConfidential,
         };
-        this.createAttempt = { record, submittedAt: Date.now() };
-        const result = await firstValueFrom(this.api.addClinicalRecord(this.patientId(), record));
+        const key =
+          this.createAttempt && sameCreateRecord(this.createAttempt.record, record)
+            ? this.createAttempt.key
+            : crypto.randomUUID();
+        this.createAttempt = { key, record, submittedAt: Date.now() };
+        const result = await firstValueFrom(
+          this.api.addClinicalRecord(this.patientId(), record, key),
+        );
         this.createAttempt = null;
         this.saved.emit(result);
       }
@@ -178,6 +199,7 @@ export class ClinicalRecordEditor implements OnInit {
       this.unknownOutcome.set(true);
       return;
     }
+    if (!existing) this.createAttempt = null;
     this.error.set(errorMessage(err));
   }
 

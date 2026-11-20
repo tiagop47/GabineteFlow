@@ -27,7 +27,9 @@
   <gf-alert tone="danger" class="min-w-0 flex-1"
     >Não foi possível ler uma venda anterior. Resolva-a antes de registar outra venda.</gf-alert
   >
-  <button type="button" class="secondary" (click)="discardRecovery()">Descartar</button>
+  <button type="button" class="secondary" [disabled]="busy()" (click)="discardRecovery()">
+    Descartar
+  </button>
 </div>
 } @else if (pending()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="status">
@@ -42,7 +44,9 @@
     <button type="button" class="secondary" [disabled]="busy()" (click)="finish()">
       Repetir venda
     </button>
-    <button type="button" class="secondary" (click)="discardRecovery()">Descartar</button>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="discardRecovery()">
+      Descartar
+    </button>
   </div>
 </div>
 } @if (loading()) {
