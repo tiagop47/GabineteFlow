@@ -81,6 +81,12 @@ public sealed class AdminExceptionHandlerTests
                 root.GetProperty("detail").GetString()
             );
         }
+        else
+        {
+            Assert.Equal("DomainRule", root.GetProperty("code").GetString());
+            Assert.Equal(ex.Message, root.GetProperty("title").GetString());
+            Assert.Equal(ex.Message, root.GetProperty("detail").GetString());
+        }
     }
 
     [Fact]

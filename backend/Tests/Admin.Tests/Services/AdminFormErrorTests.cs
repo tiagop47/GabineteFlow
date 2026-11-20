@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Api.Pages.Organizations;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -60,6 +61,38 @@ public sealed class AdminFormErrorTests
 
         Assert.Equal(
             "Não foi possível suspender a subscrição. Referência test-reference.",
+            page.TempData["Error"]
+        );
+    }
+
+    [Fact]
+    public async Task Accounts_rename_reports_organization_name_error_instead_of_leader_message()
+    {
+        var organizationId = Guid.NewGuid();
+        var organization = new Organization(
+            organizationId,
+            "Gabinete Exemplo",
+            "Exemplo",
+            null,
+            DateTimeOffset.UtcNow
+        );
+        var repository = new Mock<IAdminRepository>();
+        repository
+            .Setup(x => x.GetOrganizationAsync(organizationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(organization);
+        repository.Setup(x => x.ListOrganizationsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services, TraceIdentifier = "rename-ref" };
+        var page = new AccountsModel(null!, repository.Object)
+        {
+            PageContext = new PageContext { HttpContext = context },
+            TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),
+        };
+
+        await page.OnPostRenameAsync(organizationId, new string('A', 200), default);
+
+        Assert.Equal(
+            "Não foi possível guardar o nome da organização. Referência rename-ref.",
             page.TempData["Error"]
         );
     }

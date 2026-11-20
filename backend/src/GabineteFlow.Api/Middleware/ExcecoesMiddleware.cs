@@ -99,13 +99,13 @@ public sealed class ExcecoesMiddleware(
                 ),
                 XdUnavailableException => ("O XD está temporariamente indisponível.", "XdUnavailable"),
                 XdNotConfiguredException => ("A ligação XD ainda não está configurada.", "XdNotConfigured"),
-                DomainException
-                {
-                    Message: "Indique um telemóvel válido (9 dígitos, ou com indicativo +351)."
-                } => ("Indique um telemóvel válido (9 dígitos, ou com indicativo +351).", "InvalidPhone"),
-                ConflictException { Message: "Esse horário acabou de ser ocupado. Escolha outro." } => (
-                    "Esse horário acabou de ser ocupado. Escolha outro.",
-                    "BookingSlotTaken"
+                SmartSchedulingAccessException { Message: "ModuleNotLicensed" } => (
+                    "Este módulo não está ativo neste estabelecimento.",
+                    "ModuleNotLicensed"
+                ),
+                DomainException or ConflictException or AdminDomainException => (
+                    string.IsNullOrWhiteSpace(ex.Message) ? HttpProblems.Title(status) : ex.Message,
+                    "DomainRule"
                 ),
                 _ => (HttpProblems.Title(status), (string?)null),
             };

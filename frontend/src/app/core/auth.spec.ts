@@ -98,6 +98,12 @@ describe('Segurança HTTP', () => {
       const me = requests.expectOne('/api/auth/me');
       expect(me.request.headers.get('X-Establishment-Id')).toBe('c');
       me.flush({ ...user, ...change });
+      if (!unlock) {
+        const logoutCsrf = await vi.waitFor(() => requests.expectOne('/api/auth/csrf'));
+        logoutCsrf.flush({ token: 't2' });
+        const logout = await vi.waitFor(() => requests.expectOne('/api/auth/logout'));
+        logout.flush(null, { status: 204, statusText: 'No Content' });
+      }
       expect(await result).toBe(unlock);
       expect(session.reauthenticationRequired()).toBe(!unlock);
       expect(session.user()?.id).toBe('u');
@@ -106,6 +112,58 @@ describe('Segurança HTTP', () => {
       requests.expectNone('/api/patients');
     },
   );
+  it('termina sessão localmente mesmo quando /api/auth/logout responde 401', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'u',
+      name: 'nome',
+      roles: ['Admin'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.selectEstablishment('c');
+
+    const pending = auth.logout();
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+    requests.expectOne('/api/auth/logout').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await pending;
+
+    expect(session.user()).toBeNull();
+    expect(session.establishmentId()).toBeNull();
+    expect(session.reauthenticationRequired()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+  it('encerra o cookie criado no servidor se /api/auth/me falhar durante a reautenticação', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'u',
+      name: 'nome',
+      roles: ['Admin'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.reauthenticationRequired.set(true);
+
+    const pending = auth.reauthenticate('palavra-passe-fictícia').then(
+      () => true,
+      () => false,
+    );
+    requests.expectOne('/api/auth/csrf').flush({ token: 't1' });
+    requests.expectOne('/api/auth/login').flush(null, { status: 204, statusText: 'No Content' });
+    const me = await vi.waitFor(() => requests.expectOne('/api/auth/me'));
+    me.flush({ code: 'EstablishmentAccessDenied' }, { status: 403, statusText: 'Forbidden' });
+    const logoutCsrf = await vi.waitFor(() => requests.expectOne('/api/auth/csrf'));
+    logoutCsrf.flush({ token: 't2' });
+    const logout = await vi.waitFor(() => requests.expectOne('/api/auth/logout'));
+    logout.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(await pending).toBe(false);
+    expect(session.reauthenticationRequired()).toBe(true);
+  });
   it('fecha a sessão no servidor sem apagar o contexto local nem desviar o bloqueio', async () => {
     const auth = TestBed.inject(Auth);
     const session = TestBed.inject(Session);

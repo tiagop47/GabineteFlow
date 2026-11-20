@@ -11,7 +11,13 @@ import { Auth, Session } from './core/auth';
 })
 class DraftPage {}
 
-it('conserva o formulário montado após a expiração e a reautenticação', async () => {
+@Component({
+  template: '<p>Entrar</p>',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class LoginStub {}
+
+function stubDialog(): void {
   const prototype = HTMLDialogElement.prototype;
   const methods = Object.getOwnPropertyDescriptors(prototype);
   Object.defineProperties(prototype, {
@@ -34,6 +40,10 @@ it('conserva o formulário montado após a expiração e a reautenticação', as
       else Reflect.deleteProperty(prototype, name);
     }
   });
+}
+
+it('conserva o formulário montado após a expiração e a reautenticação', async () => {
+  stubDialog();
   const reauthenticate = vi.fn(() => {
     TestBed.inject(Session).reauthenticationRequired.set(false);
     return Promise.resolve();
@@ -82,4 +92,53 @@ it('conserva o formulário montado após a expiração e a reautenticação', as
   expect(element.querySelector('dialog')).toBeNull();
   expect(element.querySelector('textarea')).toBe(draft);
   expect(draft.value).toBe('Rascunho clínico fictício');
+});
+
+it('permite terminar sessão e descartar alterações a partir do diálogo de reautenticação', async () => {
+  stubDialog();
+  const endServerSession = vi.fn(() => Promise.reject(new Error('401')));
+  const clearContext = vi.fn(() => {
+    const session = TestBed.inject(Session);
+    session.reauthenticationRequired.set(false);
+    session.user.set(null);
+  });
+  TestBed.configureTestingModule({
+    imports: [App],
+    providers: [
+      provideRouter([
+        { path: 'draft', component: DraftPage },
+        { path: 'entrar', component: LoginStub },
+      ]),
+      { provide: Auth, useValue: { endServerSession, clearContext } },
+    ],
+  });
+  const session = TestBed.inject(Session);
+  session.user.set({
+    id: 'user',
+    name: 'operador',
+    roles: ['Admin'],
+    clinicId: 'clinic',
+    clinicName: 'Gabinete',
+    timeZone: 'Europe/Lisbon',
+  });
+  const fixture = TestBed.createComponent(App);
+  fixture.detectChanges();
+  const router = TestBed.inject(Router);
+  await router.navigateByUrl('/draft');
+  fixture.detectChanges();
+
+  session.reauthenticationRequired.set(true);
+  fixture.detectChanges();
+  const element: HTMLElement = fixture.nativeElement;
+  const signOutButton = element.querySelector<HTMLButtonElement>('dialog button[type="button"]')!;
+  expect(signOutButton.textContent).toContain('Terminar sessão');
+
+  signOutButton.click();
+  await fixture.whenStable();
+  fixture.detectChanges();
+
+  expect(endServerSession).toHaveBeenCalledOnce();
+  expect(clearContext).toHaveBeenCalledOnce();
+  expect(element.querySelector('dialog')).toBeNull();
+  expect(router.url).toBe('/entrar');
 });

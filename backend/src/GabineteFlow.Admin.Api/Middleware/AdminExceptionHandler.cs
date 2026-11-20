@@ -30,16 +30,17 @@ public sealed class AdminExceptionHandler(
                 null
             ),
             AntiforgeryValidationException => (400, "Atualize a sessão e tente novamente.", null),
-            AdminNotFoundException or NotFoundException => (404, HttpProblems.Title(404), null),
-            AdminConflictException or ConflictException => (409, HttpProblems.Title(409), null),
-            SubscriptionLimitExceededException => (409, "Limite de subscrição excedido.", null),
+            AdminNotFoundException => (404, UserFacingMessage(exception, 404), "DomainRule"),
+            NotFoundException => (404, HttpProblems.Title(404), null),
+            AdminConflictException or ConflictException or SubscriptionLimitExceededException => (
+                409,
+                UserFacingMessage(exception, 409),
+                "DomainRule"
+            ),
             StaleVersionException => (412, HttpProblems.Title(412), null),
             UnauthorizedAccessException => (403, HttpProblems.Title(403), null),
-            AdminDomainException or DomainException or BadHttpRequestException => (
-                400,
-                HttpProblems.Title(400),
-                null
-            ),
+            AdminDomainException or DomainException => (400, UserFacingMessage(exception, 400), "DomainRule"),
+            BadHttpRequestException => (400, HttpProblems.Title(400), null),
             _ when persistence == PersistenceFailure.Transient => (
                 503,
                 "O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.",
@@ -84,7 +85,10 @@ public sealed class AdminExceptionHandler(
         if (status == 503)
             httpContext.Response.Headers.RetryAfter = "1";
 
-        await HttpProblems.WriteAsync(httpContext, status, detail: detail, code: code);
+        await HttpProblems.WriteAsync(httpContext, status, title: detail, detail: detail, code: code);
         return true;
     }
+
+    private static string UserFacingMessage(Exception exception, int status) =>
+        string.IsNullOrWhiteSpace(exception.Message) ? HttpProblems.Title(status) : exception.Message;
 }

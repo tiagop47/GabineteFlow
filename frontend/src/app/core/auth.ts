@@ -205,11 +205,17 @@ export class Auth {
     if (!previous || !this.session.reauthenticationRequired()) return;
 
     await this.postLogin(previous.name, password);
-    const user = await firstValueFrom(
-      this.http.get<User>('/api/auth/me', {
-        context: new HttpContext().set(QUIET_AUTH, true),
-      }),
-    );
+    let user: User;
+    try {
+      user = await firstValueFrom(
+        this.http.get<User>('/api/auth/me', {
+          context: new HttpContext().set(QUIET_AUTH, true),
+        }),
+      );
+    } catch (error) {
+      await this.endServerSession().catch(() => undefined);
+      throw error;
+    }
     if (
       this.session.user() !== previous ||
       user.id !== previous.id ||
@@ -223,6 +229,7 @@ export class Auth {
       previous.capabilities?.some((capability) => !user.capabilities?.includes(capability)) ||
       previous.activeModules?.some((module) => !user.activeModules?.includes(module))
     ) {
+      await this.endServerSession().catch(() => undefined);
       throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
     }
     this.acceptSession(user);
@@ -292,7 +299,11 @@ export class Auth {
     );
   }
   async logout(): Promise<void> {
-    await this.postLogout(false);
+    try {
+      await this.postLogout(true);
+    } catch (error) {
+      if (!(error instanceof HttpErrorResponse && error.status === 401)) throw error;
+    }
     this.clearContext();
   }
 }
