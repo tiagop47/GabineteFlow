@@ -2,7 +2,7 @@
 
 O utilizador abre apenas um endereco HTTPS no navegador, em Windows, macOS ou telemovel. O servidor executa a interface Angular e a API ASP.NET Core em modo Production, PostgreSQL, Caddy e o painel Admin, este so em loopback. Nao e necessario instalar .NET ou Node.js na VPS: a compilacao ocorre em Docker.
 
-Cada instalação tem uma única empresa e vários gabinetes; este manual descreve o instalador de instância única, e o modelo multi-instância numa VPS partilhada (uma instalação por cliente) está em [plataforma multi-instância](../../docs/PLATAFORMA-MULTI-INSTANCIA.md). Não existe modo multiempresa; a empresa é configurada uma vez no painel Admin. Consulte [o modelo operacional](../../docs/INSTALACAO-EMPRESA-UNICA.md).
+Cada instalação tem uma única empresa e vários gabinetes. Para várias instalações na mesma VPS, siga [Plataforma partilhada](#plataforma-partilhada). As restantes secções anteriores à plataforma partilhada descrevem a instalação única. Consulte [o modelo operacional](../../docs/INSTALACAO-EMPRESA-UNICA.md).
 
 ## Instalar
 
@@ -222,7 +222,75 @@ O ensaio automatizado `bash deploy/vps/backup/testar.sh` usa contentores descart
 
 A instalacao simplifica o piloto, mas nao resolve as funcionalidades ainda pendentes da aplicacao. A API e as migrations ja usam contas PostgreSQL separadas; antes de uma operacao com dados reais, ensaie o restauro. O adaptador XD permanece desativado sem configuracao no painel e a ligacao a um XD numa rede de gabinete exige conectividade privada autorizada, por exemplo VPN. Nao publique a base XD na Internet.
 
-A instalacao em VPS, emissao de certificado e backup/restauro completos precisam de validacao no servidor de destino. O ensaio `GF_BROWSER_CHANNEL=msedge bash deploy/vps/tests/multiempresa-test.sh` corre o instalador e o atualizador reais com contentores e um navegador, simulando so o systemd, e percorre empresa, lider, equipa e segundo gabinete; nao substitui o ensaio numa VM (I7).
+A instalação em VPS, a emissão de certificados e o restauro completo exigem validação no servidor de destino. O ensaio `GF_BROWSER_CHANNEL=msedge bash deploy/vps/tests/instalacao-unica-test.sh` percorre empresa, líder, equipa e segundo gabinete com o instalador e o atualizador reais, contentores e um navegador. Execute-o numa máquina descartável com autorização para contentores.
+
+## Plataforma partilhada
+
+Use uma VPS Ubuntu ou Debian, com Docker Engine 28+, Compose, Python 3, OpenSSL, age, curl e util-linux. Reserve 80/443 para o Caddy, configure o DNS de cada cliente e confirme que as sub-redes `172.30.74.0/24` e `172.30.76.0/22` estão livres. Use disco cifrado e desative a swap. As operações usam `/dev/shm` para material temporário em claro e requerem espaço para o dump e as chaves. Reserve também no PostgreSQL espaço para as bases de verificação e reversão.
+
+Gere a identidade age numa máquina de recuperação. Conserve aí a chave privada e passe apenas o destinatário público ao instalador. Num checkout limpo em `/opt/gabineteflow`:
+
+```bash
+sudo bash deploy/vps/instalar.sh --plataforma infra@exemplo.pt age1…
+sudo deploy/vps/gf-clientes novo clinica clinica.exemplo.pt
+sudo deploy/vps/gf-clientes listar
+sudo deploy/vps/gf-clientes estado clinica
+```
+
+A configuração persistente fica em `/var/lib/gabineteflow-vps`. Restrinja o acesso ao diretório e conserve-o nas atualizações. O Admin inicial usa o nome `admin`. Consulte a password inicial na VPS no ficheiro indicado por `novo`, mude-a no painel e apague esse ficheiro. Configure a empresa e o líder no Admin. Configure o email e os limites de comunicações no `cliente.env` da VPS e as contas SMS no Admin, seguindo o [guia de ativação](../../docs/SMS-ATIVACAO.md).
+
+| Operação | Comando |
+| --- | --- |
+| Diagnóstico | `gf-clientes estado clinica` ou `gf-clientes logs clinica --seguir` |
+| Atualizar a partir de checkout limpo | `gf-clientes atualizar clinica` ou `gf-clientes atualizar --todos` |
+| Pausar e reabrir | `gf-clientes suspender clinica` e `gf-clientes retomar clinica` |
+| Backup manual ou agendado | `gf-clientes backup clinica` ou `gf-clientes backup --todos` |
+| Remover | `gf-clientes remover clinica --confirmar clinica` |
+
+Execute os comandos com sudo. `atualizar.sh --plataforma <cliente|--todos>` usa o mesmo procedimento. A atualização prepara as imagens, responde 503 durante a manutenção, verifica a cópia quiescente, migra e valida o novo serviço com os envios em pausa. Uma falha de migration ou saúde repõe a base verificada, as chaves e a imagem anterior. O lote para no primeiro erro. Se falhar a reativação das entregas depois de validada a nova revisão, o serviço fica em manutenção para investigação, preservando o estado que o fornecedor possa ter recebido.
+
+Feche o túnel Admin antes de operar sobre o cliente. Se `estado` indicar uma operação pendente, leia `clientes/<cliente>/operation` e verifique a revisão, as bases temporárias `_stage` e `_previous`, o estado do Compose e as cópias antes de intervir. Preserve a base e as chaves anteriores até confirmar a revisão válida. Só retire o marcador depois de reconciliar ficheiros, base, rota e contentores. `remover` exige confirmação e uma cópia final verificada. O arquivo cifrado continua disponível depois de remover a base, os papéis e os ficheiros ativos do cliente.
+
+### Admin por SSH
+
+Use autenticação por chave e registe previamente a chave do servidor em `known_hosts`, verificando a impressão digital por um canal de confiança. Autorize sudo não interativo para os comandos Admin necessários ao operador. Para contas dedicadas a um cliente, limite também o encaminhamento SSH a `PermitOpen 127.0.0.1:<porta-admin>`. Configure `ClientAliveInterval 30` e `ClientAliveCountMax 3` no sshd para detetar ligações interrompidas.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Painel-Admin-VPS.ps1 -Servidor operador@vps.exemplo.pt -Cliente clinica -ConfiarCertificado
+```
+
+`-ConfiarCertificado` é opcional e obtém através do SSH verificado apenas o certificado público da CA Admin da plataforma (`admin-ca.crt`, restringido por `nameConstraints` a `localhost`/`127.0.0.1`/`::1`). Cada cliente tem um certificado servidor próprio (`CA:FALSE`, em `clientes/<cliente>/admin-tls.pfx`); a chave privada da CA permanece no host (`0600` root) e nunca é montada em contentores. Com `-Cliente`, o script abre `/admin/metrics` (na plataforma partilhada não existe contentor `backup` nem agente em `/admin/backups`, pelo que as cópias correm via `gf-clientes backup`; a retenção automática de erros `Retention__PlatformErrorDays` do Admin só executa enquanto o contentor efémero estiver aberto). A janela `scripts/Painel-Admin-VPS.cmd` (`Painel-Admin-VPS-App.ps1`) também aceita o campo opcional **Cliente** para abrir o painel na plataforma partilhada. A consola mantém o túnel durante a sessão. Feche-a ou prima Ctrl+C ao terminar. A sessão Admin tem um limite de quatro horas. Para parar manualmente o serviço, use `gf-clientes admin-fechar clinica`. Sem `-Cliente`, o script usa o painel da instalação única.
+
+### Cópias e restauro
+
+Agende na VPS `/opt/gabineteflow/deploy/vps/gf-clientes backup <cliente>` por cliente, com horários desencontrados e alerta para falhas ou ausência de cópias (`backup --todos` continua para os restantes clientes se um estiver bloqueado ou falhar, devolvendo código de erro no final). Feche sessões Admin antes da janela de cópia. A plataforma escreve em `backups/<cliente>`. Copie os arquivos cifrados para outro sistema e ensaie o restauro com a chave privada separada. A retenção local é manual. Controle o espaço e elimine cópias antigas apenas depois de verificar uma cópia recuperável mais recente.
+
+Para restaurar a mesma instância, decifre uma cópia própria numa área privada em RAM na máquina de recuperação. Envie o arquivo apenas depois de age devolver sucesso:
+
+```bash
+umask 077
+plain=$(mktemp /dev/shm/gf-restore.XXXXXXXX)
+trap 'rm -f -- "$plain"' EXIT
+age --decrypt -i /caminho/identidade-age copia.tar.gz.age > "$plain" &&
+    ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes operador@vps.exemplo.pt \
+        'sudo -n /opt/gabineteflow/deploy/vps/gf-clientes restaurar clinica --confirmar clinica' < "$plain"
+```
+
+O restauro testa o dump, verifica a compatibilidade de migrations (`--check-migrations`) e conserva uma cópia verificada do estado atual antes da troca. Valide a aplicação e os dados. Reconcilie os envios e resultados incertos com o fornecedor antes de usar `gf-clientes retomar clinica --confirmar-envios`. O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx` (com dono `0:1654` e modo `640`, também reaplicados por `gf-clientes restaurar`), a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL e o `admin-tls.pfx` do destino. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.
+
+### Migração manual da VPS de produção
+
+Planeie um ensaio com dados sintéticos e obtenha autorização para o corte. Reserve uma janela sem escritas e mantenha pausadas as entregas até à decisão de abrir o serviço. A reversão abaixo é imediata **até** reabrir escritas no destino.
+
+1. Confirme a revisão, os volumes, as contas e os certificados da instalação única. Configure um destinatário age e faça uma cópia cifrada com `backup.sh`. Copie-a para fora da VPS e valide a decifragem, o restauro isolado do dump e as chaves. Proteja também os temporários do procedimento legado e o sistema de ficheiros de origem.
+2. Prepare a plataforma num destino separado, ou confirme na mesma VPS que as portas e redes ficarão livres assim que parar o projeto original. Pare as escritas na origem (`docker compose stop proxy app admin backup`, no projeto `gabineteflow-vps`) e faça a cópia quiescente final com o PostgreSQL original ligado. Preserve o checkout, o `.env` e todos os volumes originais. Na mesma VPS, pare também o PostgreSQL original e remova apenas os contentores e a rede do projeto se a sub-rede estiver em conflito, conservando os volumes.
+3. Prepare a plataforma com volumes novos. Use um hostname de validação autorizado ou restrinja o acesso público durante o ensaio. Crie o cliente com `novo` e suspenda-o. A partir da cópia autenticada, preserve o certificado de Data Protection, a sua password, a chave de hash dos destinatários e a configuração de integrações e email aplicável. Mantenha os três novos logins e respetivas passwords. Não arranque com entregas ativas.
+4. Num diretório privado em RAM, construa um arquivo com `instance` e `cliente.env` do destino, `data-protection.pfx` da origem já instalado no destino, `database.dump` da cópia final e `keys/` extraído de `data-protection-keys.tar.gz`. Crie o arquivo com `tar -C "$work" -czf - instance cliente.env data-protection.pfx database.dump keys` e passe-o a `gf-clientes restaurar <cliente> --confirmar <cliente>`. Aplique permissões `0640`, dono `0:1654`, ao certificado instalado. O dump conserva IDs, empresas e contas da origem. Use as credenciais Admin já existentes.
+5. Limite o acesso externo ao destino durante a validação e use `retomar` sem confirmar envios. Valide HTTPS, revisão, login Admin pelo túnel, IDs dos gabinetes, acesso de líder e equipa, marcações e leitura das integrações. Mude o hostname/DNS se necessário, valide de novo e só então reabra escritas e entregas. Se falhar antes da reabertura, pare o cliente e a plataforma, reponha DNS se alterado e arranque o projeto original com a configuração e volumes intactos. Depois de reabrir escritas, trate qualquer reversão como nova migração com reconciliação.
+
+### Aceitação em VPS
+
+Prove com dois clientes sintéticos que cada hostname serve a revisão correta, que os três logins de um cliente não conseguem ligar à base do outro e que os cookies e chaves de integração de um cliente falham no outro. Verifique 80/443 por fora, o Admin em loopback durante a sessão SSH e o seu encerramento após perda da ligação. Ensaie falhas de migrations e de saúde durante o lote, cópia externa, restauro isolado e reversão do corte. O teste local `bash deploy/vps/tests/gf-clientes-test.sh` usa serviços simulados e não arranca contentores.
 
 Referencias de implementacao: [repositorio apt oficial do Docker](https://docs.docker.com/engine/install/ubuntu/), [HTTPS automatico do Caddy](https://caddyserver.com/docs/automatic-https), [proxy e forwarded headers do ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0).
 

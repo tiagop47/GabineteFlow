@@ -2,6 +2,10 @@
 set -Eeuo pipefail
 umask 077
 directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if [[ ${1:-} == --plataforma ]]; then
+    shift
+    exec bash "$directory/gf-clientes" instalar-plataforma "$@"
+fi
 panel_credentials=$directory/secrets/painel-admin-inicial.txt
 credentials_hint() {
     [[ -f $panel_credentials ]] || return 0
@@ -20,6 +24,7 @@ for argument in "$@"; do
             echo 'Ubuntu/Debian, dominio ja apontado a esta VPS, portas 80 e 443 disponiveis.'
             echo '--sem-verificar-dns: para dominios atras de um proxy como a Cloudflare.'
             echo '--teste [gabineteflow.home.arpa]: VM de teste com certificado interno, sem DNS publico.'
+            echo '--plataforma <email ACME> <destinatário age>: instala a infraestrutura partilhada.'
             exit 0
             ;;
         --teste) test_mode=true ;;
