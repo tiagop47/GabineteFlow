@@ -1,41 +1,43 @@
 # API de equipa, gabinetes e agenda
 
-Modelo das cinco entidades em [MODELO-FUNCIONARIOS.md](MODELO-FUNCIONARIOS.md). Há uma empresa por instalação. A empresa vem do gabinete autorizado; nunca aceitar OrganizationId escolhido no corpo. Não há limite de utilizadores nem bloqueio por prazo da subscrição.
+Ver o [modelo de funcionários](MODELO-FUNCIONARIOS.md) e o [âmbito da instalação](INSTALACAO-EMPRESA-UNICA.md).
 
 ## Sessão e âmbito
 
-`GET /api/auth/me` devolve identidade, empresa/gabinete, `organizationRole` (Leader/Member), `staffMemberId`, `practitionerId`, `capabilities` e `staffProfileRequired`. Capacidades controlam apresentação; o backend revalida autorização por pedido.
+`GET /api/auth/me` inclui identidade, empresa/gabinete, `mustChangePassword`, `activeModules`, `organizationRole` (Leader/Member), `staffMemberId`, `practitionerId`, `capabilities` e `staffProfileRequired`. As capacidades controlam a UI e o backend revalida a autorização por pedido.
 
 Funcionários com perfil ativo veem e gerem as próprias consultas. Podem criar, reagendar, confirmar, concluir, cancelar e marcar falta nas próprias; não escolher o profissional de um colega. A UI usa o catálogo de serviços e o perfil autorizado para preparar a marcação. A seleção usa `GET /api/appointments/patient-options?query=...`, mínimo dois caracteres e até 20 pacientes ativos, com projeção mínima, sem ficha clínica/financeira completa.
 
-Dados pessoais/financeiros do detalhe e acesso clínico são projetados conforme o papel e a operação. A criação de uma marcação não concede por si só acesso clínico; o responsável autoriza explicitamente esse acesso. Consultas próprias e permissões adicionais não concedem gestão global de pacientes, finanças ou equipa. Novos endpoints exigem uma operação explícita no `EmployeeAccessFilter`.
+Admin e Reception concedem acesso clínico ao criar marcações ou aprovar pedidos online. A criação por Practitioner exige autorização posterior através de `POST /api/appointments/{id}/authorize-clinical-access` por Admin ou Reception, com CSRF e `If-Match`. A operação devolve o novo ETag e audita `Appointment.ClinicalAccessAuthorized`. As projeções dependem do papel e da operação. Practitioner pode criar pacientes por `POST /api/patients` (`CreatePatient`). Novos endpoints de funcionário exigem uma operação explícita no `EmployeeAccessFilter`.
 
 ## Gabinetes e equipa
 
 Exige líder ativo e subscrição operacional, salvo leituras próprias expressamente autorizadas. Uma conta pode ter papéis diferentes em gabinetes diferentes.
 
-| Operação                                                                | Contrato                                                                                                                                  |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/organization/establishments`                                  | Lista gabinetes da empresa, incluindo inativos para gestão                                                                                |
-| `POST /api/organization/establishments`                                 | `{name,timeZone?}`; cria gabinete e associação operacional atomicamente                                                                   |
-| `PUT /api/organization/establishments/{id}`                             | `{name,timeZone,active,previousName,previousTimeZone,previousActive}`; 412 para estado anterior obsoleto; não suspender o gabinete em uso |
-| `GET /api/team/members?query=&page=1&pageSize=20`                       | Lista paginada da equipa                                                                                                                  |
-| `POST /api/team/members/self`                                           | Garante colaborador do líder sem criar conta ou perfil clínico automático; não reativa silenciosamente                                    |
-| `POST /api/team/members`                                                | Nome, username/password ou conta existente autorizada, deslocação e `establishmentId?`; password não é devolvida                          |
-| `PUT /api/team/members/{id}`                                            | `{name,active,transferBufferMinutes,version}`; preserva histórico e revoga acessos ao desativar                                           |
-| `PUT /api/team/members/{id}/assignments/{establishmentId}`              | `{role,practitionerId?,version}`; versão 0 para acesso novo; Practitioner sem perfil cria-o com o nome do colaborador                     |
-| `DELETE /api/team/members/{id}/assignments/{establishmentId}?version=N` | Revoga o acesso sem apagar perfil/consultas                                                                                               |
+| Operação | Contrato |
+| --- | --- |
+| `GET /api/organization/establishments` | Lista gabinetes da empresa, incluindo inativos para gestão |
+| `POST /api/organization/establishments` | `{name,timeZone?}`; cria gabinete e associação operacional atomicamente |
+| `PUT /api/organization/establishments/{id}` | `{name,timeZone,active,previousName,previousTimeZone,previousActive}`; 412 para estado anterior obsoleto; não suspender o gabinete em uso |
+| `GET /api/team/members?query=&page=1&pageSize=20&active=` | Lista paginada, com filtro de atividade opcional |
+| `POST /api/team/members/self` | Garante colaborador do líder sem criar conta ou perfil clínico automático; não reativa silenciosamente |
+| `POST /api/team/members` | Nome, username/password ou conta existente autorizada, deslocação, `establishmentId?` e `email?`. A password fica fora da resposta |
+| `PUT /api/team/members/{id}` | `{name,active,transferBufferMinutes,version}`; preserva histórico e revoga acessos ao desativar |
+| `PUT /api/team/members/{id}/assignments/{establishmentId}` | `{role,practitionerId?,version}`; versão 0 para acesso novo; Practitioner sem perfil cria-o com o nome do colaborador |
+| `DELETE /api/team/members/{id}/assignments/{establishmentId}?version=N` | Revoga o acesso e conserva perfil e consultas |
+| `DELETE /api/team/members/{id}` | Desativa colaborador e perfis, revoga acessos e bloqueia permanentemente a conta associada |
+| `GET /api/team/establishments/{establishmentId}/agenda-profiles` | Lista perfis de agenda do gabinete para atribuição |
 
 Papéis de gabinete: Admin, Reception, Practitioner. Membro inclui ID, UserId, nome, username, atividade, permissões, versão e associações com gabinete/papel/perfil. Reatribuições com consultas futuras exigem resolução explícita, sem mover histórico silenciosamente. Reposição de password em [RECUPERACAO-CONTA.md](RECUPERACAO-CONTA.md).
 
-Na equipa, «Revogar acesso» pede confirmação com a pessoa e o gabinete antes de enviar o DELETE. «Manter acesso» cancela sem escrever. A confirmação conserva os identificadores e a versão da associação escolhida; durante o pedido bloqueia cliques repetidos e apresenta falhas no próprio diálogo, sem repetição automática. Revogar uma associação não remove a pessoa da equipa nem apaga o perfil ou o histórico; a liderança mantém o seu acesso próprio.
+A revogação de uma associação exige confirmação da pessoa, gabinete e versão. A liderança conserva o acesso próprio.
 
 ## Permissões por funcionário
 
 Por omissão um funcionário (papel `Practitioner`) vê e gere apenas a própria agenda. O líder concede extras **por pessoa**: ficam no registo de colaborador (`StaffMembers.Permissions`) e valem em todos os gabinetes da organização. Receção e Responsável do gabinete não dependem destas permissões.
 
 - `PUT /api/team/members/{id}/permissions`: `{permissions:[...], version}`. Só o líder ativo; substitui a lista inteira (`[]` revoga tudo). Resposta: o membro com `permissions`. 400 permissão desconhecida, 404 fora da organização, 409 para o próprio líder (tem acesso total), 412 versão obsoleta. Auditoria `Team.PermissionsChanged`. Efeito no pedido seguinte do funcionário, sem novo login.
-- Catálogo (`StaffPermissions` no domínio): `Agenda.Team` — ler `GET /api/agenda/team` (agenda de toda a equipa) e registar a chegada de clientes de colegas. Sem ela, `/api/agenda/team` devolve 403, a sessão não anuncia `Agenda.ReadBoard` e a chegada só é aceite nas próprias consultas (404 nas dos colegas). Os restantes endpoints do funcionário continuam limitados à própria agenda.
+- `Agenda.Team` permite ler a agenda completa em `GET /api/agenda/team` e registar a chegada em consultas de colegas com `POST /api/appointments/{id}/arrival`. A leitura do quadro exige `Agenda.Team` ou `Agenda.TeamBilled` e anuncia `Agenda.ReadBoard`. Sem `Agenda.Team`, a chegada devolve 404 nas consultas dos colegas.
 - `Agenda.TeamBilled` — `GET /api/agenda/team` com **todas** as consultas do próprio e, dos colegas, só as faturadas no XD: o paciente tem `CustomerReferences` para a ligação XD do gabinete e o XD tem, nesse dia local do gabinete, um documento FT/FR/FS com `Deleted = 0` para essa chave de cliente (sem distinguir maiúsculas). O XD não liga faturas a marcações; duas consultas do mesmo paciente no mesmo dia contam ambas. Se o XD falhar ou não estiver configurado, só aparecem as próprias (falha fechada, registada em log). A sessão anuncia `Agenda.ReadBoard` + `Agenda.ReadBoardBilledOnly`. Com `Agenda.Team` também concedida, vale a agenda completa. Não dá a chegada de clientes de colegas.
 - Novas permissões acrescentam-se ao catálogo e a uma `EmployeeOperation` própria no `EmployeeAccessFilter`; nunca alargar `Read` existente.
 
@@ -59,6 +61,8 @@ Uma leitura para o ecrã inicial **Hoje**. Exige sessão de gabinete e passa por
   - `cash-not-open` — Admin/Reception; a caixa de hoje ainda não foi aberta (`Opened=false`).
 - Um funcionário sem perfil ativo recebe 403 `StaffProfileRequired`, como nos restantes endpoints de funcionário. Recusa de acesso não devolve dados parciais.
 
+Em «O meu gabinete», as ferramentas dependem das capacidades da sessão. A UI permite trocar de gabinete e consulta o horário pessoal e ausências só com perfil ativo.
+
 ## Vagas
 
 `GET /api/availability/slots?practitionerId=UUID&serviceId=UUID&from=ISO&to=ISO&stepMinutes=15`.
@@ -67,4 +71,4 @@ Máximo 7 dias, passo 5–60 minutos em múltiplos de 5. Duração vem do servi�
 
 ## Erros e concorrência
 
-401 sem sessão; 403 sem capacidade; 404 para recursos fora do âmbito; 409 para conflitos de horários/limites/identidade; 412 para versões obsoletas; 400 para entradas inválidas. Preservar formulário em erros. Não repetir mutações automaticamente. Manter `X-Establishment-Id`, CSRF e os contratos atuais de ETag/If-Match.
+401 sem sessão, 403 sem capacidade, 404 fora do âmbito, 409 por conflito e 400 por entrada inválida. Versões obsoletas devolvem 412 nestas operações de equipa. Ver as exceções de [catálogo](SCHEDULING.md#serviços-e-tipos-de-catálogo) e [pacientes](PACIENTES-ORGANIZACAO-API.md). Manter `X-Establishment-Id`, CSRF e ETag/If-Match aplicáveis. Conservar o formulário em erro e evitar repetir mutações automaticamente.

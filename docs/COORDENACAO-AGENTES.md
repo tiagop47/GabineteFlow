@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-20 — Codex — Revisão dos contratos (concluído)
+
+`wt/docs2`: contratos conferidos no código, divergências em [estado do produto](ESTADO-PRODUTO.md#outras-pendências) e reserva libertada. Verificação documental com links relativos, âncoras, UTF-8/LF e `git diff --check`. Gate integral aguarda autorização para contentores. Validação conjunta a cargo da integração.
+
 ### 2026-11-19 — Ronda 2 — Polimento UI (em curso)
 
 `wt/ui2`: `frontend/src/app/features/online-booking/` (homepage, formulário, disponibilidade e elementos comuns); o WIP interrompido toca também `frontend/src/app/features/settings/`, `frontend/src/app/core/clinic-api.ts` e `frontend/e2e/visual/` (por verificar; `settings/` mantém a reserva abaixo). Coordenar antes de editar nessa área. Provar regressões com dados sintéticos e validar a apresentação no browser.

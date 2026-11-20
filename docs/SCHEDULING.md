@@ -10,29 +10,25 @@ A resposta 200 devolve a marcação atualizada e o novo ETag. Mantêm-se 400 par
 
 ## Agenda partilhada e vista por funcionário
 
-Na vista diária, conjuntos de três ou mais canceladas com intervalos visuais sobrepostos na mesma coluna são agrupados num botão «N canceladas», ocupando toda a faixa reservada. O botão abre uma lista com cliente, hora e serviço de cada cancelada; selecionar uma conserva as permissões de detalhe/resumo existentes. Uma ou duas canceladas mantêm cartões individuais. A pesquisa destaca o grupo se alguma das suas marcações corresponder. O agrupamento não altera estados, contagens nem disponibilidade.
+A vista diária agrupa três ou mais canceladas visualmente sobrepostas na mesma coluna. O botão «N canceladas» abre o resumo de cada uma, sujeito às permissões existentes. O agrupamento conserva pesquisa, estados, contagens e disponibilidade.
 
-A vista diária apresenta todos os profissionais ativos do gabinete lado a lado, de 00:00 a 24:00 em passos de 15 minutos, com cabeçalho e horas fixos e scroll horizontal. Profissionais inativos com marcações no intervalo continuam visíveis como histórico. Contas sem perfil de agenda não representam um recurso marcável. Uma marcação cancelada liberta a hora: fica numa faixa à direita da coluna (40% da largura), visível e consultável para rastreabilidade, e não cobre o botão de marcar; a nova marcação, do mesmo ou de outro cliente, aparece ao lado. Sobreposições apenas visuais entre marcações ativas usam faixas próprias dentro da coluna, sem ocultar consultas. O resumo de receção identifica hora, cliente, serviço, funcionário e estado. Pesquisa por nome sem acentos ou telefone normalizado destaca a marcação e desloca a grelha até ao resultado; a tabela mostra os resultados correspondentes.
+A vista diária mostra os profissionais ativos lado a lado em passos de 15 minutos, com horas e cabeçalho fixos. Profissionais inativos com marcações no intervalo continuam visíveis. Canceladas ficam nos 40% à direita da coluna, deixando a hora livre para marcar. Sobreposições visuais entre marcações ativas usam faixas próprias. A pesquisa por nome sem acentos ou telefone normalizado destaca e localiza os resultados.
 
-`GET /api/agenda/team?from=<ISO-offset>&to=<ISO-offset>` devolve `{ resources, appointments }` para o gabinete autorizado na sessão. Permite até 8 dias (inclui semana local com mudança de hora); mais de 5000 marcações pede um intervalo menor, sem truncar silenciosamente. Projeção partilhada inclui nome/telefone do cliente, serviço, profissional, instantes, estado, presença e versão; exclui preços, notas administrativas, NIF, email, ficha clínica e XD. Requer autenticação, contexto autorizado e, para funcionário, perfil ativo no gabinete. Não recebe ClinicId/OrganizationId do corpo/query e não alarga os endpoints de detalhe/pacientes. A capacidade `Agenda.ReadBoard` permite ao funcionário esta leitura partilhada; `Agenda.ReadTeam` conserva a gestão existente de líder/receção. Funcionário mantém mutações exclusivamente próprias; colegas abrem apenas resumo local. Atualização periódica de 60 segundos, suspensa durante diálogos, sem chamadas a fornecedores externos.
+`GET /api/agenda/team?from=<ISO-offset>&to=<ISO-offset>` devolve `{ resources, appointments }` no gabinete da sessão, até 8 dias. Acima de 5000 marcações pede um intervalo menor. A projeção inclui nome/telefone do cliente, serviço, profissional, instantes, estado, presença e versão, sem preços, notas, NIF, email, ficha clínica ou dados de faturação XD. A leitura por funcionários depende das [permissões por funcionário](EQUIPA-E-AGENDA-API.md#permissões-por-funcionário). `Agenda.TeamBilled` consulta o XD para filtrar as consultas de colegas. A UI atualiza a cada 60 segundos, salvo durante diálogos.
 
 Uma falha inicial ou ao mudar de período não é um dia vazio: as estatísticas mostram «—», não zeros, e existe «Tentar novamente». Uma falha de atualização do mesmo período pode conservar dados já lidos, identificados pela hora do último sucesso. Não anunciar resultados de pesquisa como atuais enquanto a leitura inicial carrega ou falha.
 
 Em «Nova marcação», falhar a leitura de serviços/profissionais mostra erro e repetição da leitura dentro do diálogo, sem sugerir que falta configurar o gabinete. O formulário só aparece após leitura válida com opções disponíveis; configuração vazia tem aviso próprio. Cancelar continua disponível durante carga/erro. A repetição conserva paciente e hora iniciais e não repete gravações nem instala novamente a pesquisa/seleção de serviço.
 
-`POST /api/appointments/{id}/attendance` recebe `{ state: "Arrived" | "InService" }`, CSRF e `If-Match`. Presença progride `Expected → Arrived → InService`, apenas em Scheduled/Confirmed, com incremento de versão e auditoria `Appointment.AttendanceChanged` na mesma transação. Reagendar repõe Expected. Estado comercial/ocupação mantém-se: chegada e atendimento não libertam o recurso. Funcionário só altera as próprias consultas; líder/receção podem gerir as do gabinete. Versão obsoleta: 412; transição inválida: 400; consulta de colega pelo funcionário: 404.
+`POST /api/appointments/{id}/attendance` recebe `{ state: "Arrived" | "InService" }`, CSRF e `If-Match`. Presença progride `Expected → Arrived → InService`, apenas em Scheduled/Confirmed, com incremento de versão e auditoria `Appointment.AttendanceChanged` na mesma transação. Reagendar repõe `Expected`. Estado comercial/ocupação mantém-se: chegada e atendimento não libertam o recurso. Funcionário só altera as próprias consultas; líder/receção podem gerir as do gabinete. Versão obsoleta: 412; transição inválida: 400; consulta de colega pelo funcionário: 404.
+
+`POST /api/appointments/{id}/arrival` regista a chegada com CSRF e `If-Match` e audita `Appointment.ArrivalRegistered`. A permissão adicional `Agenda.Team` permite a operação nas consultas dos colegas do gabinete.
 
 **Sobreposições.** As exclusões PostgreSQL usam `(ClinicId, PractitionerId, intervalo)`, `(StaffOrganizationId, StaffMemberId, intervalo)` e `(OrganizationId, PatientId, intervalo)`. Colaboradores e clientes distintos podem ter consultas simultâneas. O conflito identifica cliente ou funcionário e não pode ser ignorado. Ver [concorrência](#concorrência).
 
-Aplicar `TeamAgendaAttendance` antes da API que usa presenças. Acrescenta `Attendance` com default `Expected` e CHECK. A UI usa as primitivas e tokens partilhados; impressão e preferências de largura mantêm os contratos respetivos.
-
-`backend/src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj` é um módulo interno da aplicação. Referencia apenas Domain e não depende de ASP.NET, EF, Identity ou integrações externas. Contém a coordenação das marcações (`AppointmentApplication`), o contrato `IAppointmentRepository` e as regras de disponibilidade (`PractitionerAvailability`).
-
-Application referencia Scheduling e mantém os métodos públicos de `ClinicApplication` como fachada. Os DTOs de marcação foram movidos para Scheduling, conservando o namespace CLR anterior por compatibilidade. Os endpoints, payloads e chaves de idempotência existentes mantêm-se. As entidades operacionais existentes continuam em Domain; persistência, locks e auditoria continuam em Infrastructure, na mesma transação da marcação.
-
 ## Utilização
 
-Em «Nova marcação», a pesquisa de pacientes distingue carga, erro e ausência de resultados. «Tentar novamente» repete a mesma pesquisa. Com um paciente selecionado, «Alterar» reabre a pesquisa e coloca o foco no campo. Fechar um rascunho alterado exige confirmar o descarte.
+A pesquisa em «Nova marcação» distingue carga, erro e ausência de resultados. «Alterar» volta à pesquisa e repõe o foco. Fechar um rascunho alterado exige confirmação.
 
 Em **Configuração → Profissionais → Horário**, um administrador autorizado do gabinete pode definir vários intervalos por dia, pausas entre intervalos e ausências de dia inteiro. Os horários usam o fuso horário do gabinete no momento da gravação; esse fuso fica guardado com o horário. Há um preenchimento rápido para dias úteis, 09–13 e 14–18.
 
@@ -44,7 +40,7 @@ Alterar o horário habitual preserva todas as marcações existentes, mesmo que 
 
 ## Contrato HTTP
 
-Ambas as operações exigem a política Admin do gabinete selecionado. O contexto vem do acesso autorizado e de `X-Establishment-Id`; o corpo não aceita OrganizationId ou ClinicId. Não cria um papel de líder de organização nem concede acesso a outros gabinetes.
+GET permite Admin e Practitioner, com `ReadOwnAvailability` a limitar o funcionário ao próprio perfil ativo (404 para colegas). PUT exige Admin. O gabinete vem do acesso autorizado e de `X-Establishment-Id`, sem `OrganizationId` ou `ClinicId` no corpo.
 
 | Método | Caminho                                | Contrato                                                                                            |
 | ------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -63,7 +59,7 @@ Uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um fu
 - A máquina tem de estar livre durante toda a duração, além do profissional. A restrição `appointment_equipment_overlap` (mesmo filtro das restrições de profissional/paciente: pedidos online pendentes, canceladas e faltas não ocupam) é a garantia final; o lock da máquina ordena criações, reagendamentos, aprovações e alterações da própria máquina.
 - Pesquisa de vagas (interna e pública) devolve só horas em que profissional **e** máquina estão livres; o JSON não muda. Serviço com máquina desativada não oferece vagas.
 - Desativar uma máquina conserva as marcações existentes e a sua proteção; bloqueia novas marcações, reagendamentos e aprovações com essa máquina (409). Um serviço novo ou alterado só pode escolher uma máquina ativa do gabinete (400); manter uma já desativada é permitido.
-- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` (líder). Criação recebe `name` e, opcionalmente, `published` e `publicDescription`. Alteração recebe `name`, `active` e `version`, mais os campos públicos opcionais. Omiti-los conserva os valores atuais. Nome repetido devolve 409 e versão obsoleta devolve 412. A publicação segue o [contrato da página pública](MARCACAO-ONLINE.md#perfil-público-e-publicação).
+- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` (política `Admin` do gabinete). Criação recebe `name` e, opcionalmente, `published` e `publicDescription`. Alteração recebe `name`, `active` e `version`, mais os campos públicos opcionais. Omiti-los conserva os valores atuais. Nome repetido devolve 409 e versão obsoleta devolve 412. A publicação segue o [contrato da página pública](MARCACAO-ONLINE.md#perfil-público-e-publicação).
 - Na criação de um serviço, `equipmentId` é opcional. Numa alteração, omitir `equipmentId` conserva a máquina atual e enviar `null` retira a associação.
 - Migration operacional `Equipment`: cria a tabela, colunas anuláveis e a restrição; não altera dados existentes.
 
@@ -73,6 +69,7 @@ Uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um fu
 - `GET /api/services/page?status=active|inactive|all` filtra pelo estado no servidor. A omissão equivale a `all` e um valor desconhecido devolve 400. Os resultados incluem `active` e `description`.
 - `PUT /api/services/{id}/active` recebe `{ active, version }` com autorização Admin e CSRF. Devolve o serviço atualizado, 404 fora do gabinete e 412 para versão obsoleta. Desativar retira o serviço da oferta pública e conserva as marcações existentes. Reativar com uma máquina associada inativa devolve 400.
 - `PUT /api/catalog-types/{id}/active` recebe `{ active, version }` com autorização Admin e CSRF para arquivar ou restaurar tipos de serviço ou profissional. Um tipo arquivado pode ficar associado à entidade que já o usa. Escolhê-lo para uma nova associação devolve 400. A lista conserva os tipos arquivados e expõe `active`. A descrição opcional do tipo tem até 300 caracteres.
+- `GET /api/catalog-types` lista tipos `Service` e `Practitioner` no gabinete autorizado. `POST /api/catalog-types` e `PUT /api/catalog-types/{id}` exigem Admin. A API rejeita tipos de outro gabinete ou catálogo. Serviços e profissionais aceitam `typeId` opcional. `PUT /api/services/{id}`, `PUT /api/practitioners/{id}` e `PUT /api/catalog-types/{id}` devolvem 409 para versão obsoleta. As marcações conservam o nome e o preço registados.
 
 ## Concorrência
 
@@ -83,11 +80,3 @@ Uma alteração de horário habitual e uma marcação manual podem ambas ser gra
 As regras verificam todo o intervalo em instantes UTC, incluindo pausas, meia-noite e a hora repetida na mudança de hora de Lisboa. Horas locais inexistentes/ambíguas continuam a ser tratadas pelo editor existente, e a API de marcações exige offset explícito.
 
 Além dos locks de profissional por gabinete, paciente e colaborador têm coordenação partilhada na organização. A ligação conta↔colaborador e `StaffConcurrency` preservam a agenda pessoal e impedem sobreposições/deslocações impossíveis entre gabinetes. Permitir horas extra não permite ultrapassar estes conflitos reais.
-
-## Migração e verificação
-
-Aplicar `PractitionerAvailability` antes da API que usa disponibilidade. Conserva as marcações e não gera horários automaticamente.
-
-Os testes PostgreSQL usam bases descartáveis e verificam criação, reagendamento, versões, papéis, isolamento por gabinete e concorrência entre gravação de horário e criação de marcação. Os testes do módulo verificam limites, pausas, datas de ausência e mudança de hora. Os testes Angular verificam gravação, preservação do formulário perante conflitos e respostas antigas após troca de profissional.
-
-Resultados e aceitação atual em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md); suites em [TESTES.md](TESTES.md).
