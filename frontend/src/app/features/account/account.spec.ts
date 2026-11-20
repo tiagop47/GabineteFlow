@@ -201,7 +201,7 @@ describe('A minha conta', () => {
     http
       .expectOne('/api/auth/change-password')
       .flush(
-        { title: 'A palavra-passe atual está errada.' },
+        { code: 'InvalidPasswordChange', title: 'A palavra-passe atual está errada.' },
         { status: 400, statusText: 'Bad Request' },
       );
     await pending;
