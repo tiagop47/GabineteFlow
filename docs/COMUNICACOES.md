@@ -18,7 +18,7 @@ O host regista `AddCommunications`, integra o modelo EF e o interceptor da agend
 
 ## Planeamento e estados
 
-1. Criar, alterar ou cancelar uma consulta planeia ou retira notificações na mesma gravação. O fornecedor fica fora da transação da consulta. Se a leitura da conta SMS lançar uma exceção, o interceptor mantém a gravação da consulta e salta a retirada de mensagens antigas e o planeamento de SMS e email. Ver as [pendências](ESTADO-PRODUTO.md).
+1. Criar, alterar ou cancelar uma consulta planeia ou retira notificações na mesma gravação. O fornecedor fica fora da transação da consulta. Uma falha na leitura da conta SMS não deve impedir a gravação da consulta, a retirada de mensagens pendentes anteriores nem o planeamento do canal de email (desvio crítico em aberto em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md#outras-pendências)).
 2. A outbox PostgreSQL conserva `NextAttemptAt`, identificador estável e unicidade de empresa/canal/evento. A reclamação é atómica entre processos; uma mensagem não é enviada simultaneamente por dois workers.
 3. Antes da chamada, revalidar licença, configuração, destinatário/contacto atual, data/estado, preferências, lista permitida, bloqueio do fornecedor, quotas, créditos aplicáveis e cooldown.
 4. Uma chamada por tentativa, com timeout HTTP de 30 s nos clientes uSendit/Mailgun. O ID da outbox permite correlação e reconciliação. O processador considera uma reclamação abandonada após 15 minutos e espera pelo menos 5 minutos antes de uma tentativa de reconciliação. Reiniciar após possível envio mantém a proteção contra repetição.
@@ -45,7 +45,7 @@ O email de acesso usa o mesmo transporte, destinatários autorizados e bloqueio 
 | --- | --- |
 | Lista de testes | `Communications:RestrictRecipients=true` e `AllowedRecipients:0..n`; lista vazia não permite ninguém |
 | Chave persistente | `Communications:RecipientHashKey`, pelo menos 32 caracteres, estável e conservada nos backups |
-| Quotas UTC | No email, `Communications:Limits:EmailsPerOrganizationPerDay` e `EmailsPlatformPerDay`. No SMS, os limites em créditos vêm da conta guardada. Valores recebidos pelo runtime ausentes ou inválidos bloqueiam. O Admin preenche e substitui valores não positivos pelas omissões descritas nas [pendências](ESTADO-PRODUTO.md). O teto global das quotas persistidas abrange a instalação. |
+| Quotas UTC | No email, `Communications:Limits:EmailsPerOrganizationPerDay` e `EmailsPlatformPerDay`. No SMS, os limites em créditos vêm da conta guardada. Valores ausentes ou inválidos bloqueiam o envio; a configuração exige limites explícitos (desvio do Admin em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md#outras-pendências)). O teto global das quotas persistidas abrange a instalação. |
 | Fornecedor em falha | `ProviderFailuresBeforeBlocking` (5) e `ProviderBlockMinutes` (15), sob `Communications:Limits`; bloqueio temporário persistente |
 | Saldo baixo | `Communications:LowSmsCredits`; saldo, data e falhas visíveis no painel, sem enviar SMS de alerta |
 
@@ -74,7 +74,7 @@ SMS tem reconciliação de aceitação; a entrega final via DR Forwarder não es
 
 ## Aniversários
 
-Sem XD, o aniversário dá preferência ao gabinete da marcação não pendente e não cancelada com início mais recente, se tiver SMS e aniversários ativos. Caso contrário, pode ser planeado por outro gabinete elegível. O aniversário entra na outbox com `Purpose = "promotional"`. Durante `QuietHours`, o worker adia a tentativa em 30 minutos. A regra de produto das 12:00 mantém-se.
+Sem XD, o aniversário dá preferência ao gabinete da marcação não pendente e não cancelada com início mais recente, se tiver SMS e aniversários ativos. Caso contrário, pode ser planeado por outro gabinete elegível. A regra de produto das 12:00 no fuso do gabinete mantém-se (ver [pendência sobre `QuietHours`](ESTADO-PRODUTO.md#outras-pendências)).
 
 ## Retenção e verificação
 

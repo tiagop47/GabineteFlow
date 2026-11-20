@@ -7,7 +7,7 @@ Seguir as [regras do produto](SMS-REGRAS-PRODUTO.md). Usar apenas uma instalaç�
 - Confirmar licença Communications, definições e modelos ativos no gabinete. Provisionar a conta e o remetente segundo o [contrato uSendit](USENDIT-SUBUTILIZADORES.md).
 - Destinatário próprio de teste, limites diários explícitos e chave estável `Communications__RecipientHashKey` já gerada pelo instalador. Não trocar essa chave.
 
-Em **Admin → Integrações → uSendit**, confirmar explicitamente o remetente, as tarifas e as quotas da conta antes de guardar. O formulário inicial abre em Sandbox e pré-preenche 1/4 créditos por segmento e 200/1000 créditos por dia, sem exigir confirmação. Rever os valores na secção de parâmetros. Numa conta configurada, a troca apenas de username/password conserva os restantes parâmetros. O teste de autenticação e saldo não envia nem prova autorização do remetente ou entrega.
+Em **Admin → Integrações → uSendit**, confirmar explicitamente o remetente, as tarifas e as quotas da conta antes de guardar (ver [pendência da primeira configuração SMS](ESTADO-PRODUTO.md#outras-pendências)). Numa conta configurada, a troca apenas de username/password conserva os restantes parâmetros. O teste de autenticação e saldo não envia nem prova autorização do remetente ou entrega.
 
 ## Restringir o destinatário
 
@@ -38,8 +38,9 @@ Confirmar os casos das [regras de produto](SMS-REGRAS-PRODUTO.md) com dados sint
 
 1. Confirmar a validação local da versão em teste.
 2. Executar o percurso em Sandbox; segundo o contrato recebido, Sandbox não entrega ao telemóvel e não serve de prova de receção.
-3. **Só com autorização explícita**, mudar para Live mantendo a lista restrita ao número de teste. Provar confirmação, lembrete real de uma consulta marcada com mais de 24 h e aniversário.
-4. Guardar os identificadores uSendit e a confirmação de receção, sem contactos/segredos nos relatórios. «Aceite» não significa «entregue».
+3. **Só com autorização explícita**, mudar para Live mantendo a lista restrita ao número de teste e provar primeiro um único SMS curto de 1 segmento: consultar o saldo antes e depois, confirmar débito exclusivo no subutilizador e receção/remetente no telemóvel, sem ativar automáticos nem transferir créditos.
+4. Com o débito exclusivo confirmado, provar confirmação, lembrete real de uma consulta marcada com mais de 24 h e aniversário, mantendo a restrição ao número de teste.
+5. Guardar os identificadores uSendit e a confirmação de receção, sem contactos/segredos nos relatórios. «Aceite» não significa «entregue».
 
 ## Abrir aos pacientes
 
