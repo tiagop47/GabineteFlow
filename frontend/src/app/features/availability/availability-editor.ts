@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -34,10 +35,12 @@ export class AvailabilityEditor {
   readonly saved = output<void>();
   private readonly api = inject(AvailabilityApi);
   private generation = 0;
+  private readonly reloadTick = signal(0);
   protected readonly schedule = signal<Availability | null>(null);
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly closing = signal(false);
+  protected readonly stale = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly days = [
@@ -57,9 +60,11 @@ export class AvailabilityEditor {
   constructor() {
     effect((cleanup) => {
       const id = this.practitioner().id;
+      this.reloadTick();
       this.generation++;
       this.saving.set(false);
       this.closing.set(false);
+      this.stale.set(false);
       this.schedule.set(null);
       this.loading.set(true);
       this.error.set('');
@@ -147,12 +152,18 @@ export class AvailabilityEditor {
     return [...this.closedDates].sort().join(',') !== [...value.closedDates].sort().join(',');
   }
 
+  protected reload(): void {
+    if (this.saving()) return;
+    this.reloadTick.update((value) => value + 1);
+  }
+
   protected async save(): Promise<void> {
     const schedule = this.schedule();
     if (!schedule || this.saving()) return;
     const generation = this.generation;
     const practitionerId = this.practitioner().id;
     this.error.set('');
+    this.stale.set(false);
     this.notice.set('');
     const windows = this.rows.map((row) => ({
       dayOfWeek: +row.dayOfWeek,
@@ -186,7 +197,12 @@ export class AvailabilityEditor {
       this.notice.set('Horário guardado.');
       this.saved.emit();
     } catch (error) {
-      if (generation === this.generation) this.error.set(errorMessage(error));
+      if (generation === this.generation) {
+        if (error instanceof HttpErrorResponse && error.status === 412) {
+          this.stale.set(true);
+        }
+        this.error.set(errorMessage(error));
+      }
     } finally {
       if (generation === this.generation) this.saving.set(false);
     }

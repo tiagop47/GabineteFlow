@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
@@ -181,6 +181,8 @@ export class Communications implements OnInit {
   });
   protected readonly settingsNotice = signal<string | null>(null);
   protected readonly settingsError = signal<string | null>(null);
+  protected readonly templateStale = signal(false);
+  protected readonly settingsStale = signal(false);
 
   /** null = new template. */
   protected readonly editing = signal<MessageTemplate | null>(null);
@@ -302,9 +304,10 @@ export class Communications implements OnInit {
   }
 
   protected async save(): Promise<void> {
-    if (this.form.invalid || this.smsUnsupported()) return;
+    if (this.saving() || this.form.invalid || this.smsUnsupported()) return;
     this.saving.set(true);
     this.error.set(null);
+    this.templateStale.set(false);
     this.notice.set(null);
     const value = this.form.getRawValue();
     const current = this.editing();
@@ -329,9 +332,29 @@ export class Communications implements OnInit {
       this.form.markAsPristine();
       this.notice.set('Modelo guardado.');
     } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 412) {
+        this.templateStale.set(true);
+      }
       this.error.set(errorMessage(error));
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  protected async reloadTemplates(): Promise<void> {
+    if (this.saving()) return;
+    this.error.set(null);
+    this.templateStale.set(false);
+    try {
+      const templates = await firstValueFrom(
+        this.http.get<MessageTemplate[]>('/api/communications/templates'),
+      );
+      this.templates.set(templates);
+      const currentId = this.editing()?.id;
+      const refreshed = currentId ? (templates.find((x) => x.id === currentId) ?? null) : null;
+      this.edit(refreshed ?? templates[0] ?? null);
+    } catch (error) {
+      this.error.set(errorMessage(error));
     }
   }
 
@@ -350,9 +373,10 @@ export class Communications implements OnInit {
 
   protected async saveSettings(): Promise<void> {
     const current = this.settings();
-    if (this.settingsForm.invalid || !current) return;
+    if (this.saving() || this.settingsForm.invalid || !current) return;
     this.saving.set(true);
     this.settingsError.set(null);
+    this.settingsStale.set(false);
     this.settingsNotice.set(null);
     const v = this.settingsForm.getRawValue();
     const optional = (x: string) => (x.trim() ? x.trim() : null);
@@ -376,9 +400,26 @@ export class Communications implements OnInit {
       this.applySettings(saved);
       this.settingsNotice.set('Definições guardadas.');
     } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 412) {
+        this.settingsStale.set(true);
+      }
       this.settingsError.set(errorMessage(error));
     } finally {
       this.saving.set(false);
+    }
+  }
+
+  protected async reloadSettings(): Promise<void> {
+    if (this.saving()) return;
+    this.settingsError.set(null);
+    this.settingsStale.set(false);
+    try {
+      const settings = await firstValueFrom(
+        this.http.get<CommunicationSettings>('/api/communications/settings'),
+      );
+      this.applySettings(settings);
+    } catch (error) {
+      this.settingsError.set(errorMessage(error));
     }
   }
 

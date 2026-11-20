@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Auth, Session } from './auth';
+import { SessionSync } from './session-sync';
 
 const storageKey = 'gabineteflow.screen-lock';
 export interface LockedAccount {
@@ -14,6 +15,7 @@ export class ScreenLock {
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
+  private readonly sessionSync = inject(SessionSync);
 
   read(): LockedAccount | null {
     try {
@@ -44,6 +46,7 @@ export class ScreenLock {
     // in-memory session and open the lock before waiting for any network response.
     sessionStorage.setItem(storageKey, JSON.stringify(account));
     this.auth.clearContext();
+    this.sessionSync.broadcastLock();
     // Ending the server session is best effort; a failure keeps the lock and never restores the session.
     void this.auth.endServerSession().catch(() => undefined);
     await this.router.navigateByUrl('/bloqueado', { replaceUrl: true });

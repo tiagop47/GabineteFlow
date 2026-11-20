@@ -164,10 +164,11 @@ export class Articles implements OnInit {
   }
 
   protected async setActive(article: Article, active: boolean): Promise<void> {
-    await this.run(() =>
+    if (this.busy()) return;
+    const updated = await this.run(() =>
       firstValueFrom(this.api.setArticleActive(article.id, active, article.version)),
     );
-    await this.load();
+    if (updated) await this.load();
   }
 
   protected async addFamily(): Promise<void> {
@@ -184,11 +185,17 @@ export class Articles implements OnInit {
   }
 
   protected async removeFamily(family: ArticleFamily): Promise<void> {
-    await this.run(() => firstValueFrom(this.api.deactivateArticleFamily(family.id)));
-    await this.load();
+    if (this.busy()) return;
+    let removed = false;
+    await this.run(async () => {
+      await firstValueFrom(this.api.deactivateArticleFamily(family.id));
+      removed = true;
+    });
+    if (removed) await this.load();
   }
 
   protected async importFromXd(): Promise<void> {
+    if (this.busy()) return;
     this.notice.set('');
     const result = await this.run(() => firstValueFrom(this.api.importXdArticles()));
     if (result) {
@@ -200,6 +207,7 @@ export class Articles implements OnInit {
   }
 
   private async run<T>(action: () => Promise<T>, targetError = this.error): Promise<T | null> {
+    if (this.busy()) return null;
     this.busy.set(true);
     targetError.set('');
     try {
