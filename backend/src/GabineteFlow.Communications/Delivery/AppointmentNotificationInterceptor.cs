@@ -77,7 +77,7 @@ internal sealed class AppointmentNotificationInterceptor(
 
     private async Task PlanAsync(DbContext db, CancellationToken ct)
     {
-        var changes = Changes(db).ToList();
+        var changes = Changes(db).OrderBy(x => x.Appointment.Id).ToList();
         if (changes.Count == 0)
             return;
         var now = clock.GetUtcNow();
@@ -95,7 +95,16 @@ internal sealed class AppointmentNotificationInterceptor(
         CancellationToken ct
     )
     {
+        if (db.Database.CurrentTransaction is not null)
+            await db.LockAppointmentNotificationsAsync(appointment.Id, ct);
+
+        // Always withdraw stale pending messages before touching external account settings: an SMS config
+        // outage must never leave old reminders pending or prevent email notifications from being planned.
+        if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
+            await WithdrawPendingAsync(db, appointment.Id, ct);
+
         IReadOnlyDictionary<string, string?>? accountSettings = null;
+        var smsAccountUnavailable = false;
         try
         {
             if (services.GetService<ISmsAccountSource>() is { } accountSource)
@@ -103,12 +112,10 @@ internal sealed class AppointmentNotificationInterceptor(
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Notificações não planeadas: configuração SMS indisponível.");
-            return;
+            smsAccountUnavailable = true;
+            logger.LogWarning("Configuração SMS indisponível ao planear notificações; canal SMS ignorado.");
         }
         using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
-        if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
-            await WithdrawPendingAsync(db, appointment.Id, ct);
 
         var settings = await db.Set<CommunicationSettings>()
             .AsNoTracking()
@@ -194,7 +201,7 @@ internal sealed class AppointmentNotificationInterceptor(
                 now,
                 gate.SendingEnabled,
                 await LicensedAsync(appointment.OrganizationId, ct),
-                await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
+                !smsAccountUnavailable && await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
             )
         );
@@ -205,14 +212,22 @@ internal sealed class AppointmentNotificationInterceptor(
                 appointment.Id,
                 reason
             );
-        foreach (var message in plan.Messages.Where(m => !gate.ChannelReady(m.Channel)))
+        foreach (
+            var message in plan.Messages.Where(m =>
+                (smsAccountUnavailable && m.Channel == "sms") || !gate.ChannelReady(m.Channel)
+            )
+        )
             logger.LogInformation(
                 "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
                 appointment.Id,
                 message.Channel
             );
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
-        foreach (var message in plan.Messages.Where(m => gate.ChannelReady(m.Channel)))
+        foreach (
+            var message in plan.Messages.Where(m =>
+                !(smsAccountUnavailable && m.Channel == "sms") && gate.ChannelReady(m.Channel)
+            )
+        )
             db.Set<OutboxMessage>()
                 .Add(
                     OutboxMessage.Create(
@@ -246,13 +261,32 @@ internal sealed class AppointmentNotificationInterceptor(
             : Task.FromResult(false);
 
     // Messages of the old time or of a cancelled appointment that nobody tried to send yet.
+    // Conditional SQL update prevents overwriting rows concurrently claimed or transitioned by OutboxProcessor.
     private static async Task WithdrawPendingAsync(DbContext db, Guid appointmentId, CancellationToken ct)
     {
-        var pending = await db.Set<OutboxMessage>()
+        const string reason = "Consulta alterada ou cancelada antes do envio.";
+        await db.Set<OutboxMessage>()
             .Where(x => x.AppointmentId == appointmentId && x.Status == OutboxMessageStatus.Pending)
-            .ToListAsync(ct);
-        foreach (var message in pending)
-            message.Cancel("Consulta alterada ou cancelada antes do envio.");
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.Status, OutboxMessageStatus.Cancelled)
+                        .SetProperty(
+                            x => x.LastError,
+                            x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? null : reason
+                        ),
+                ct
+            );
+        foreach (
+            var tracked in db
+                .ChangeTracker.Entries<OutboxMessage>()
+                .Where(x =>
+                    x.Entity.AppointmentId == appointmentId
+                    && x.Entity.Status == OutboxMessageStatus.Pending
+                    && x.State != EntityState.Added
+                )
+                .ToList()
+        )
+            tracked.State = EntityState.Detached;
     }
 
     private static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(DbContext db)

@@ -138,10 +138,34 @@ internal sealed class ReminderRecovery(
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serialize concurrent recovery workers and appointment mutations for the same appointment,
+        // so an intermediate Version increment (e.g. Confirmed) never produces two reminders for the same slot.
+        await db.LockAppointmentNotificationsAsync(candidate.Id, ct);
         var appointment = await db.Set<Appointment>()
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
-        if (appointment is null || appointment.StartsAt != candidate.StartsAt)
+        if (
+            appointment is null
+            || appointment.StartsAt != candidate.StartsAt
+            || appointment.PendingApproval
+            || (
+                appointment.Status != AppointmentStatus.Scheduled
+                && appointment.Status != AppointmentStatus.Confirmed
+            )
+        )
+            return false;
+        var alreadyPlanned = await db.Set<OutboxMessage>()
+            .AsNoTracking()
+            .AnyAsync(
+                m =>
+                    m.AppointmentId == appointment.Id
+                    && m.MessageType == AppointmentNotificationPlanner.Reminder
+                    && m.Status != OutboxMessageStatus.Cancelled
+                    && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt),
+                ct
+            );
+        if (alreadyPlanned)
             return false;
         await services
             .GetRequiredService<AppointmentNotificationInterceptor>()
@@ -151,6 +175,7 @@ internal sealed class ReminderRecovery(
         try
         {
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return true;
         }
         catch (DbUpdateException)

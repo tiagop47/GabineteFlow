@@ -52,6 +52,17 @@ public static class CommunicationsModule
             ct
         );
 
+    /// <summary>PostgreSQL transaction lock serializing appointment notification planning and reminder recovery.</summary>
+    internal static Task LockAppointmentNotificationsAsync(
+        this DbContext db,
+        Guid appointmentId,
+        CancellationToken ct
+    ) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"appointment-notify:{appointmentId:N}"}, 0))",
+            ct
+        );
+
     /// <summary>Uses only the Admin account for each organization, with no global credential fallback.</summary>
     public static IServiceCollection UseStoredSmsAccounts(this IServiceCollection services)
     {
@@ -130,6 +141,13 @@ public static class CommunicationsModule
         services.AddSingleton<ISmsCreditAdministration>(sp => sp.GetRequiredService<SmsCreditService>());
         if (host == CommunicationsHost.Admin)
             return services;
+
+        // Bound graceful shutdown above the 30 s provider HTTP timeout so in-flight sends can finish and persist.
+        services.Configure<Microsoft.Extensions.Hosting.HostOptions>(options =>
+        {
+            if (options.ShutdownTimeout < TimeSpan.FromSeconds(35))
+                options.ShutdownTimeout = TimeSpan.FromSeconds(35);
+        });
 
         services.AddScoped<ICommunicationsService, CommunicationsService>();
         services.AddSingleton<IMailgunDeliveryReports>(sp => new MailgunDeliveryReports(
