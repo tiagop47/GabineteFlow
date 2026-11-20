@@ -594,14 +594,43 @@ public sealed class BusinessRuleSecurityTests : IAsyncLifetime
             ),
         };
         repo.Setup(x =>
-                x.ListCashMovementsAsync(
-                    clinicId,
+                x.CloseCashDayAsync(
+                    Moq.It.IsAny<ClinicContext>(),
+                    Moq.It.IsAny<BlindCashCloseRequest>(),
                     Moq.It.IsAny<DateTimeOffset>(),
-                    Moq.It.IsAny<DateTimeOffset>(),
+                    Moq.It.IsAny<string>(),
                     default
                 )
             )
-            .ReturnsAsync(movements);
+            .ReturnsAsync(
+                (
+                    ClinicContext ctx,
+                    BlindCashCloseRequest req,
+                    DateTimeOffset closedAt,
+                    string _,
+                    CancellationToken _
+                ) =>
+                {
+                    var date = GabineteFlow.Application.Services.CashRegisterCalculator.ParseOrToday(
+                        req.Date,
+                        closedAt,
+                        TimeZoneInfo.Utc
+                    );
+                    var summary = GabineteFlow.Application.Services.CashRegisterCalculator.Summarize(
+                        date,
+                        movements
+                    );
+                    var closure = GabineteFlow.Application.Services.CashRegisterCalculator.BuildClosure(
+                        ctx.ClinicId,
+                        date,
+                        ctx.ActorId,
+                        closedAt,
+                        req,
+                        summary
+                    );
+                    return (closure, summary);
+                }
+            );
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
         var application = new GabineteFlow.Application.Services.ClinicApplication(
             repo.Object,

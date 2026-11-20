@@ -49,24 +49,30 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
         CancellationToken ct
     )
     {
-        var sub =
-            await repository.GetSubscriptionByOrganizationAsync(organizationId, ct)
-            ?? throw new AdminNotFoundException("Subscrição não encontrada.");
+        await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var sub =
+                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-        var now = clock.GetUtcNow();
-        sub.Suspend(request.Reason, now);
-        await repository.UpdateSubscriptionAsync(sub, ct);
+                var now = clock.GetUtcNow();
+                sub.Suspend(request.Reason, now);
+                await repository.UpdateSubscriptionAsync(sub, ct);
 
-        await repository.AddAuditEntryAsync(
-            new(
-                Guid.NewGuid(),
-                actorId,
-                "Subscription.Suspended",
-                "Subscription",
-                sub.Id,
-                $"Reason={request.Reason}",
-                now
-            ),
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Subscription.Suspended",
+                        "Subscription",
+                        sub.Id,
+                        $"Reason={request.Reason}",
+                        now
+                    ),
+                    ct
+                );
+            },
             ct
         );
     }
@@ -78,24 +84,30 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
         CancellationToken ct
     )
     {
-        var sub =
-            await repository.GetSubscriptionByOrganizationAsync(organizationId, ct)
-            ?? throw new AdminNotFoundException("Subscrição não encontrada.");
+        await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var sub =
+                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-        var now = clock.GetUtcNow();
-        sub.Reactivate(newPeriodEnd);
-        await repository.UpdateSubscriptionAsync(sub, ct);
+                var now = clock.GetUtcNow();
+                sub.Reactivate(newPeriodEnd);
+                await repository.UpdateSubscriptionAsync(sub, ct);
 
-        await repository.AddAuditEntryAsync(
-            new(
-                Guid.NewGuid(),
-                actorId,
-                "Subscription.Reactivated",
-                "Subscription",
-                sub.Id,
-                "Reativada pelo administrador",
-                now
-            ),
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Subscription.Reactivated",
+                        "Subscription",
+                        sub.Id,
+                        "Reativada pelo administrador",
+                        now
+                    ),
+                    ct
+                );
+            },
             ct
         );
     }
@@ -111,57 +123,63 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
             throw new AdminDomainException(
                 "Os módulos são atribuídos à organização inteira. Não indique um gabinete."
             );
-        var sub =
-            await repository.GetSubscriptionByOrganizationAsync(organizationId, ct)
-            ?? throw new AdminNotFoundException("Subscrição não encontrada.");
-
         var definition =
             ModuleCatalog.Find(request.ModuleCode)
             ?? throw new AdminDomainException("Módulo comercial desconhecido.");
-        var active = (await repository.ListModulesAsync(sub.Id, ct))
-            .Where(m => m.Active)
-            .Select(m => m.ModuleCode)
-            .ToArray();
-        if (definition.Dependencies.Any(dependency => !ModuleCatalog.IsLicensed(active, dependency)))
-            throw new AdminDomainException(
-                "Ative primeiro os módulos necessários: " + string.Join(", ", definition.Dependencies)
-            );
         request = request with { ModuleCode = definition.Code };
-        var existing = (await repository.ListModulesAsync(sub.Id, ct)).FirstOrDefault(m =>
-            m.ModuleCode.Equals(request.ModuleCode, StringComparison.OrdinalIgnoreCase)
-            && m.Scope == ModuleScope.Organization
-            && m.EstablishmentId == request.EstablishmentId
-        );
 
-        var now = clock.GetUtcNow();
-        if (existing is not null)
-        {
-            existing.Activate();
-            await repository.UpdateModuleAsync(existing, ct);
-        }
-        else
-        {
-            var newModule = new SubscriptionModule(
-                Guid.NewGuid(),
-                sub.Id,
-                request.ModuleCode,
-                request.Scope,
-                request.EstablishmentId,
-                now
-            );
-            await repository.AddModuleAsync(newModule, ct);
-        }
+        await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var sub =
+                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-        await repository.AddAuditEntryAsync(
-            new(
-                Guid.NewGuid(),
-                actorId,
-                "Module.Assigned",
-                "SubscriptionModule",
-                sub.Id,
-                $"ModuleCode={request.ModuleCode},Scope={request.Scope}",
-                now
-            ),
+                var modules = await repository.ListModulesAsync(sub.Id, ct);
+                var active = modules.Where(m => m.Active).Select(m => m.ModuleCode).ToArray();
+                if (definition.Dependencies.Any(dependency => !ModuleCatalog.IsLicensed(active, dependency)))
+                    throw new AdminDomainException(
+                        "Ative primeiro os módulos necessários: " + string.Join(", ", definition.Dependencies)
+                    );
+
+                var existing = modules.FirstOrDefault(m =>
+                    m.ModuleCode.Equals(request.ModuleCode, StringComparison.OrdinalIgnoreCase)
+                    && m.Scope == ModuleScope.Organization
+                    && m.EstablishmentId == request.EstablishmentId
+                );
+
+                var now = clock.GetUtcNow();
+                if (existing is not null)
+                {
+                    existing.Activate();
+                    await repository.UpdateModuleAsync(existing, ct);
+                }
+                else
+                {
+                    var newModule = new SubscriptionModule(
+                        Guid.NewGuid(),
+                        sub.Id,
+                        request.ModuleCode,
+                        request.Scope,
+                        request.EstablishmentId,
+                        now
+                    );
+                    await repository.AddModuleAsync(newModule, ct);
+                }
+
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Module.Assigned",
+                        "SubscriptionModule",
+                        sub.Id,
+                        $"ModuleCode={request.ModuleCode},Scope={request.Scope}",
+                        now
+                    ),
+                    ct
+                );
+            },
             ct
         );
     }
@@ -174,43 +192,55 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
         CancellationToken ct
     )
     {
-        var sub =
-            await repository.GetSubscriptionByOrganizationAsync(organizationId, ct)
-            ?? throw new AdminNotFoundException("Subscrição não encontrada.");
+        await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var sub =
+                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-        var modules = await repository.ListModulesAsync(sub.Id, ct);
-        var existing = modules.FirstOrDefault(m =>
-            m.ModuleCode.Equals(moduleCode, StringComparison.OrdinalIgnoreCase)
-            && m.EstablishmentId == establishmentId
+                var modules = await repository.ListModulesAsync(sub.Id, ct);
+                var matching = modules
+                    .Where(m =>
+                        m.ModuleCode.Equals(moduleCode, StringComparison.OrdinalIgnoreCase)
+                        && m.EstablishmentId == establishmentId
+                        && m.Active
+                    )
+                    .ToList();
+
+                if (
+                    modules.Any(m =>
+                        m.Active
+                        && ModuleCatalog
+                            .Find(m.ModuleCode)
+                            ?.Dependencies.Contains(moduleCode, StringComparer.OrdinalIgnoreCase) == true
+                    )
+                )
+                    throw new AdminDomainException("Desative primeiro os canais que dependem deste módulo.");
+                if (matching.Count > 0)
+                {
+                    var now = clock.GetUtcNow();
+                    foreach (var existing in matching)
+                    {
+                        existing.Deactivate();
+                        await repository.UpdateModuleAsync(existing, ct);
+                    }
+
+                    await repository.AddAuditEntryAsync(
+                        new(
+                            Guid.NewGuid(),
+                            actorId,
+                            "Module.Revoked",
+                            "SubscriptionModule",
+                            sub.Id,
+                            $"ModuleCode={moduleCode}",
+                            now
+                        ),
+                        ct
+                    );
+                }
+            },
+            ct
         );
-
-        if (
-            modules.Any(m =>
-                m.Active
-                && ModuleCatalog
-                    .Find(m.ModuleCode)
-                    ?.Dependencies.Contains(moduleCode, StringComparer.OrdinalIgnoreCase) == true
-            )
-        )
-            throw new AdminDomainException("Desative primeiro os canais que dependem deste módulo.");
-        if (existing is not null && existing.Active)
-        {
-            var now = clock.GetUtcNow();
-            existing.Deactivate();
-            await repository.UpdateModuleAsync(existing, ct);
-
-            await repository.AddAuditEntryAsync(
-                new(
-                    Guid.NewGuid(),
-                    actorId,
-                    "Module.Revoked",
-                    "SubscriptionModule",
-                    sub.Id,
-                    $"ModuleCode={moduleCode}",
-                    now
-                ),
-                ct
-            );
-        }
     }
 }

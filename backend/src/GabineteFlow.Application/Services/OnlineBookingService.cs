@@ -63,10 +63,9 @@ public sealed partial class OnlineBookingService(
     {
         var settings = await booking.GetSettingsAsync(context.ClinicId, ct);
         var isNew = settings is null;
-        if (settings is null)
-            settings = new OnlineBookingSettings(context.ClinicId, request.Slug);
-        else if (settings.Version != request.Version)
+        if ((settings?.Version ?? 0) != request.Version)
             throw new StaleVersionException();
+        settings ??= new OnlineBookingSettings(context.ClinicId, request.Slug);
         var services = request.ServiceIds ?? [];
         var added = services.Except(settings.ServiceIds).ToArray();
         if (

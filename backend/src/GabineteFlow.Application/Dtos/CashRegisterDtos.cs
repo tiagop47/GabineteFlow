@@ -25,6 +25,8 @@ public sealed record CashMovementView(
     Guid? SaleId = null
 );
 
+public sealed record CreatedCashMovement(CashMovementView Movement, bool Replayed);
+
 public sealed record CashRegisterSummary(
     string Date,
     decimal TotalCashIncome,

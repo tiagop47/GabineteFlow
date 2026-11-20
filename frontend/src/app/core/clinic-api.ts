@@ -145,6 +145,7 @@ export class ClinicApi {
       originalName: original.name,
       originalTimeZone: original.timeZone,
       originalTicketWidthMm: original.ticketWidthMm ?? 80,
+      ...(original.version != null ? { version: original.version } : {}),
     });
   }
   patients(query = '', page = 1) {
@@ -270,8 +271,11 @@ export class ClinicApi {
   xdContactIssues() {
     return this.http.get<XdContactIssue[]>('/api/integrations/xd/contact-issues');
   }
-  resolveXdContactIssue(id: string, useXd: boolean) {
-    return this.http.post<void>(`/api/integrations/xd/contact-issues/${id}/resolve`, { useXd });
+  resolveXdContactIssue(id: string, useXd: boolean, version?: number) {
+    return this.http.post<void>(`/api/integrations/xd/contact-issues/${id}/resolve`, {
+      useXd,
+      ...(version != null ? { version } : {}),
+    });
   }
   articles() {
     return this.http.get<Article[]>('/api/articles');
@@ -321,8 +325,12 @@ export class ClinicApi {
   openCashRegister(amount: number) {
     return this.http.post<CashOpeningStatus>('/api/cash-register/opening', { amount });
   }
-  addCashMovement(data: CreateCashMovement) {
-    return this.http.post<CashMovement>('/api/cash-register/movements', data);
+  addCashMovement(data: CreateCashMovement, idempotencyKey?: string) {
+    return this.http.post<CashMovement>(
+      '/api/cash-register/movements',
+      data,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {},
+    );
   }
   cashRegisterSummary(date?: string) {
     return this.http.get<CashRegisterSummary>('/api/cash-register/summary', {

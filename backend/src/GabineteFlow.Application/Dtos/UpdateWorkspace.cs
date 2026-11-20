@@ -6,5 +6,6 @@ public sealed record UpdateWorkspace(
     string OriginalName,
     string OriginalTimeZone,
     int? TicketWidthMm = null,
-    int? OriginalTicketWidthMm = null
+    int? OriginalTicketWidthMm = null,
+    int? Version = null
 );

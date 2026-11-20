@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of, type Observable } from 'rxjs';
+import { of, Subject, type Observable } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient } from '../../core/models';
 import { PatientEditor } from './patient-editor';
@@ -79,5 +79,35 @@ describe('Data de nascimento na ficha', () => {
     component['form'].controls.birthDate.setValue('');
     await component.submit();
     expect(api.updatePatient.mock.calls[0][1]).toHaveProperty('birthDate', null);
+  });
+
+  it('bloqueia a gravação enquanto carrega a ficha atual e usa a versão mais recente', async () => {
+    const pending = new Subject<Patient>();
+    const api = {
+      patient: vi.fn<(id: string) => Observable<Patient>>().mockReturnValue(pending.asObservable()),
+      createPatient: vi.fn<(value: unknown) => Observable<Patient>>().mockReturnValue(of(record)),
+      updatePatient: vi
+        .fn<(patient: Patient, value: Record<string, unknown>) => Observable<Patient>>()
+        .mockReturnValue(of({ ...record, version: 6 })),
+    };
+    TestBed.configureTestingModule({
+      imports: [PatientEditor],
+      providers: [{ provide: ClinicApi, useValue: api }],
+    });
+    const fixture = TestBed.createComponent(PatientEditor);
+    fixture.componentRef.setInput('patient', { ...record, version: 1 });
+    fixture.detectChanges();
+
+    await fixture.componentInstance.submit();
+    expect(api.updatePatient).not.toHaveBeenCalled();
+
+    pending.next({ ...record, version: 5, birthDate: '1991-03-04', birthDateReadOnly: false });
+    pending.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    await fixture.componentInstance.submit();
+    expect(api.updatePatient).toHaveBeenCalledOnce();
+    expect(api.updatePatient.mock.calls[0][0].version).toBe(5);
   });
 });

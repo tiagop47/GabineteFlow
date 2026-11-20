@@ -139,40 +139,47 @@ public sealed class AdminApplicationService(
         CancellationToken ct
     )
     {
-        var org =
-            await repository.GetOrganizationAsync(organizationId, ct)
-            ?? throw new AdminNotFoundException("Organização não encontrada.");
+        return await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var org =
+                    await repository.GetOrganizationAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Organização não encontrada.");
+                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
 
-        var now = clock.GetUtcNow();
-        var est = new Establishment(
-            Guid.NewGuid(),
-            org.Id,
-            request.Name,
-            request.TimeZone ?? "Europe/Lisbon",
-            now
-        );
-        await repository.AddEstablishmentAsync(est, ct);
+                var now = clock.GetUtcNow();
+                var est = new Establishment(
+                    Guid.NewGuid(),
+                    org.Id,
+                    request.Name,
+                    request.TimeZone ?? "Europe/Lisbon",
+                    now
+                );
+                await repository.AddEstablishmentAsync(est, ct);
 
-        await repository.AddAuditEntryAsync(
-            new(
-                Guid.NewGuid(),
-                actorId,
-                "Establishment.Created",
-                "Establishment",
-                est.Id,
-                $"Name={est.Name}",
-                now
-            ),
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Establishment.Created",
+                        "Establishment",
+                        est.Id,
+                        $"Name={est.Name}",
+                        now
+                    ),
+                    ct
+                );
+
+                return new EstablishmentView(
+                    est.Id,
+                    est.OrganizationId,
+                    est.Name,
+                    est.TimeZone,
+                    est.Active,
+                    est.CreatedAt
+                );
+            },
             ct
-        );
-
-        return new EstablishmentView(
-            est.Id,
-            est.OrganizationId,
-            est.Name,
-            est.TimeZone,
-            est.Active,
-            est.CreatedAt
         );
     }
 
@@ -311,27 +318,34 @@ public sealed class AdminApplicationService(
         CancellationToken ct
     )
     {
-        var access =
-            await repository.GetUserAccessAsync(establishmentId, userId, ct)
-            ?? throw new AdminNotFoundException("Acesso de utilizador não encontrado.");
+        await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
+                var access =
+                    await repository.GetUserAccessAsync(establishmentId, userId, ct)
+                    ?? throw new AdminNotFoundException("Acesso de utilizador não encontrado.");
 
-        if (access.OrganizationId != organizationId)
-            throw new AdminConflictException("O acesso não pertence à organização especificada.");
+                if (access.OrganizationId != organizationId)
+                    throw new AdminConflictException("O acesso não pertence à organização especificada.");
 
-        access.Revoke();
-        await repository.UpdateUserAccessAsync(access, ct);
+                access.Revoke();
+                await repository.UpdateUserAccessAsync(access, ct);
 
-        var now = clock.GetUtcNow();
-        await repository.AddAuditEntryAsync(
-            new(
-                Guid.NewGuid(),
-                actorId,
-                "UserAccess.Revoked",
-                "EstablishmentAccess",
-                access.Id,
-                $"UserId={userId}",
-                now
-            ),
+                var now = clock.GetUtcNow();
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "UserAccess.Revoked",
+                        "EstablishmentAccess",
+                        access.Id,
+                        $"UserId={userId}",
+                        now
+                    ),
+                    ct
+                );
+            },
             ct
         );
     }

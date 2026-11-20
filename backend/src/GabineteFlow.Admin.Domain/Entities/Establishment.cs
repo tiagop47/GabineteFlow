@@ -22,20 +22,24 @@ public sealed class Establishment
     public string TimeZone { get; private set; } = "Europe/Lisbon";
     public bool Active { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
+    public int Version { get; private set; } = 1;
 
     public void UpdateDetails(string name, string timeZone)
     {
         Name = CommercialRules.Text(name, 100, "Nome do estabelecimento");
         TimeZone = CommercialRules.TimeZone(timeZone);
+        Version++;
     }
 
     public void Deactivate()
     {
         Active = false;
+        Version++;
     }
 
     public void Activate()
     {
         Active = true;
+        Version++;
     }
 }

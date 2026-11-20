@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { AvailabilityApi } from '../availability/availability-api';
 import { OnlineBookingApi, PublicProfile } from './online-booking-api';
@@ -378,6 +378,50 @@ describe('Preparar a marcação online', () => {
 
     expect(saveProfile).not.toHaveBeenCalled();
     expect(root.textContent).toContain('Já atingiu o limite de 6 destaques');
+    fixture.destroy();
+  });
+
+  it('ignora respostas antigas fora de ordem em refreshReadiness()', async () => {
+    readiness.mockReturnValueOnce(
+      of({ bookablePractitioners: [], unavailablePractitioners: [{ id: 'ana', name: 'Ana' }] }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const first = new Subject<{
+      bookablePractitioners: { id: string; name: string }[];
+      unavailablePractitioners: { id: string; name: string }[];
+    }>();
+    const second = new Subject<{
+      bookablePractitioners: { id: string; name: string }[];
+      unavailablePractitioners: { id: string; name: string }[];
+    }>();
+    readiness.mockReturnValueOnce(first.asObservable()).mockReturnValueOnce(second.asObservable());
+
+    const comp = fixture.componentInstance as unknown as {
+      refreshReadiness(): Promise<void>;
+      readiness(): { bookablePractitioners: { id: string; name: string }[] } | null;
+    };
+    const p1 = comp.refreshReadiness();
+    const p2 = comp.refreshReadiness();
+
+    second.next({
+      bookablePractitioners: [{ id: 'ana', name: 'Ana' }],
+      unavailablePractitioners: [],
+    });
+    second.complete();
+    await p2;
+    expect(comp.readiness()?.bookablePractitioners).toHaveLength(1);
+
+    first.next({
+      bookablePractitioners: [],
+      unavailablePractitioners: [{ id: 'ana', name: 'Ana' }],
+    });
+    first.complete();
+    await p1;
+    expect(comp.readiness()?.bookablePractitioners).toHaveLength(1);
     fixture.destroy();
   });
 });
