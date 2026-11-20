@@ -298,7 +298,7 @@ public interface IClinicRepository : IAppointmentRepository
         bool useXd,
         int? version,
         CancellationToken ct
-    ) => ResolveXdContactIssueAsync(context, id, useXd, ct);
+    );
 
     Task<bool> TryAcquireXdSyncLeaseAsync(
         Guid organizationId,
@@ -306,14 +306,14 @@ public interface IClinicRepository : IAppointmentRepository
         string ownerId,
         TimeSpan duration,
         CancellationToken ct
-    ) => Task.FromResult(true);
+    );
 
     Task ReleaseXdSyncLeaseAsync(
         Guid organizationId,
         Guid connectionId,
         string ownerId,
         CancellationToken ct
-    ) => Task.CompletedTask;
+    );
 
     Task<PagedResult<PatientView>> PatientsNotInXdAsync(
         Guid clinic,
@@ -387,23 +387,25 @@ public interface IClinicRepository : IAppointmentRepository
         CancellationToken ct
     );
 
-    async Task<CreatedCashMovement> AddCashMovementWithIdempotencyAsync(
+    Task<CreatedCashMovement> AddCashMovementWithIdempotencyAsync(
         ClinicContext context,
         CashMovement movement,
         CancellationToken ct
-    ) => new(await AddCashMovementAsync(context, movement, ct), false);
+    );
 
     /// <summary>
-    /// Lista todos os movimentos de caixa de um gabinete num intervalo temporal,
+    /// Lista todos os movimentos de caixa de um gabinete num dia civil local,
     /// otimizado com projeção direta em SQL (LEFT JOIN) para máxima performance.
     /// </summary>
     /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="from">Início do intervalo.</param>
-    /// <param name="to">Fim do intervalo.</param>
+    /// <param name="date">Dia de caixa.</param>
+    /// <param name="from">Início UTC do dia (inclusivo).</param>
+    /// <param name="to">Início UTC do dia seguinte (exclusivo).</param>
     /// <param name="ct">Token de cancelamento.</param>
     /// <returns>Lista de movimentos com dados da consulta e paciente associados.</returns>
     Task<IReadOnlyList<CashMovementView>> ListCashMovementsAsync(
         Guid clinic,
+        DateOnly date,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct

@@ -20,6 +20,7 @@ public sealed class CashMovement : ClinicEntity
     public decimal Amount { get; private set; }
     public string Description { get; private set; } = "";
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateOnly? CashDate { get; private set; }
     public string CreatedBy { get; private set; } = "";
     public string? IdempotencyKey { get; private set; }
 
@@ -34,7 +35,8 @@ public sealed class CashMovement : ClinicEntity
         Guid? appointmentId = null,
         Guid? patientId = null,
         Guid? saleId = null,
-        string? idempotencyKey = null
+        string? idempotencyKey = null,
+        DateOnly? cashDate = null
     )
     {
         Rules.Identifier(clinicId, "Gabinete");
@@ -58,10 +60,13 @@ public sealed class CashMovement : ClinicEntity
             Description = desc,
             CreatedBy = user,
             CreatedAt = createdAt.ToUniversalTime(),
+            CashDate = cashDate,
             AppointmentId = appointmentId,
             PatientId = patientId,
             SaleId = saleId,
             IdempotencyKey = key,
         };
     }
+
+    public void AssignCashDate(DateOnly date) => CashDate = date;
 }

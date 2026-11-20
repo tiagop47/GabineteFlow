@@ -299,7 +299,7 @@ export class CashRegister {
       this.clearPendingMovement(attempt.key);
       if (this.destroyed) return;
       this.showManualModal.set(false);
-      this.notice.set('Movimento de caixa registado com sucesso.');
+      this.notice.set(movement.notice || 'Movimento de caixa registado com sucesso.');
 
       // If it's an Income movement, offer to print receipt
       if (attempt.body.type === 'Income') {

@@ -36,6 +36,7 @@ public sealed class ReviewRegressionTests
             .Setup(x =>
                 x.ListCashMovementsAsync(
                     clinic,
+                    new DateOnly(2026, 10, 22),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     default
@@ -72,10 +73,12 @@ public sealed class ReviewRegressionTests
     )
     {
         SetupWorkspace(zone);
+        var day = DateOnly.ParseExact(expectedDay, "yyyy-MM-dd");
         store
             .Setup(x =>
                 x.ListCashMovementsAsync(
                     clinic,
+                    day,
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     default
@@ -83,7 +86,6 @@ public sealed class ReviewRegressionTests
             )
             .ReturnsAsync(Array.Empty<CashMovementView>());
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
-        var day = DateOnly.ParseExact(expectedDay, "yyyy-MM-dd");
         xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync(Array.Empty<XdMethodTotal>());
         xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default))
             .ReturnsAsync(Array.Empty<XdEmployeeDailyTotal>());
@@ -95,6 +97,7 @@ public sealed class ReviewRegressionTests
             x =>
                 x.ListCashMovementsAsync(
                     clinic,
+                    day,
                     DateTimeOffset.Parse(expectedStart),
                     It.IsAny<DateTimeOffset>(),
                     default
@@ -120,6 +123,7 @@ public sealed class ReviewRegressionTests
             x =>
                 x.ListCashMovementsAsync(
                     clinic,
+                    It.IsAny<DateOnly>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     default

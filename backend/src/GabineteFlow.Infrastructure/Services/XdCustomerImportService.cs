@@ -79,14 +79,19 @@ public sealed class XdCustomerImportService(
         if ((await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
             return false;
         var application = new ClinicApplication(store, xd, clock);
+        return await TrySyncAsync(() => application.SyncAllXdCustomersAsync(context, ct));
+    }
+
+    internal static async Task<bool> TrySyncAsync(Func<Task> sync)
+    {
         try
         {
-            await application.SyncAllXdCustomersAsync(context, ct);
+            await sync();
             return true;
         }
-        catch (ConflictException)
+        catch (Exception ex) when (ex is ConflictException or StaleVersionException)
         {
-            // Another manual or automatic sync already holds the lease for this XD connection.
+            // Another manual or automatic sync already holds the lease or concurrently updated contact state.
             return false;
         }
     }

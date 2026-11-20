@@ -12,7 +12,8 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class PatientPrivacyRepository(
     ApplicationDbContext db,
     TimeProvider clock,
-    ICommunicationPrivacyService communications
+    ICommunicationPrivacyService communications,
+    IRecipientPreferencesService preferences
 ) : IPatientPrivacyRepository
 {
     public async Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct)
@@ -85,8 +86,8 @@ public sealed class PatientPrivacyRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Lock ordering: patient -> patient-messages -> xd-erasure. Matches AddAppointmentAsync's patient lock
-        // so an upcoming booking and anonymization can never both succeed.
+        // Global lock order (AvailabilityRepository): patient -> message-privacy -> outbox rows -> xd-erasure.
+        // Matches AddAppointmentAsync's patient lock so an upcoming booking and anonymization can never both succeed.
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
         await db.LockPatientMessagesAsync(organizationId, patientId, ct);
         var patient =
@@ -105,6 +106,8 @@ public sealed class PatientPrivacyRepository(
                 );
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
         }
+        // Runs inside the transaction after patient/message locks so the atomic upsert handles concurrent updates.
+        await preferences.WithdrawAllAsync(organizationId, patientId, context.ActorId, ct);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
         await db
             .Appointments.Where(x =>

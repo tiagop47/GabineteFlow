@@ -133,6 +133,7 @@ internal sealed class CommunicationPrivacyService(
                     || (x.AppointmentId.HasValue && appointments.Contains(x.AppointmentId.Value))
                 )
             )
+            .OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Channel })
             .ToListAsync(ct);
 

@@ -172,11 +172,11 @@ internal sealed class OutboxMessage : ClinicEntity
     }
 
     /// <summary>The provider refused it; repeating the same request would fail again.</summary>
-    public void MarkRejected(string error)
+    public void MarkRejected(string error, DateTimeOffset? failedAt = null)
     {
         AttemptCount++;
         Status = OutboxMessageStatus.Failed;
-        FailedAt = DateTimeOffset.UtcNow;
+        FailedAt = failedAt ?? DateTimeOffset.UtcNow;
         LastError = Error(error);
     }
 

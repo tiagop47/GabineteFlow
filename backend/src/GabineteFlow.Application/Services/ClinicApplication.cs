@@ -884,7 +884,7 @@ public sealed class ClinicApplication(
         var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
         var date = CashDate(dateString, tz);
         var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, tz);
-        var movements = await store.ListCashMovementsAsync(clinic, fromUtc, toUtc, ct);
+        var movements = await store.ListCashMovementsAsync(clinic, date, fromUtc, toUtc, ct);
         return CashRegisterCalculator.Summarize(date, movements);
     }
 

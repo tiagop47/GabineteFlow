@@ -171,4 +171,21 @@ describe('Recebimento da consulta', () => {
       expect(api.addCashMovement).not.toHaveBeenCalled();
     },
   );
+
+  it('mostra aviso claro quando o pagamento é registado na caixa de amanhã após fecho de hoje', async () => {
+    const nextDayNotice =
+      'Caixa de hoje já fechada: pagamento registado na caixa de amanhã, 21/11.';
+    api.addCashMovement.mockReturnValue(
+      of({ ...payment, cashDate: '2026-11-21', notice: nextDayNotice }),
+    );
+    const fixture = mount();
+    const component = fixture.componentInstance;
+
+    component.startPayment();
+    await component.submitPayment();
+    fixture.detectChanges();
+
+    expect(component['data']()?.appointment.paymentRecorded).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain(nextDayNotice);
+  });
 });

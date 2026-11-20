@@ -32,16 +32,33 @@ public static class CashRegisterCalculator
         return date;
     }
 
+    /// <summary>Half-open UTC window [FromUtc, ToUtc) for a local calendar day, avoiding TimeOnly.MaxValue rounding in PostgreSQL.</summary>
     public static (DateTimeOffset FromUtc, DateTimeOffset ToUtc) DayWindowUtc(
         DateOnly date,
         TimeZoneInfo zone
     )
     {
         var dayStartLocal = date.ToDateTime(TimeOnly.MinValue);
-        var dayEndLocal = date.ToDateTime(TimeOnly.MaxValue);
+        var nextDayStartLocal = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
         var fromUtc = new DateTimeOffset(dayStartLocal, zone.GetUtcOffset(dayStartLocal)).ToUniversalTime();
-        var toUtc = new DateTimeOffset(dayEndLocal, zone.GetUtcOffset(dayEndLocal)).ToUniversalTime();
+        var toUtc = new DateTimeOffset(
+            nextDayStartLocal,
+            zone.GetUtcOffset(nextDayStartLocal)
+        ).ToUniversalTime();
         return (fromUtc, toUtc);
+    }
+
+    public static string? NextCashDayNotice(
+        DateOnly cashDate,
+        DateTimeOffset createdAt,
+        TimeZoneInfo zone,
+        bool isAppointmentPayment
+    )
+    {
+        if (cashDate <= LocalDate(createdAt, zone))
+            return null;
+        var what = isAppointmentPayment ? "pagamento" : "movimento";
+        return $"Caixa de hoje já fechada: {what} registado na caixa de amanhã, {cashDate.ToString("dd/MM", CultureInfo.InvariantCulture)}.";
     }
 
     public static void ValidateBlindCloseRequest(BlindCashCloseRequest request)

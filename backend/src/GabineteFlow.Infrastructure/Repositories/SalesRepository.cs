@@ -238,6 +238,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var movementDay = await ClinicDayAsync(context.ClinicId, movement.CreatedAt, day, ct);
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
+        movement.AssignCashDate(movementDay);
         // The sale, its money and its audit entry commit together or not at all.
         db.Sales.Add(sale);
         db.CashMovements.Add(movement);
@@ -306,7 +307,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
                 context.ActorId,
                 at,
                 patientId: sale.PatientId,
-                saleId: sale.Id
+                saleId: sale.Id,
+                cashDate: movementDay
             )
         );
         Audit(context, "Sale.Voided", id);

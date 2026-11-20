@@ -285,7 +285,15 @@ export class AppointmentDetail {
           description: val.notes || `Consulta: ${appt.serviceName}`,
         }),
       );
-      this.data.update((data) => (data ? { ...data, payment } : data));
+      this.data.update((data) =>
+        data
+          ? {
+              ...data,
+              appointment: { ...data.appointment, paymentRecorded: true },
+              payment,
+            }
+          : data,
+      );
       this.showPaymentTicket(payment);
       this.paying.set(false);
       this.changed.emit();

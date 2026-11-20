@@ -196,6 +196,29 @@ public sealed class CommunicationsConcurrencyUnitTests
         Assert.Equal(AppointmentNotificationPlanner.Cancellation, planned.MessageType);
     }
 
+    [Fact]
+    public void OutboxMessage_MarkRejected_records_injected_failed_at_timestamp()
+    {
+        var message = OutboxMessage.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "sms",
+            "+351912345678",
+            "Ana",
+            null,
+            "Lembrete",
+            "evt-" + Guid.NewGuid(),
+            AppointmentNotificationPlanner.Reminder,
+            createdAt: Now
+        );
+        var failedAt = Now.AddMinutes(5);
+
+        message.MarkRejected("Recusado pelo fornecedor.", failedAt);
+
+        Assert.Equal(OutboxMessageStatus.Failed, message.Status);
+        Assert.Equal(failedAt, message.FailedAt);
+    }
+
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

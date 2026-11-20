@@ -108,7 +108,27 @@ internal sealed class ReminderRecovery(
                     .Any(settings =>
                         settings.ClinicId == appointment.ClinicId
                         && settings.ReminderTemplateId != null
-                        && (settings.SmsEnabled || settings.EmailEnabled)
+                        && db.Set<MessageTemplate>()
+                            .Any(template =>
+                                template.Id == settings.ReminderTemplateId
+                                && template.ClinicId == appointment.ClinicId
+                                && template.Active
+                                && (
+                                    (template.Channel == "sms" && settings.SmsEnabled)
+                                    || (template.Channel == "email" && settings.EmailEnabled)
+                                )
+                                && !db.Set<OutboxMessage>()
+                                    .Any(m =>
+                                        m.AppointmentId == appointment.Id
+                                        && m.MessageType == AppointmentNotificationPlanner.Reminder
+                                        && m.Channel == template.Channel
+                                        && m.Status != OutboxMessageStatus.Cancelled
+                                        && (
+                                            m.AppointmentStartsAt == null
+                                            || m.AppointmentStartsAt == appointment.StartsAt
+                                        )
+                                    )
+                            )
                     )
                 // Only a recorded refusal excludes a patient; they would be skipped by the planner again.
                 && !db.Set<CommunicationPreferences>()
@@ -117,13 +137,6 @@ internal sealed class ReminderRecovery(
                         && p.PatientId == appointment.PatientId
                         && !p.TransactionalSmsAllowed
                         && !p.TransactionalEmailAllowed
-                    )
-                && !db.Set<OutboxMessage>()
-                    .Any(m =>
-                        m.AppointmentId == appointment.Id
-                        && m.MessageType == AppointmentNotificationPlanner.Reminder
-                        && m.Status != OutboxMessageStatus.Cancelled
-                        && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt)
                     )
             )
             .OrderBy(x => x.StartsAt)
@@ -155,12 +168,27 @@ internal sealed class ReminderRecovery(
             )
         )
             return false;
+        var reminderChannel = await (
+            from settings in db.Set<CommunicationSettings>().AsNoTracking()
+            where settings.ClinicId == appointment.ClinicId && settings.ReminderTemplateId != null
+            join template in db.Set<MessageTemplate>().AsNoTracking()
+                on new { settings.ClinicId, Id = settings.ReminderTemplateId!.Value } equals new
+                {
+                    template.ClinicId,
+                    template.Id,
+                }
+            where template.Active
+            select template.Channel
+        ).SingleOrDefaultAsync(ct);
+        if (reminderChannel is null)
+            return false;
         var alreadyPlanned = await db.Set<OutboxMessage>()
             .AsNoTracking()
             .AnyAsync(
                 m =>
                     m.AppointmentId == appointment.Id
                     && m.MessageType == AppointmentNotificationPlanner.Reminder
+                    && m.Channel == reminderChannel
                     && m.Status != OutboxMessageStatus.Cancelled
                     && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt),
                 ct

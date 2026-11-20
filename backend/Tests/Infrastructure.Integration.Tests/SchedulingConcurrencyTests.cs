@@ -51,6 +51,11 @@ public sealed class SchedulingConcurrencyTests(PostgresFixture fixture) : IClass
             Task.CompletedTask;
     }
 
+    private sealed class InlineCommunicationsDb(ApplicationDbContext db) : ICommunicationsDatabase
+    {
+        public DbContext Context => db;
+    }
+
     private sealed class NoOpXd : IXdIntegrationService
     {
         public Guid ConnectionId { get; } = Guid.NewGuid();
@@ -220,7 +225,8 @@ public sealed class SchedulingConcurrencyTests(PostgresFixture fixture) : IClass
             new PatientPrivacyRepository(
                 anonDb,
                 TimeProvider.System,
-                new NoOpCommunicationPrivacy()
+                new NoOpCommunicationPrivacy(),
+                new PreferencesService(new InlineCommunicationsDb(anonDb), TimeProvider.System)
             ).AnonymizeAsync(context, seed.OrganizationId, existingId, 1, default)
         );
         await pause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -546,7 +552,8 @@ public sealed class SchedulingConcurrencyTests(PostgresFixture fixture) : IClass
             new PatientPrivacyRepository(
                 anonDb,
                 TimeProvider.System,
-                new NoOpCommunicationPrivacy()
+                new NoOpCommunicationPrivacy(),
+                new PreferencesService(new InlineCommunicationsDb(anonDb), TimeProvider.System)
             ).AnonymizeAsync(context, seed.OrganizationId, patientId, 1, default)
         );
         await pause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));

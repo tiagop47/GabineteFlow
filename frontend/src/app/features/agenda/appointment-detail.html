@@ -89,7 +89,7 @@
     role="status"
   >
     <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
-    <p class="my-2">O recebimento desta consulta já está guardado.</p>
+    <p class="my-2">{{ payment.notice || 'O recebimento desta consulta já está guardado.' }}</p>
     <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
       Reimprimir talão
     </button>
