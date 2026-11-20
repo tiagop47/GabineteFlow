@@ -27,7 +27,34 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         return await InTransactionAsync(
             async (connection, tx) =>
             {
-                // Lock and debit first: concurrent reservations of one wallet queue behind this row lock.
+                // Lock the wallet row first so concurrent reserves, retries, refunds and settlements serialize.
+                var balance = await LockWalletAsync(connection, tx, organizationId, ct);
+                if (balance is null)
+                    return (false, false);
+                // Already reserved by an earlier attempt (even if the remaining balance is now 0): keep it,
+                // unless it was already refunded or settled.
+                if (await ReservedAsync(connection, tx, organizationId, messageId, ct) is not null)
+                    return (
+                        !await HasEntryAsync(
+                            connection,
+                            tx,
+                            organizationId,
+                            messageId,
+                            SmsLedgerKind.Refund,
+                            ct
+                        )
+                            && !await HasEntryAsync(
+                                connection,
+                                tx,
+                                organizationId,
+                                messageId,
+                                SmsLedgerKind.Settle,
+                                ct
+                            ),
+                        false
+                    );
+                if (balance.Value < credits)
+                    return (false, false);
                 var after = await ScalarAsync(
                     connection,
                     tx,
@@ -42,24 +69,19 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                 );
                 if (after is null)
                     return (false, false);
-                if (
-                    await InsertEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        -credits,
-                        SmsLedgerKind.Reserve,
-                        "Envio de SMS",
-                        messageId,
-                        SystemActor,
-                        after.Value,
-                        ct
-                    )
-                )
-                    return (true, true);
-                // Already reserved by an earlier attempt: undo this debit and keep the first — unless that reservation
-                // was returned, in which case the message cannot be charged again and must not be sent.
-                return (!await HasEntryAsync(connection, tx, messageId, SmsLedgerKind.Refund, ct), false);
+                var inserted = await InsertEntryAsync(
+                    connection,
+                    tx,
+                    organizationId,
+                    -credits,
+                    SmsLedgerKind.Reserve,
+                    "Envio de SMS",
+                    messageId,
+                    SystemActor,
+                    after.Value,
+                    ct
+                );
+                return (inserted, inserted);
             },
             ct
         );
@@ -69,11 +91,27 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         InTransactionAsync(
             async (connection, tx) =>
             {
-                var reserved = await ReservedAsync(connection, tx, messageId, ct);
+                if (await LockWalletAsync(connection, tx, organizationId, ct) is null)
+                    return (true, false);
+                var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
                 if (
                     reserved is null
-                    || await HasEntryAsync(connection, tx, messageId, SmsLedgerKind.Refund, ct)
-                    || await HasEntryAsync(connection, tx, messageId, SmsLedgerKind.Settle, ct)
+                    || await HasEntryAsync(
+                        connection,
+                        tx,
+                        organizationId,
+                        messageId,
+                        SmsLedgerKind.Refund,
+                        ct
+                    )
+                    || await HasEntryAsync(
+                        connection,
+                        tx,
+                        organizationId,
+                        messageId,
+                        SmsLedgerKind.Settle,
+                        ct
+                    )
                 )
                     return (true, false);
                 var after = await CreditAsync(connection, tx, organizationId, reserved.Value, ct);
@@ -100,22 +138,43 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         InTransactionAsync(
             async (connection, tx) =>
             {
-                var reserved = await ReservedAsync(connection, tx, messageId, ct);
+                var balance = await LockWalletAsync(connection, tx, organizationId, ct);
+                if (balance is null)
+                    return (true, false);
+                var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
                 if (
                     reserved is null
-                    || await HasEntryAsync(connection, tx, messageId, SmsLedgerKind.Refund, ct)
+                    || await HasEntryAsync(
+                        connection,
+                        tx,
+                        organizationId,
+                        messageId,
+                        SmsLedgerKind.Refund,
+                        ct
+                    )
+                    || await HasEntryAsync(
+                        connection,
+                        tx,
+                        organizationId,
+                        messageId,
+                        SmsLedgerKind.Settle,
+                        ct
+                    )
                 )
                     return (true, false);
-                // Positive difference returns unused credits; negative charges what the provider billed above the estimate.
+                // Positive difference returns unused credits; negative charges what the provider billed above the
+                // estimate, capped at the available balance so the wallet never goes negative.
                 var difference = reserved.Value - Math.Max(0, creditsSpent);
-                var after = await CreditAsync(connection, tx, organizationId, difference, ct);
+                var applied =
+                    difference < 0 ? -Math.Min(Math.Max(0, balance.Value), -difference) : difference;
+                var after = await CreditAsync(connection, tx, organizationId, applied, ct);
                 return (
                     true,
                     await InsertEntryAsync(
                         connection,
                         tx,
                         organizationId,
-                        difference,
+                        applied,
                         SmsLedgerKind.Settle,
                         $"Acerto com o fornecedor: {creditsSpent} crédito(s) cobrados",
                         messageId,
@@ -276,17 +335,33 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             organizationId
         ) ?? throw new NotFoundException();
 
+    private static Task<int?> LockWalletAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction tx,
+        Guid organizationId,
+        CancellationToken ct
+    ) =>
+        ScalarAsync(
+            connection,
+            tx,
+            $"""SELECT "Balance" FROM {Wallets} WHERE "OrganizationId" = $1 FOR UPDATE""",
+            ct,
+            organizationId
+        );
+
     private static async Task<int?> ReservedAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction tx,
+        Guid organizationId,
         Guid messageId,
         CancellationToken ct
     ) =>
         await ScalarAsync(
             connection,
             tx,
-            $"""SELECT -"Amount" FROM {Ledger} WHERE "MessageId" = $1 AND "Kind" = $2""",
+            $"""SELECT -"Amount" FROM {Ledger} WHERE "OrganizationId" = $1 AND "MessageId" = $2 AND "Kind" = $3""",
             ct,
+            organizationId,
             messageId,
             nameof(SmsLedgerKind.Reserve)
         );
@@ -294,6 +369,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     private static async Task<bool> HasEntryAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction tx,
+        Guid organizationId,
         Guid messageId,
         SmsLedgerKind kind,
         CancellationToken ct
@@ -301,8 +377,9 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         await ScalarAsync(
             connection,
             tx,
-            $"""SELECT 1 FROM {Ledger} WHERE "MessageId" = $1 AND "Kind" = $2""",
+            $"""SELECT 1 FROM {Ledger} WHERE "OrganizationId" = $1 AND "MessageId" = $2 AND "Kind" = $3""",
             ct,
+            organizationId,
             messageId,
             kind.ToString()
         )
