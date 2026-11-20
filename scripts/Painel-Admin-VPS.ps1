@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Abre por túnel SSH o painel Admin que corre na VPS em Production de qualquer cliente.
 .DESCRIPTION
@@ -187,7 +187,7 @@ try {
         Start-Sleep -Milliseconds 250
     }
 
-    $url = "https://localhost:$PortaLocal/admin/backups"
+    $url = if ($Cliente) { "https://localhost:$PortaLocal/admin/metrics" } else { "https://localhost:$PortaLocal/admin/backups" }
     Write-Host ""
     Write-Host "=== PAINEL ADMIN CONECTADO ($Servidor) ===" -ForegroundColor Green
     Write-Host "URL: $url" -ForegroundColor Cyan

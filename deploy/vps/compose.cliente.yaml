@@ -14,7 +14,7 @@ x-app: &app
   mem_limit: ${APP_MEM_LIMIT:-1g}
   cpus: ${APP_CPU_LIMIT:-1.0}
   pids_limit: 256
-  networks: [shared]
+  networks: [client]
   logging: *logging
   volumes:
     - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/keys:/data/keys
@@ -29,7 +29,7 @@ x-app: &app
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
-    Proxy__KnownProxies__0: 172.30.74.2
+    Proxy__KnownProxies__0: ${PROXY_IP:?Defina PROXY_IP}
 
 x-admin: &admin
   image: gabineteflow-client-admin:${DEPLOY_REVISION:?Defina DEPLOY_REVISION}
@@ -40,12 +40,12 @@ x-admin: &admin
   mem_limit: ${ADMIN_MEM_LIMIT:-512m}
   cpus: ${ADMIN_CPU_LIMIT:-1.0}
   pids_limit: 256
-  networks: [shared]
+  networks: [admin]
   logging: *logging
   volumes:
     - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/keys:/data/keys
     - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/data-protection.pfx:/run/secrets/data-protection.pfx:ro
-    - ${GF_VPS_STATE:?Defina GF_VPS_STATE}/secrets/admin-tls.pfx:/run/secrets/admin-tls.pfx:ro
+    - ${GF_CLIENT_DIR:?Defina GF_CLIENT_DIR}/admin-tls.pfx:/run/secrets/admin-tls.pfx:ro
   environment: &admin-environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: https://+:8443
@@ -70,7 +70,7 @@ services:
     <<: *app
     restart: unless-stopped
     networks:
-      shared:
+      client:
         aliases: ["app-${CLIENT_SLUG:?Defina CLIENT_SLUG}"]
     environment:
       <<: *app-environment
@@ -111,7 +111,7 @@ services:
     command: ["--migrate"]
     environment:
       <<: *app-environment
-      ConnectionStrings__Clinic: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false
+      ConnectionStrings__Clinic: Host=gf-postgres;Database=${GF_MIGRATE_DB:-${DB_NAME}};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false
 
   admin:
     <<: *admin
@@ -135,6 +135,9 @@ services:
       PlatformOwner__PasswordHash: ${PLATFORM_ADMIN_PASSWORD_HASH:-}
 
 networks:
-  shared:
+  client:
     external: true
-    name: gf-plataforma-shared
+    name: gf-cliente-${CLIENT_SLUG:?Defina CLIENT_SLUG}
+  admin:
+    external: true
+    name: gf-plataforma-admin

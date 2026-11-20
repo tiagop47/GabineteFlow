@@ -18,7 +18,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
     networks:
-      shared:
+      admin:
         aliases: [gf-postgres]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "gf_platform", "-d", "postgres"]
@@ -42,17 +42,20 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks:
-      shared:
-        ipv4_address: 172.30.74.2
+      proxy: {}
     logging: *logging
 
 networks:
-  shared:
-    name: gf-plataforma-shared
+  proxy:
+    name: gf-plataforma-proxy
     ipam:
       config:
-        - subnet: 172.30.74.0/24
-          ip_range: 172.30.74.128/25
+        - subnet: 172.30.74.0/26
+  admin:
+    name: gf-plataforma-admin
+    ipam:
+      config:
+        - subnet: 172.30.74.64/26
 
 volumes:
   postgres-data:

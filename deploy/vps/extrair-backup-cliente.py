@@ -17,6 +17,7 @@ def extract(destination):
                 or path.is_absolute()
                 or "\\" in entry.name
                 or ":" in entry.name
+                or "\x00" in entry.name
                 or ".." in path.parts
                 or path in seen
                 or path.parts[0] not in required | {"keys"}
@@ -42,4 +43,8 @@ def extract(destination):
 
 
 if __name__ == "__main__":
-    extract(Path(sys.argv[1]))
+    try:
+        extract(Path(sys.argv[1]))
+    except (ValueError, tarfile.TarError, OSError) as error:
+        print(f"Erro ao extrair cópia: {error}", file=sys.stderr)
+        sys.exit(1)
