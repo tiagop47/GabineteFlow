@@ -2,10 +2,16 @@
 # Updates an existing installation. PostgreSQL, proxy and persistent volumes stay running.
 set -Eeuo pipefail
 umask 077
+if [[ ${1:-} == --plataforma ]]; then
+    directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    shift
+    exec bash "$directory/gf-clientes" atualizar "$@"
+fi
 if [[ ${1:-} == --help ]]; then
     echo 'Uso: sudo bash deploy/vps/atualizar.sh [--sem-migracoes]'
     echo 'Compila, valida backup e atualiza apenas a aplicação e o painel Admin.'
     echo '--sem-migracoes recusa uma versão com migrations pendentes antes de interromper o serviço.'
+    echo '--plataforma <cliente|--todos> atualiza clientes da VPS partilhada.'
     exit 0
 fi
 [[ $EUID == 0 ]] || { echo 'Execute com sudo.' >&2; exit 1; }

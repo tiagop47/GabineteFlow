@@ -1,0 +1,674 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+state=${GF_VPS_STATE:-/var/lib/gabineteflow-vps}
+platform_env=$state/plataforma.env
+work=
+phase=
+stage_owned=false
+new_database_created=false
+new_roles_created=false
+backup_path=
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+usage() {
+    cat <<'EOF'
+Uso: sudo gf-clientes listar
+     sudo gf-clientes novo <cliente> <domínio>
+     sudo gf-clientes estado <cliente> [--porta-admin]
+     sudo gf-clientes logs <cliente> [--seguir]
+     sudo gf-clientes atualizar|backup <cliente|--todos>
+     sudo gf-clientes suspender|retomar <cliente>
+     sudo gf-clientes retomar <cliente> --confirmar-envios
+     sudo gf-clientes remover <cliente> --confirmar <cliente>
+     sudo gf-clientes restaurar <cliente> --confirmar <cliente> < copia.tar.gz
+     sudo gf-clientes admin-abrir|admin-fechar <cliente>
+EOF
+}
+
+# Do not evaluate dotenv files as shell code or let the caller override Compose credentials.
+env_value() { sed -n "s/^$1=//p" "$2"; }
+platform() {
+    env -i PATH="$PATH" HOME="${HOME:-/root}" GF_VPS_STATE="$state" docker compose --project-name gf-plataforma \
+        --env-file "$platform_env" -f "$directory/compose.plataforma.yaml" "$@"
+}
+client() {
+    env -i PATH="$PATH" HOME="${HOME:-/root}" GF_VPS_STATE="$state" GF_CLIENT_DIR="$client_dir" DEPLOY_REVISION="$revision" \
+        GF_DELIVERY_OVERRIDE="$delivery_override" docker compose --project-name "gf-cliente-$slug" \
+        --env-file "$platform_env" --env-file "$client_env" -f "$directory/compose.cliente.yaml" "$@"
+}
+pg() { platform exec -T postgres "$@"; }
+sql() {
+    local database=$1
+    shift
+    pg psql -XqAt -v ON_ERROR_STOP=1 -U gf_platform -d "$database" "$@" 2>/dev/null
+}
+db_exists() { sql postgres -c "SELECT 1 FROM pg_database WHERE datname = '$1'"; }
+drop_database() { sql postgres -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)"; }
+valid_slug() { [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; }
+valid_revision() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+
+bind_client() {
+    slug=$1
+    valid_slug "$slug" || fail 'Identificador de cliente inválido.'
+    client_dir=$state/clientes/$slug
+    client_env=$client_dir/cliente.env
+    site=$state/sites/$slug.caddy
+    db=gf_${slug//-/_}
+    owner=${db}_owner
+    app_role=${db}_app
+    ent_role=${db}_ent
+    standby=${db}_stage
+    previous=${db}_previous
+    delivery_override=
+}
+load_client() {
+    bind_client "$1"
+    [[ -f $client_dir/instance && -f $client_dir/revision ]] || fail "Cliente desconhecido ou incompleto: $slug."
+    domain=$(env_value DOMAIN "$client_env")
+    admin_port=$(env_value ADMIN_LOCAL_PORT "$client_env")
+    revision=$(<"$client_dir/revision")
+    [[ $(env_value CLIENT_SLUG "$client_env") == "$slug" &&
+        $(env_value DB_NAME "$client_env") == "$db" &&
+        $(env_value DB_OWNER "$client_env") == "$owner" &&
+        $(env_value DB_APP "$client_env") == "$app_role" &&
+        $(env_value DB_ENT "$client_env") == "$ent_role" &&
+        $admin_port =~ ^72[4-9][0-9]$ ]] || fail "Configuração inválida: $slug."
+    valid_domain "$domain" && valid_revision "$revision" || fail "Configuração inválida: $slug."
+    set_delivery_override
+}
+set_delivery_override() {
+    delivery_override=
+    if [[ -e $client_dir/delivery-off ]]; then delivery_override=Off; fi
+}
+valid_domain() {
+    [[ ${#1} -le 253 && $1 =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]]
+}
+clean_client() {
+    [[ ! -e $client_dir/operation ]] || fail "Operação pendente para $slug. Consulte $client_dir/operation."
+}
+lock_admin() {
+    exec 8>"$client_dir/admin.lock"
+    flock -n 8 || fail "Feche o túnel Admin de $slug antes de continuar."
+}
+unlock_admin() { exec 8>&-; }
+resolve_revision() {
+    local root=$directory/../..
+    if [[ -f $root/.release-revision ]]; then
+        target_revision=$(<"$root/.release-revision")
+    else
+        [[ -z $(git -C "$root" status --porcelain --untracked-files=no) ]] || fail 'Use um checkout Git limpo.'
+        target_revision=$(git -C "$root" rev-parse HEAD)
+    fi
+    valid_revision "$target_revision" || fail 'Revisão inválida.'
+}
+build_images() {
+    local service
+    local -a missing=()
+    for service in app admin; do
+        if ! docker image inspect "gabineteflow-client-$service:$revision" >/dev/null 2>&1; then
+            missing+=("$service")
+        fi
+    done
+    if (( ${#missing[@]} )); then client --profile admin build "${missing[@]}" >&2; fi
+}
+
+work_dir() {
+    local active_swap
+    active_swap=$(swapon --noheadings --show=NAME)
+    [[ $(stat -f -c %T /dev/shm) == tmpfs && -z $active_swap ]] ||
+        fail 'Os ficheiros temporários exigem /dev/shm em tmpfs e swap desativada.'
+    work=$(mktemp -d /dev/shm/gf-clientes.XXXXXXXX)
+}
+clear_work() {
+    if [[ -n $work ]]; then rm -rf -- "$work"; work=; fi
+}
+make_certificate() {
+    local output=$1 password=$2 subject=$3
+    shift 3
+    openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "$subject" "$@" \
+        -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+    GF_CERT_PASSWORD=$password openssl pkcs12 -export -out "$output" -inkey "$work/key.pem" \
+        -in "$work/cert.pem" -passout env:GF_CERT_PASSWORD
+    chown 0:1654 "$output"
+    chmod 640 "$output"
+    rm -f -- "$work/key.pem"
+}
+install_platform() {
+    local email=$1 recipient=$2 tls_password
+    [[ $email =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ && $recipient =~ ^age1[0-9a-z]{58}$ ]] ||
+        fail 'Indique um email ACME e um destinatário age nativo.'
+    printf 'GabineteFlow\n' | age -r "$recipient" >/dev/null 2>&1 || fail 'Destinatário age inválido.'
+    local docker_version
+    docker_version=$(docker version --format '{{.Server.Version}}')
+    [[ $docker_version =~ ^([0-9]+)\. && ${BASH_REMATCH[1]} -ge 28 ]] ||
+        fail 'É necessário Docker Engine 28 ou posterior para publicar o Admin em loopback.'
+    if [[ ! -f $platform_env ]]; then
+        work_dir
+        tls_password=$(openssl rand -hex 32)
+        make_certificate "$state/secrets/admin-tls.pfx" "$tls_password" '/CN=GabineteFlow Admin' \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1' -addext 'extendedKeyUsage=serverAuth'
+        install -m 644 "$work/cert.pem" "$state/secrets/admin-tls.crt"
+        {
+            printf 'ACME_EMAIL=%s\nBACKUP_AGE_RECIPIENT=%s\nADMIN_TLS_PASSWORD=%s\n' "$email" "$recipient" "$tls_password"
+            printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+        } > "$state/plataforma.env.new"
+        mv -- "$state/plataforma.env.new" "$platform_env"
+        clear_work
+    fi
+    platform config --quiet
+    platform up -d --wait --wait-timeout 120 postgres
+    sql postgres -c 'REVOKE CONNECT ON DATABASE postgres, template0, template1 FROM PUBLIC'
+    platform up -d proxy
+    local attempt
+    for ((attempt=1; attempt<=15; attempt++)); do
+        if reload_proxy; then break; fi
+        sleep 1
+    done
+    (( attempt <= 15 )) || fail 'O proxy não ficou pronto.'
+    touch "$state/ready"
+    printf 'Plataforma pronta. Certificado público Admin em %s/secrets/admin-tls.crt.\n' "$state"
+}
+
+reload_proxy() {
+    platform exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >&2
+}
+write_site() {
+    local mode=$1
+    {
+        printf '%s {\n' "$domain"
+        case $mode in
+            active) printf '    encode zstd gzip\n    respond /health/internal-ready 404\n    reverse_proxy app-%s:8080\n' "$slug" ;;
+            maintenance)
+                printf '    handle /health/live {\n        reverse_proxy app-%s:8080\n    }\n' "$slug"
+                printf '    handle {\n        respond 503\n    }\n' ;;
+            suspended) printf '    respond 503\n' ;;
+        esac
+        printf '}\n'
+    } > "$site.new" || return 1
+    # The Caddy process must be able to read site files through the read-only mount.
+    chmod 644 "$site.new" || return 1
+    mv -f -- "$site.new" "$site" || return 1
+    reload_proxy
+}
+health() {
+    local response
+    response=$(curl --noproxy '*' --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors \
+        --max-time 8 --resolve "$domain:443:127.0.0.1" "https://$domain/health/live") &&
+        [[ $response == *"\"revision\":\"$revision\""* ]]
+}
+start_app() { client up -d --no-build --wait --wait-timeout 150 app >&2; }
+stop_client() { client --profile admin stop --timeout 45 app admin >&2; }
+
+create_database() {
+    local name=$1
+    sql postgres -c "CREATE DATABASE \"$name\" OWNER \"$owner\" TEMPLATE template0 ALLOW_CONNECTIONS false"
+    if [[ $phase == new ]]; then new_database_created=true; fi
+    sql postgres -c "REVOKE ALL ON DATABASE \"$name\" FROM PUBLIC" \
+        -c "ALTER DATABASE \"$name\" ALLOW_CONNECTIONS true"
+}
+create_roles() {
+    local owner_password=$1 app_password=$2 ent_password=$3
+    # Only openssl hex and identifiers derived from the validated slug enter this input.
+    sql postgres <<SQL
+BEGIN;
+CREATE ROLE "$owner" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$owner_password';
+CREATE ROLE "$app_role" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$app_password';
+CREATE ROLE "$ent_role" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '$ent_password';
+ALTER ROLE "$app_role" SET statement_timeout = '30s';
+ALTER ROLE "$app_role" SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE "$ent_role" SET statement_timeout = '10s';
+ALTER ROLE "$ent_role" SET idle_in_transaction_session_timeout = '30s';
+COMMIT;
+SQL
+}
+grant_runtime() {
+    local name=$1
+    {
+        printf 'BEGIN;\nREVOKE CREATE ON SCHEMA public FROM PUBLIC;\n'
+        printf 'GRANT CONNECT ON DATABASE "%s" TO "%s", "%s";\n' "$name" "$app_role" "$ent_role"
+        # Reuse the single-installation grants, without creating or joining cluster-wide permission groups.
+        sed -n '/^GRANT USAGE ON SCHEMA public/,$p' "$directory/app-runtime-role.sql" |
+            sed "s/gabineteflow_runtime/\"$app_role\"/g"
+        sed "s/gabineteflow_runtime/\"$app_role\"/g" "$directory/app-runtime-admin-role.sql"
+        sed -n '/^GRANT USAGE ON SCHEMA admin/,$p' "$directory/entitlements-read-role.sql" |
+            sed "s/gabineteflow_entitlements_reader/\"$ent_role\"/g"
+        printf 'COMMIT;\n'
+    } | sql "$name"
+}
+migrate() {
+    client run --rm -T --no-deps migrate >/dev/null 2>&1 &&
+        client run --rm -T --no-deps admin-migrate >/dev/null 2>&1 &&
+        grant_runtime "$db"
+}
+swap_databases() {
+    # Both renames commit together. If an unexpected session still uses either base, neither rename takes effect.
+    sql postgres -c "BEGIN; ALTER DATABASE \"$db\" RENAME TO \"$2\"; ALTER DATABASE \"$1\" RENAME TO \"$db\"; COMMIT;"
+}
+
+snapshot() {
+    local target=$1
+    mkdir -p "$target"
+    pg pg_dump -Fc --no-owner -U gf_platform "$db" > "$target/database.dump" 2>/dev/null
+    cp -- "$client_dir/"{instance,cliente.env,data-protection.pfx} "$target/"
+    GF_CERT_PASSWORD=$(env_value DATA_PROTECTION_PASSWORD "$client_env") \
+        openssl pkcs12 -in "$target/data-protection.pfx" -passin env:GF_CERT_PASSWORD -noout 2>/dev/null
+    cp -a -- "$client_dir/keys" "$target/"
+    [[ -z $(find "$target/keys" ! -type f ! -type d -print -quit) ]] || fail 'As chaves contêm uma entrada inesperada.'
+}
+verify_dump() {
+    local dump=$1 exists
+    shift
+    exists=$(db_exists "$standby")
+    [[ -z $exists ]] || fail "Base temporária já existente: $standby."
+    stage_owned=true
+    create_database "$standby"
+    pg pg_restore --single-transaction --no-owner --role="$owner" -U gf_platform \
+        "$@" -d "$standby" < "$dump" 2>/dev/null
+}
+publish_backup() {
+    local source=$1 recipient archive
+    recipient=$(env_value BACKUP_AGE_RECIPIENT "$platform_env")
+    [[ $recipient =~ ^age1[0-9a-z]{58}$ ]] || fail 'Destinatário age em falta ou inválido.'
+    mkdir -p "$state/backups/$slug"
+    archive=$(mktemp "$state/backups/$slug/.parcial.XXXXXXXX")
+    if ! tar --hard-dereference -C "$source" -czf - instance cliente.env data-protection.pfx database.dump keys |
+        age -r "$recipient" > "$archive" || [[ $(head -c 21 "$archive") != age-encryption.org/v1 ]]; then
+        rm -f -- "$archive"
+        fail 'A cifra falhou. As cópias anteriores foram conservadas.'
+    fi
+    backup_path="$state/backups/$slug/$(date -u +%Y%m%dT%H%M%SZ)-${archive##*.}.tar.gz.age"
+    mv -- "$archive" "$backup_path"
+    printf 'Backup verificado: %s\n' "$backup_path"
+}
+backup() {
+    work_dir
+    snapshot "$work/current"
+    verify_dump "$work/current/database.dump"
+    publish_backup "$work/current"
+    if [[ ${1:-} != keep ]]; then
+        drop_database "$standby"
+        stage_owned=false
+        clear_work
+    fi
+}
+
+new_client() {
+    local label used_port path role_collision database_collision
+    local owner_password app_password ent_password dp_password panel_password panel_hash
+    bind_client "$1"
+    domain=${2,,}
+    valid_domain "$domain" || fail 'Domínio inválido.'
+    [[ ! -e $client_dir && ! -e $site ]] || fail "O cliente $slug já existe."
+    local -A ports=()
+    for path in "$state"/clientes/*/cliente.env; do
+        [[ -f $path ]] || continue
+        label=$(env_value DOMAIN "$path")
+        [[ $label != "$domain" ]] || fail 'O domínio já está atribuído.'
+        used_port=$(env_value ADMIN_LOCAL_PORT "$path")
+        [[ $used_port =~ ^72[4-9][0-9]$ ]] || fail 'Porta Admin inválida na configuração existente.'
+        ports[$used_port]=1
+    done
+    for ((admin_port=7241; admin_port<=7299; admin_port++)); do
+        [[ -z ${ports[$admin_port]:-} ]] && break
+    done
+    (( admin_port <= 7299 )) || fail 'Não há portas Admin disponíveis.'
+    database_collision=$(db_exists "$db")
+    role_collision=$(sql postgres -c "SELECT 1 FROM pg_roles WHERE rolname IN ('$owner', '$app_role', '$ent_role')")
+    [[ -z $database_collision && -z $role_collision ]] || fail 'A base ou os papéis já existem.'
+    resolve_revision
+    revision=$target_revision
+    mkdir -- "$client_dir"
+    phase=new
+    printf 'novo\n' > "$client_dir/operation"
+    work_dir
+    mkdir -- "$client_dir/keys"
+    chown 1654:1654 "$client_dir/keys"
+    owner_password=$(openssl rand -hex 32)
+    app_password=$(openssl rand -hex 32)
+    ent_password=$(openssl rand -hex 32)
+    dp_password=$(openssl rand -hex 32)
+    panel_password="Gf!$(openssl rand -hex 20)A901"
+    printf '%s\n' "$panel_password" > "$client_dir/painel-admin-inicial.txt"
+    printf '%s\n' "$(openssl rand -hex 32)" > "$client_dir/instance"
+    printf '%s\n' "$revision" > "$client_dir/revision"
+    {
+        printf 'CLIENT_SLUG=%s\nDOMAIN=%s\nADMIN_LOCAL_PORT=%s\n' "$slug" "$domain" "$admin_port"
+        printf 'DB_NAME=%s\nDB_OWNER=%s\nDB_APP=%s\nDB_ENT=%s\n' "$db" "$owner" "$app_role" "$ent_role"
+        printf 'DB_OWNER_PASSWORD=%s\nAPP_DB_PASSWORD=%s\nENTITLEMENTS_DB_PASSWORD=%s\n' "$owner_password" "$app_password" "$ent_password"
+        printf 'DATA_PROTECTION_PASSWORD=%s\nCommunications__RecipientHashKey=%s\n' "$dp_password" "$(openssl rand -hex 32)"
+    } > "$client_env"
+    make_certificate "$client_dir/data-protection.pfx" "$dp_password" '/CN=GabineteFlow Data Protection'
+    clear_work
+    client config --quiet
+    build_images
+    create_roles "$owner_password" "$app_password" "$ent_password"
+    new_roles_created=true
+    create_database "$db"
+    migrate
+    panel_hash=$(printf '%s\n' "$panel_password" |
+        client run --rm -T --no-deps admin-migrate --hash-admin-password 2>/dev/null)
+    [[ $panel_hash =~ ^[A-Za-z0-9+/=]+$ ]] || fail 'Não foi possível gerar o hash da password Admin.'
+    printf "PLATFORM_ADMIN_PASSWORD_HASH='%s'\n" "$panel_hash" >> "$client_env"
+    client run --rm -T --no-deps admin-provision >/dev/null 2>&1
+    sed -i '/^PLATFORM_ADMIN_PASSWORD_HASH=/d' "$client_env"
+    start_app
+    write_site active
+    health
+    rm -- "$client_dir/operation"
+    phase=
+    printf 'Cliente %s disponível em https://%s. A password inicial está em %s/painel-admin-inicial.txt.\n' "$slug" "$domain" "$client_dir"
+}
+
+install_keys() {
+    local from=$1
+    mkdir "$client_dir/keys.new" &&
+        cp -R -- "$from/." "$client_dir/keys.new/" &&
+        chown -R 1654:1654 "$client_dir/keys.new" &&
+        find "$client_dir/keys.new" -type d -exec chmod 700 {} + &&
+        find "$client_dir/keys.new" -type f -exec chmod 600 {} + &&
+        mv -- "$client_dir/keys" "$client_dir/keys.previous" || return 1
+    mv -- "$client_dir/keys.new" "$client_dir/keys"
+}
+revert_keys() {
+    if [[ -d $client_dir/keys.previous ]]; then
+        rm -rf -- "$client_dir/keys" &&
+            mv -- "$client_dir/keys.previous" "$client_dir/keys" || return 1
+    fi
+    rm -rf -- "$client_dir/keys.new"
+}
+prepare_change() {
+    old_revision=$revision
+    was_suspended=false
+    had_delivery_hold=false
+    if [[ -e $client_dir/suspended ]]; then was_suspended=true; fi
+    if [[ -e $client_dir/delivery-off ]]; then had_delivery_hold=true; fi
+    local exists
+    exists=$(db_exists "$previous")
+    [[ -z $exists && ! -e $client_dir/keys.previous && ! -e $client_dir/keys.new ]] ||
+        fail "Recuperação anterior por resolver: $slug."
+    printf '%s\n' "$1" > "$client_dir/operation"
+    phase=quiesce
+    write_site suspended
+    stop_client
+    delivery_override=Off
+}
+restore_route() {
+    if $was_suspended; then
+        stop_client && write_site suspended
+    else
+        write_site active
+    fi
+}
+complete_change() {
+    # Verify both the database readiness probe and the public proxy path while requests and sends are blocked.
+    start_app
+    write_site maintenance
+    health
+    printf '%s\n' "$revision" > "$client_dir/revision.new"
+    mv -- "$client_dir/revision.new" "$client_dir/revision"
+    set_delivery_override
+    if ! $was_suspended && [[ -z $delivery_override ]]; then
+        phase=verified
+        start_app
+        health
+    fi
+    restore_route
+    phase=verified
+    rm -- "$client_dir/operation"
+    phase=
+    if ! drop_database "$previous"; then
+        printf 'A base anterior %s ficou reservada para limpeza manual.\n' "$previous" >&2
+    fi
+    rm -rf -- "$client_dir/keys.previous"
+}
+update_client() {
+    clean_client
+    lock_admin
+    local current=$revision
+    revision=$target_revision
+    build_images
+    revision=$current
+    prepare_change atualizar
+    backup keep
+    # Restore already applied the old object ACLs. Database CONNECT is outside the dump.
+    sql postgres -c "GRANT CONNECT ON DATABASE \"$standby\" TO \"$app_role\", \"$ent_role\""
+    phase=migration
+    revision=$target_revision
+    migrate
+    complete_change
+    drop_database "$standby"
+    stage_owned=false
+    clear_work
+    unlock_admin
+    printf 'Cliente %s atualizado para %s.\n' "$slug" "$revision"
+}
+restore_client() {
+    clean_client
+    lock_admin
+    work_dir
+    mkdir "$work/incoming"
+    python3 "$directory/extrair-backup-cliente.py" "$work/incoming" 2>/dev/null ||
+        fail 'Arquivo inválido ou espaço temporário insuficiente.'
+    cmp -s -- "$work/incoming/instance" "$client_dir/instance" &&
+        cmp -s -- "$work/incoming/data-protection.pfx" "$client_dir/data-protection.pfx" &&
+        [[ $(env_value CLIENT_SLUG "$work/incoming/cliente.env") == "$slug" &&
+            $(env_value DATA_PROTECTION_PASSWORD "$work/incoming/cliente.env") == "$(env_value DATA_PROTECTION_PASSWORD "$client_env")" &&
+            $(env_value Communications__RecipientHashKey "$work/incoming/cliente.env") == "$(env_value Communications__RecipientHashKey "$client_env")" ]] ||
+        fail 'A cópia não corresponde à instância e às chaves deste cliente.'
+    # Verify the incoming copy before stopping either service.
+    verify_dump "$work/incoming/database.dump" --no-acl
+    drop_database "$standby"
+    stage_owned=false
+    prepare_change restaurar
+    snapshot "$work/current"
+    verify_dump "$work/current/database.dump"
+    publish_backup "$work/current"
+    drop_database "$standby"
+    stage_owned=false
+    verify_dump "$work/incoming/database.dump" --no-acl
+    phase=restoring
+    swap_databases "$standby" "$previous"
+    stage_owned=false
+    install_keys "$work/incoming/keys"
+    touch "$client_dir/delivery-off"
+    migrate
+    complete_change
+    clear_work
+    unlock_admin
+    printf 'Restauro de %s verificado. Envios em pausa até reconciliação.\n' "$slug"
+}
+
+rollback() {
+    local exists
+    stop_client || return 1
+    case $phase in
+        migration)
+            swap_databases "$standby" "$previous" || return 1
+            stage_owned=false
+            install_keys "$work/current/keys" || return 1
+            ;;
+        restoring)
+            exists=$(db_exists "$previous") || return 1
+            if [[ $exists == 1 ]]; then swap_databases "$previous" "$standby" || return 1; stage_owned=true; fi
+            revert_keys || return 1
+            if ! $had_delivery_hold; then rm -f -- "$client_dir/delivery-off" || return 1; fi
+            ;;
+    esac
+    revision=$old_revision
+    printf '%s\n' "$revision" > "$client_dir/revision" || return 1
+    set_delivery_override
+    if ! $was_suspended; then
+        start_app && write_site maintenance && health || return 1
+    fi
+    if [[ $phase == migration ]]; then
+        drop_database "$previous" && rm -rf -- "$client_dir/keys.previous" || return 1
+    fi
+    restore_route && rm -- "$client_dir/operation" || return 1
+    printf 'Reversão aplicada a %s.\n' "$slug" >&2
+}
+remove_client() {
+    clean_client
+    lock_admin
+    prepare_change remover
+    backup
+    printf 'remover %s\n' "$backup_path" > "$client_dir/operation"
+    phase=removing
+    client --profile admin down >&2
+    rm -- "$site"
+    reload_proxy
+    drop_database "$db"
+    sql postgres -c "DROP ROLE \"$owner\", \"$app_role\", \"$ent_role\""
+    rm -rf -- "$client_dir"
+    phase=
+    printf 'Cliente %s removido. Cópia final em %s.\n' "$slug" "$backup_path"
+}
+
+status() {
+    local status=ativo archive
+    if [[ -e $client_dir/suspended ]]; then status=suspenso; fi
+    if [[ -e $client_dir/operation ]]; then status=pendente; fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$slug" "$domain" "$admin_port" "$status" "$revision"
+    client --profile admin ps
+    for archive in "$state/backups/$slug/"*.age; do
+        printf 'Backup: %s\n' "${archive##*/}"
+    done
+}
+admin_open() {
+    clean_client
+    [[ ! -e $client_dir/suspended ]] || fail 'O cliente está suspenso.'
+    lock_admin
+    phase=admin
+    client up -d --no-build admin >&2
+    curl --noproxy '*' --cacert "$state/secrets/admin-tls.crt" --fail --silent --show-error --retry 12 \
+        --retry-delay 2 --retry-all-errors --max-time 5 --resolve "localhost:$admin_port:127.0.0.1" \
+        "https://localhost:$admin_port/health/live" >/dev/null
+    # SSH keeps stdin open for the lifetime of the tunnel. The global lock is only needed at startup.
+    exec 9>&-
+    printf 'Admin pronto\n'
+    timeout 4h cat >/dev/null
+}
+on_exit() {
+    local result=$?
+    trap - EXIT
+    trap '' INT TERM HUP
+    if (( result != 0 )); then
+        printf 'Falha na operação %s para %s.\n' "$command" "${slug:-plataforma}" >&2
+        case $phase in
+            new)
+                if client --profile admin down >&2 &&
+                    rm -f -- "$site" && reload_proxy &&
+                    { ! $new_database_created || drop_database "$db"; } &&
+                    { ! $new_roles_created || sql postgres -c "DROP ROLE IF EXISTS \"$owner\", \"$app_role\", \"$ent_role\""; }; then
+                    rm -rf -- "$client_dir"
+                else
+                    printf 'Criação incompleta. Consulte %s/operation.\n' "$client_dir" >&2
+                fi ;;
+            quiesce|migration|restoring)
+                if ! rollback; then
+                    stage_owned=false
+                    stop_client || true
+                    write_site suspended || true
+                    printf 'Reversão incompleta. Consulte %s/operation e as cópias verificadas.\n' "$client_dir" >&2
+                fi ;;
+            verified)
+                # A sender may already have contacted a provider. Never rewind this database automatically.
+                stop_client || true
+                write_site suspended || true
+                printf 'Revisão verificada; reabertura incompleta. Consulte %s/operation.\n' "$client_dir" >&2 ;;
+        esac
+    fi
+    if [[ $phase == admin ]]; then
+        client stop admin >&2 || result=1
+    fi
+    if $stage_owned; then drop_database "$standby" || result=1; fi
+    clear_work
+    exit "$result"
+}
+
+command=${1:-}
+if [[ -z $command || $command == --help ]]; then usage; exit 0; fi
+shift
+[[ $EUID == 0 ]] || fail 'Execute com sudo.'
+[[ $state == /* && $state != / && $state != *[[:space:]:]* ]] || fail 'GF_VPS_STATE tem de ser um caminho absoluto.'
+mkdir -p -- "$state"/{clientes,sites,secrets,backups}
+chmod 700 "$state"
+chmod 755 "$state/sites"
+exec 9>"$state/operation.lock"
+flock -n 9 || fail 'Já existe uma operação em curso na plataforma.'
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+shopt -s nullglob
+if [[ $command == instalar-plataforma && $# == 2 ]]; then install_platform "$@"; exit; fi
+[[ -f $platform_env && -f $state/ready ]] || fail 'Prepare a plataforma com instalar.sh --plataforma.'
+
+case $command:$# in
+    listar:0)
+        printf 'CLIENTE\tDOMÍNIO\tPORTA ADMIN\tESTADO\tREVISÃO\n'
+        for path in "$state"/clientes/*; do
+            [[ -f $path/revision ]] || continue
+            load_client "${path##*/}"
+            status=ativo
+            if [[ -e $client_dir/suspended ]]; then status=suspenso; fi
+            if [[ -e $client_dir/operation ]]; then status=pendente; fi
+            printf '%s\t%s\t%s\t%s\t%s\n' "$slug" "$domain" "$admin_port" "$status" "$revision"
+        done ;;
+    novo:2) new_client "$@" ;;
+    atualizar:1|backup:1)
+        if [[ $command == atualizar ]]; then resolve_revision; fi
+        if [[ $1 == --todos ]]; then paths=("$state"/clientes/*); else paths=("$state/clientes/$1"); valid_slug "$1" || fail 'Cliente inválido.'; fi
+        for path in "${paths[@]}"; do
+            load_client "${path##*/}"
+            clean_client
+            if [[ $command == atualizar ]]; then update_client; else lock_admin; backup; unlock_admin; fi
+        done ;;
+    estado:1|estado:2)
+        load_client "$1"
+        case ${2:-} in
+            '') status ;;
+            --porta-admin) printf '%s\n' "$admin_port" ;;
+            --certificado-admin) cat "$state/secrets/admin-tls.crt" ;;
+            *) usage; exit 1 ;;
+        esac ;;
+    logs:1|logs:2)
+        load_client "$1"
+        exec 9>&-
+        case ${2:-} in
+            '') client --profile admin logs --tail 100 app admin ;;
+            --seguir) client --profile admin logs --tail 100 --follow app admin ;;
+            *) usage; exit 1 ;;
+        esac ;;
+    suspender:1)
+        load_client "$1"; clean_client; lock_admin
+        prepare_change suspender
+        touch "$client_dir/suspended"
+        rm -- "$client_dir/operation"
+        phase= ;;
+    retomar:1|retomar:2)
+        load_client "$1"; clean_client; lock_admin
+        if [[ $# == 2 ]]; then
+            [[ $2 == --confirmar-envios ]] || fail 'Opção inválida.'
+        fi
+        prepare_change retomar
+        set_delivery_override
+        if [[ $# == 2 ]]; then
+            delivery_override=
+        fi
+        start_app
+        write_site maintenance
+        health
+        write_site active
+        if [[ $# == 2 ]]; then rm -f -- "$client_dir/delivery-off"; fi
+        rm -f -- "$client_dir/suspended" "$client_dir/operation"
+        phase= ;;
+    remover:3|restaurar:3)
+        [[ $2 == --confirmar && $1 == "$3" ]] || fail 'Confirme com --confirmar seguido do identificador do cliente.'
+        load_client "$1"
+        if [[ $command == remover ]]; then remove_client; else restore_client; fi ;;
+    admin-abrir:1) load_client "$1"; admin_open ;;
+    admin-fechar:1) load_client "$1"; client stop admin >&2 ;;
+    *) usage; exit 1 ;;
+esac
