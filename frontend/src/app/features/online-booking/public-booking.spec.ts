@@ -363,7 +363,7 @@ describe('Marcação online para o cliente', () => {
         () =>
           new HttpErrorResponse({
             status: 409,
-            error: { title: 'Esse horário acabou de ser ocupado.' },
+            error: { code: 'BookingSlotTaken', title: 'Esse horário acabou de ser ocupado.' },
           }),
       ),
     );

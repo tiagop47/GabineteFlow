@@ -312,7 +312,7 @@ describe('Preparar a marcação online', () => {
         () =>
           new HttpErrorResponse({
             status: 400,
-            error: { title: 'Número de telefone inválido.' },
+            error: { code: 'InvalidPhone', title: 'Número de telefone inválido.' },
           }),
       ),
     );
