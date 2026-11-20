@@ -34,13 +34,14 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $configDir = Join-Path $env:APPDATA 'GabineteFlow'
 $configFile = Join-Path $configDir 'painel-vps.json'
-$config = [pscustomobject]@{ Servidor = ''; PortaSsh = 22 }
+$config = [pscustomobject]@{ Servidor = ''; PortaSsh = 22; Cliente = '' }
 try {
     if (Test-Path -LiteralPath $configFile) { $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json }
 }
 catch { }
 
-$state = @{ Tunnel = $null; Port = 0; Url = '' }
+$state = @{ Tunnel = $null; Port = 0; Url = ''; Client = ''; ReadyTask = $null; Opened = $false; Since = $null }
+$remoteManager = 'sudo -n /opt/gabineteflow/deploy/vps/gf-clientes'
 
 function Show-Error([string]$text) {
     [void][System.Windows.Forms.MessageBox]::Show($text, 'Painel GabineteFlow', 'OK', 'Warning')
@@ -58,12 +59,17 @@ function Get-Target {
         Show-Error 'A porta SSH tem de ser um número entre 1 e 65535.'
         return $null
     }
+    $client = $clientBox.Text.Trim().ToLowerInvariant()
+    if ($client -and $client -cnotmatch '^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$') {
+        Show-Error 'O identificador do cliente só pode conter letras minúsculas, dígitos e hífenes.'
+        return $null
+    }
     try {
         New-Item -ItemType Directory -Force -Path $configDir | Out-Null
-        [pscustomobject]@{ Servidor = $server; PortaSsh = $sshPort } | ConvertTo-Json | Set-Content -LiteralPath $configFile -Encoding UTF8
+        [pscustomobject]@{ Servidor = $server; PortaSsh = $sshPort; Cliente = $client } | ConvertTo-Json | Set-Content -LiteralPath $configFile -Encoding UTF8
     }
     catch { }
-    return @{ Server = $server; SshPort = $sshPort; Host = ($server -split '@')[-1] }
+    return @{ Server = $server; SshPort = $sshPort; Host = ($server -split '@')[-1]; Client = $client }
 }
 
 # Same lookup order as Painel-Admin-VPS.ps1, plus the user's default key.
@@ -111,41 +117,97 @@ function Start-Tunnel {
     $port = Find-FreePort
     if ($port -eq 0) { Show-Error 'Não há nenhuma porta livre entre 7241 e 7260 neste PC.'; return }
 
-    $sshArgs = @(
-        '-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3',
-        '-p', $target.SshPort, '-L', "127.0.0.1:${port}:127.0.0.1:7241"
-    )
     $key = Find-Key $target.Host
-    $hidden = $false
-    if ($key) {
-        # Hidden only when the key already logs in without prompts; host key must already be known.
-        # Windows PowerShell turns redirected native stderr into errors; keep them non-terminating here.
+    if ($target.Client) {
+        $sshOptions = @(
+            '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+            '-o', 'PreferredAuthentications=publickey', '-o', 'ConnectTimeout=10',
+            '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3'
+        )
+        if ($key) { $sshOptions += @('-i', $key) }
+
         $ErrorActionPreference = 'Continue'
-        & ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p $target.SshPort -i $key $target.Server true 2>$null
-        $hidden = $LASTEXITCODE -eq 0
+        $remotePort = & ssh -T -p $target.SshPort @sshOptions $target.Server "$remoteManager estado $($target.Client) --porta-admin" 2>$null
+        $portExit = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
-    }
-    if ($hidden) {
-        $sshArgs = @('-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-i', $key) + $sshArgs
-        $state.Tunnel = Start-Process ssh -PassThru -WindowStyle Hidden -ArgumentList ($sshArgs + $target.Server)
-        $statusLabel.Text = 'A ligar...'
+        if ($portExit -ne 0 -or [string]$remotePort -cnotmatch '^72[4-9][0-9]$') {
+            Show-Error "Não foi possível determinar a porta Admin de '$($target.Client)'. Confirme a chave SSH e o acesso sudo."
+            return
+        }
+
+        $tunnelArgs = @(
+            '-T', '-o', 'ExitOnForwardFailure=yes', '-p', $target.SshPort
+        ) + $sshOptions + @(
+            '-L', "127.0.0.1:${port}:127.0.0.1:${remotePort}",
+            $target.Server,
+            "$remoteManager admin-abrir $($target.Client)"
+        )
+        $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+        $startInfo.FileName = (Get-Command ssh -CommandType Application).Source
+        $startInfo.Arguments = ($tunnelArgs | ForEach-Object {
+            if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
+        }) -join ' '
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardInput = $true
+        $startInfo.RedirectStandardOutput = $true
+        $state.Tunnel = [System.Diagnostics.Process]::Start($startInfo)
+        $state.Client = $target.Client
+        $state.ReadyTask = $state.Tunnel.StandardOutput.ReadLineAsync()
+        $state.Url = "https://localhost:$port/admin/metrics"
+        $statusLabel.Text = "A iniciar Admin de '$($target.Client)'..."
     }
     else {
-        $state.Tunnel = Start-Process ssh -PassThru -ArgumentList ($sshArgs + $target.Server)
-        $statusLabel.Text = 'Escreva a password na consola que abriu (pode minimizá-la depois).'
+        $sshArgs = @(
+            '-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3',
+            '-p', $target.SshPort, '-L', "127.0.0.1:${port}:127.0.0.1:7241"
+        )
+        $hidden = $false
+        if ($key) {
+            # Hidden only when the key already logs in without prompts; host key must already be known.
+            # Windows PowerShell turns redirected native stderr into errors; keep them non-terminating here.
+            $ErrorActionPreference = 'Continue'
+            & ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -p $target.SshPort -i $key $target.Server true 2>$null
+            $hidden = $LASTEXITCODE -eq 0
+            $ErrorActionPreference = 'Stop'
+        }
+        if ($hidden) {
+            $sshArgs = @('-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-i', $key) + $sshArgs
+            $state.Tunnel = Start-Process ssh -PassThru -WindowStyle Hidden -ArgumentList ($sshArgs + $target.Server)
+            $statusLabel.Text = 'A ligar...'
+        }
+        else {
+            $state.Tunnel = Start-Process ssh -PassThru -ArgumentList ($sshArgs + $target.Server)
+            $statusLabel.Text = 'Escreva a password na consola que abriu (pode minimizá-la depois).'
+        }
+        $state.Client = ''
+        $state.ReadyTask = $null
+        $state.Url = "https://localhost:$port/"
     }
     $state.Port = $port
-    $state.Url = "https://localhost:$port/"
     $state.Opened = $false
     $state.Since = Get-Date
     Update-View
 }
 
 function Stop-Tunnel {
-    if ($state.Tunnel -and -not $state.Tunnel.HasExited) {
-        try { Stop-Process -Id $state.Tunnel.Id -Force } catch { }
+    if ($state.Tunnel) {
+        if ($state.Client) {
+            try { $state.Tunnel.StandardInput.Close() } catch { }
+            if (-not $state.Tunnel.HasExited) {
+                if (-not $state.Tunnel.WaitForExit(5000)) {
+                    try { $state.Tunnel.Kill() } catch { }
+                }
+            }
+        }
+        elseif (-not $state.Tunnel.HasExited) {
+            try { Stop-Process -Id $state.Tunnel.Id -Force } catch { }
+        }
+        try { $state.Tunnel.Dispose() } catch { }
     }
     $state.Tunnel = $null
+    $state.ReadyTask = $null
+    $state.Client = ''
     $state.Url = ''
     $statusLabel.Text = 'Desligado.'
     Update-View
@@ -181,11 +243,12 @@ function Update-View {
     $keyButton.Enabled = -not $running
     $serverBox.Enabled = -not $running
     $portBox.Enabled = -not $running
+    $clientBox.Enabled = -not $running
 }
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Painel GabineteFlow'
-$form.ClientSize = New-Object System.Drawing.Size(420, 220)
+$form.ClientSize = New-Object System.Drawing.Size(420, 268)
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -198,25 +261,29 @@ function Add-Control($control, [int]$x, [int]$y, [int]$width, [int]$height) {
     return $control
 }
 
-$serverLabel = Add-Control (New-Object System.Windows.Forms.Label) 16 18 300 18
+$serverLabel = Add-Control (New-Object System.Windows.Forms.Label) 16 14 300 18
 $serverLabel.Text = 'Servidor (utilizador@endereço)'
-$serverBox = Add-Control (New-Object System.Windows.Forms.TextBox) 16 38 300 24
+$serverBox = Add-Control (New-Object System.Windows.Forms.TextBox) 16 34 300 24
 $serverBox.Text = [string]$config.Servidor
-$portLabel = Add-Control (New-Object System.Windows.Forms.Label) 328 18 76 18
+$portLabel = Add-Control (New-Object System.Windows.Forms.Label) 328 14 76 18
 $portLabel.Text = 'Porta SSH'
-$portBox = Add-Control (New-Object System.Windows.Forms.TextBox) 328 38 76 24
+$portBox = Add-Control (New-Object System.Windows.Forms.TextBox) 328 34 76 24
 $portBox.Text = [string]$(if ($config.PortaSsh) { $config.PortaSsh } else { 22 })
+$clientLabel = Add-Control (New-Object System.Windows.Forms.Label) 16 66 388 18
+$clientLabel.Text = 'Cliente (plataforma partilhada; vazio na instalação única)'
+$clientBox = Add-Control (New-Object System.Windows.Forms.TextBox) 16 86 388 24
+$clientBox.Text = [string]$(if ($config.PSObject.Properties['Cliente']) { $config.Cliente } else { '' })
 
-$connectButton = Add-Control (New-Object System.Windows.Forms.Button) 16 76 124 32
+$connectButton = Add-Control (New-Object System.Windows.Forms.Button) 16 122 124 32
 $connectButton.Text = 'Ligar'
-$disconnectButton = Add-Control (New-Object System.Windows.Forms.Button) 148 76 124 32
+$disconnectButton = Add-Control (New-Object System.Windows.Forms.Button) 148 122 124 32
 $disconnectButton.Text = 'Desligar'
-$edgeButton = Add-Control (New-Object System.Windows.Forms.Button) 280 76 124 32
+$edgeButton = Add-Control (New-Object System.Windows.Forms.Button) 280 122 124 32
 $edgeButton.Text = 'Abrir no Edge'
-$keyButton = Add-Control (New-Object System.Windows.Forms.Button) 16 116 388 28
+$keyButton = Add-Control (New-Object System.Windows.Forms.Button) 16 162 388 28
 $keyButton.Text = 'Configurar chave SSH (para não pedir password)'
 
-$statusLabel = Add-Control (New-Object System.Windows.Forms.Label) 16 156 388 52
+$statusLabel = Add-Control (New-Object System.Windows.Forms.Label) 16 202 388 54
 $statusLabel.Text = 'Desligado.'
 
 $connectButton.Add_Click({ try { Start-Tunnel } catch { Show-Error $_.Exception.Message } })
@@ -230,17 +297,33 @@ $timer.Interval = 1000
 $timer.Add_Tick({
         if (-not $state.Tunnel) { return }
         if ($state.Tunnel.HasExited) {
-            $state.Tunnel = $null
-            $state.Url = ''
+            Stop-Tunnel
             $statusLabel.Text = 'O túnel fechou. Verifique o servidor, a password ou a chave e volte a ligar.'
-            Update-View
             return
         }
-        if (-not $state.Opened -and (Test-LocalPort $state.Port)) {
-            $state.Opened = $true
-            $statusLabel.Text = "Ligado: $($state.Url)`nO certificado do painel é próprio; aceite o aviso do browser."
-            Update-View
-            Open-Edge
+        if (-not $state.Opened) {
+            if ($state.Client) {
+                if (-not $state.ReadyTask -or -not $state.ReadyTask.IsCompleted) {
+                    if ($state.Since -and ((Get-Date) - $state.Since).TotalSeconds -gt 150) {
+                        $failedClient = $state.Client
+                        Stop-Tunnel
+                        $statusLabel.Text = "O Admin de '$failedClient' não ficou pronto."
+                    }
+                    return
+                }
+                if ($state.ReadyTask.IsFaulted -or $state.ReadyTask.Result -cne 'Admin pronto') {
+                    $failedClient = $state.Client
+                    Stop-Tunnel
+                    $statusLabel.Text = "O Admin de '$failedClient' não ficou pronto."
+                    return
+                }
+            }
+            if (Test-LocalPort $state.Port) {
+                $state.Opened = $true
+                $statusLabel.Text = "Ligado: $($state.Url)`nO certificado do painel é próprio; aceite o aviso do browser ou use -ConfiarCertificado."
+                Update-View
+                Open-Edge
+            }
         }
     })
 $timer.Start()

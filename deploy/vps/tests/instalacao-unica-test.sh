@@ -7,12 +7,12 @@ export MSYS_NO_PATHCONV=1
 host_path() { (cd -- "$1" && { pwd -W 2>/dev/null || pwd; }); }
 root=$(host_path "$(dirname -- "${BASH_SOURCE[0]}")/../../..")
 project=gabineteflow-vps
-runner=gf-multiempresa-runner
+runner=gf-instalacao-unica-runner
 # The same path on the Docker host and in the runner: compose resolves bind mounts in one and mounts them in the other.
 # On the data disk: on Docker Desktop, other host paths are small and the disk check would refuse them.
-shared=/var/lib/docker/gf-multiempresa-test
+shared=/var/lib/docker/gf-instalacao-unica-test
 vps=$shared/deploy/vps
-domain=multiempresa.home.arpa
+domain=instalacao-unica.home.arpa
 panel_password=PainelEnsaio${RANDOM}123
 if [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project")$(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]]; then
     echo "Ja existem recursos do projeto $project neste Docker; este teste nao lhes toca." >&2
@@ -103,14 +103,14 @@ binding=$(docker inspect --format '{{(index (index .HostConfig.PortBindings "844
 echo 'OK    painel so em loopback, sem socket Docker'
 
 mkdir -p "$root/.local/deployment-tests"
-work=$(host_path "$(mktemp -d "$root/.local/deployment-tests/multiempresa.XXXXXX")")
+work=$(host_path "$(mktemp -d "$root/.local/deployment-tests/instalacao-unica.XXXXXX")")
 echo '--- Painel e aplicacao num navegador'
-node "$root/deploy/vps/tests/multiempresa-browser-test.cjs" first "$domain" dono "$panel_password" "$work/state.json"
+node "$root/deploy/vps/tests/instalacao-unica-browser-test.cjs" first "$domain" dono "$panel_password" "$work/state.json"
 
 echo '--- Repeticao do instalador'
 in_runner "$runner" bash "$vps/instalar.sh" </dev/null >/dev/null 2>&1 || { echo 'A repeticao falhou.'; exit 1; }
 check_database
-node "$root/deploy/vps/tests/multiempresa-browser-test.cjs" again "$domain" dono "$panel_password" "$work/state.json"
+node "$root/deploy/vps/tests/instalacao-unica-browser-test.cjs" again "$domain" dono "$panel_password" "$work/state.json"
 
 echo '--- Atualizacao'
 revision=$(printf '%040d' 4)
@@ -118,6 +118,6 @@ in_runner -e DEPLOY_REVISION="$revision" "$runner" bash "$vps/atualizar.sh" </de
 [[ $(docker inspect --format '{{.Config.Image}}' "$project-admin-1") == "gabineteflow-admin:$revision" ]] \
     || { echo 'O painel nao passou para a nova revisao.'; exit 1; }
 check_database
-node "$root/deploy/vps/tests/multiempresa-browser-test.cjs" again "$domain" dono "$panel_password" "$work/state.json"
+node "$root/deploy/vps/tests/instalacao-unica-browser-test.cjs" again "$domain" dono "$panel_password" "$work/state.json"
 rm -rf -- "$work"
-echo 'Multiempresa: instalacao, empresa, lider, equipa, segundo gabinete, repeticao e atualizacao verificados.'
+echo 'Instalacao unica: empresa, lider, equipa, segundo gabinete, repeticao e atualizacao verificados.'
