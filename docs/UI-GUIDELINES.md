@@ -96,4 +96,4 @@ Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeir
 
 ## 10. Verificação
 
-Executar as verificações locais de formatação, lint, contraste, build e testes. A [regressão visual e funcional](TESTES.md#frontend-unitários-regressão-visual-e-e2e) abrange rotas novas, estados de carregamento, vazio, erro e falta de permissão. Anexar capturas a 390 e 1440 px à revisão visual. Manter uma ação principal por vista e ações de formulário no rodapé. Conservar as verificações axe e nunca ampliar a baseline de lint para esconder violações.
+Executar as verificações locais de formatação, lint, contraste, build e testes. A [regressão visual e funcional](TESTES.md#frontend-unitários-regressão-visual-e-e2e) abrange rotas novas, estados de carregamento, vazio, erro e falta de permissão. Anexar capturas a 390 e 1440 px à revisão visual. Confirmar foco visível, formatação `pt-PT` (textos, datas e moeda) e ausência de estados «ativo/enviado/sucesso» sem confirmação real. Manter uma ação principal por vista e ações de formulário no rodapé. Conservar as verificações axe e nunca ampliar a baseline de lint para esconder violações.

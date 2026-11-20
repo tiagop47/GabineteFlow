@@ -65,6 +65,8 @@ JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG 
 
 `PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base.
 
+Cartões e fotografias de máquinas (Lote 2) seguem as mesmas restrições de publicação e armazenamento interno; ver [critérios de aceitação](ESTADO-PRODUTO.md#épico-plataforma-multi-instância-e-presença-pública) e [Máquinas](SCHEDULING.md#máquinas).
+
 ## Contrato e limites
 
 `GET/PUT /api/online-booking/settings` exigem Admin no gabinete e licença `OnlineBooking`. GET devolve 204 sem configuração. PUT exige CSRF. Recebe `{ enabled, slug, minNoticeHours, maxDaysAhead, serviceIds, intro, version, privacyNotice? }`. Uma versão obsoleta numa configuração existente devolve 412. `minNoticeHours` aceita 0–168, `maxDaysAhead` 1–180, `serviceIds` até 100 serviços e `intro` até 300 caracteres. O slug tem 3–60 caracteres (`a–z`, `0–9` e hífen), começando e terminando com letra ou algarismo.

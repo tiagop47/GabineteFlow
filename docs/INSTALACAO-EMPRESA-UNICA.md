@@ -6,7 +6,7 @@ Contrato de cada instalação (um cliente). Várias instalações podem partilha
 
 O [instalador](../deploy/vps/README.md) prepara API, PostgreSQL, Caddy, Admin e backups. Configurar empresa e líder uma vez no Admin. O líder gere gabinetes e funcionários. A segunda empresa é recusada também em concorrência. API sem provisionamento ao arrancar e sem `--initialize`/`--bootstrap`.
 
-A regra de produto é operar sem prazo nem limite de utilizadores ativos. A API de Equipa já permite criar, atribuir e reativar sem teto de utilizadores. O Admin ainda impõe `MaxActiveUsers` em percursos de líder e de associação. Ver [defeito pendente](ESTADO-PRODUTO.md#outras-pendências). Datas comerciais antigas são preservadas. Suspensão, cancelamento, início futuro e estados inválidos impedem a operação.
+A regra de produto é operar sem prazo nem limite de utilizadores ativos (desvio pendente no Admin em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md#outras-pendências)). Datas comerciais antigas são preservadas. Suspensão, cancelamento, início futuro e estados inválidos impedem a operação.
 
 Admin em loopback por túnel SSH. API e Admin partilham chaves de integrações e certificado Data Protection. TLS do Admin usa certificado próprio. Conservar ambos os certificados e as chaves nos backups.
 
