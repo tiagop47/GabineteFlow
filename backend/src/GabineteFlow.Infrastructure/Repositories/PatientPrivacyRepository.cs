@@ -85,6 +85,9 @@ public sealed class PatientPrivacyRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Align with scheduling's patient lock order (schedule-patient → message-privacy) to prevent
+        // concurrent bookings/approvals from writing appointments for an anonymized patient.
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
         await db.LockPatientMessagesAsync(organizationId, patientId, ct);
         var patient =
             await db.Patients.SingleOrDefaultAsync(
@@ -94,6 +97,11 @@ public sealed class PatientPrivacyRepository(
         if (patient.Version != version)
             throw new StaleVersionException();
         var alreadyAnonymized = patient.IsAnonymized;
+        if (
+            !alreadyAnonymized
+            && await HasUpcomingAppointmentsAsync(organizationId, patientId, clock.GetUtcNow(), ct)
+        )
+            throw new ConflictException("O paciente tem consultas futuras. Cancele-as antes de anonimizar.");
         if (!alreadyAnonymized)
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
