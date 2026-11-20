@@ -431,7 +431,7 @@ describe('Marcação online para o cliente', () => {
     fixture.detectChanges();
     await settle();
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
-    expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('Rui');
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).not.toContain('Rui');
     expect(fixture.nativeElement.querySelector('#step-title + div')?.textContent).toContain('Rui');
     expect(api.slots).not.toHaveBeenCalled();
     click('Avaliação');
@@ -452,6 +452,7 @@ describe('Marcação online para o cliente', () => {
     expect((fixture.nativeElement.querySelector('select') as HTMLSelectElement).value).toBe('rui');
     expect(fixture.nativeElement.querySelector('gf-public-availability')).toBeNull();
     expect(fixture.nativeElement.querySelector('gf-public-avatar')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).not.toContain('Rui');
     const filteredSlot = buttons().find((b) => b.textContent?.includes('09:00'))!;
     expect(filteredSlot.querySelector('.sr-only')?.textContent?.trim()).toBe('Rui');
     expect(fixture.nativeElement.querySelector('section h3')?.textContent?.trim()).toMatch(

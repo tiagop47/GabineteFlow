@@ -423,16 +423,17 @@
         <p class="m-0 font-semibold wrap-anywhere">{{ s.name }}</p>
         <p class="m-0 text-sm text-muted">{{ s.durationMinutes }} minutos</p>
       </div>
-      <button gfButton variant="quiet" [disabled]="sending()" (click)="go(0)">
+      <button
+        gfButton
+        variant="quiet"
+        [class]="step() === 1 ? 'max-lg:hidden' : ''"
+        [disabled]="sending()"
+        (click)="go(0)"
+      >
         Alterar serviço
       </button>
       } @else {
       <p class="m-0 text-sm text-muted">Comece por escolher um serviço.</p>
-      } @if (!chosen() && selectedPractitioner(); as preferred) {
-      <div class="border-t border-line pt-4">
-        <p class="m-0 text-xs font-medium text-muted">Profissional selecionado</p>
-        <p class="m-0 mt-0.5 font-medium wrap-anywhere">{{ preferred.name }}</p>
-      </div>
       } @if (chosen(); as slot) {
       <div class="border-t border-line pt-4">
         <p class="m-0 font-medium">{{ longDate(slot.startsAt) }}</p>
