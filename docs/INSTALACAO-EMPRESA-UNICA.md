@@ -1,6 +1,6 @@
 # Uma empresa por instalação
 
-Contrato das instalações atuais até à migração F6 da [plataforma partilhada](PLATAFORMA-MULTIEMPRESA.md). Cada instalação tem VPS, domínio e base próprios, uma empresa e vários gabinetes. Sem seleção de empresa ou `Tenancy__Enabled`.
+Contrato de cada instalação (um cliente). Várias instalações podem partilhar uma VPS segundo a [plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md); cada uma tem domínio e base próprios, uma empresa e vários gabinetes. Sem seleção de empresa ou `Tenancy__Enabled`.
 
 ## Provisionamento e acesso
 

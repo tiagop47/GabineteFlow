@@ -2,24 +2,20 @@
 
 Atualizado em 19/11/2026. [Contratos e procedimentos](README.md). O estado do repositório não prova atualização da instalação em uso.
 
-## Épico: plataforma multi-empresa e presença pública
+## Épico: plataforma multi-instância e presença pública
 
 | Bloco | Estado | Branch/commit | Prova em falta |
 | --- | --- | --- | --- |
 | Lote 1 · Homepage `/g/:slug`, perfil público, serviços flexíveis e máquinas publicáveis | integrado | `integ/lote1` · `eb995d7` | PostgreSQL (persistência e publicação), regressão visual da Configuração a 390/1024 px, gate e aceitação humana |
 | Lote 3 · Agenda Inteligente reativada | integrado | `integ/lote1` · `3b83c51` (origem `e0262c3`) | PostgreSQL, incluindo aprovação concorrente |
 | Ronda 2 · Polimento UI | em curso | `wt/ui2` | Regressões e aceitação em browser/telemóvel |
-| F1 T1 · Resolução e autorização | em curso | `wt/f1a` | Resolução, revogação, âmbito e autorização com duas empresas |
-| F1 T2+T3 · Propriedade, RLS, papéis e unidade de trabalho | em curso | `wt/f1b` | Backfill, grants, pool, transações e isolamento com os logins efetivos |
-| F1 T4 · Workers e webhooks | por fazer | — | Dois âmbitos, concorrência, reinício e fornecedor simulado |
+| Operação multi-cliente · `compose.plataforma.yaml` + `compose.cliente.yaml`, base+papel por cliente, Caddy por host | por fazer | — | Dois clientes sintéticos isolados na mesma VPS de teste, papéis sem acesso cruzado |
+| Operação multi-cliente · scripts `gf-clientes` (novo, atualizar em massa, suspender, remover, backup/restauro por base) | por fazer | — | Regressões dos scripts, atualização com falha a meio e reversão, restauro de um cliente |
+| Acesso por túnel SSH com seleção de cliente (`Painel-Admin-VPS*.ps1`) | por fazer | — | Loopback, chave SSH, sem segredos SMS locais |
+| Migração da VPS atual para o layout multi-instância | por fazer | — | Backup verificado, corte e reversão ensaiados; autorização do utilizador |
+| F1 multi-empresa partilhada (RLS) | arquivado | `wt/f1a`, `wt/f1b` | — (substituído pela multi-instância) |
 | Lote 2 · Fotografias e cartões de máquinas em `/marcar/:slug` (armazenamento interno, sem Cloudinary) | por fazer | — | Publicação, imagens inválidas, disponibilidade por serviço, conflitos, restauro e browser |
 | Lote 4 · Contrapropostas de horário na Área de cliente | por fazer | — | Revalidação e aceitação atómica da vaga, reenvio idempotente e acesso só aos pedidos próprios |
-| F2 · Hosts e domínios | por fazer | — | DNS, SNI/Host, URLs legados e TLS |
-| F3 · Consola e direitos | por fazer | — | Verificação comercial, revogação e privilégio mínimo do Admin |
-| F4 · Fornecedores por empresa | por fazer | — | Isolamento de contas, saúde e carga |
-| F5 · Ensaio de duas empresas e retirada de `InstallationCompany` | por fazer | — | Ensaio completo com empresas sintéticas |
-| F6 · Migração das instalações | por fazer | — | Ensaio, corte, reconciliação e reversão |
-| Identidade global de cliente | por fazer | — | Ligação por empresa, revogação e preservação do histórico |
 | Open Graph, título e descrição no HTML inicial e HTTP 404 real em `/g/:slug` | por fazer | — | Resposta HTTP e HTML inicial para endereços válidos e indisponíveis |
 | PWA fora das páginas públicas | por fazer | — | Manifesto e âmbito do service worker verificados no browser |
 | Arquitetura de integrações ERP (só documento) | por fazer | — | Revisão do contrato |
