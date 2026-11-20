@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { ToastService } from '../../shared/ui/toast';
 import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
 import { OnlineRequests } from './online-requests';
@@ -123,5 +123,53 @@ describe('Online requests', () => {
     expect(TestBed.inject(ToastService).toasts()).toEqual([
       expect.objectContaining({ message: 'Pedido recusado.', tone: 'success' }),
     ]);
+  });
+
+  it('impede sobreposição de aprovações entre linhas e ignora respostas tardias de load', async () => {
+    const second: PendingOnlineRequest = {
+      ...request,
+      id: 'r2',
+      patientId: 'novo-2',
+      patientName: 'João Costa',
+    };
+    const initialLoad = new Subject<PendingOnlineRequest[]>();
+    const approveFirst = new Subject<Record<string, never>>();
+    const reloadAfterApprove = new Subject<PendingOnlineRequest[]>();
+    api.pending.mockReturnValueOnce(initialLoad).mockReturnValueOnce(reloadAfterApprove);
+    api.approve.mockReturnValueOnce(approveFirst);
+
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    initialLoad.next([request, second]);
+    initialLoad.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const firstAction = fixture.componentInstance['approve'](request);
+    fixture.detectChanges();
+    // All row action buttons stay disabled while a mutation is in flight, and a 2nd approve is ignored.
+    expect(
+      buttons(fixture.nativeElement, 'Aceitar').every((btn) => (btn as HTMLButtonElement).disabled),
+    ).toBe(true);
+    await fixture.componentInstance['approve'](second);
+    expect(api.approve).toHaveBeenCalledOnce();
+
+    // Trigger an overlapping older load() and resolve out of order: the stale response must be ignored.
+    const lateReload = new Subject<PendingOnlineRequest[]>();
+    api.pending.mockReturnValueOnce(lateReload);
+    approveFirst.next({});
+    approveFirst.complete();
+    await Promise.resolve();
+    const newerLoad = fixture.componentInstance['load']();
+    lateReload.next([second]);
+    lateReload.complete();
+    await newerLoad;
+    reloadAfterApprove.next([request, second]);
+    reloadAfterApprove.complete();
+    await firstAction;
+
+    expect(fixture.componentInstance['requests']()).toEqual([second]);
+    expect(fixture.componentInstance['busy']()).toBeNull();
   });
 });

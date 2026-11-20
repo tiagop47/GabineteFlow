@@ -14,42 +14,70 @@ namespace GabineteFlow.Infrastructure.Repositories;
 
 public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBookingRepository
 {
-    public async Task<OnlineBookingReceipt> ExecuteRequestAsync(
+    public async Task<OnlineBookingReceipt> ExecuteRequestAsync<TPrepared>(
         Guid clinic,
         string key,
         string hash,
         DateTimeOffset now,
-        Func<Task<OnlineBookingReceipt>> submit,
+        Func<Task<TPrepared>> prepare,
+        Func<TPrepared, Task<OnlineBookingReceipt>> commit,
         CancellationToken ct
     )
     {
+        // Fast path: replay an already-stored receipt without acquiring the clinic lock or searching slots.
+        var existing = await ReplaySubmissionAsync(clinic, key, hash, ct);
+        if (existing is not null)
+            return existing;
+
+        // Heavy read-only validation and slot search run outside the clinic-wide lock.
+        var prepared = await prepare();
+        db.ChangeTracker.Clear();
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Serializes the per-clinic pending limit and patient creation, including across API instances.
+        // Serializes the per-clinic pending limit, per-phone limit and patient creation across API instances.
         await db.Database.AdvisoryLockAsync($"public-booking:{clinic}", ct);
-        var replay = await db
-            .PublicBookingSubmissions.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Key == key, ct);
+        var replay = await ReplaySubmissionAsync(clinic, key, hash, ct);
         if (replay is not null)
-        {
-            if (replay.RequestHash != hash)
-                throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
-            return JsonSerializer.Deserialize<OnlineBookingReceipt>(replay.ReceiptJson)!;
-        }
-        await ExpireAsync(db, clinic, now, ct);
+            return replay;
         if (await db.Appointments.CountAsync(x => x.ClinicId == clinic && x.PendingApproval, ct) >= 200)
-            throw new ConflictException("O gabinete tem muitos pedidos em análise. Contacte-o diretamente.");
-        var receipt = await submit();
+        {
+            // Sweep only a bounded mini-batch when the cap is reached instead of scanning on every submission.
+            await ExpireAsync(db, clinic, now, ct, limit: 200);
+            if (await db.Appointments.CountAsync(x => x.ClinicId == clinic && x.PendingApproval, ct) >= 200)
+                throw new ConflictException(
+                    "O gabinete tem muitos pedidos em análise. Contacte-o diretamente."
+                );
+        }
+        var receipt = await commit(prepared);
         db.PublicBookingSubmissions.Add(new(clinic, key, hash, JsonSerializer.Serialize(receipt), now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return receipt;
     }
 
+    private async Task<OnlineBookingReceipt?> ReplaySubmissionAsync(
+        Guid clinic,
+        string key,
+        string hash,
+        CancellationToken ct
+    )
+    {
+        var replay = await db
+            .PublicBookingSubmissions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Key == key, ct);
+        if (replay is null)
+            return null;
+        if (replay.RequestHash != hash)
+            throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
+        return JsonSerializer.Deserialize<OnlineBookingReceipt>(replay.ReceiptJson)!;
+    }
+
     internal static async Task<int> ExpireAsync(
         ApplicationDbContext db,
         Guid? clinic,
         DateTimeOffset now,
-        CancellationToken ct
+        CancellationToken ct,
+        int limit = 5000
     )
     {
         // Row locks must cover both the cancellation and its audit; another instance skips these rows.
@@ -64,7 +92,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
                 && x.OnlineRequestExpiresAt <= now
             )
             .Select(x => new { x.Id, x.ClinicId })
-            .Take(5000)
+            .Take(limit)
             .ForUpdateSkipLocked()
             .ToListAsync(ct);
         if (expired.Count == 0)
@@ -143,6 +171,26 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         CancellationToken ct
     )
     {
+        if (settings.ClinicId != context.ClinicId)
+            throw new NotFoundException();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.AdvisoryLockAsync($"online-booking-settings:{context.ClinicId}", ct);
+        var existingServiceIds = await db
+            .OnlineBookingSettings.AsNoTracking()
+            .Where(x => x.ClinicId == context.ClinicId)
+            .Select(x => x.ServiceIds)
+            .SingleOrDefaultAsync(ct);
+        if (isNew && existingServiceIds is not null)
+            throw new StaleVersionException();
+        var added = settings.ServiceIds.Except(existingServiceIds ?? []).ToArray();
+        if (added.Length > 0 && (await ListServicesAsync(context.ClinicId, added, ct)).Count != added.Length)
+            throw new DomainException(
+                "Um dos serviços escolhidos não existe ou está inativo neste gabinete."
+            );
+        if (settings.Enabled && (await ListBookablePractitionersAsync(context.ClinicId, ct)).Count == 0)
+            throw new DomainException(
+                "Configure a disponibilidade de pelo menos um profissional antes de ativar a marcação online."
+            );
         if (isNew)
             db.OnlineBookingSettings.Add(settings);
         db.AuditEntries.Add(
@@ -157,14 +205,19 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         try
         {
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
         {
             throw new StaleVersionException();
         }
         catch (DbUpdateException ex)
-            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
+            // Two concurrent initial saves on the same clinic violate PK_OnlineBookingSettings (412),
+            // whereas a slug already owned by another clinic violates IX_OnlineBookingSettings_Slug (409).
+            if (string.Equals(pg.ConstraintName, "PK_OnlineBookingSettings", StringComparison.Ordinal))
+                throw new StaleVersionException();
             throw new ConflictException(
                 "Esse endereço já está a ser usado por outro gabinete. Escolha outro."
             );
@@ -348,47 +401,6 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         if (entity is null || !entity.Active)
             return;
         entity.Deactivate();
-        await db.SaveChangesAsync(ct);
-    }
-
-    public Task<Guid?> GetPendingPatientAsync(
-        Guid clinic,
-        Guid appointment,
-        DateTimeOffset now,
-        CancellationToken ct
-    ) =>
-        db
-            .Appointments.AsNoTracking()
-            .Where(x =>
-                x.ClinicId == clinic
-                && x.Id == appointment
-                && x.PendingApproval
-                && x.Status == AppointmentStatus.Scheduled
-            )
-            .Select(x => (Guid?)x.PatientId)
-            .SingleOrDefaultAsync(ct);
-
-    public async Task RetireUnverifiedPatientAsync(
-        ClinicContext context,
-        Guid patient,
-        DateTimeOffset now,
-        CancellationToken ct
-    )
-    {
-        var entity = await db.Patients.SingleOrDefaultAsync(x => x.Id == patient, ct);
-        if (
-            entity is null
-            || !entity.Active
-            || await db.Appointments.AnyAsync(
-                x => x.PatientId == patient && x.Status != AppointmentStatus.Cancelled,
-                ct
-            )
-        )
-            return;
-        entity.Deactivate();
-        db.AuditEntries.Add(
-            new(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", patient, now)
-        );
         await db.SaveChangesAsync(ct);
     }
 

@@ -98,7 +98,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                 <button
                   gfButton
                   variant="secondary"
-                  [disabled]="busy() === r.id"
+                  [disabled]="busy() !== null"
                   (click)="decline(r)"
                 >
                   Recusar
@@ -106,7 +106,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                 <button
                   gfButton
                   variant="primary"
-                  [disabled]="busy() === r.id"
+                  [disabled]="busy() !== null"
                   (click)="approve(r)"
                 >
                   Aceitar
@@ -163,6 +163,7 @@ export class OnlineRequests implements OnInit {
   protected readonly busy = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Record<string, string | null>>({});
+  private loadGeneration = 0;
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -185,6 +186,7 @@ export class OnlineRequests implements OnInit {
   }
 
   protected approve(request: PendingOnlineRequest): Promise<void> {
+    if (this.busy()) return Promise.resolve();
     const existing = this.chosen()[request.id] ?? undefined;
     return this.act(request, () => this.api.approve(request, existing), 'Pedido aceite.');
   }
@@ -206,6 +208,7 @@ export class OnlineRequests implements OnInit {
     call: () => ReturnType<OnlineBookingApi['approve']>,
     message: string,
   ): Promise<void> {
+    if (this.busy()) return;
     this.busy.set(request.id);
     this.error.set(null);
     try {
@@ -217,16 +220,21 @@ export class OnlineRequests implements OnInit {
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(null);
-      await this.load();
+      try {
+        await this.load();
+      } finally {
+        this.busy.set(null);
+      }
     }
   }
 
   private async load(): Promise<void> {
+    const generation = ++this.loadGeneration;
     try {
-      this.requests.set(await firstValueFrom(this.api.pending()));
+      const items = await firstValueFrom(this.api.pending());
+      if (generation === this.loadGeneration) this.requests.set(items);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (generation === this.loadGeneration) this.error.set(errorMessage(error));
     }
   }
 }

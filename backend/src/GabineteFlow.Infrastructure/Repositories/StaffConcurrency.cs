@@ -18,6 +18,25 @@ public static class StaffConcurrency
     // Caller already holds the practitioner lock, preventing the link changing during resolution.
     public static async Task<StaffMember?> ResolveAndLockAsync(
         ApplicationDbContext db,
+        Guid clinicId,
+        Guid practitionerId,
+        CancellationToken ct
+    )
+    {
+        var link = await db
+            .PractitionerStaffLinks.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinicId && x.PractitionerId == practitionerId, ct);
+        if (link is null)
+            return null;
+        await LockAsync(db, link.OrganizationId, link.StaffMemberId, ct);
+        return await db
+            .StaffMembers.AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == link.OrganizationId && x.Id == link.StaffMemberId, ct);
+    }
+
+    // Caller already holds the practitioner lock, preventing the link changing during resolution.
+    public static async Task<StaffMember?> ResolveAndLockAsync(
+        ApplicationDbContext db,
         Appointment appointment,
         CancellationToken ct
     )
