@@ -128,7 +128,7 @@ describe('Área de cliente', () => {
     expect(fixture.nativeElement.textContent).toContain('Não há mais pedidos nesta página');
   });
 
-  it('agrupa pedidos em Próximas (ascendente) e Anteriores (descendente, incluindo cancelados futuros) e liga a /g/:slug', async () => {
+  it('ordena os pedidos por grupo e conserva os estados finais futuros em Anteriores', async () => {
     fixture.detectChanges();
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
     http.expectOne(privacy).flush({ privacyNotice: null });
@@ -138,6 +138,8 @@ describe('Área de cliente', () => {
     const soon = new Date(Date.now() + 2 * day).toISOString();
     const later = new Date(Date.now() + 7 * day).toISOString();
     const futureCancelled = new Date(Date.now() + 5 * day).toISOString();
+    const futureCompleted = new Date(Date.now() + 4 * day).toISOString();
+    const futureNoShow = new Date(Date.now() + 3 * day).toISOString();
     const recentPast = new Date(Date.now() - 1 * day).toISOString();
     const olderPast = new Date(Date.now() - 10 * day).toISOString();
     http.expectOne(endpoint + '/requests?page=1').flush({
@@ -159,6 +161,20 @@ describe('Área de cliente', () => {
           status: 'Cancelled',
         },
         {
+          id: 'futuro-concluido',
+          startsAt: futureCompleted,
+          serviceName: 'Concluída futura',
+          practitionerName: 'Rui',
+          status: 'Completed',
+        },
+        {
+          id: 'futuro-falta',
+          startsAt: futureNoShow,
+          serviceName: 'Falta futura',
+          practitionerName: 'Ana',
+          status: 'NoShow',
+        },
+        {
           id: 'futuro-perto',
           startsAt: soon,
           serviceName: 'Consulta segunda',
@@ -177,7 +193,7 @@ describe('Área de cliente', () => {
           startsAt: recentPast,
           serviceName: 'Consulta recente',
           practitionerName: 'Rui',
-          status: 'Completed',
+          status: 'Accepted',
         },
       ],
     });
@@ -202,10 +218,12 @@ describe('Área de cliente', () => {
     expect(upcomingItems[0]).toContain('Consulta segunda');
     expect(upcomingItems[1]).toContain('Consulta sexta');
 
-    expect(pastItems).toHaveLength(3);
+    expect(pastItems).toHaveLength(5);
     expect(pastItems[0]).toContain('Cancelada futura');
-    expect(pastItems[1]).toContain('Consulta recente');
-    expect(pastItems[2]).toContain('Consulta antiga');
+    expect(pastItems[1]).toContain('Concluída futura');
+    expect(pastItems[2]).toContain('Falta futura');
+    expect(pastItems[3]).toContain('Consulta recente');
+    expect(pastItems[4]).toContain('Consulta antiga');
   });
   it('mostra o estado vazio quando ainda não há pedidos, mesmo se a identidade pública falhar', async () => {
     fixture.detectChanges();
