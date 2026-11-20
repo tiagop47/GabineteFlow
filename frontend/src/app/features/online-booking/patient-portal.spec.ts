@@ -34,20 +34,28 @@ describe('Área de cliente', () => {
     fixture.destroy();
   });
 
-  it('pede o link com email e apresenta uma resposta neutra', async () => {
+  it('pede o link com email e apresenta uma resposta neutra sem duplicar pedidos públicos', async () => {
     fixture.detectChanges();
-    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
-    http
-      .expectOne(privacy)
-      .flush({ privacyNotice: 'Responsável: Gabinete de teste <privacidade>' });
+    http.expectOne(bookingPage).flush({
+      clinicName: 'Gabinete de teste',
+      privacyNotice: 'Responsável: Gabinete de teste <privacidade>',
+    });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
-    const summary = fixture.nativeElement.querySelector('summary') as HTMLElement;
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('gf-public-header header')?.classList.contains('max-w-3xl')).toBe(
+      true,
+    );
+    expect(root.querySelector('a[href="/marcar/gabinete"]')?.textContent).toContain(
+      'Marcação online',
+    );
+    const summary = root.querySelector('summary') as HTMLElement;
     expect(summary.textContent).toContain('Privacidade e cookies');
     summary.click();
-    expect(fixture.nativeElement.textContent).toContain('Gabinete de teste <privacidade>');
-    expect(fixture.nativeElement.querySelector('privacidade')).toBeNull();
-    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    expect(root.textContent).toContain('Gabinete de teste <privacidade>');
+    expect(root.querySelector('privacidade')).toBeNull();
+    const form = root.querySelector('form') as HTMLFormElement;
     const email = form.querySelector('input')!;
     email.value = 'pessoa@example.invalid';
     email.dispatchEvent(new Event('input'));
@@ -59,14 +67,14 @@ describe('Área de cliente', () => {
     expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('anonymous');
     request.flush(null, { status: 202, statusText: 'Accepted' });
     await settle();
-    expect(fixture.nativeElement.textContent).toContain('Consulte o seu email');
+    expect(root.textContent).toContain('Consulte o seu email');
   });
 
   it('retira o segredo do endereço e só o consome depois de confirmar', async () => {
     history.replaceState(null, '', '/marcar/gabinete/conta#link=token-de-teste');
     fixture.detectChanges();
-    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
-    http.expectOne(privacy).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectOne(bookingPage).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectNone(privacy);
     await settle();
     expect(location.hash).toBe('');
     http.expectNone(endpoint + '/redeem');
@@ -84,8 +92,8 @@ describe('Área de cliente', () => {
 
   it('mostra estado e hora no fuso do gabinete, pagina e permite repetir uma falha', async () => {
     fixture.detectChanges();
-    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
-    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     expect(fixture.nativeElement.textContent).toContain('A carregar os pedidos');
@@ -130,8 +138,8 @@ describe('Área de cliente', () => {
 
   it('ordena os pedidos por grupo e conserva os estados finais futuros em Anteriores', async () => {
     fixture.detectChanges();
-    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
-    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     const day = 24 * 60 * 60 * 1000;
@@ -201,11 +209,16 @@ describe('Área de cliente', () => {
     const root = fixture.nativeElement as HTMLElement;
     const header = root.querySelector('gf-public-header')!;
     expect(header.textContent).toContain('Gabinete de teste');
+    expect(header.querySelector('header')?.classList.contains('max-w-3xl')).toBe(true);
     expect(
       Array.from(header.querySelectorAll('a[href="/g/gabinete"]')).some((link) =>
         link.textContent?.includes('Página inicial'),
       ),
     ).toBe(true);
+    const bookingLinks = Array.from(root.querySelectorAll('main a[href^="/marcar/gabinete"]'));
+    expect(bookingLinks).toHaveLength(1);
+    expect(bookingLinks[0].getAttribute('href')).toBe('/marcar/gabinete?conta=1');
+    expect(bookingLinks[0].textContent).toContain('Fazer um pedido');
     expect(root.querySelector('time')?.textContent?.trim()).toMatch(/^\p{Lu}/u);
     const upcomingItems = Array.from(
       root.querySelectorAll('section[aria-labelledby="portal-upcoming-title"] li'),
@@ -228,7 +241,7 @@ describe('Área de cliente', () => {
   it('mostra o estado vazio quando ainda não há pedidos, mesmo se a identidade pública falhar', async () => {
     fixture.detectChanges();
     http.expectOne(bookingPage).flush(null, { status: 503, statusText: 'Unavailable' });
-    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     http.expectOne(endpoint + '/requests?page=1').flush({

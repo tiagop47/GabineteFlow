@@ -20,7 +20,7 @@ import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingPrivacy } from './booking-privacy';
 import { PublicBookingPage } from './online-booking-api';
-import { PublicHeader } from './public-chrome';
+import { capitalizeLabel, PublicHeader } from './public-chrome';
 
 const requestStatuses = {
   Pending: { label: 'Aguarda confirmação', tone: 'warning' },
@@ -48,7 +48,12 @@ interface PortalRequests {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   template: `
-    <gf-public-header [slug]="slug()" [clinicName]="clinicName()" [backToHome]="true" />
+    <gf-public-header
+      [slug]="slug()"
+      [clinicName]="clinicName()"
+      [backToHome]="true"
+      [compact]="true"
+    />
     <main
       id="main"
       tabindex="-1"
@@ -65,7 +70,9 @@ interface PortalRequests {
           <h1 id="portal-title" class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
             Área de cliente
           </h1>
-          <a gfButton variant="quiet" [routerLink]="['/marcar', slug()]">Marcação online</a>
+          @if (!session()) {
+            <a gfButton variant="quiet" [routerLink]="['/marcar', slug()]">Marcação online</a>
+          }
         </header>
         @if (error(); as message) {
           <p
@@ -290,7 +297,6 @@ export class PatientPortal implements OnInit {
   protected readonly loadingRequests = signal(false);
   protected readonly requestsError = signal(false);
   protected readonly requestedPage = signal(1);
-  protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly requestStatuses = requestStatuses;
   private readonly requestsHeading = viewChild<ElementRef<HTMLHeadingElement>>('requestsHeading');
   protected linkToken: string | null = null;
@@ -298,30 +304,37 @@ export class PatientPortal implements OnInit {
   private readonly window = inject(DOCUMENT).defaultView;
   // The portal has its own cookie and antiforgery identity.
   private readonly http = new HttpClient(inject(HttpBackend));
-  private readonly clinicIdentity = toSignal(
+  private readonly publicContext = toSignal(
     toObservable(this.slug).pipe(
       switchMap((slug) =>
         this.http
-          .get<Pick<PublicBookingPage, 'clinicName'>>(
+          .get<Pick<PublicBookingPage, 'clinicName' | 'privacyNotice'>>(
             `/api/public/booking/${encodeURIComponent(slug)}`,
           )
           .pipe(
-            map(({ clinicName }) => ({ slug, clinicName })),
-            catchError(() => of(null)),
+            map(({ clinicName, privacyNotice }) => ({
+              slug,
+              clinicName,
+              privacyNotice: privacyNotice ?? null,
+            })),
+            catchError(() => of({ slug, clinicName: null, privacyNotice: null })),
           ),
       ),
     ),
   );
   protected readonly clinicName = computed(() => {
-    const identity = this.clinicIdentity();
-    return identity && identity.slug === this.slug() ? identity.clinicName : null;
+    const ctx = this.publicContext();
+    return ctx && ctx.slug === this.slug() ? ctx.clinicName : null;
+  });
+  protected readonly privacyNotice = computed<string | null | undefined>(() => {
+    const ctx = this.publicContext();
+    return ctx && ctx.slug === this.slug() ? ctx.privacyNotice : undefined;
   });
   private readonly endpoint = computed(
     () => `/api/patient-portal/session/${encodeURIComponent(this.slug())}`,
   );
 
   async ngOnInit(): Promise<void> {
-    void this.loadPrivacyNotice();
     const location = this.window?.location;
     if (location?.hash.startsWith('#link=')) {
       this.linkToken = location.hash.slice(6);
@@ -335,22 +348,6 @@ export class PatientPortal implements OnInit {
       }
     } finally {
       this.checking.set(false);
-    }
-  }
-
-  private async loadPrivacyNotice(): Promise<void> {
-    const slug = this.slug();
-    try {
-      const { privacyNotice } = await firstValueFrom(
-        this.http
-          .get<{ privacyNotice: string | null }>(
-            `/api/public/booking/${encodeURIComponent(slug)}/privacy`,
-          )
-          .pipe(takeUntilDestroyed(this.destroy)),
-      );
-      if (slug === this.slug()) this.privacyNotice.set(privacyNotice ?? null);
-    } catch {
-      if (!this.destroy.destroyed && slug === this.slug()) this.privacyNotice.set(null);
     }
   }
 
@@ -462,8 +459,7 @@ export class PatientPortal implements OnInit {
   }
 
   protected appointmentDate(instant: string, zone: string): string {
-    const date = dateLabel(localDate(instant, zone));
-    return `${date.charAt(0).toLocaleUpperCase('pt-PT')}${date.slice(1)} às ${timeLabel(instant, zone)}`;
+    return `${capitalizeLabel(dateLabel(localDate(instant, zone)))} às ${timeLabel(instant, zone)}`;
   }
 
   private clearSession(): void {

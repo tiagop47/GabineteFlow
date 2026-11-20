@@ -123,7 +123,17 @@ describe('Preparar a marcação online', () => {
     expect(home.textContent).not.toContain('Escolha a sua consulta');
 
     saveSettings.mockReturnValue(
-      of({ slug: 'teste', enabled: true, version: 2, intro: 'Escolha a sua consulta' }),
+      of({ slug: 'teste', enabled: true, version: 2, intro: '  Fisioterapia e reabilitação  ' }),
+    );
+    root
+      .querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-intro-help"]')!
+      .form!.dispatchEvent(new Event('submit'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(home.querySelectorAll('p')).toHaveLength(2);
+
+    saveSettings.mockReturnValue(
+      of({ slug: 'teste', enabled: true, version: 3, intro: '  Escolha a sua consulta  ' }),
     );
     root
       .querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-intro-help"]')!

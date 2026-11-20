@@ -25,7 +25,7 @@ import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PublicAvailability } from './public-availability';
-import { PublicHeader, publicTimeZoneNote } from './public-chrome';
+import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { BookingPrivacy } from './booking-privacy';
 import {
   COUNTRY_DIAL_CODES,
@@ -53,6 +53,7 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
     ReactiveFormsModule,
     RouterLink,
     PublicAvailability,
+    PublicAvatar,
     PublicHeader,
     BookingPrivacy,
     ...UI_PRIMITIVES,
@@ -231,15 +232,20 @@ export class PublicBooking implements OnInit {
     return timeLabel(instant, this.page()!.timeZone);
   }
   protected longDate(instant: string): string {
-    return new Intl.DateTimeFormat('pt-PT', {
-      timeZone: this.page()!.timeZone,
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(new Date(instant));
+    return capitalizeLabel(
+      new Intl.DateTimeFormat('pt-PT', {
+        timeZone: this.page()!.timeZone,
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      }).format(new Date(instant)),
+    );
   }
   protected longDay(day: string): string {
     return dateLabel(day);
+  }
+  protected longDayHeading(day: string): string {
+    return capitalizeLabel(dateLabel(day));
   }
   protected shortDay(day: string): string {
     return dateLabel(day, true);

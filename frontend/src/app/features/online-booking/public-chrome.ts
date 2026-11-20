@@ -26,9 +26,18 @@ function friendlyTimeZone(zone: string): string {
   return city ? `Horas de ${city}` : 'Hora local do estabelecimento';
 }
 
+export function capitalizeLabel(value: string): string {
+  return value ? `${value.charAt(0).toLocaleUpperCase('pt-PT')}${value.slice(1)}` : value;
+}
+
 export function publicTimeZoneNote(zone: string | null | undefined): string | null {
   const targetZone = zone?.trim();
-  if (!targetZone || Intl.DateTimeFormat().resolvedOptions().timeZone === targetZone) return null;
+  if (!targetZone) return null;
+  try {
+    if (Intl.DateTimeFormat().resolvedOptions().timeZone === targetZone) return null;
+  } catch {
+    // Fall back to showing the clinic time zone if the browser cannot resolve its own.
+  }
   return friendlyTimeZone(targetZone);
 }
 
@@ -103,17 +112,23 @@ export class PublicHeader {
       <img
         [src]="url"
         alt=""
-        width="64"
-        height="64"
+        [attr.width]="size() === 'sm' ? 40 : 64"
+        [attr.height]="size() === 'sm' ? 40 : 64"
         loading="lazy"
         decoding="async"
         referrerpolicy="no-referrer"
-        class="size-16 rounded-full border border-line object-cover"
+        class="rounded-full border border-line object-cover"
+        [class.size-10]="size() === 'sm'"
+        [class.size-16]="size() !== 'sm'"
         (error)="failedImage.set(url)"
       />
     } @else {
       <span
-        class="grid size-16 place-items-center rounded-full bg-brand-100 text-lg font-semibold text-brand-800"
+        class="grid place-items-center rounded-full bg-brand-100 font-semibold text-brand-800"
+        [class.size-10]="size() === 'sm'"
+        [class.text-sm]="size() === 'sm'"
+        [class.size-16]="size() !== 'sm'"
+        [class.text-lg]="size() !== 'sm'"
       >
         {{ monogram() }}
       </span>
@@ -123,6 +138,7 @@ export class PublicHeader {
 export class PublicAvatar {
   readonly name = input.required<string>();
   readonly imageUrl = input<string | null>();
+  readonly size = input<'md' | 'sm'>('md');
   protected readonly failedImage = signal<string | null>(null);
   protected readonly monogram = computed(() => initials(this.name()));
   protected readonly image = computed(() => {
