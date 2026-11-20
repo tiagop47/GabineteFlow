@@ -17,14 +17,6 @@
 
 `wt/ui2`: `frontend/src/app/features/online-booking/` (homepage, formulário, disponibilidade e elementos comuns). Coordenar antes de editar nessa área. Provar regressões com dados sintéticos e validar a apresentação no browser.
 
-### 2026-11-19 — F1 T1 — Resolução e autorização (em curso)
-
-`wt/f1a`: resolução de gabinete e destino público, leitores de acesso/licença em Admin.Core e Infrastructure, abstrações e `TenantContext` em Application, branding e repositório de marcação. Regressões de âmbito, autorização, licença, revogação e slugs legados conforme o [contrato F1](PLATAFORMA-MULTIEMPRESA.md#f1--divisão-em-tarefas).
-
-### 2026-11-19 — F1 T2+T3 — Propriedade, RLS, papéis e unidade de trabalho (em curso)
-
-`wt/f1b`: unidade de trabalho em Infrastructure, repositórios de clínica e Agenda Inteligente, administração da equipa e testes da unidade de trabalho. Coordenar passagem para configurações, migrations e papéis runtime com T1. Provar âmbito transacional, pool, rollback e isolamento sob logins efetivos.
-
 ### 2026-11-15 — Claude Code — Configuração de máquinas e serviços (em curso, aceitação pendente)
 
 O backend e a UI foram integrados. A reserva de `frontend/src/app/features/settings/` do lote de máquinas foi explicitamente mantida até validação do utilizador. Confirmar a libertação com o dono antes de editar essa área. Aceitação e regressão visual em [estado do produto](ESTADO-PRODUTO.md#auditoria-uiux-de-07112026).

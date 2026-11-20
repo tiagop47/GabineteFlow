@@ -1,6 +1,6 @@
 # GabineteFlow
 
-Plataforma operacional para clínicas: agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. As [instalações atuais](docs/INSTALACAO-EMPRESA-UNICA.md) têm uma empresa e vários gabinetes até à migração para a [plataforma partilhada](docs/PLATAFORMA-MULTIEMPRESA.md). ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 21. XD é opcional e continua responsável pela faturação; só se escrevem contactos de clientes ligados quando essa opção é explicitamente ativada.
+Plataforma operacional para clínicas: agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. As [instalações atuais](docs/INSTALACAO-EMPRESA-UNICA.md) têm uma empresa e vários gabinetes; vários clientes podem partilhar uma VPS ([multi-instância](docs/PLATAFORMA-MULTI-INSTANCIA.md)). ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 21. XD é opcional e continua responsável pela faturação; só se escrevem contactos de clientes ligados quando essa opção é explicitamente ativada.
 
 **[Documentação por área](docs/README.md)** · **[Estado e aceitação de produção](docs/ESTADO-PRODUTO.md)** · **[Regras do repositório](AGENTS.md)**
 

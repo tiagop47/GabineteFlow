@@ -14,7 +14,7 @@ Implementação: `backend/src/GabineteFlow.Communications`, com contratos públi
 | Limites e proteção contra repetição           | `SendSafeguards`, `RecipientGuard`, quotas/reservas persistentes                                             |
 | Carteira interna legada                       | `SmsCreditService`, `sms_wallets`, `sms_ledger`; não substitui o saldo da conta uSendit configurada no Admin |
 
-O host regista `AddCommunications`, integra o modelo EF e o interceptor da agenda, e fornece `ICommunicationsDatabase` e licenciamento. Todas as leituras e escritas mantêm âmbito explícito de empresa/gabinete. Só o módulo escreve carteira e reservas. Para o isolamento de workers e webhooks, ver [plataforma multi-empresa](PLATAFORMA-MULTIEMPRESA.md).
+O host regista `AddCommunications`, integra o modelo EF e o interceptor da agenda, e fornece `ICommunicationsDatabase` e licenciamento. Todas as leituras e escritas mantêm âmbito explícito de empresa/gabinete. Só o módulo escreve carteira e reservas.
 
 ## Planeamento e estados
 

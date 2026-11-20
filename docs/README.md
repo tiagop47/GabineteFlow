@@ -2,7 +2,7 @@
 
 ## Começar
 
-- [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-empresa e presença pública, bloqueios e provas pendentes.
+- [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-instância e presença pública, bloqueios e provas pendentes.
 - [Regras para agentes](../AGENTS.md): decisões obrigatórias e forma de trabalhar no repositório.
 - [Coordenação](COORDENACAO-AGENTES.md): protocolo, reservas e pedidos abertos.
 
@@ -12,7 +12,7 @@
 | --------------------------------------------------------- | ------------------------------------------------------ |
 | [Manual da VPS](../deploy/vps/README.md)                  | Instalar, atualizar, HTTPS, backups e restauro         |
 | [Stack local](../deploy/local/README.md)                  | Ambiente local com a configuração de produção          |
-| [Plataforma multi-empresa](PLATAFORMA-MULTIEMPRESA.md) | Decisão de 19/11: tenant = empresa, isolamento, domínios, fases F1–F6 |
+| [Plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md) | Vários clientes por VPS: base e papel por cliente, Caddy por host, gestão de instâncias |
 | [Uma empresa por instalação](INSTALACAO-EMPRESA-UNICA.md) | Instalações atuais até F6: empresa, gabinetes, âmbito dos dados e provisionamento |
 | [Contas do Admin](AUTENTICACAO-ADMIN.md)                  | Conta da plataforma, provisionamento e reposição       |
 | [Recuperação de conta](RECUPERACAO-CONTA.md)              | Mudança e reposição de passwords operacionais          |
