@@ -6,6 +6,7 @@ import { PatientPortal } from './patient-portal';
 
 describe('Área de cliente', () => {
   const endpoint = '/api/patient-portal/session/gabinete';
+  const bookingPage = '/api/public/booking/gabinete';
   const privacy = '/api/public/booking/gabinete/privacy';
   let fixture: ComponentFixture<PatientPortal>;
   let http: HttpTestingController;
@@ -33,19 +34,28 @@ describe('Área de cliente', () => {
     fixture.destroy();
   });
 
-  it('pede o link com email e apresenta uma resposta neutra', async () => {
+  it('pede o link com email e apresenta uma resposta neutra sem duplicar pedidos públicos', async () => {
     fixture.detectChanges();
-    http
-      .expectOne(privacy)
-      .flush({ privacyNotice: 'Responsável: Gabinete de teste <privacidade>' });
+    http.expectOne(bookingPage).flush({
+      clinicName: 'Gabinete de teste',
+      privacyNotice: 'Responsável: Gabinete de teste <privacidade>',
+    });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
-    const summary = fixture.nativeElement.querySelector('summary') as HTMLElement;
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('gf-public-header header')?.classList.contains('max-w-3xl')).toBe(
+      true,
+    );
+    expect(root.querySelector('a[href="/marcar/gabinete"]')?.textContent).toContain(
+      'Marcação online',
+    );
+    const summary = root.querySelector('summary') as HTMLElement;
     expect(summary.textContent).toContain('Privacidade e cookies');
     summary.click();
-    expect(fixture.nativeElement.textContent).toContain('Gabinete de teste <privacidade>');
-    expect(fixture.nativeElement.querySelector('privacidade')).toBeNull();
-    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    expect(root.textContent).toContain('Gabinete de teste <privacidade>');
+    expect(root.querySelector('privacidade')).toBeNull();
+    const form = root.querySelector('form') as HTMLFormElement;
     const email = form.querySelector('input')!;
     email.value = 'pessoa@example.invalid';
     email.dispatchEvent(new Event('input'));
@@ -57,13 +67,14 @@ describe('Área de cliente', () => {
     expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('anonymous');
     request.flush(null, { status: 202, statusText: 'Accepted' });
     await settle();
-    expect(fixture.nativeElement.textContent).toContain('Consulte o seu email');
+    expect(root.textContent).toContain('Consulte o seu email');
   });
 
   it('retira o segredo do endereço e só o consome depois de confirmar', async () => {
     history.replaceState(null, '', '/marcar/gabinete/conta#link=token-de-teste');
     fixture.detectChanges();
-    http.expectOne(privacy).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectOne(bookingPage).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectNone(privacy);
     await settle();
     expect(location.hash).toBe('');
     http.expectNone(endpoint + '/redeem');
@@ -81,7 +92,8 @@ describe('Área de cliente', () => {
 
   it('mostra estado e hora no fuso do gabinete, pagina e permite repetir uma falha', async () => {
     fixture.detectChanges();
-    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     expect(fixture.nativeElement.textContent).toContain('A carregar os pedidos');
@@ -124,15 +136,18 @@ describe('Área de cliente', () => {
     expect(fixture.nativeElement.textContent).toContain('Não há mais pedidos nesta página');
   });
 
-  it('agrupa pedidos em Próximas (ascendente) e Anteriores (descendente, incluindo cancelados futuros) e liga a /g/:slug', async () => {
+  it('ordena os pedidos por grupo e conserva os estados finais futuros em Anteriores', async () => {
     fixture.detectChanges();
-    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     const day = 24 * 60 * 60 * 1000;
     const soon = new Date(Date.now() + 2 * day).toISOString();
     const later = new Date(Date.now() + 7 * day).toISOString();
     const futureCancelled = new Date(Date.now() + 5 * day).toISOString();
+    const futureCompleted = new Date(Date.now() + 4 * day).toISOString();
+    const futureNoShow = new Date(Date.now() + 3 * day).toISOString();
     const recentPast = new Date(Date.now() - 1 * day).toISOString();
     const olderPast = new Date(Date.now() - 10 * day).toISOString();
     http.expectOne(endpoint + '/requests?page=1').flush({
@@ -154,6 +169,20 @@ describe('Área de cliente', () => {
           status: 'Cancelled',
         },
         {
+          id: 'futuro-concluido',
+          startsAt: futureCompleted,
+          serviceName: 'Concluída futura',
+          practitionerName: 'Rui',
+          status: 'Completed',
+        },
+        {
+          id: 'futuro-falta',
+          startsAt: futureNoShow,
+          serviceName: 'Falta futura',
+          practitionerName: 'Ana',
+          status: 'NoShow',
+        },
+        {
           id: 'futuro-perto',
           startsAt: soon,
           serviceName: 'Consulta segunda',
@@ -172,13 +201,25 @@ describe('Área de cliente', () => {
           startsAt: recentPast,
           serviceName: 'Consulta recente',
           practitionerName: 'Rui',
-          status: 'Completed',
+          status: 'Accepted',
         },
       ],
     });
     await settle();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('a[href="/g/gabinete"]')?.textContent).toContain('Página inicial');
+    const header = root.querySelector('gf-public-header')!;
+    expect(header.textContent).toContain('Gabinete de teste');
+    expect(header.querySelector('header')?.classList.contains('max-w-3xl')).toBe(true);
+    expect(
+      Array.from(header.querySelectorAll('a[href="/g/gabinete"]')).some((link) =>
+        link.textContent?.includes('Página inicial'),
+      ),
+    ).toBe(true);
+    const bookingLinks = Array.from(root.querySelectorAll('main a[href^="/marcar/gabinete"]'));
+    expect(bookingLinks).toHaveLength(1);
+    expect(bookingLinks[0].getAttribute('href')).toBe('/marcar/gabinete?conta=1');
+    expect(bookingLinks[0].textContent).toContain('Fazer um pedido');
+    expect(root.querySelector('time')?.textContent?.trim()).toMatch(/^\p{Lu}/u);
     const upcomingItems = Array.from(
       root.querySelectorAll('section[aria-labelledby="portal-upcoming-title"] li'),
     ).map((li) => li.textContent?.trim() ?? '');
@@ -190,9 +231,30 @@ describe('Área de cliente', () => {
     expect(upcomingItems[0]).toContain('Consulta segunda');
     expect(upcomingItems[1]).toContain('Consulta sexta');
 
-    expect(pastItems).toHaveLength(3);
+    expect(pastItems).toHaveLength(5);
     expect(pastItems[0]).toContain('Cancelada futura');
-    expect(pastItems[1]).toContain('Consulta recente');
-    expect(pastItems[2]).toContain('Consulta antiga');
+    expect(pastItems[1]).toContain('Concluída futura');
+    expect(pastItems[2]).toContain('Falta futura');
+    expect(pastItems[3]).toContain('Consulta recente');
+    expect(pastItems[4]).toContain('Consulta antiga');
+  });
+  it('mostra o estado vazio quando ainda não há pedidos, mesmo se a identidade pública falhar', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectNone(privacy);
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [],
+    });
+    await settle();
+    expect(fixture.nativeElement.querySelector('gf-empty-state').textContent).toContain(
+      'Ainda não tem pedidos',
+    );
+    expect(fixture.nativeElement.querySelector('gf-public-header a').textContent).toContain(
+      'Página inicial',
+    );
   });
 });

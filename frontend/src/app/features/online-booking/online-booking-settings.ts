@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { Practitioner, Service } from '../../core/models';
@@ -190,15 +191,35 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
               </div>
 
               <label class="flex flex-col gap-1 text-sm font-medium">
-                Mensagem de apresentação (opcional)
+                Mensagem da marcação online (opcional)
                 <textarea
                   gfField
                   rows="3"
                   maxlength="300"
                   formControlName="intro"
-                  placeholder="Mensagem de apresentação aos pacientes..."
+                  aria-describedby="booking-intro-help"
+                  placeholder="Ex.: Escolha o serviço e envie o seu pedido de marcação."
                 ></textarea>
+                <span id="booking-intro-help" class="text-sm font-normal text-muted">
+                  Aparece no início da marcação e na página pública do gabinete, abaixo da frase da
+                  página pública.
+                </span>
               </label>
+              <figure
+                aria-labelledby="booking-intro-preview"
+                class="m-0 grid gap-2 rounded-md border border-line bg-subtle p-4"
+              >
+                <figcaption id="booking-intro-preview" class="text-xs font-medium text-muted">
+                  Pré-visualização · Formulário de marcação
+                </figcaption>
+                <p class="m-0 font-semibold text-ink">Marcação online</p>
+                <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">
+                  {{
+                    form.controls.intro.value.trim() ||
+                      'Escolha o serviço e a hora que lhe dão mais jeito.'
+                  }}
+                </p>
+              </figure>
 
               <label class="flex flex-col gap-1 text-sm font-medium">
                 Aviso de privacidade
@@ -358,15 +379,38 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
             <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="flex flex-col gap-5">
               <div class="grid gap-4 md:grid-cols-2">
                 <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
-                  Frase de apresentação (opcional)
+                  Frase da página pública (opcional)
                   <input
                     gfField
                     maxlength="120"
                     formControlName="tagline"
-                    placeholder="Ex.: Fisioterapia e reabilitação personalizada no centro do Porto"
+                    aria-describedby="booking-tagline-help"
+                    placeholder="Ex.: Fisioterapia e reabilitação no centro do Porto"
                   />
-                  <span class="text-xs font-normal text-muted">Até 120 caracteres.</span>
+                  <span id="booking-tagline-help" class="text-sm font-normal text-muted">
+                    Aparece logo abaixo do nome do gabinete, apenas na página pública. Até 120
+                    caracteres. A pré-visualização inclui a mensagem de marcação já guardada.
+                  </span>
                 </label>
+                <figure
+                  aria-labelledby="booking-tagline-preview"
+                  class="m-0 grid gap-2 rounded-md border border-line bg-subtle p-4 md:col-span-2"
+                >
+                  <figcaption id="booking-tagline-preview" class="text-xs font-medium text-muted">
+                    Pré-visualização · Página pública do gabinete
+                  </figcaption>
+                  <p class="m-0 font-semibold wrap-anywhere text-ink">{{ clinicName() }}</p>
+                  @if (profileForm.controls.tagline.value.trim(); as tagline) {
+                    <p class="m-0 text-base font-medium wrap-anywhere text-ink">{{ tagline }}</p>
+                  }
+                  @if (savedIntro(); as intro) {
+                    @if (intro !== profileForm.controls.tagline.value.trim()) {
+                      <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">
+                        {{ intro }}
+                      </p>
+                    }
+                  }
+                </figure>
 
                 <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
                   Sobre nós (opcional)
@@ -606,6 +650,10 @@ export class OnlineBookingSettingsPage implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly clinic = inject(ClinicApi);
   private readonly fb = inject(FormBuilder);
+  private readonly session = inject(Session);
+  protected readonly clinicName = computed(
+    () => this.session.user()?.clinicName || 'Nome do gabinete',
+  );
   protected readonly origin = location.origin;
   protected readonly form = this.fb.nonNullable.group({
     enabled: [false],
@@ -615,6 +663,7 @@ export class OnlineBookingSettingsPage implements OnInit {
     intro: [''],
     privacyNotice: ['', [Validators.maxLength(6000)]],
   });
+  protected readonly savedIntro = signal('');
   protected readonly profileForm = this.fb.nonNullable.group({
     tagline: ['', [Validators.maxLength(120)]],
     about: ['', [Validators.maxLength(2000)]],
@@ -699,6 +748,7 @@ export class OnlineBookingSettingsPage implements OnInit {
         });
         this.selected.set(new Set(settings.serviceIds));
         this.saved.set({ slug: settings.slug, enabled: settings.enabled });
+        this.savedIntro.set((settings.intro ?? '').trim());
         this.savedPrivacyNotice.set(!!settings.privacyNotice);
       }
     } catch (error) {
@@ -879,6 +929,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       );
       this.version = result.version;
       this.saved.set({ slug: result.slug, enabled: result.enabled });
+      this.savedIntro.set((result.intro ?? '').trim());
       this.savedPrivacyNotice.set(!!result.privacyNotice);
       this.notice.set(
         result.enabled
