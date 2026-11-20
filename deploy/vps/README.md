@@ -68,6 +68,8 @@ sudo bash deploy/vps/atualizar.sh
 
 O atualizador conserva PostgreSQL, proxy, volumes, configuração, certificados (incluindo o TLS do painel), contas e dados. Compila primeiro com o serviço atual ligado, verifica as migrations da aplicação e do painel e cria um backup validado. Sem migrations, substitui apenas a aplicação e o painel, com uma interrupção breve durante o arranque. Com migrations, pausa a aplicação, o painel e o agente de backup, faz uma segunda cópia com as últimas gravações, aplica as alterações e valida a nova aplicação. O comando não reinstala o sistema nem executa o provisionamento de contas. Use `instalar.sh` na primeira instalação.
 
+A migração de Infrastructure tem de correr primeiro. O Admin escreve em `public."Clinics"."Version"`, criada por `20261120010948_ConcurrencyGuards`. O instalador e o atualizador executam `migrate` antes de `admin-migrate`, que recusa avançar se a coluna estiver em falta. Para desfazer a normalização de dados, restaure a cópia validada. Reverter o esquema do Admin não repõe associações duplicadas nem reativa contas uSendit arquivadas pela migração.
+
 Para aceitar apenas patches que não precisam de migrations, use `sudo bash deploy/vps/atualizar.sh --sem-migracoes`: se houver alterações de esquema pendentes, recusa a atualização e mantém a versão atual ligada. O atualizador também recusa código com migrations desconhecidas perante uma base de dados mais recente.
 
 Uma VPS com uma só instância não garante interrupção zero: o tempo depende do arranque, do backup final e das migrations. Para eliminar a pausa em atualizações compatíveis são necessárias duas instâncias e troca de tráfego, além de migrations compatíveis com ambas as versões.

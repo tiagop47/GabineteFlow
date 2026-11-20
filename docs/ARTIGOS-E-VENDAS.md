@@ -81,10 +81,6 @@ Regras:
 - A leitura usa um snapshot READ ONLY com famílias e artigos; a persistência local é atómica e auditada. Chaves de artigos presentes mas com dados inválidos são preservadas para não serem confundidas com desaparecimentos. Uma descontinuação explícita continua a retirar da venda um artigo já importado, mesmo quando os dados comerciais atuais são inválidos. Tipos XD não suportados ficam fora do catálogo importável.
 - Os nomes de artigos não são dados pessoais, mas as mensagens de erro do adaptador seguem as regras já existentes.
 
-## Limite conhecido
-
-O fecho de caixa lê os valores esperados antes de bloquear o dia. Uma venda confirmada nesse instante não se perde, mas aparece como diferença nesse fecho.
-
 ## Histórico e clientes
 
 `/vendas/historico` mostra as vendas do dia, permite reimprimir e, ao Admin, anular com motivo. O total do dia não conta as anuladas. No POS, o cliente procura-se ou cria-se sem sair da venda; sem cliente, a venda fica como «Cliente final». A ficha do paciente tem o separador Compras (`GET /api/sales/by-patient/{id}`), com as compras do gabinete atual. A app não cria clientes no XD: com NIF, a importação liga a ficha quando o cliente existir lá; sem NIF, um telefone igual fica por rever.
@@ -102,6 +98,8 @@ Em Relatórios, o dia inicial do fecho, o intervalo inicial de atividade, os ata
 O relatório de atividade apresenta e imprime apenas o resultado carregado para o período selecionado. Ao mudar as datas sem atualizar, a impressão fica indisponível até haver um resultado para esse período. Respostas de pesquisas anteriores são ignoradas.
 
 A abertura sugere o valor contado no último fecho não reaberto. A receção confirma/corrige; a diferença é guardada e visível. Uma abertura por gabinete/dia; fundo manual conta como abertura para não duplicar. Não abrir dia fechado. Abertura é opcional e não bloqueia vendas/movimentos.
+
+O fecho calcula os valores esperados sob o mesmo lock que protege as vendas, os pagamentos de consultas e os movimentos manuais. Uma gravação concorrente entra nos totais se concluir primeiro. Se o fecho concluir primeiro, uma nova gravação para esse dia recebe 409 até à reabertura. O pedido manual repetido com a mesma `Idempotency-Key` e os mesmos dados recupera o movimento existente. A comparação com o XD é feita depois da gravação.
 
 Há um fecho ativo por gabinete/dia. As diferenças só são apresentadas depois de guardar; reabrir exige Admin, motivo e auditoria, conservando a contagem anterior. Os totais eletrónicos são líquidos e podem ser negativos; numerário contado não é negativo.
 

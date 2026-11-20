@@ -1261,6 +1261,7 @@ public sealed class ClinicRepository(
             if (
                 duplicate is not null
                 && duplicate.Active
+                && !duplicate.IsAnonymized
                 && !await db.Appointments.AnyAsync(
                     x =>
                         x.OrganizationId == appointment.OrganizationId

@@ -210,9 +210,9 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
     }
 
     [PostgresFact]
-    public async Task Sms_account_source_failure_still_withdraws_pending_reminders_and_plans_email()
+    public async Task Sms_account_source_failure_withdraws_the_old_reminder_and_recovery_plans_the_new_one()
     {
-        var (organization, clinic, appointment, reminderId, _) = await SeedAppointmentWithReminderAsync(
+        var (_, clinic, appointment, reminderId, _) = await SeedAppointmentWithReminderAsync(
             "+351912100002",
             email: "utente-email@example.invalid"
         );
@@ -221,10 +221,10 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var emailTemplate = new MessageTemplate(
                 clinic,
-                "Cancelamento Email",
+                "Reagendamento Email",
                 "email",
-                "Consulta cancelada",
-                "A sua consulta de {{data_consulta}} foi cancelada.",
+                "Consulta reagendada",
+                "A sua consulta de {{data_consulta}} foi reagendada.",
                 DateTimeOffset.UtcNow
             );
             db.Set<MessageTemplate>().Add(emailTemplate);
@@ -236,8 +236,8 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
                 confirmationTemplateId: settings.ConfirmationTemplateId,
                 reminderTemplateId: settings.ReminderTemplateId,
                 reminderHoursBefore: 24,
-                rescheduleTemplateId: settings.RescheduleTemplateId,
-                cancellationTemplateId: emailTemplate.Id,
+                rescheduleTemplateId: emailTemplate.Id,
+                cancellationTemplateId: settings.CancellationTemplateId,
                 quietHoursStart: null,
                 quietHoursEnd: null,
                 now: DateTimeOffset.UtcNow
@@ -267,13 +267,15 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
         services.AddSingleton<ISmsAccountSource, ThrowingAccountSource>();
         services.AddSingleton<ICommunicationsLicensing, AllLicensed>();
         using var sp = services.BuildServiceProvider();
+        var newStart = appointment.StartsAt.AddDays(1);
+        newStart = newStart.AddTicks(-(newStart.Ticks % 10));
 
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var tracked = await db.Appointments.SingleAsync(x => x.Id == appointment.Id);
             await using var tx = await db.Database.BeginTransactionAsync();
-            tracked.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
+            tracked.Reschedule(newStart, 30);
             var interceptor = new AppointmentNotificationInterceptor(
                 delivery,
                 sp,
@@ -283,7 +285,7 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             await interceptor.PlanAppointmentAsync(
                 db,
                 tracked,
-                AppointmentEvent.Cancelled,
+                AppointmentEvent.Rescheduled,
                 DateTimeOffset.UtcNow,
                 default
             );
@@ -299,13 +301,105 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             .Where(x => x.AppointmentId == appointment.Id)
             .ToListAsync();
 
-        var oldReminder = Assert.Single(rows, x => x.Id == reminderId);
+        var oldReminder = Assert.Single(rows);
+        Assert.Equal(reminderId, oldReminder.Id);
         Assert.Equal(OutboxMessageStatus.Cancelled, oldReminder.Status);
-        var emailCancellation = Assert.Single(
-            rows,
-            x => x.MessageType == AppointmentNotificationPlanner.Cancellation && x.Channel == "email"
+
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(collection =>
+            {
+                collection.RemoveAll<ISmsAccountSource>();
+                collection.RemoveAll<IDeliveryGate>();
+                collection.AddSingleton<IDeliveryGate, OpenGate>();
+                collection.RemoveAll<ICommunicationsLicensing>();
+                collection.AddSingleton<ICommunicationsLicensing, AllLicensed>();
+            });
+        });
+        var recovery = factory.Services.GetRequiredService<ReminderRecovery>();
+        await recovery.RunOnceAsync(default);
+        await recovery.RunOnceAsync(default);
+
+        var recovered = await verifyDb
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(x => x.AppointmentId == appointment.Id && x.Status != OutboxMessageStatus.Cancelled)
+            .ToListAsync();
+        var reminder = Assert.Single(recovered);
+        Assert.Equal(AppointmentNotificationPlanner.Reminder, reminder.MessageType);
+        Assert.Equal("sms", reminder.Channel);
+        Assert.Equal(newStart, reminder.AppointmentStartsAt);
+        Assert.Equal(newStart.AddHours(-24), reminder.NextAttemptAt);
+    }
+
+    [PostgresFact]
+    public async Task Planning_withdrawals_without_an_appointment_transaction_is_refused()
+    {
+        var (_, _, appointment, reminderId, _) = await SeedAppointmentWithReminderAsync("+351912100004");
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var interceptor = new AppointmentNotificationInterceptor(
+            new OpenGate(),
+            scope.ServiceProvider,
+            TimeProvider.System,
+            NullLogger<AppointmentNotificationInterceptor>.Instance
         );
-        Assert.Equal(OutboxMessageStatus.Pending, emailCancellation.Status);
+        Assert.Null(db.Database.CurrentTransaction);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            interceptor.PlanAppointmentAsync(
+                db,
+                appointment,
+                AppointmentEvent.Cancelled,
+                DateTimeOffset.UtcNow,
+                default
+            )
+        );
+        Assert.Equal(
+            OutboxMessageStatus.Pending,
+            await db.Set<OutboxMessage>().Where(x => x.Id == reminderId).Select(x => x.Status).SingleAsync()
+        );
+    }
+
+    [PostgresFact]
+    public async Task Failed_appointment_save_rolls_back_reminder_withdrawal()
+    {
+        var (_, _, appointment, reminderId, _) = await SeedAppointmentWithReminderAsync("+351912100005");
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .BuildServiceProvider();
+        var interceptor = new AppointmentNotificationInterceptor(
+            new OpenGate(),
+            provider,
+            TimeProvider.System,
+            NullLogger<AppointmentNotificationInterceptor>.Instance
+        );
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(fixture.Connection)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using (var db = new ApplicationDbContext(options))
+        {
+            var tracked = await db.Appointments.SingleAsync(x => x.Id == appointment.Id);
+            tracked.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
+            db.Entry(tracked).Property(x => x.Version).OriginalValue = -1;
+            Assert.Null(db.Database.CurrentTransaction);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+        }
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var verify = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(
+            AppointmentStatus.Scheduled,
+            await verify.Appointments.Where(x => x.Id == appointment.Id).Select(x => x.Status).SingleAsync()
+        );
+        Assert.Equal(
+            OutboxMessageStatus.Pending,
+            await verify
+                .Set<OutboxMessage>()
+                .Where(x => x.Id == reminderId)
+                .Select(x => x.Status)
+                .SingleAsync()
+        );
     }
 
     [PostgresFact]

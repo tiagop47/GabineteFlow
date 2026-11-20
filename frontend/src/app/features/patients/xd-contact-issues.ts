@@ -60,7 +60,11 @@ export class XdContactIssues {
     this.busy.set(true);
     this.error.set('');
     try {
-      await firstValueFrom(this.api.resolveXdContactIssue(issue.id, useXd));
+      await firstValueFrom(
+        issue.version != null
+          ? this.api.resolveXdContactIssue(issue.id, useXd, issue.version)
+          : this.api.resolveXdContactIssue(issue.id, useXd),
+      );
       await this.load();
       this.resolved.emit();
     } catch (error) {

@@ -16,8 +16,14 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
     [HttpGet("csrf")]
     [AllowAnonymous]
     [EmployeeAccess(EmployeeOperation.Session)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public ActionResult<CsrfTokenView> Csrf([FromServices] IAntiforgery antiforgery) =>
-        Ok(new CsrfTokenView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken));
+        Ok(
+            new CsrfTokenView(
+                antiforgery.GetAndStoreTokens(HttpContext).RequestToken,
+                User.FindFirstValue(ClaimTypes.NameIdentifier)
+            )
+        );
 
     [HttpPost("login")]
     [AllowAnonymous]
