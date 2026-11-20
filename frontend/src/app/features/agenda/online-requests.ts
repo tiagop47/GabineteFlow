@@ -95,20 +95,10 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                 }
               </div>
               <div class="flex gap-2">
-                <button
-                  gfButton
-                  variant="secondary"
-                  [disabled]="busy() !== null"
-                  (click)="decline(r)"
-                >
+                <button gfButton variant="secondary" [disabled]="isBusy(r.id)" (click)="decline(r)">
                   Recusar
                 </button>
-                <button
-                  gfButton
-                  variant="primary"
-                  [disabled]="busy() !== null"
-                  (click)="approve(r)"
-                >
+                <button gfButton variant="primary" [disabled]="isBusy(r.id)" (click)="approve(r)">
                   Aceitar
                 </button>
               </div>
@@ -119,11 +109,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
       </section>
     }
     @if (declining(); as request) {
-      <gf-dialog
-        title="Recusar pedido"
-        [busy]="busy() === request.id"
-        (closed)="declining.set(null)"
-      >
+      <gf-dialog title="Recusar pedido" [busy]="isBusy(request.id)" (closed)="declining.set(null)">
         <p class="m-0">
           Recusar o pedido de <strong>{{ request.patientName }}</strong> para
           {{ day(request.startsAt) }} às {{ time(request.startsAt) }}? O horário não fica reservado
@@ -133,7 +119,7 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
           <button
             gfButton
             variant="secondary"
-            [disabled]="busy() === request.id"
+            [disabled]="isBusy(request.id)"
             (click)="declining.set(null)"
           >
             Manter pedido
@@ -141,10 +127,10 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
           <button
             gfButton
             variant="danger"
-            [disabled]="busy() === request.id"
+            [disabled]="isBusy(request.id)"
             (click)="confirmDecline()"
           >
-            {{ busy() === request.id ? 'A recusar…' : 'Recusar pedido' }}
+            {{ isBusy(request.id) ? 'A recusar…' : 'Recusar pedido' }}
           </button>
         </div>
       </gf-dialog>
@@ -160,13 +146,17 @@ export class OnlineRequests implements OnInit {
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
   protected readonly declining = signal<PendingOnlineRequest | null>(null);
   protected readonly requestPages = paged(() => this.requests());
-  protected readonly busy = signal<string | null>(null);
+  protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Record<string, string | null>>({});
   private loadGeneration = 0;
 
   async ngOnInit(): Promise<void> {
     await this.load();
+  }
+
+  protected isBusy(id: string): boolean {
+    return this.busyIds().has(id);
   }
 
   protected time(instant: string): string {
@@ -186,19 +176,19 @@ export class OnlineRequests implements OnInit {
   }
 
   protected approve(request: PendingOnlineRequest): Promise<void> {
-    if (this.busy()) return Promise.resolve();
+    if (this.isBusy(request.id)) return Promise.resolve();
     const existing = this.chosen()[request.id] ?? undefined;
     return this.act(request, () => this.api.approve(request, existing), 'Pedido aceite.');
   }
   protected decline(request: PendingOnlineRequest): void {
-    if (this.busy()) return;
+    if (this.isBusy(request.id)) return;
     this.declining.set(request);
   }
 
   /** The patient cannot ask again, so declining only happens after this confirmation. */
   protected async confirmDecline(): Promise<void> {
     const request = this.declining();
-    if (!request || this.busy()) return;
+    if (!request || this.isBusy(request.id)) return;
     this.declining.set(null);
     await this.act(request, () => this.api.decline(request), 'Pedido recusado.');
   }
@@ -208,8 +198,12 @@ export class OnlineRequests implements OnInit {
     call: () => ReturnType<OnlineBookingApi['approve']>,
     message: string,
   ): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(request.id);
+    if (this.isBusy(request.id)) return;
+    this.busyIds.update((ids) => {
+      const next = new Set(ids);
+      next.add(request.id);
+      return next;
+    });
     this.error.set(null);
     try {
       await firstValueFrom(call());
@@ -220,11 +214,12 @@ export class OnlineRequests implements OnInit {
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
-      try {
-        await this.load();
-      } finally {
-        this.busy.set(null);
-      }
+      this.busyIds.update((ids) => {
+        const next = new Set(ids);
+        next.delete(request.id);
+        return next;
+      });
+      await this.load();
     }
   }
 

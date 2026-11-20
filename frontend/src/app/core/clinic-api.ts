@@ -321,8 +321,12 @@ export class ClinicApi {
   openCashRegister(amount: number) {
     return this.http.post<CashOpeningStatus>('/api/cash-register/opening', { amount });
   }
-  addCashMovement(data: CreateCashMovement) {
-    return this.http.post<CashMovement>('/api/cash-register/movements', data);
+  addCashMovement(data: CreateCashMovement, key?: string) {
+    return this.http.post<CashMovement>(
+      '/api/cash-register/movements',
+      data,
+      key ? { headers: { 'Idempotency-Key': key } } : undefined,
+    );
   }
   cashRegisterSummary(date?: string) {
     return this.http.get<CashRegisterSummary>('/api/cash-register/summary', {
@@ -351,8 +355,12 @@ export class ClinicApi {
   clinicalTimeline(patientId: string) {
     return this.http.get<ClinicalRecord[]>(`/api/patients/${patientId}/clinical-records`);
   }
-  addClinicalRecord(patientId: string, record: CreateClinicalRecord) {
-    return this.http.post<ClinicalRecord>(`/api/patients/${patientId}/clinical-records`, record);
+  addClinicalRecord(patientId: string, record: CreateClinicalRecord, key?: string) {
+    return this.http.post<ClinicalRecord>(
+      `/api/patients/${patientId}/clinical-records`,
+      record,
+      key ? { headers: { 'Idempotency-Key': key } } : undefined,
+    );
   }
   updateClinicalRecord(patientId: string, recordId: string, record: UpdateClinicalRecord) {
     return this.http.put<ClinicalRecord>(

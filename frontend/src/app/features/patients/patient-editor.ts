@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   inject,
   input,
@@ -34,6 +35,9 @@ export class PatientEditor implements OnInit {
   readonly closed = output<void>();
   readonly saved = output<Patient>();
   private readonly api = inject(ClinicApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private latestPatient: Patient | null = null;
+  private destroyed = false;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly birthDateReadOnly = signal(false);
@@ -60,7 +64,11 @@ export class PatientEditor implements OnInit {
     return COUNTRY_DIAL_CODES.find((c) => c.code === code)?.placeholder || 'Número de telefone';
   });
   async ngOnInit(): Promise<void> {
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+    });
     const patient = this.patient();
+    this.latestPatient = patient;
     if (patient) {
       const { code, number } = splitPhone(patient.phone);
       this.form.reset({
@@ -76,16 +84,19 @@ export class PatientEditor implements OnInit {
       this.form.controls.birthDate.disable();
       try {
         const current = await firstValueFrom(this.api.patient(patient.id));
+        if (this.destroyed) return;
+        this.latestPatient = current;
         this.form.controls.birthDate.setValue(current.birthDate ?? '');
         this.birthDateReadOnly.set(current.birthDateReadOnly ?? false);
         if (!current.birthDateReadOnly) this.form.controls.birthDate.enable();
       } catch {
+        if (this.destroyed) return;
         this.birthDateUnavailable.set(true);
         this.error.set(
           'Não foi possível consultar a data de nascimento. Pode guardar os restantes dados.',
         );
       } finally {
-        this.birthDateLoading.set(false);
+        if (!this.destroyed) this.birthDateLoading.set(false);
       }
     } else {
       this.form.controls.name.setValue(this.initialName());
@@ -94,22 +105,22 @@ export class PatientEditor implements OnInit {
   }
   async submit(): Promise<void> {
     this.form.markAllAsTouched();
-    if (this.form.invalid || this.busy()) return;
+    if (this.form.invalid || this.busy() || this.birthDateLoading()) return;
     this.busy.set(true);
     this.error.set('');
     try {
       const v = this.form.getRawValue();
       const phone = formatInternationalPhone(v.countryCode, v.phone);
+      const patient = this.latestPatient ?? this.patient();
       const value = {
         name: v.name.trim(),
         email: v.email.trim() || null,
         phone,
         taxNumber: v.taxNumber.trim() || null,
-        ...(!this.birthDateReadOnly() && (v.birthDate || this.patient())
+        ...(!this.birthDateReadOnly() && (v.birthDate || patient)
           ? { birthDate: v.birthDate || null }
           : {}),
       };
-      const patient = this.patient();
       this.saved.emit(
         await firstValueFrom(
           patient ? this.api.updatePatient(patient, value) : this.api.createPatient(value),

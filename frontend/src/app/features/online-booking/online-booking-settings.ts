@@ -229,7 +229,24 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
                 Agenda.
               </gf-alert>
               @if (error()) {
-                <gf-alert tone="danger">{{ error() }}</gf-alert>
+                <gf-alert tone="danger">
+                  {{ error() }}
+                  @if (settingsStale()) {
+                    <p class="m-0 mt-1 text-xs">
+                      Atualizar carrega a versão mais recente e substitui as alterações por guardar.
+                    </p>
+                    <button
+                      gfButton
+                      variant="secondary"
+                      type="button"
+                      class="mt-2 block"
+                      [disabled]="saving()"
+                      (click)="loadSettingsAndServices()"
+                    >
+                      Atualizar dados
+                    </button>
+                  }
+                </gf-alert>
               }
               @if (notice()) {
                 <gf-alert tone="success">{{ notice() }}</gf-alert>
@@ -631,6 +648,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly settingsStale = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly copied = signal(false);
   protected readonly readiness = signal<OnlineBookingReadiness | null>(null);
@@ -660,7 +678,9 @@ export class OnlineBookingSettingsPage implements OnInit {
     ]);
   }
 
-  private async loadSettingsAndServices(): Promise<void> {
+  protected async loadSettingsAndServices(): Promise<void> {
+    this.error.set(null);
+    this.settingsStale.set(false);
     try {
       const [services, settings] = await Promise.all([
         firstValueFrom(this.clinic.services()),
@@ -844,6 +864,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       return;
     this.saving.set(true);
     this.error.set(null);
+    this.settingsStale.set(false);
     this.notice.set(null);
     const value = this.form.getRawValue();
     try {
@@ -865,6 +886,9 @@ export class OnlineBookingSettingsPage implements OnInit {
           : 'Guardado. A página está desativada.',
       );
     } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 412) {
+        this.settingsStale.set(true);
+      }
       this.error.set(errorMessage(error));
     } finally {
       this.saving.set(false);

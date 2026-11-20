@@ -138,6 +138,32 @@ describe('Horário do profissional', () => {
       (element.querySelector('.window-row input[type="time"]') as HTMLInputElement).value,
     ).toBe('09:00');
     expect(api.update.mock.calls[0][1].version).toBe(3);
+
+    // Reloading after 412 loads the fresher server version and allows saving.
+    api.get.mockReturnValue(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 600, endMinute: 840 }],
+        version: 4,
+      }),
+    );
+    const reloadBtn = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Atualizar dados'),
+    )!;
+    expect(reloadBtn).toBeDefined();
+    expect(element.textContent).toContain('substitui as alterações por guardar');
+    reloadBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    api.update.mockReturnValue(of({ ...initial, enforced: true, version: 5 }));
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(api.update.mock.calls[1][1].version).toBe(4);
   });
 
   it('ignora respostas do profissional anterior quando se troca de horário', async () => {

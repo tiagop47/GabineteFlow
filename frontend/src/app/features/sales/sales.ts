@@ -361,6 +361,7 @@ export class Sales implements OnInit {
   }
 
   protected discardRecovery(): void {
+    if (this.busy()) return;
     const context = this.context();
     if (context) {
       try {
@@ -471,12 +472,14 @@ export class Sales implements OnInit {
   }
 }
 
-/** A 4xx answer means the server wrote nothing; anything else may have been written. */
+/** A 4xx answer (other than 408/409/429) means the server wrote nothing; anything else may have been written. */
 function definitelyRejected(error: unknown): boolean {
   return (
     error instanceof HttpErrorResponse &&
     error.status >= 400 &&
     error.status < 500 &&
-    error.status !== 409
+    error.status !== 408 &&
+    error.status !== 409 &&
+    error.status !== 429
   );
 }

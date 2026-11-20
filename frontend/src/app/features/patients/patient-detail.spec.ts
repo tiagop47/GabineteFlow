@@ -4,13 +4,14 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import {
   ClinicalRecord,
   PagedResult,
   PatientAppointmentHistoryItem,
+  Sale,
   User,
 } from '../../core/models';
 import { Pagination } from '../../shared/pagination';
@@ -239,6 +240,105 @@ describe('Estados do histórico de consultas', () => {
     expect(element.querySelector('gf-empty-state')?.textContent).toContain(
       'Ainda sem consultas registadas.',
     );
+    fixture.destroy();
+  });
+});
+
+describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
+  it('cancela a leitura de compras do paciente A ao trocar para o paciente B e nunca mostra dados de A em B', async () => {
+    const salesA = new Subject<Sale[]>();
+    const salesB = new Subject<Sale[]>();
+    let unsubscribedA = false;
+    const patientSales = vi.fn((id: string) =>
+      id === 'patient-a'
+        ? new Observable<Sale[]>((subscriber) => {
+            const sub = salesA.subscribe(subscriber);
+            return () => {
+              unsubscribedA = true;
+              sub.unsubscribe();
+            };
+          })
+        : salesB.asObservable(),
+    );
+
+    TestBed.configureTestingModule({
+      imports: [PatientDetail],
+      providers: [
+        provideRouter([]),
+        {
+          provide: Session,
+          useValue: {
+            user: signal<User | null>(userWith(['Reception'])),
+            can: (cap: string) => cap === 'Finance.Read',
+            isAdmin: () => false,
+            timeZone: () => 'Europe/Lisbon',
+          },
+        },
+        {
+          provide: ClinicApi,
+          useValue: {
+            patient: (id: string) =>
+              of({
+                id,
+                name: id === 'patient-a' ? 'Paciente A' : 'Paciente B',
+                active: true,
+                phone: null,
+                email: null,
+                taxNumber: null,
+              }),
+            patientAppointmentHistory: (_id: string, page: number) =>
+              of({ items: [], page, pageSize: 20, totalCount: 0, totalPages: 1 }),
+            clinicalTimeline: () => of([]),
+            patientSales,
+          },
+        },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(PatientDetail);
+    fixture.componentRef.setInput('id', 'patient-a');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const purchasesTab = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('Compras'))!;
+    purchasesTab.click();
+    fixture.detectChanges();
+    expect(patientSales).toHaveBeenCalledWith('patient-a');
+
+    // Switch to Patient B while Patient A's sales request is still in flight.
+    fixture.componentRef.setInput('id', 'patient-b');
+    fixture.detectChanges();
+    expect(unsubscribedA).toBe(true);
+    expect(patientSales).toHaveBeenCalledWith('patient-b');
+
+    // Late arrival for Patient A must not leak into Patient B.
+    salesA.next([
+      {
+        id: 'sale-a',
+        reference: 'REF-PACIENTE-A',
+        patientId: 'patient-a',
+        patientName: 'Paciente A',
+        method: 'Cash',
+        total: 99,
+        createdAt: '2026-11-10T10:00:00Z',
+        voidedAt: null,
+        voidReason: null,
+        lines: [],
+      },
+    ]);
+    salesA.complete();
+    salesB.next([]);
+    salesB.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Paciente B');
+    expect(text).not.toContain('REF-PACIENTE-A');
+    expect(text).toContain('Sem compras.');
     fixture.destroy();
   });
 });
