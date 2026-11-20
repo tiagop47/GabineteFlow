@@ -131,7 +131,8 @@ manual_backup() { # success|failure -> sets created (new archive names)
 }
 plain_ok() { # name -> the former unencrypted archive, with a warning and without age
     [[ $1 =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz$ ]] || fail "arquivo local inesperado: $1"
-    tar -tzf "$manual/$1" | grep -qx database.dump || fail 'arquivo local sem dump'
+    # No grep -q on a pipe: an early exit sends SIGPIPE to tar and pipefail turns that into a flaky failure.
+    tar -tzf "$manual/$1" | grep -x database.dump > /dev/null || fail 'arquivo local sem dump'
     [[ ! -e $manual/$old_plain ]] || fail 'a retencao local de 30 dias deixou de ser aplicada'
     grep -q 'NAO cifrada' "$root/err" || fail 'falta o aviso de copia nao cifrada'
     ! grep -q -- '--entrypoint age' "$STUB_LOG" || fail 'sem chaves nao se chama age'
@@ -155,8 +156,8 @@ manual_backup success
 grep -qF -- "--entrypoint age backup -r $key1 -r $key2" "$STUB_LOG" || fail 'age nao recebeu todas as chaves da politica'
 [[ $(head -n1 "$manual/$created") == age-encryption.org/v1 ]] || fail 'o arquivo publicado nao e o resultado da cifra'
 [[ $(sed -n 2p "$manual/$created") == "$(sha256sum < "$STUB_INPUT" | awk '{ print $1 }')" ]] || fail 'conteudo cifrado inesperado'
-tar -xzOf "$STUB_INPUT" database.dump | grep -q Ficticio || fail 'a cifra nao recebeu o arquivo completo'
-tar -tzf "$STUB_INPUT" | grep -qx data-protection.pfx || fail 'a cifra nao recebeu o certificado'
+tar -xzOf "$STUB_INPUT" database.dump | grep Ficticio > /dev/null || fail 'a cifra nao recebeu o arquivo completo'
+tar -tzf "$STUB_INPUT" | grep -x data-protection.pfx > /dev/null || fail 'a cifra nao recebeu o certificado'
 ! grep -q 'NAO cifrada' "$root/err" || fail 'aviso de copia nao cifrada indevido'
 [[ ! -e $manual/$old_plain ]] || fail 'a retencao local deixou de ser aplicada'
 grep -q "Backup criado: $manual/$created" "$root/out" || fail 'caminho do arquivo cifrado nao indicado'
