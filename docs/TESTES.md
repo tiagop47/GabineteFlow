@@ -35,13 +35,13 @@ dotnet test backend/Tests/Infrastructure.Integration.Tests --artifacts-path .loc
 
 A configuração comum também reconhece o PostgreSQL local a partir do `.env` da raiz; não usa connection strings de produção. Cada fixture cria e elimina apenas a sua base temporária. Sem configuração disponível, os casos `[PostgresFact]`/`[PostgresTheory]` ficam ignorados. O ensaio de volume tem ativação adicional própria.
 
-A validação integral fornece PostgreSQL e MariaDB descartáveis próprios (arrancados em segundo plano **após** a auditoria de dependências), omite `npm ci` apenas quando `frontend/package.json`, `frontend/package-lock.json` e `frontend/node_modules/.package-lock.json` coincidem com o marcador em `frontend/node_modules/.validar-lock.sha256` (rejeitando junções/symlinks em `node_modules`), corre `scripts/tests/Validar.Tests.ps1` apenas quando há alterações em `scripts/`, executa fases independentes em paralelo com logs agrupados, inclui sempre os 4 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`) e imprime tempos por passo no final. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
+A validação integral fornece PostgreSQL e MariaDB descartáveis próprios (arrancados em segundo plano **após** a auditoria de dependências), omite `npm ci` apenas quando `frontend/package.json`, `frontend/package-lock.json` e `frontend/node_modules/.package-lock.json` coincidem com o marcador em `frontend/node_modules/.validar-lock.sha256` (rejeitando junções/symlinks em `node_modules`), corre `scripts/tests/Validar.Tests.ps1` apenas quando há alterações em `scripts/`, executa fases independentes em paralelo com logs agrupados, inclui sempre os 5 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`, `gf-clientes`) e imprime tempos por passo no final. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
 
 ```powershell
 # Modo automatico (usado pelo hook pre-push com -RequireClean): escolhe -Rapido ou escala para gate integral
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Auto
 
-# Gate integral (corre sempre todas as verificacoes, incluindo os 4 testes VPS)
+# Gate integral (corre sempre todas as verificacoes, incluindo os 5 testes VPS)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
 
 # Pre-visualizar o plano sem executar comandos nem arrancar contentores
