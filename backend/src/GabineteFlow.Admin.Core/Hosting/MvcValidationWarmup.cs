@@ -1,17 +1,21 @@
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
-namespace GabineteFlow.Api;
+namespace GabineteFlow.Admin.Core.Hosting;
 
 /// <summary>
 /// MVC works out how to validate a record the first time it sees it, without a lock. Requests arriving
-/// together right after startup could get different results and fail with a 500 inside MVC, before any
-/// application code (R14). Validating every request type once, before serving, closes that window.
+/// together right after startup can corrupt the mapping and fail inside MVC before reaching application
+/// code (R14). Prepare both action parameters and runtime types, including nested records, before serving.
 /// </summary>
 public static class MvcValidationWarmup
 {
@@ -26,6 +30,7 @@ public static class MvcValidationWarmup
         )
             return 0;
 
+        var logger = provider.GetService<ILoggerFactory>()?.CreateLogger(typeof(MvcValidationWarmup));
         var context = new ActionContext(
             new DefaultHttpContext { RequestServices = provider },
             new RouteData(),
@@ -39,28 +44,34 @@ public static class MvcValidationWarmup
         foreach (var parameter in parameters)
             Prepare(
                 metadata.GetMetadataForParameter(parameter.ParameterInfo, parameter.ParameterType),
+                metadata,
                 validator,
                 context,
-                seen
+                seen,
+                logger
             );
         return seen.Count;
     }
 
     private static void Prepare(
         ModelMetadata model,
+        ModelMetadataProvider metadata,
         ObjectModelValidator validator,
         ActionContext context,
-        HashSet<ModelMetadata> seen
+        HashSet<ModelMetadata> seen,
+        ILogger? logger
     )
     {
         if (!seen.Add(model))
             return;
         if (model.ElementMetadata is not null)
-            Prepare(model.ElementMetadata, validator, context, seen);
+            Prepare(model.ElementMetadata, metadata, validator, context, seen, logger);
         if (!model.IsComplexType || model.ModelType.IsAbstract || model.ModelType.IsInterface)
             return;
+        Prepare(metadata.GetMetadataForType(model.ModelType), metadata, validator, context, seen, logger);
         if (model.BoundConstructor is not null)
         {
+            context.ModelState.Clear();
             try
             {
                 validator.Validate(
@@ -73,10 +84,14 @@ public static class MvcValidationWarmup
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Only a preparation: an empty instance may fail a validator, and the real request decides.
+                logger?.LogWarning(
+                    "MVC validation warmup skipped model={ModelType} errorType={ErrorType}",
+                    model.ModelType.Name,
+                    ex.GetType().Name
+                );
             }
         }
         foreach (var property in model.Properties)
-            Prepare(property, validator, context, seen);
+            Prepare(property, metadata, validator, context, seen, logger);
     }
 }

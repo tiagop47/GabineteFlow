@@ -353,7 +353,10 @@ public sealed class AdminConcurrencyUnitTests
         string sqlState
     )
     {
-        var handler = new AdminExceptionHandler(NullLogger<AdminExceptionHandler>.Instance);
+        var handler = new AdminExceptionHandler(
+            NullLogger<AdminExceptionHandler>.Instance,
+            new GabineteFlow.Admin.Core.Hosting.PersistenceFailureClassifier()
+        );
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
         var ex = new PostgresException("transient", "ERROR", "ERROR", sqlState);

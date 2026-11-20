@@ -30,7 +30,7 @@ public sealed class AccountsModel(ClinicAccountService accounts, IAdminRepositor
         }
         catch (AdminNotFoundException ex)
         {
-            TempData["Error"] = ex.Message;
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "A conta indicada não está disponível.");
         }
         return await LoadAsync(orgId, ct);
     }
@@ -70,7 +70,11 @@ public sealed class AccountsModel(ClinicAccountService accounts, IAdminRepositor
         }
         catch (AdminDomainException ex)
         {
-            TempData["Error"] = ex.Message;
+            TempData["Error"] = PageErrors.Report(
+                HttpContext,
+                ex,
+                "Não foi possível guardar o nome da organização."
+            );
         }
         return await LoadAsync(orgId, ct);
     }

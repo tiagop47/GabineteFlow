@@ -1,6 +1,9 @@
+using System.Security.Claims;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Antiforgery;
 
 namespace GabineteFlow.Api.Middleware;
@@ -20,17 +23,16 @@ public sealed class ExcecoesMiddleware(
         {
             await next(ctx);
         }
-        catch (Exception ex) when (!ctx.Response.HasStarted && ex is not OperationCanceledException)
+        catch (Exception ex)
+            when (!ctx.Response.HasStarted
+                && (ex is not OperationCanceledException || !ctx.RequestAborted.IsCancellationRequested)
+            )
         {
             var persistence = failures.Classify(ex);
             var status = ex switch
             {
                 // The server cut a body above the limit while it was being read (chunked requests).
                 BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => 413,
-                DomainException
-                or AdminDomainException
-                or BadHttpRequestException
-                or AntiforgeryValidationException => 400,
                 NotFoundException or AdminNotFoundException => 404,
                 // Deadlocks, serialization failures and lost connections are transient: never report them as a
                 // scheduling conflict. 503 + Retry-After lets the client retry and keeps them visible in logs.
@@ -38,66 +40,29 @@ public sealed class ExcecoesMiddleware(
                 ConflictException or AdminConflictException or SubscriptionLimitExceededException => 409,
                 _ when persistence is PersistenceFailure.Concurrency or PersistenceFailure.Constraint => 409,
                 StaleVersionException => 412,
-                UnauthorizedAccessException => 403,
+                DomainException
+                or AdminDomainException
+                or BadHttpRequestException
+                or AntiforgeryValidationException => 400,
+                UnauthorizedAccessException or SmartSchedulingAccessException => 403,
                 XdUnavailableException or XdNotConfiguredException => 503,
                 _ => 500,
             };
 
             if (status >= 500)
             {
-                var diagnostic = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.Describe(ex);
-                var cleanStack = GabineteFlow.Admin.Core.Safety.PlatformErrorSanitizer.SanitizeText(
-                    ex.StackTrace
-                );
-                logger.LogError(
-                    "Request failed type={ErrorType} code={ErrorCode} traceId={TraceId} status={StatusCode} stack={StackTrace}",
-                    diagnostic.Types,
-                    diagnostic.Code,
-                    ctx.TraceIdentifier,
+                Guid? organizationId =
+                    ctx.Items.TryGetValue("OrganizationId", out var value) && value is Guid id ? id
+                    : Guid.TryParse(ctx.User.FindFirstValue("org_id"), out var claimId) ? claimId
+                    : null;
+                await RequestErrorDiagnostics.RecordAsync(
+                    ctx,
+                    ex,
                     status,
-                    cleanStack
+                    logger,
+                    ctx.GetEndpoint() as RouteEndpoint,
+                    organizationId
                 );
-
-                try
-                {
-                    var errorService =
-                        ctx.RequestServices.GetService<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService>();
-                    if (errorService is not null)
-                    {
-                        Guid? orgId = null;
-                        if (ctx.Items.TryGetValue("OrganizationId", out var rawOrg) && rawOrg is Guid g)
-                            orgId = g;
-                        else if (
-                            ctx.User.FindFirst("org_id")?.Value is string s
-                            && Guid.TryParse(s, out var parsedG)
-                        )
-                            orgId = parsedG;
-
-                        var requestPath = ctx.Request.QueryString.HasValue
-                            ? $"{ctx.Request.Path.Value}{ctx.Request.QueryString.Value}"
-                            : (ctx.Request.Path.Value ?? "/");
-
-                        await errorService.RecordErrorAsync(
-                            message: diagnostic.Code is null
-                                ? diagnostic.Types
-                                : $"{diagnostic.Types} SQLSTATE={diagnostic.Code}",
-                            exceptionType: ex.GetType().FullName ?? ex.GetType().Name,
-                            stackTrace: ex.StackTrace,
-                            path: requestPath,
-                            httpMethod: ctx.Request.Method,
-                            statusCode: status,
-                            organizationId: orgId,
-                            userId: ctx.User.Identity?.Name,
-                            ipAddress: ctx.Connection.RemoteIpAddress?.ToString(),
-                            userAgent: ctx.Request.Headers.UserAgent.ToString(),
-                            traceId: ctx.TraceIdentifier
-                        );
-                    }
-                }
-                catch
-                {
-                    // Fail-safe: recording failure must never prevent response serialization
-                }
             }
             else if (status == 400)
                 logger.LogWarning(
@@ -118,27 +83,33 @@ public sealed class ExcecoesMiddleware(
                 ctx.Response.Headers.RetryAfter = "1";
             }
 
-            var title = status switch
+            var (title, code) = ex switch
             {
-                500 => "Não foi possível concluir o pedido.",
-                503 when (persistence == PersistenceFailure.Transient) =>
+                _ when persistence == PersistenceFailure.Transient => (
                     "O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.",
-                413 => "O pedido excede o tamanho máximo permitido.",
-                400 when ex is not (DomainException or AdminDomainException) => "Pedido inválido.",
-                409 when persistence == PersistenceFailure.Concurrency =>
+                    "PersistenceUnavailable"
+                ),
+                _ when persistence == PersistenceFailure.Concurrency => (
                     "O registo foi alterado concorrentemente. Atualize e tente novamente.",
-                409 when persistence == PersistenceFailure.Constraint =>
+                    null
+                ),
+                _ when persistence == PersistenceFailure.Constraint => (
                     "A operação colide com um registo existente ou restrição de dados.",
-                _ => ex.Message,
+                    null
+                ),
+                XdUnavailableException => ("O XD está temporariamente indisponível.", "XdUnavailable"),
+                XdNotConfiguredException => ("A ligação XD ainda não está configurada.", "XdNotConfigured"),
+                SmartSchedulingAccessException { Message: "ModuleNotLicensed" } => (
+                    "Este módulo não está ativo neste estabelecimento.",
+                    "ModuleNotLicensed"
+                ),
+                DomainException or ConflictException or AdminDomainException => (
+                    string.IsNullOrWhiteSpace(ex.Message) ? HttpProblems.Title(status) : ex.Message,
+                    "DomainRule"
+                ),
+                _ => (HttpProblems.Title(status), (string?)null),
             };
-
-            await Results
-                .Problem(
-                    statusCode: status,
-                    title: title,
-                    extensions: new Dictionary<string, object?> { ["traceId"] = ctx.TraceIdentifier }
-                )
-                .ExecuteAsync(ctx);
+            await HttpProblems.WriteAsync(ctx, status, title, code: code);
         }
     }
 }

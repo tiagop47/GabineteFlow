@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Exceptions;
@@ -57,7 +58,7 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
     [BindProperty, StringLength(2100)]
     public string? HostKey { get; set; }
 
-    private string Actor => User.Identity?.Name ?? "PlatformOwner";
+    private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
     public async Task OnGetAsync(Guid? edit, CancellationToken ct)
     {
@@ -178,7 +179,11 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
         }
         catch (AdminDomainException ex)
         {
-            TempData["Error"] = ex.Message;
+            TempData["Error"] = PageErrors.Report(
+                HttpContext,
+                ex,
+                "Não foi possível executar a operação de cópia de segurança."
+            );
         }
         return RedirectToPage();
     }

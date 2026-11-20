@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -27,7 +28,7 @@ public sealed class IndexModel(IPlatformErrorService errorService) : PageModel
 
     public int PageSize { get; } = 20;
 
-    private string Actor => User.Identity?.Name ?? "PlatformOwner";
+    private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
     public async Task OnGetAsync(CancellationToken ct)
     {
