@@ -357,10 +357,16 @@ export class Sales implements OnInit {
   /** Reads the sale by its key instead of assuming that an unknown result means failure. */
   protected async recover(): Promise<void> {
     if (this.busy()) return;
-    await this.verify();
+    this.busy.set(true);
+    try {
+      await this.verify();
+    } finally {
+      if (!this.destroyed) this.busy.set(false);
+    }
   }
 
   protected discardRecovery(): void {
+    if (this.busy()) return;
     const context = this.context();
     if (context) {
       try {

@@ -10,5 +10,9 @@ public sealed class EstablishmentIntegrationConfiguration : IEntityTypeConfigura
     {
         builder.ToTable("establishment_integrations", "admin");
         builder.HasKey(x => new { x.EstablishmentId, x.IntegrationConnectionId });
+        builder
+            .HasIndex(x => x.EstablishmentId)
+            .IsUnique()
+            .HasDatabaseName("IX_establishment_integrations_EstablishmentId");
     }
 }

@@ -169,6 +169,8 @@ public sealed class IntegrationAdminService(
                 var org =
                     await repository.GetOrganizationAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Organização não encontrada.");
+                // Serialize all integration changes for this organization across Admin processes.
+                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
 
                 var now = clock.GetUtcNow();
                 var id = integrationId ?? Guid.NewGuid();
@@ -235,14 +237,8 @@ public sealed class IntegrationAdminService(
                 IntegrationConnection connection;
                 if (existing is not null)
                 {
-                    connection = new IntegrationConnection(
-                        existing.Id,
-                        existing.OrganizationId,
-                        request.Name.Trim(),
-                        IntegrationProvider.Xd,
-                        rawConfig,
-                        existing.CreatedAt
-                    );
+                    existing.Reconfigure(request.Name.Trim(), rawConfig);
+                    connection = existing;
                     await repository.UpdateIntegrationConnectionAsync(connection, ct);
                 }
                 else
@@ -294,6 +290,8 @@ public sealed class IntegrationAdminService(
                 var org =
                     await repository.GetOrganizationAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Organização não encontrada.");
+                // Serialize all integration changes for this organization across Admin processes.
+                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
 
                 var now = clock.GetUtcNow();
                 var id = integrationId ?? Guid.NewGuid();
@@ -371,14 +369,8 @@ public sealed class IntegrationAdminService(
                 IntegrationConnection connection;
                 if (existing is not null)
                 {
-                    connection = new IntegrationConnection(
-                        existing.Id,
-                        existing.OrganizationId,
-                        request.Name.Trim(),
-                        IntegrationProvider.USendit,
-                        rawConfig,
-                        existing.CreatedAt
-                    );
+                    existing.Reconfigure(request.Name.Trim(), rawConfig);
+                    connection = existing;
                     await repository.UpdateIntegrationConnectionAsync(connection, ct);
                 }
                 else
@@ -564,6 +556,10 @@ public sealed class IntegrationAdminService(
             async () =>
             {
                 var conn =
+                    await repository.GetIntegrationAsync(integrationId, ct)
+                    ?? throw new AdminNotFoundException("Integração não encontrada.");
+                await repository.GetSubscriptionForUpdateAsync(conn.OrganizationId, ct);
+                conn =
                     await repository.GetIntegrationAsync(integrationId, ct)
                     ?? throw new AdminNotFoundException("Integração não encontrada.");
                 if (conn.Status == "Archived")

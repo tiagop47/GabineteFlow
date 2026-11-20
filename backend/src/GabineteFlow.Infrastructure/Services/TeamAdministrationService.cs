@@ -671,7 +671,21 @@ public sealed class TeamAdministrationService(
                 : new Practitioner(establishmentId, member.Name);
             if (!profileId.HasValue)
                 db.Practitioners.Add(practitioner);
-            await AvailabilityRepository.LockAsync(db, establishmentId, practitioner.Id, ct);
+            if (prior is not null && prior.PractitionerId != practitioner.Id)
+            {
+                // Lock both the outgoing and incoming agenda profiles in deterministic GUID order before
+                // checking ProfileUsedAsync so concurrent bookings/schedules on prior cannot slip in.
+                var (firstId, secondId) =
+                    prior.PractitionerId.CompareTo(practitioner.Id) <= 0
+                        ? (prior.PractitionerId, practitioner.Id)
+                        : (practitioner.Id, prior.PractitionerId);
+                await AvailabilityRepository.LockAsync(db, establishmentId, firstId, ct);
+                await AvailabilityRepository.LockAsync(db, establishmentId, secondId, ct);
+            }
+            else
+            {
+                await AvailabilityRepository.LockAsync(db, establishmentId, practitioner.Id, ct);
+            }
             var old = await db.PractitionerStaffLinks.SingleOrDefaultAsync(
                 x => x.ClinicId == establishmentId && x.PractitionerId == practitioner.Id,
                 ct

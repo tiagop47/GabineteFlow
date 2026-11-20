@@ -28,6 +28,27 @@ public sealed class XdCustomerImportTests
             .ReturnsAsync(Guid.NewGuid());
         store
             .Setup(x =>
+                x.TryAcquireXdSyncLeaseAsync(
+                    It.IsAny<Guid>(),
+                    Connection,
+                    It.IsAny<string>(),
+                    It.IsAny<TimeSpan>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        store
+            .Setup(x =>
+                x.ReleaseXdSyncLeaseAsync(
+                    It.IsAny<Guid>(),
+                    Connection,
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(Task.CompletedTask);
+        store
+            .Setup(x =>
                 x.GetLinkedCustomerIdsAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new HashSet<int>());

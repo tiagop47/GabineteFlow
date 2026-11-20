@@ -163,8 +163,10 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
             throw new StaleVersionException();
         }
         catch (DbUpdateException ex)
-            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
+            if (string.Equals(pg.ConstraintName, "PK_OnlineBookingSettings", StringComparison.Ordinal))
+                throw new StaleVersionException();
             throw new ConflictException(
                 "Esse endereço já está a ser usado por outro gabinete. Escolha outro."
             );
@@ -375,21 +377,32 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         CancellationToken ct
     )
     {
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patient, ct);
         var entity = await db.Patients.SingleOrDefaultAsync(x => x.Id == patient, ct);
         if (
             entity is null
             || !entity.Active
+            || entity.IsAnonymized
             || await db.Appointments.AnyAsync(
                 x => x.PatientId == patient && x.Status != AppointmentStatus.Cancelled,
                 ct
             )
         )
+        {
+            if (transaction is not null)
+                await transaction.CommitAsync(ct);
             return;
+        }
         entity.Deactivate();
         db.AuditEntries.Add(
             new(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", patient, now)
         );
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
     }
 
     public async Task<PortalBookingRequests> ListPortalRequestsAsync(

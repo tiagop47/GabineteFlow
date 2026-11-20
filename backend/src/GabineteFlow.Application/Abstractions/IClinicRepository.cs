@@ -14,6 +14,13 @@ public interface IClinicRepository : IAppointmentRepository
     Task<CashMovementView?> GetAppointmentPaymentAsync(Guid clinic, Guid appointment, CancellationToken ct);
     Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct);
     Task AddCashClosureAsync(CashClosure closure, string actor, string alreadyClosed, CancellationToken ct);
+    Task<(CashClosure Closure, CashRegisterSummary Summary)> CloseCashDayAsync(
+        ClinicContext context,
+        BlindCashCloseRequest request,
+        DateTimeOffset closedAt,
+        string alreadyClosed,
+        CancellationToken ct
+    );
     Task ReopenCashClosureAsync(
         ClinicContext context,
         DateOnly date,
@@ -285,6 +292,29 @@ public interface IClinicRepository : IAppointmentRepository
 
     Task ResolveXdContactIssueAsync(ClinicContext context, Guid id, bool useXd, CancellationToken ct);
 
+    Task ResolveXdContactIssueAsync(
+        ClinicContext context,
+        Guid id,
+        bool useXd,
+        int? version,
+        CancellationToken ct
+    ) => ResolveXdContactIssueAsync(context, id, useXd, ct);
+
+    Task<bool> TryAcquireXdSyncLeaseAsync(
+        Guid organizationId,
+        Guid connectionId,
+        string ownerId,
+        TimeSpan duration,
+        CancellationToken ct
+    ) => Task.FromResult(true);
+
+    Task ReleaseXdSyncLeaseAsync(
+        Guid organizationId,
+        Guid connectionId,
+        string ownerId,
+        CancellationToken ct
+    ) => Task.CompletedTask;
+
     Task<PagedResult<PatientView>> PatientsNotInXdAsync(
         Guid clinic,
         Guid connectionId,
@@ -356,6 +386,12 @@ public interface IClinicRepository : IAppointmentRepository
         CashMovement movement,
         CancellationToken ct
     );
+
+    async Task<CreatedCashMovement> AddCashMovementWithIdempotencyAsync(
+        ClinicContext context,
+        CashMovement movement,
+        CancellationToken ct
+    ) => new(await AddCashMovementAsync(context, movement, ct), false);
 
     /// <summary>
     /// Lista todos os movimentos de caixa de um gabinete num intervalo temporal,

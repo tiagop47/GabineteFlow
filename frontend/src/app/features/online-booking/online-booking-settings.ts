@@ -821,10 +821,16 @@ export class OnlineBookingSettingsPage implements OnInit {
     this.editing.set({ ...person, active: true });
   }
 
+  private readinessSeq = 0;
+
   protected async refreshReadiness(): Promise<void> {
+    const seq = ++this.readinessSeq;
     try {
-      this.readiness.set(await firstValueFrom(this.api.readiness()));
+      const status = await firstValueFrom(this.api.readiness());
+      if (seq !== this.readinessSeq) return;
+      this.readiness.set(status);
     } catch (error) {
+      if (seq !== this.readinessSeq) return;
       this.readiness.set(null);
       this.error.set(errorMessage(error));
     }

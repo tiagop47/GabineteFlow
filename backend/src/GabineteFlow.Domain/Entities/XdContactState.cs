@@ -39,6 +39,10 @@ public sealed class XdContactState : ClinicEntity
     public string? Synced { get; private set; }
     public XdContactIssue Issue { get; private set; }
     public string? IssueXdValue { get; private set; }
+    public int Version { get; private set; } = 1;
+
+    private int? originalVersion;
+    public int ExpectedVersion => originalVersion ?? Version;
 
     // A write in progress: what the XD held and its stamp before writing, what was written and the stamp it got.
     public string? WrittenValue { get; private set; }
@@ -46,7 +50,24 @@ public sealed class XdContactState : ClinicEntity
     public string? StampBefore { get; private set; }
     public string? WrittenStamp { get; private set; }
 
+    public void AcceptVersion() => originalVersion = null;
+
+    private void BumpVersion()
+    {
+        originalVersion ??= Version;
+        Version++;
+    }
+
     public XdContactAction Reconcile(string? appValue, string? xdValue, string? stamp, bool canWrite)
+    {
+        var before = Fingerprint();
+        var action = ReconcileCore(appValue, xdValue, stamp, canWrite);
+        if (Fingerprint() != before)
+            BumpVersion();
+        return action;
+    }
+
+    private XdContactAction ReconcileCore(string? appValue, string? xdValue, string? stamp, bool canWrite)
     {
         var app = XdContactRules.Clean(appValue);
         var xd = XdContactRules.Clean(xdValue);
@@ -91,16 +112,26 @@ public sealed class XdContactState : ClinicEntity
         WrittenValue = value;
         StampBefore = stamp;
         WrittenStamp = null;
+        BumpVersion();
     }
 
-    public void WriteConfirmed(string? stamp) => WrittenStamp = stamp ?? "";
+    public void WriteConfirmed(string? stamp)
+    {
+        WrittenStamp = stamp ?? "";
+        BumpVersion();
+    }
 
-    public void WriteRefused() => ClearWrite();
+    public void WriteRefused()
+    {
+        ClearWrite();
+        BumpVersion();
+    }
 
     public void WriteNotPossible(string? xdValue)
     {
         ClearWrite();
         Flag(XdContactIssue.NotWritable, XdContactRules.Clean(xdValue));
+        BumpVersion();
     }
 
     /// <summary>Reception chose. With the XD value as the new baseline, keeping the app's value makes it a plain change
@@ -113,6 +144,7 @@ public sealed class XdContactState : ClinicEntity
             throw new DomainException("O XD não tem valor para este contacto.");
         Synced = IssueXdValue;
         ClearIssue();
+        BumpVersion();
     }
 
     public string Fingerprint() =>

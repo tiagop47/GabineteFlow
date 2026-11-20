@@ -55,6 +55,7 @@ export class CashRegister {
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
   private loadVersion = 0;
+  private manualMovementKey = '';
   protected readonly skeletons = [1, 2, 3, 4];
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
@@ -200,6 +201,7 @@ export class CashRegister {
 
   openManualModal(): void {
     this.movementError.set('');
+    this.manualMovementKey = crypto.randomUUID();
     this.manualForm.reset({
       type: 'Income',
       amount: 0,
@@ -221,14 +223,19 @@ export class CashRegister {
     this.movementError.set('');
     try {
       const val = this.manualForm.getRawValue();
+      const key = this.manualMovementKey || (this.manualMovementKey = crypto.randomUUID());
       const movement = await firstValueFrom(
-        this.api.addCashMovement({
-          type: val.type,
-          amount: val.amount,
-          method: val.paymentMethod,
-          description: val.notes,
-        }),
+        this.api.addCashMovement(
+          {
+            type: val.type,
+            amount: val.amount,
+            method: val.paymentMethod,
+            description: val.notes,
+          },
+          key,
+        ),
       );
+      this.manualMovementKey = '';
 
       this.closeManualModal();
       this.notice.set('Movimento de caixa registado com sucesso.');

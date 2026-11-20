@@ -23,58 +23,67 @@ public sealed class CashCloseRefundTests
         var store = new Mock<IClinicRepository>(MockBehavior.Strict);
         var xd = new Mock<IXdIntegrationService>(MockBehavior.Strict);
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
-        store
-            .Setup(x => x.GetWorkspaceAsync(context.ClinicId, default))
-            .ReturnsAsync(new WorkspaceView(context.ClinicId, "Fixture", "UTC"));
+        var movements = new CashMovementView[]
+        {
+            new(
+                Guid.NewGuid(),
+                null,
+                null,
+                null,
+                CashMovementType.Income,
+                method,
+                20m,
+                "Receipt",
+                now,
+                context.ActorId
+            ),
+            new(
+                Guid.NewGuid(),
+                null,
+                null,
+                null,
+                CashMovementType.Expense,
+                method,
+                50m,
+                "Refund of an earlier sale",
+                now,
+                context.ActorId,
+                Guid.NewGuid()
+            ),
+        };
+        CashClosure? saved = null;
         store
             .Setup(x =>
-                x.ListCashMovementsAsync(
-                    context.ClinicId,
-                    It.IsAny<DateTimeOffset>(),
-                    It.IsAny<DateTimeOffset>(),
+                x.CloseCashDayAsync(
+                    context,
+                    It.IsAny<BlindCashCloseRequest>(),
+                    now,
+                    It.IsAny<string>(),
                     default
                 )
             )
             .ReturnsAsync(
-                new CashMovementView[]
+                (
+                    ClinicContext ctx,
+                    BlindCashCloseRequest req,
+                    DateTimeOffset closedAt,
+                    string _,
+                    CancellationToken _
+                ) =>
                 {
-                    new(
-                        Guid.NewGuid(),
-                        null,
-                        null,
-                        null,
-                        CashMovementType.Income,
-                        method,
-                        20m,
-                        "Receipt",
-                        now,
-                        context.ActorId
-                    ),
-                    new(
-                        Guid.NewGuid(),
-                        null,
-                        null,
-                        null,
-                        CashMovementType.Expense,
-                        method,
-                        50m,
-                        "Refund of an earlier sale",
-                        now,
-                        context.ActorId,
-                        Guid.NewGuid()
-                    ),
+                    var date = CashRegisterCalculator.ParseOrToday(req.Date, closedAt, TimeZoneInfo.Utc);
+                    var summary = CashRegisterCalculator.Summarize(date, movements);
+                    saved = CashRegisterCalculator.BuildClosure(
+                        ctx.ClinicId,
+                        date,
+                        ctx.ActorId,
+                        closedAt,
+                        req,
+                        summary
+                    );
+                    return (saved, summary);
                 }
             );
-        store
-            .Setup(x => x.GetOpenCashClosureAsync(context.ClinicId, new DateOnly(2031, 1, 8), default))
-            .ReturnsAsync((CashClosure?)null);
-        CashClosure? saved = null;
-        store
-            .Setup(x =>
-                x.AddCashClosureAsync(It.IsAny<CashClosure>(), context.ActorId, It.IsAny<string>(), default)
-            )
-            .Callback<CashClosure, string, string, CancellationToken>((closure, _, _, _) => saved = closure)
-            .Returns(Task.CompletedTask);
         var clock = new Mock<TimeProvider>();
         clock.Setup(x => x.GetUtcNow()).Returns(now);
 

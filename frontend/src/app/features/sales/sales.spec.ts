@@ -435,4 +435,39 @@ describe('Sales', () => {
     expect(page.error()).toBe('Aviso anterior da página');
     expect(fixture.nativeElement.querySelector('dialog select').value).toBe('Card');
   });
+
+  it('sets busy during recover() so verify, retry and discard cannot run concurrently', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const { page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    expect(page.pending()).not.toBeNull();
+
+    const verification = new Subject<Sale>();
+    api.saleByKey.mockReset();
+    api.saleByKey.mockReturnValue(verification.asObservable());
+    api.sell.mockClear();
+
+    const comp = page as unknown as {
+      recover(): Promise<void>;
+      discardRecovery(): void;
+      busy(): boolean;
+    };
+    const running = comp.recover();
+    expect(comp.busy()).toBe(true);
+
+    // Competing clicks while verify is in flight must be ignored.
+    await comp.recover();
+    await page.finish();
+    comp.discardRecovery();
+    expect(api.saleByKey).toHaveBeenCalledOnce();
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(page.pending()).not.toBeNull();
+
+    verification.next(sold);
+    verification.complete();
+    await running;
+    expect(comp.busy()).toBe(false);
+    expect(page.ticket()).toEqual(sold);
+  });
 });

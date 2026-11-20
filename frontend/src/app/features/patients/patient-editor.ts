@@ -34,6 +34,7 @@ export class PatientEditor implements OnInit {
   readonly closed = output<void>();
   readonly saved = output<Patient>();
   private readonly api = inject(ClinicApi);
+  private currentPatient: Patient | null = null;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly birthDateReadOnly = signal(false);
@@ -62,6 +63,7 @@ export class PatientEditor implements OnInit {
   async ngOnInit(): Promise<void> {
     const patient = this.patient();
     if (patient) {
+      this.currentPatient = patient;
       const { code, number } = splitPhone(patient.phone);
       this.form.reset({
         name: patient.name,
@@ -76,6 +78,7 @@ export class PatientEditor implements OnInit {
       this.form.controls.birthDate.disable();
       try {
         const current = await firstValueFrom(this.api.patient(patient.id));
+        this.currentPatient = current;
         this.form.controls.birthDate.setValue(current.birthDate ?? '');
         this.birthDateReadOnly.set(current.birthDateReadOnly ?? false);
         if (!current.birthDateReadOnly) this.form.controls.birthDate.enable();
@@ -88,13 +91,14 @@ export class PatientEditor implements OnInit {
         this.birthDateLoading.set(false);
       }
     } else {
+      this.currentPatient = null;
       this.form.controls.name.setValue(this.initialName());
       this.form.controls.countryCode.setValue(DEFAULT_COUNTRY_CODE);
     }
   }
   async submit(): Promise<void> {
     this.form.markAllAsTouched();
-    if (this.form.invalid || this.busy()) return;
+    if (this.form.invalid || this.busy() || this.birthDateLoading()) return;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -109,7 +113,7 @@ export class PatientEditor implements OnInit {
           ? { birthDate: v.birthDate || null }
           : {}),
       };
-      const patient = this.patient();
+      const patient = this.currentPatient ?? this.patient();
       this.saved.emit(
         await firstValueFrom(
           patient ? this.api.updatePatient(patient, value) : this.api.createPatient(value),

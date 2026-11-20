@@ -64,7 +64,7 @@ public sealed class EditableCatalogTests(PostgresFixture fixture) : IClassFixtur
         Assert.Equal("Atualizado", saved.Name);
         Assert.Equal(service.Version + 1, saved.Version);
         Assert.Equal(
-            HttpStatusCode.Conflict,
+            HttpStatusCode.PreconditionFailed,
             (await Send(client, HttpMethod.Put, $"/api/services/{service.Id}", change)).StatusCode
         );
         Assert.Equal(
@@ -92,7 +92,7 @@ public sealed class EditableCatalogTests(PostgresFixture fixture) : IClassFixtur
             (await Send(client, HttpMethod.Put, $"/api/patients/{patient.Id}", patientChange)).StatusCode
         );
         Assert.Equal(
-            HttpStatusCode.Conflict,
+            HttpStatusCode.PreconditionFailed,
             (await Send(client, HttpMethod.Put, $"/api/patients/{patient.Id}", patientChange)).StatusCode
         );
         Assert.Equal(
