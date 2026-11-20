@@ -37,13 +37,15 @@ public interface IOnlineBookingRepository
     /// <summary>Active practitioners with a configured working schedule; others are never offered online.</summary>
     Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(Guid clinic, CancellationToken ct);
 
-    /// <summary>Serializes submissions and replays a stable receipt before checking mutable booking state.</summary>
-    Task<OnlineBookingReceipt> ExecuteRequestAsync(
+    /// <summary>Replays an existing receipt, prepares read-only checks outside the clinic lock, then serializes
+    /// the pending limits, unverified patient creation and receipt persistence under the clinic lock.</summary>
+    Task<OnlineBookingReceipt> ExecuteRequestAsync<TPrepared>(
         Guid clinic,
         string key,
         string hash,
         DateTimeOffset now,
-        Func<Task<OnlineBookingReceipt>> submit,
+        Func<Task<TPrepared>> prepare,
+        Func<TPrepared, Task<OnlineBookingReceipt>> commit,
         CancellationToken ct
     );
 
@@ -59,21 +61,6 @@ public interface IOnlineBookingRepository
 
     /// <summary>Deactivates a patient created by a request that could not be booked (no physical delete).</summary>
     Task DeactivatePatientAsync(Guid patient, CancellationToken ct);
-
-    Task<Guid?> GetPendingPatientAsync(
-        Guid clinic,
-        Guid appointment,
-        DateTimeOffset now,
-        CancellationToken ct
-    );
-
-    /// <summary>Deactivates the unverified record left behind, unless something else already uses it.</summary>
-    Task RetireUnverifiedPatientAsync(
-        ClinicContext context,
-        Guid patient,
-        DateTimeOffset now,
-        CancellationToken ct
-    );
 
     Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(
         Guid clinic,

@@ -143,6 +143,32 @@ describe('Agenda Inteligente com aprovação humana', () => {
     expect(label).toContain('01:30 GMT+1');
     expect(label).toContain('01:30 GMT+0');
   });
+
+  it('ignora respostas tardias de reload quando chega uma atualização mais recente', async () => {
+    const oldList = new Subject<{ items: never[]; page: number; totalPages: number }>();
+    const oldVacancies = new Subject<Vacancy[]>();
+    const freshVacancy: Vacancy = { ...vacancy, id: 'fresh-vacancy' };
+    api.list
+      .mockReturnValueOnce(oldList)
+      .mockReturnValueOnce(of({ items: [], page: 2, totalPages: 2 }));
+    api.vacancies.mockReturnValueOnce(oldVacancies).mockReturnValueOnce(of([freshVacancy]));
+
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const newer = await fixture.componentInstance['reload'](2);
+    expect(newer).toBe(true);
+    expect(fixture.componentInstance['vacancies']()).toEqual([freshVacancy]);
+    expect(fixture.componentInstance['page']()).toBe(2);
+
+    oldList.next({ items: [], page: 1, totalPages: 1 });
+    oldList.complete();
+    oldVacancies.next([vacancy]);
+    oldVacancies.complete();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance['vacancies']()).toEqual([freshVacancy]);
+    expect(fixture.componentInstance['page']()).toBe(2);
+    expect(fixture.componentInstance['loading']()).toBe(false);
+  });
 });
 
 it('envia os instantes apresentados e os recursos com a versão da sugestão', () => {
