@@ -1,6 +1,6 @@
 # Plataforma multi-instância numa VPS partilhada
 
-Decisão do utilizador (19–20/11/2026). Substitui a proposta de plataforma partilhada multi-empresa (RLS, fases F1–F6), que fica arquivada nos branches `wt/f1a` e `wt/f1b` (só se reaproveitam a correção das escritas de pacientes e a normalização de hostnames).
+Decisão do utilizador de 19–20/11/2026. A infraestrutura partilhada e o procedimento de operação aguardam implementação. Este modelo substitui a proposta de base multi-empresa partilhada com RLS.
 
 ## Modelo
 - **Uma instalação por cliente** (empresa), com o código e as regras de [instalação única](INSTALACAO-EMPRESA-UNICA.md): uma empresa, vários gabinetes, `InstallationCompany` ativo. Sem RLS, filtros globais ou seleção entre empresas.

@@ -4,7 +4,7 @@ XD é opcional; a aplicação funciona sem ele. A faturação pertence ao XD. A 
 
 ## Configuração e transporte
 
-Ligações geridas no Admin e cifradas com chaves de integração vinculadas à empresa/fornecedor. API e Admin partilham chaves/certificado; conservar nos backups. JSON antigo válido é convertido no arranque do Admin sem substituir edições concorrentes. Atualizar API antes do Admin; não misturar um Admin atualizado com API antiga durante a conversão.
+O Admin gere as ligações. API e Admin usam [chaves de integração partilhadas](USENDIT-SUBUTILIZADORES.md#configuração-no-admin-e-isolamento). Os timeouts de ligação e de comando do adaptador são de 3 segundos.
 
 `SslMode=Preferred` é o default de compatibilidade local/LAN decidido pelo utilizador. Não garante cifra nem autentica o servidor. Antes de VPS → XD, configurar uma rota privada e provar o transporte: `Required` exige cifra; `VerifyFull` exige também confiança no certificado e nome correspondente. O certificado HTTPS do Caddy/Admin não configura MariaDB. A escolha de SslMode por ligação no painel e a aceitação remota continuam pendentes.
 
@@ -13,7 +13,7 @@ Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação priv
 ## Primeira ligação e leitura de contactos
 
 - «Sincronizar XD» pré-visualiza o resultado e as fichas que só existem na aplicação. NIF correspondente liga a ficha; sem NIF, coincidência de telemóvel sugere revisão humana. Não fundir/apagar automaticamente nem criar clientes no XD.
-- A importação periódica, de cerca de 15 em 15 minutos, começa depois de existir uma ficha ligada àquela ligação. Uma ligação manual também a inicia. A pesquisa local não espera pelo XD nem escreve dados num GET.
+- A importação periódica, configurada por `Xd:CustomerImportMinutes` (15 por omissão), começa depois de existir uma ficha ligada àquela ligação. Uma ligação manual também a inicia. A pesquisa local não espera pelo XD nem escreve dados num GET.
 - Telemóvel: primeiro móvel utilizável em `MobilePhone1`, `MobilePhone2`, `Phone1`, `Phone2`; nos dois últimos, só um móvel português reconhecível. `ContactPhone` e `customerscontacts` ficam excluídos por poderem ser outra pessoa. Um número só no primeiro campo «Telefones» do XD não recebe SMS.
 - Email: `ContactEmail`, depois `Email1`. Nascimento: `entities.DateOfBirth`; fichas ligadas não usam uma data local como alternativa ao XD indisponível.
 
@@ -21,7 +21,7 @@ Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação priv
 
 `XdContactStates` guarda o último valor sincronizado de cada campo. Só o XD mudou: atualizar a ficha. Só a ficha mudou: escrever se a opção estiver ligada. Os dois mudaram: a receção decide em «Contactos do XD por rever». `SyncStamp` indica gravação da ficha, não qual campo mudou; não escolher às cegas pela última data. Um campo vazio não apaga o outro lado.
 
-A escrita está desligada por omissão e tem de voltar a ser marcada quando se guarda a ligação. Só altera `MobilePhone1` ou `ContactEmail`, mais `SyncStamp`, se o XD ainda tiver o valor lido. A conta precisa de SELECT em `xd.entities` e UPDATE apenas nessas três colunas. Telemóvel tem de ser móvel e caber em 20 caracteres; email em 255. Não cortar valores nem apagar um fixo já existente em MobilePhone1: avisar a receção.
+A escrita está desligada por omissão e tem de voltar a ser marcada quando se guarda a ligação. Só altera `MobilePhone1` ou `ContactEmail`, mais `SyncStamp`, se o XD ainda tiver o valor lido. A conta precisa de SELECT em `xd.entities` e UPDATE apenas nessas três colunas. Telemóvel tem de ser móvel e caber em 20 caracteres; email em 254. Não cortar valores nem apagar um fixo já existente em MobilePhone1: avisar a receção.
 
 A intenção é persistida antes do contacto XD. Depois de timeout, o ciclo seguinte lê o XD antes de decidir, sem reenvio cego. Auditoria regista campo/ficha, nunca o valor. Ao ligar escrita pela primeira vez, contactos locais com campo XD vazio podem ser escritos no ciclo seguinte; rever a pré-visualização antes.
 
@@ -35,6 +35,4 @@ A exportação RGPD inclui os valores de `XdContactStates`, incluindo conflitos.
 
 ## Evidência e limites
 
-Leitura pelo adaptador e nomes dos campos foram verificados na base de demonstração; leitura/escrita limitada, regras e conflitos têm testes PostgreSQL e MariaDB 10.11 isolados. Isto não prova o percurso da versão atual no programa XD real.
-
-Falta provar com XD aberto/fechado, conta final limitada, rede da instalação e apresentação dos novos valores ao reabrir a ficha. Falha inicial do importador e condição de primeira ligação precisam de ensaios próprios. Pendências únicas em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
+A filtragem de faturação na agenda usa documentos `FT`, `FR` ou `FS`. Ver [permissões](EQUIPA-E-AGENDA-API.md#permissões-por-funcionário) e [aceitação XD](ESTADO-PRODUTO.md).

@@ -16,12 +16,12 @@ Decisões vigentes do utilizador. Configuração e prova de entrega em [SMS-ATIV
 ## Conta, saldo e segurança
 
 - Um subutilizador uSendit **Utilizador Básico por empresa**, com remetente autorizado e créditos atribuídos no portal. Não confundir remetente com conta nem API key com username/password.
-- Credenciais, remetente, preços, limites e modo Off/Sandbox/Live são configurados em **Admin → Integrações**. Trocar só as credenciais preserva os restantes parâmetros. AuthenticateUser verifica autenticação/saldo sem enviar.
+- Configurar credenciais, remetente, preços, limites e modo Off/Sandbox/Live em **Admin → Integrações**. Trocar só as credenciais deve preservar os outros parâmetros. `AuthenticateUser` verifica autenticação e saldo sem enviar. As [divergências do Admin](ESTADO-PRODUTO.md) têm correção pendente.
 - O saldo real do subutilizador é a autoridade no percurso atual. Não exigir duplicação numa carteira interna nem recorrer à conta/saldo principal quando acaba, não pode ser lido ou a configuração falha.
 - Saldo esgotado torna a mensagem falhada, sem nova tentativa; a receção vê a falha para contactar à mão. Avisar antes de esgotar, com limiar configurável, saldo real, data da leitura e aviso persistente, sem SMS de alerta nem notificações repetidas em ciclo. Saldo desconhecido não é zero; créditos não são quantidade garantida de mensagens.
 - Não comprar/transferir créditos nem criar contas reais automaticamente sem instrução concreta. O contrato recebido não prova acesso ou permissões da conta real.
 - **Timeout com possível aceitação fica desconhecido:** nunca reenviar às cegas. Conciliar por identificador persistente; se não houver prova, manter por reconciliar/revisão.
-- Configurações são cifradas e vinculadas à empresa; API e Admin partilham chaves dedicadas e, fora de desenvolvimento, certificado obrigatório. Não substituir chaves/certificado sem migração. Preservá-los nos backups, sem fallback para configuração antiga/global se a leitura falhar.
+- Cifrar a configuração por empresa e preservar chaves dedicadas e certificado nos backups. Só substituir chaves/certificado com migração. Falha de leitura impede o fallback para configuração antiga/global. Ver [proteção e restauro](USENDIT-SUBUTILIZADORES.md#configuração-no-admin-e-isolamento).
 - Nunca registar contactos, credenciais, NIF, conteúdo clínico ou passwords em logs/Git. Preservar recusas e as autorizações do backend.
 
 ## Aceitação e testes

@@ -20,22 +20,28 @@ Catálogo e POS funcionam com ou sem importação do XD.
 - O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
 - Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
-- RGPD: as vendas associadas a um paciente entram na exportação. Na anonimização, a venda fica sem nome, porque este vem da ficha.
+- RGPD: a exportação inclui vendas associadas ao paciente. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
 
 ## API
 
-Corpos e parâmetros usam tipos próprios (`docs/API-TIPOS-E-CONSULTAS.md`): o JSON converte enums, `Guid`, `DateOnly` e números antes da rota.
+Ver [tipos e JSON da API](API-TIPOS-E-CONSULTAS.md).
 
-| Operação                           | Endpoint                                                | Acesso         |
-| ---------------------------------- | ------------------------------------------------------- | -------------- |
-| Listar artigos / famílias          | `GET /api/articles`, `GET /api/articles/families`       | Admin, Receção |
-| Criar / editar artigo              | `POST /api/articles`, `PUT /api/articles/{id}`          | Admin          |
-| Ativar ou desativar                | `PUT /api/articles/{id}/active`                         | Admin          |
-| Criar / editar / desativar família | `POST`, `PUT`, `DELETE /api/articles/families/{id}`     | Admin          |
-| Vender (header `Idempotency-Key`)  | `POST /api/sales`                                       | Admin, Receção |
-| Listar por dia / consultar         | `GET /api/sales?date=AAAA-MM-DD`, `GET /api/sales/{id}` | Admin, Receção |
-| Consultar pela chave da venda      | `GET /api/sales/by-key/{key}`                           | Admin, Receção |
-| Anular                             | `POST /api/sales/{id}/void`                             | Admin          |
+| Operação | Endpoint | Acesso |
+| --- | --- | --- |
+| Listar artigos / famílias | `GET /api/articles`, `GET /api/articles/families` | Admin, Receção |
+| Criar / editar artigo | `POST /api/articles`, `PUT /api/articles/{id}` | Admin |
+| Ativar ou desativar | `PUT /api/articles/{id}/active` | Admin |
+| Criar / editar / desativar família | `POST /api/articles/families`, `PUT/DELETE /api/articles/families/{id}` | Admin |
+| Vender (header `Idempotency-Key`) | `POST /api/sales` | Admin, Receção |
+| Listar por dia / consultar | `GET /api/sales?date=AAAA-MM-DD`, `GET /api/sales/{id}` | Admin, Receção |
+| Consultar pela chave da venda | `GET /api/sales/by-key/{key}` | Admin, Receção |
+| Anular | `POST /api/sales/{id}/void` | Admin |
+| Movimentos e leituras da caixa | `POST /api/cash-register/movements`, `GET /api/cash-register/summary`, `GET /api/cash-register/reconciliation` | Admin, Receção |
+| Abertura | `GET/POST /api/cash-register/opening` | Admin, Receção |
+| Fecho e consulta | `POST /api/reports/blind-close`, `GET /api/reports/blind-close/{date}` | Admin, Receção |
+| Reabrir fecho | `POST /api/reports/blind-close/{date}/reopen` | Admin |
+
+O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `POST /api/sales` devolve 201 na criação, 200 com `Idempotency-Replayed` para repetição da mesma intenção e 409 se a chave for reutilizada com outro cesto.
 
 `GET /api/sales/by-key/{key}` é só de leitura, responde `no-store`, valida a chave como `Idempotency-Key` (1 a 64 caracteres) e devolve 404 quando não existe venda com essa chave no gabinete da sessão. Nunca cria, altera ou anula uma venda, e um 404 não cancela a intenção do cliente.
 
@@ -49,31 +55,10 @@ Enquanto a intenção persistir, bloquear alterações a carrinho, cliente e mé
 
 Só leitura, em transação `READ ONLY`, sem linhas no log. Ação do Admin: `POST /api/articles/import-xd`, com auditoria e contagens no retorno. Sem XD configurado, o erro é o já usado para XD indisponível, e o resto da caixa continua a funcionar.
 
-Esquema confirmado na base de demonstração (versão real do cliente por confirmar):
+Mapeamento XD:
 
-| Tabela         | Coluna                          | Tipo                        | Uso                                             |
-| -------------- | ------------------------------- | --------------------------- | ----------------------------------------------- |
-| `items`        | `KeyId`                         | `varchar(25)`               | Chave estável → `Article.XdItemKey`             |
-| `items`        | `Description`                   | `varchar(200)`              | Nome                                            |
-| `items`        | `GroupId`                       | `int`                       | → `itemsgroups.Id`                              |
-| `items`        | `RetailPrice1`                  | `decimal(18,6)`             | Preço com IVA                                   |
-| `items`        | `NetPrice1`                     | `decimal(18,6)`             | Sem IVA; não usar                               |
-| `items`        | `Tax1`                          | `int`                       | → `xconfigtaxes.Id`                             |
-| `items`        | `Discontinued`                  | `tinyint(1)`                | Pode ser `NULL`: tratar como falso              |
-| `items`        | `ItemType`                      | `int`                       | Tipo 15 excluído                                |
-| `itemsgroups`  | `Id`, `IdParent`, `ParentOrder` | `int`                       | Árvore; `IdParent = 0` é a raiz                 |
-| `itemsgroups`  | `Description`                   | `varchar(30)`               | Nome da família                                 |
-| `itemsgroups`  | `Inactive`                      | `tinyint(1)`                | Família inativa                                 |
-| `xconfigtaxes` | `Id`, `Tax`, `TaxCode`          | `int`, `decimal`, `varchar` | `Tax` é a taxa: 23 em `NOR`, 0 em `ISE`         |
-
-Observações que afetam o mapeamento:
-
-- Usar `RetailPrice1` com IVA, independentemente de `TaxInclude`.
-- `ItemType = 15` não tem grupo nem preço e não se sabe o que representa: fica de fora até se confirmar.
-- O XD não tem campo próprio de produto ou serviço. Serviço é o artigo cuja família raiz se chama «Serviços»; o resto é produto. Usar a classificação só no catálogo.
-- Ignorar `AskingPrice` e `StockControl`.
-
-Regras:
+- O catálogo aceita `items.ItemType = 0`. Usa `KeyId`, `Description`, `GroupId`, `RetailPrice1` com IVA e `Tax1` para obter `xconfigtaxes.Tax`. `Discontinued` nulo vale falso. Ignora `NetPrice1`, `TaxInclude`, `AskingPrice` e `StockControl`.
+- `itemsgroups` fornece a hierarquia (`Id`, `IdParent`, `ParentOrder`), o nome e a atividade. `IdParent = 0` identifica a raiz. A raiz «Serviços» classifica o artigo como serviço, apenas para o catálogo.
 
 - Idempotente: repetir não duplica nem escreve nada se não houver alterações (`SyncFromXd` devolve se mudou). Usar `Article.FromXd`, `ArticleFamily.FromXd` e `ArticleFamily.MoveTo`.
 - Arredondar o preço a 2 casas. Um artigo inválido (sem nome, sem taxa conhecida, preço fora do limite) é ignorado e contado, sem falhar a importação inteira.
@@ -87,7 +72,7 @@ O fecho de caixa lê os valores esperados antes de bloquear o dia. Uma venda con
 
 ## Histórico e clientes
 
-`/vendas/historico` mostra as vendas do dia, permite reimprimir e, ao Admin, anular com motivo. O total do dia não conta as anuladas. No POS, o cliente procura-se ou cria-se sem sair da venda; sem cliente, a venda fica como «Cliente final». A ficha do paciente tem o separador Compras (`GET /api/sales/by-patient/{id}`), com as compras do gabinete atual. A app não cria clientes no XD: com NIF, a importação liga a ficha quando o cliente existir lá; sem NIF, um telefone igual fica por rever.
+`/vendas/historico` mostra as vendas do dia, permite reimprimir e, ao Admin, anular com motivo. O total do dia não conta as anuladas. No POS, o cliente procura-se ou cria-se sem sair da venda; sem cliente, a venda fica como «Cliente final». A ficha do paciente tem o separador Compras (`GET /api/sales/by-patient/{id}`), com as compras do gabinete atual. A ligação de ficha ao XD segue a [revisão de contactos](XD-VALIDACAO.md#primeira-ligação-e-leitura-de-contactos).
 
 ## Fora desta versão
 
@@ -107,4 +92,4 @@ Há um fecho ativo por gabinete/dia. As diferenças só são apresentadas depois
 
 O formulário de fecho começa com os três montantes em branco. O operador introduz cada total, incluindo zero quando for o valor contado.
 
-Na Caixa, «Imprimir resumo do dia» abre apenas a pré-visualização dos movimentos e valores esperados: não grava nem substitui o fecho persistente de Relatórios. O documento identifica-se como «Resumo de caixa» e explicita essa distinção. A disponibilidade do fecho continua sujeita às permissões e ao módulo existentes. Erros ao registar movimentos ou vendas e ao guardar artigos aparecem dentro do diálogo da operação, conservando os valores para correção; não implicam repetição automática do pedido.
+A impressão segue o [contrato dos talões](IMPRESSAO-TALOES.md). Erros de movimentos, vendas e artigos aparecem no diálogo com os valores preservados para correção, sem repetição automática.

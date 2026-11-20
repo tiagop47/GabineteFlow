@@ -6,7 +6,7 @@ Qualquer ecrã novo ou alterado segue este guia. Decidir aqui os casos novos ant
 
 ## 2. Tailwind CSS v4 e componentes partilhados
 
-Tailwind v4 usa os tokens de `src/tokens.css` e o plugin de `frontend/.postcssrc.json`. As páginas compõem as primitivas de `src/app/shared/ui/`; diálogos, menus e foco usam Angular CDK. Não acrescentar outra biblioteca visual nem variantes locais para controlos repetidos.
+Tailwind v4 usa os tokens de `src/tokens.css` e o plugin de `frontend/.postcssrc.json`. As páginas compõem as primitivas de `src/app/shared/ui/`; os diálogos usam `<dialog>` nativo e a gaveta usa um `<aside>` com fundo sobreposto. Não acrescentar outra biblioteca visual nem variantes locais para controlos repetidos.
 
 `frontend/src/styles.css` e `tailwind.css` fixam a ordem `theme`, `base`, `legacy`, `components`, `utilities`. O preflight está integrado; o CSS global existente fica na camada `legacy`, abaixo dos utilitários. Não alterar a ordem nem apagar essa camada sem rever os percursos visuais.
 
@@ -14,49 +14,7 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 ## 3. Tokens (`src/tokens.css`)
 
-Únicos valores permitidos. Nomes semânticos primeiro; a escala de marca existe para casos raros.
-
-```css
-@theme {
-  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
-
-  /* Marca: verde atual (#285548) como 700 */
-  --color-brand-50: #f1f6f3;
-  --color-brand-100: #dfeae4;
-  --color-brand-200: #c0d6ca;
-  --color-brand-500: #4a8371;
-  --color-brand-600: #346a5a;
-  --color-brand-700: #285548;
-  --color-brand-800: #1e4339;
-  --color-brand-900: #16322b;
-
-  /* Neutros quentes (substituem slate e as variáveis antigas) */
-  --color-canvas: #f6f7f1; /* fundo da aplicação */
-  --color-surface: #fffefa; /* cartões, painéis */
-  --color-subtle: #eef1e8; /* hover, cabeçalhos de tabela */
-  --color-line: #e3e7dc; /* bordas de cartões e separadores (decorativas) */
-  --color-line-strong: #848f85; /* contorno de controlos: 3,3:1 (WCAG 1.4.11) */
-  --color-ink: #243b32; /* texto principal */
-  --color-muted: #5b685d; /* texto secundário (AA sobre surface) */
-
-  /* Estados */
-  --color-success: #16735a;
-  --color-success-soft: #e6f4ee;
-  --color-warning: #9a6200;
-  --color-warning-soft: #fdf3dc;
-  --color-danger: #9e4339;
-  --color-danger-soft: #f9e9e6;
-  --color-info: #2f5f8a;
-  --color-info-soft: #e8f0f7;
-
-  --radius-sm: 6px;
-  --radius-md: 10px; /* campos, botões */
-  --radius-lg: 14px; /* cartões */
-
-  --shadow-card: 0 1px 2px rgb(36 59 50 / 0.06);
-  --shadow-overlay: 0 12px 32px rgb(36 59 50 / 0.18);
-}
-```
+[tokens.css](../frontend/src/tokens.css) é a fonte dos valores de `@theme static`, incluindo cor, raio, sombra e movimento. Usar primeiro nomes semânticos e reservar a escala de marca para casos específicos. Usar os tokens de duração e suavização de movimento, incluindo `--duration-micro`, `--duration-panel` e `--ease-motion`.
 
 **Tipografia** — só estes tamanhos (classes Tailwind): `text-xs` 12px (legendas, nunca abaixo), `text-sm` 14px (tabelas, ajuda), `text-base` 16px (corpo, campos), `text-lg` 18px (títulos de cartão), `text-xl` 20px, `text-2xl` 24px (título de página no telemóvel), `text-3xl` 30px (título de página). Pesos: 400 texto, 500 rótulos/botões, 600 títulos. Uma só família; números de tabelas e totais com `tabular-nums`.
 
@@ -68,8 +26,8 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 **Shell**
 
-- Desktop (≥1024px): barra lateral fixa de 256px, altura total do ecrã, com scroll próprio; cabeçalho superior com seletor de gabinete à esquerda e utilizador à direita.
-- Tablet/telemóvel (<1024px): barra superior com logótipo, gabinete e botão de menu; o menu abre como gaveta (CDK overlay) e fecha ao navegar. O conteúdo começa logo abaixo da barra.
+- Desktop (≥1024px): barra lateral fixa de 256px com navegação e conta no rodapé. No cabeçalho, o seletor de gabinete fica à esquerda e o papel e fuso ficam à direita.
+- Tablet/telemóvel (<1024px): botão de menu e gabinete na barra superior. O logótipo fica na barra lateral, que abre como gaveta e fecha ao navegar. O conteúdo começa abaixo da barra superior.
 - Conteúdo com largura máxima `max-w-7xl`, padding `px-4 md:px-8`, `py-6 md:py-8`.
 - A rota inicial é **Hoje** (`/hoje`), com a agenda a um clique; `GET /api/today` alimenta o resumo do dia. Cada navegação coloca o foco em `#main` e anuncia o título da página numa região viva (`aria-live="polite"`).
 
@@ -87,17 +45,19 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_PRIMITIVES` para componentes standalone. Usa exclusivamente tokens de `src/tokens.css` e Tailwind v4; sem biblioteca, pedidos externos ou CSS por feature. Controlos mantêm semântica HTML nativa. Ver requisitos de [acessibilidade](#7-acessibilidade-mínimo-verificado-no-e2e-com-axe).
 
-| Primitiva  | Utilização                                                                                                                                                                                           |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; type=button por omissão, type=submit explícito em formulários                                              |
-| Campo      | `<label>Nome<input gfField required /></label>`; também select/textarea; validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável                               |
-| Cartão     | `<section gfCard class="p-4">...</section>`; conteúdo e espaçamento compostos com utilitários                                                                                                        |
-| Badge      | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva                                                                              |
-| Vazio      | `<gf-empty-state title="Sem registos" description="Escolha outra data." />`                                                                                                                          |
-| Alerta     | `<gf-alert tone="danger">Falha ao guardar</gf-alert>`; danger anuncia alert, restantes status                                                                                                        |
-| Tabela     | `<table gfTable>` com caption, thead, th scope, tbody; colocar em contentor overflow-x-auto                                                                                                          |
-| Grelha     | `<div gfGrid class="grid-cols-2 gap-3">...</div>`; linhas/colunas de calendários dinâmicos podem ser vinculadas pelo template                                                                        |
-| Esqueleto  | `<gf-skeleton width="half" />`; `shape` line/block/circle e `width` full/three-quarters/half/quarter; sempre `aria-hidden`, com o ecrã a fornecer `<p class="sr-only" role="status">A carregar.</p>` |
+| Primitiva | Utilização |
+| --- | --- |
+| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; type=button por omissão, type=submit explícito em formulários |
+| Campo | `<label>Nome<input gfField required /></label>`; também select/textarea; validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
+| Cartão | `<section gfCard class="p-4">...</section>`; conteúdo e espaçamento compostos com utilitários |
+| Badge | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva |
+| Vazio | `<gf-empty-state title="Sem registos" description="Escolha outra data." />` |
+| Alerta | `<gf-alert tone="danger">Falha ao guardar</gf-alert>`; danger anuncia alert, restantes status |
+| Tabela | `<table gfTable>` com caption, thead, th scope, tbody; colocar em contentor overflow-x-auto |
+| Grelha | `<div gfGrid class="grid-cols-2 gap-3">...</div>`; linhas/colunas de calendários dinâmicos podem ser vinculadas pelo template |
+| Esqueleto | `<gf-skeleton width="half" />`; `shape` line/block/circle e `width` full/three-quarters/half/quarter; sempre `aria-hidden`, com o ecrã a fornecer `<p class="sr-only" role="status">A carregar.</p>` |
+| Cabeçalho de página | `gf-page-header` em `page-header.ts`. Seguir a secção 4 |
+| Aviso temporário | `ToastService` e `gf-toast-outlet` em `toast.ts` |
 
 Avisos temporários vivem em `frontend/src/app/shared/ui/toast.ts`: `ToastService.show(mensagem, { tone, actionLabel, action, duration })` e um único `<gf-toast-outlet />` no shell. Confirmam uma ação sem bloquear o ecrã, duram 8 segundos por omissão e anunciam em `role="status"`; a ação opcional serve para anular. Não usar para erros que exigem decisão — esses ficam em `gf-alert` junto ao controlo.
 
@@ -131,24 +91,9 @@ Breakpoints Tailwind: `sm` 640, `md` 768, `lg` 1024, `xl` 1280. Desenhar primeir
 - Componentes standalone, `ChangeDetectionStrategy.OnPush`, signals para estado local; templates sem lógica de formatação (pipes/funções de `core`).
 - Estilos de página em classes Tailwind no template; ficheiro `.css` da feature só para o que Tailwind não exprime (ex.: grelha da agenda, impressão térmica) e só com `var(--color-…)`/tokens.
 - Ordem de classes automática com `prettier-plugin-tailwindcss` (verificado localmente por Prettier).
-- Guarda local (script `npm run lint:ui`): falha se aparecer em `src/app/features/**` um hexadecimal, `font-size: …px`, `font-family` ou valor arbitrário Tailwind `-[`.
+- `npm run lint:ui` verifica novas ocorrências de hex, `font-size` em píxeis, `font-family` e valores arbitrários em `src/app/{features,layout,shared}`, exceto testes. Verifica também cores hexadecimais em `src/*.css` fora de `tokens.css`. As exceções enumeradas no script são preto/branco de impressão e `#25d366` da ação WhatsApp.
 - Componentes novos em `shared/ui` exigem: teste unitário, exemplo de uso no topo do ficheiro e entrada na tabela da secção 5.
 
 ## 10. Verificação
 
-`npm run format:check`, `npm run lint`, `npm run lint:ui`, `npm run lint:contrast`, `npm run build` e `npm test` são validações locais. `lint:ui` é estrito; não atualizar a baseline para esconder violações. Não há GitHub Actions.
-
-A proteção contra regressões visuais corre localmente sem contentores via `npm run e2e:visual` (`frontend/playwright.visual.config.ts`, API simulada, relógio/fuso fixos, `390`/`1024`/`1440`, estados carregado/vazio/erro/carga, `axe-core` e auditoria de overflow/alvos). Só atualizar baselines com `npm run e2e:visual:update` depois de confirmar que as diferenças são intencionais.
-
-Para E2E funcionais ponta-a-ponta (incluindo `frontend/e2e/responsive.spec.ts`), usar `scripts/E2E-Local.ps1` com stack descartável autorizada; acrescentar rotas novas a `responsive.spec.ts` e à suite visual. Usar só dados sintéticos e ambiente de testes autorizado. Não criar contentores nem executar auxiliares de preparação sem confirmar o seu efeito.
-
-## 11. Checklist de revisão de UI (copiar para cada PR)
-
-- [ ] Usa componentes de `shared/ui`; sem botões/campos/cartões recriados na página.
-- [ ] Sem hex, px de letra, `font-family` ou valores arbitrários nas features.
-- [ ] Uma ação primária por vista; ações de formulário no rodapé.
-- [ ] Estados de carregamento, vazio, erro e sem permissão tratados.
-- [ ] Textos em PT-PT, sem inglês; números/moeda/datas em `pt-PT`.
-- [ ] Capturas 390px e 1440px anexadas; nada abaixo de 12px; foco visível.
-- [ ] axe sem violações novas no E2E.
-- [ ] Nenhum estado "ativo/enviado/sucesso" que não seja real.
+Executar as verificações locais de formatação, lint, contraste, build e testes. A [regressão visual e funcional](TESTES.md#frontend-unitários-regressão-visual-e-e2e) abrange rotas novas, estados de carregamento, vazio, erro e falta de permissão. Anexar capturas a 390 e 1440 px à revisão visual. Manter uma ação principal por vista e ações de formulário no rodapé. Conservar as verificações axe e nunca ampliar a baseline de lint para esconder violações.
