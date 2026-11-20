@@ -915,6 +915,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid?>("AppointmentId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("CashDate")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
@@ -957,6 +960,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "CashDate");
 
                     b.HasIndex("ClinicId", "CreatedAt");
 

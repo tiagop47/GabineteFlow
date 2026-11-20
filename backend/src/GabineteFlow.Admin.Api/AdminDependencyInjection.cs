@@ -266,20 +266,7 @@ public static class AdminDependencyInjection
         {
             await using var scope = app.Services.CreateAsyncScope();
             var adminDb = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
-            var operationalSchemaReady = await adminDb
-                .Database.SqlQueryRaw<bool>(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = 'public' AND table_name = 'Clinics' AND column_name = 'Version'
-                    ) AS "Value"
-                    """
-                )
-                .SingleAsync();
-            if (!operationalSchemaReady)
-                throw new InvalidOperationException(
-                    "Aplique primeiro as migrações da aplicação (Infrastructure). O Admin escreve em Clinics.Version."
-                );
+            await AdminSchemaGuard.EnsureOperationalSchemaReadyAsync(adminDb);
             await adminDb.Database.MigrateAsync();
             if (args.Contains("--migrate"))
                 return true;

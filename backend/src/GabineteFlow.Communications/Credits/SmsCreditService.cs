@@ -134,7 +134,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             ct
         );
 
-    public Task SettleAsync(Guid organizationId, Guid messageId, int creditsSpent, CancellationToken ct) =>
+    public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct) =>
         InTransactionAsync(
             async (connection, tx) =>
             {
@@ -164,7 +164,8 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     return (true, false);
                 // Positive difference returns unused credits; negative charges what the provider billed above the
                 // estimate, capped at the available balance so the wallet never goes negative.
-                var difference = reserved.Value - Math.Max(0, creditsSpent);
+                var actual = creditsSpent ?? reserved.Value;
+                var difference = reserved.Value - Math.Max(0, actual);
                 var applied =
                     difference < 0 ? -Math.Min(Math.Max(0, balance.Value), -difference) : difference;
                 var after = await CreditAsync(connection, tx, organizationId, applied, ct);
@@ -176,7 +177,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                         organizationId,
                         applied,
                         SmsLedgerKind.Settle,
-                        $"Acerto com o fornecedor: {creditsSpent} crédito(s) cobrados",
+                        $"Acerto com o fornecedor: {actual} crédito(s) cobrados",
                         messageId,
                         SystemActor,
                         after,

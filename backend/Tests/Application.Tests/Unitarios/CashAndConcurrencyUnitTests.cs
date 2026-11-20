@@ -279,4 +279,50 @@ public sealed class CashAndConcurrencyUnitTests
         );
         Assert.Equal(DateOnly.FromDateTime(capturedVoidAt.UtcDateTime), capturedVoidDay);
     }
+
+    [Fact]
+    public void StaleVersionException_uses_generic_pt_pt_message()
+    {
+        var ex = new StaleVersionException();
+        Assert.Equal("O registo foi alterado. Atualize antes de guardar.", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("2026-03-29", "Europe/Lisbon")] // DST spring forward (23h day)
+    [InlineData("2026-10-25", "Europe/Lisbon")] // DST fall back (25h day)
+    [InlineData("2026-11-20", "Europe/Lisbon")] // Standard day
+    public void DayWindowUtc_returns_half_open_microsecond_clean_midnight_boundaries(
+        string dateText,
+        string timeZoneId
+    )
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        var date = DateOnly.Parse(dateText);
+        var (from, to) = CashRegisterCalculator.DayWindowUtc(date, zone);
+        var (nextFrom, _) = CashRegisterCalculator.DayWindowUtc(date.AddDays(1), zone);
+
+        Assert.Equal(nextFrom, to);
+        Assert.Equal(0, from.Ticks % TimeSpan.TicksPerSecond);
+        Assert.Equal(0, to.Ticks % TimeSpan.TicksPerSecond);
+    }
+
+    [Fact]
+    public void NextCashDayNotice_formats_pt_pt_notice_only_when_rolled_over_to_next_day()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var createdAt = new DateTimeOffset(2026, 11, 20, 19, 30, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 11, 20);
+        var tomorrow = new DateOnly(2026, 11, 21);
+
+        Assert.Null(CashRegisterCalculator.NextCashDayNotice(today, createdAt, zone, true));
+        Assert.Null(CashRegisterCalculator.NextCashDayNotice(today, createdAt, zone, false));
+        Assert.Equal(
+            "Caixa de hoje já fechada: pagamento registado na caixa de amanhã, 21/11.",
+            CashRegisterCalculator.NextCashDayNotice(tomorrow, createdAt, zone, true)
+        );
+        Assert.Equal(
+            "Caixa de hoje já fechada: movimento registado na caixa de amanhã, 21/11.",
+            CashRegisterCalculator.NextCashDayNotice(tomorrow, createdAt, zone, false)
+        );
+    }
 }

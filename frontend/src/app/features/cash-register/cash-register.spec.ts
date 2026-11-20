@@ -330,4 +330,37 @@ describe('Cash register availability', () => {
     await retry;
     expect(second.componentInstance['pendingMovement']()).toBeNull();
   });
+
+  it('mostra o aviso de caixa de amanhã devolvido pela API para movimentos manuais após o fecho', async () => {
+    const nextDayNotice =
+      'Caixa de hoje já fechada: movimento registado na caixa de amanhã, 21/11.';
+    api.addCashMovement.mockReturnValueOnce(
+      of({
+        id: 'mov-next',
+        type: 'Expense',
+        amount: 12,
+        method: 'Cash',
+        description: 'Material após fecho',
+        createdAt: '2026-11-20T19:30:00Z',
+        createdBy: 'op-1',
+        cashDate: '2026-11-21',
+        notice: nextDayNotice,
+      }),
+    );
+
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openManualModal();
+    fixture.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 12,
+      paymentMethod: 'Cash',
+      notes: 'Material após fecho',
+    });
+    await fixture.componentInstance.submitManualMovement();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(nextDayNotice);
+  });
 });

@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
@@ -9,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -301,9 +305,33 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             .Where(x => x.AppointmentId == appointment.Id)
             .ToListAsync();
 
-        var oldReminder = Assert.Single(rows);
-        Assert.Equal(reminderId, oldReminder.Id);
+        // (a) Old SMS reminder withdrawn, (b) reschedule email still planned despite SMS account read failure.
+        Assert.Equal(2, rows.Count);
+        var oldReminder = Assert.Single(rows, x => x.Id == reminderId);
         Assert.Equal(OutboxMessageStatus.Cancelled, oldReminder.Status);
+        var rescheduleEmail = Assert.Single(rows, x => x.Id != reminderId);
+        Assert.Equal("email", rescheduleEmail.Channel);
+        Assert.Equal(AppointmentNotificationPlanner.Reschedule, rescheduleEmail.MessageType);
+        Assert.Equal(OutboxMessageStatus.Pending, rescheduleEmail.Status);
+
+        // Seed an email reminder for the same slot to prove ReminderRecovery is channel-aware (Claude D1):
+        // an existing email reminder must NOT prevent recovering the clinic's missing SMS reminder.
+        var existingEmailReminder = OutboxMessage.Create(
+            clinic,
+            appointment.OrganizationId,
+            "email",
+            "utente-email@example.invalid",
+            "Paciente Teste",
+            "Lembrete Email",
+            "Lembrete por email",
+            "email-reminder-existing-" + Guid.NewGuid(),
+            AppointmentNotificationPlanner.Reminder,
+            notBefore: newStart.AddHours(-24),
+            appointmentId: appointment.Id,
+            appointmentStartsAt: newStart
+        );
+        verifyDb.Set<OutboxMessage>().Add(existingEmailReminder);
+        await verifyDb.SaveChangesAsync();
 
         await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
         {
@@ -317,15 +345,21 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             });
         });
         var recovery = factory.Services.GetRequiredService<ReminderRecovery>();
+        // (c) SMS reminder recovered once the account is readable again; (d) repeated pass produces no duplicate.
         await recovery.RunOnceAsync(default);
         await recovery.RunOnceAsync(default);
 
-        var recovered = await verifyDb
+        var recoveredSmsReminders = await verifyDb
             .Set<OutboxMessage>()
             .AsNoTracking()
-            .Where(x => x.AppointmentId == appointment.Id && x.Status != OutboxMessageStatus.Cancelled)
+            .Where(x =>
+                x.AppointmentId == appointment.Id
+                && x.Channel == "sms"
+                && x.MessageType == AppointmentNotificationPlanner.Reminder
+                && x.Status != OutboxMessageStatus.Cancelled
+            )
             .ToListAsync();
-        var reminder = Assert.Single(recovered);
+        var reminder = Assert.Single(recoveredSmsReminders);
         Assert.Equal(AppointmentNotificationPlanner.Reminder, reminder.MessageType);
         Assert.Equal("sms", reminder.Channel);
         Assert.Equal(newStart, reminder.AppointmentStartsAt);
@@ -761,31 +795,43 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
     }
 
     [PostgresFact]
-    public async Task PreferencesService_WithdrawAllAsync_inside_transaction_handles_concurrent_update_without_conflict()
+    public async Task PatientPrivacyService_AnonymizeAsync_withdraws_preferences_inside_transaction_under_concurrent_update()
     {
         var (organization, clinic, appointment, _, _) = await SeedAppointmentWithReminderAsync(
             "+351912100007",
             createReminder: false
         );
-        using var barrier = new Barrier(2);
+        // Cancel the seeded future appointment so PatientPrivacyService.AnonymizeAsync is permitted.
+        await using (var prep = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = prep.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var appt = await db.Appointments.SingleAsync(x => x.Id == appointment.Id);
+            appt.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync();
+        }
 
-        var withdrawTask = Task.Run(async () =>
+        using var barrier = new Barrier(2);
+        var context = new ClinicContext(clinic, "actor-erase");
+
+        var anonymizeTask = Task.Run(async () =>
         {
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            await using var tx = await db.Database.BeginTransactionAsync();
+            var privacy = scope.ServiceProvider.GetRequiredService<PatientPrivacyService>();
             barrier.SignalAndWait(TimeSpan.FromSeconds(10));
-            var service = new PreferencesService(new DatabasePort(db), TimeProvider.System);
-            await service.WithdrawAllAsync(organization, appointment.PatientId, "actor-erase", default);
-            await tx.CommitAsync();
+            await privacy.AnonymizeAsync(
+                context,
+                appointment.PatientId,
+                new AnonymizePatient("Paciente Teste", 1),
+                default
+            );
         });
 
         var updateTask = Task.Run(async () =>
         {
             await using var scope = fixture.Factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            barrier.SignalAndWait(TimeSpan.FromSeconds(10));
             var service = new PreferencesService(new DatabasePort(db), TimeProvider.System);
+            barrier.SignalAndWait(TimeSpan.FromSeconds(10));
             try
             {
                 await service.UpdateAsync(
@@ -799,15 +845,23 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             }
             catch (GabineteFlow.Domain.Exceptions.StaleVersionException)
             {
-                // Expected if WithdrawAll committed first.
+                // Expected if AnonymizeAsync committed first.
+            }
+            catch (GabineteFlow.Domain.Exceptions.DomainException)
+            {
+                // Expected if UpdateAsync observed the anonymized/inactive patient.
             }
         });
 
-        await Task.WhenAll(withdrawTask, updateTask);
+        await Task.WhenAll(anonymizeTask, updateTask);
 
         await using var check = fixture.Factory.Services.CreateAsyncScope();
-        var saved = await check
-            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+        var checkDb = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var patient = await checkDb
+            .Patients.AsNoTracking()
+            .SingleAsync(x => x.OrganizationId == organization && x.Id == appointment.PatientId);
+        Assert.True(patient.IsAnonymized);
+        var saved = await checkDb
             .Set<CommunicationPreferences>()
             .AsNoTracking()
             .SingleAsync(x => x.OrganizationId == organization && x.PatientId == appointment.PatientId);
@@ -816,6 +870,345 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
         Assert.False(saved.PromotionalSmsConsent);
         Assert.False(saved.PromotionalEmailConsent);
         Assert.False(saved.BirthdaySmsAllowed);
+    }
+
+    [PostgresFact]
+    public async Task ReconcileOneAsync_fences_before_moving_credits_settles_accepted_and_persists_failed_at()
+    {
+        var t0 = new DateTimeOffset(2031, 7, 1, 10, 0, 0, TimeSpan.Zero);
+        var clock = new StaticClock(t0);
+        var organization = await EnsureOrganizationAsync(Guid.NewGuid());
+        var clinic = Guid.NewGuid();
+        var credits = new SmsCreditService(Ledger, clock);
+        await credits.AdjustAsync("operador", organization, 10, "Pacote reconciliação", default);
+
+        Guid acceptedId;
+        Guid rejectedId;
+        await using (var setup = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.Clinics.Add(new Clinic(clinic, "Reconcile Fencing Clinic"));
+            db.ClinicOrganizations.Add(new ClinicOrganization(clinic, organization));
+
+            var msgAccepted = OutboxMessage.Create(
+                clinic,
+                organization,
+                "sms",
+                "+351912100008",
+                "Ana",
+                null,
+                "Consulta",
+                "reconcile-fence-accepted-" + Guid.NewGuid(),
+                AppointmentNotificationPlanner.Reminder,
+                createdAt: t0.AddMinutes(-20)
+            );
+            msgAccepted.MarkUnknown("timeout");
+            db.Set<OutboxMessage>().Add(msgAccepted);
+
+            var msgRejected = OutboxMessage.Create(
+                clinic,
+                organization,
+                "sms",
+                "+351912100009",
+                "Bruno",
+                null,
+                "Consulta",
+                "reconcile-fence-rejected-" + Guid.NewGuid(),
+                AppointmentNotificationPlanner.Reminder,
+                createdAt: t0.AddMinutes(-20)
+            );
+            msgRejected.MarkUnknown("timeout");
+            db.Set<OutboxMessage>().Add(msgRejected);
+
+            await db.SaveChangesAsync();
+            acceptedId = msgAccepted.Id;
+            rejectedId = msgRejected.Id;
+
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE communications.outbox_messages
+                SET "NextAttemptAt" = {t0.AddMinutes(-10)}
+                WHERE "Id" = {acceptedId}
+                """
+            );
+            // Keep rejectedId out of the first reconciliation pass until we test the clean Rejected path.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE communications.outbox_messages
+                SET "NextAttemptAt" = {t0.AddHours(1)}
+                WHERE "Id" = {rejectedId}
+                """
+            );
+        }
+
+        Assert.True(await credits.TryReserveAsync(organization, acceptedId, 2, default));
+        Assert.True(await credits.TryReserveAsync(organization, rejectedId, 3, default));
+        Assert.Equal(5, await credits.BalanceAsync(organization, default));
+
+        var staleStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var winnerDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callCount = 0;
+
+        var sms = new ControllableSmsGateway
+        {
+            OnReconcileAsync = async (id, _) =>
+            {
+                if (id == acceptedId)
+                {
+                    if (Interlocked.Increment(ref callCount) == 1)
+                    {
+                        staleStarted.TrySetResult();
+                        await winnerDone.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                        // Stale worker concludes Rejected AFTER Worker B already accepted and settled the row.
+                        return new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "stale_no_event");
+                    }
+                    return new GatewayResult(DeliveryOutcome.Accepted, MessageId: "event:won");
+                }
+                return new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "confirmed_rejected");
+            },
+        };
+
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting(
+                "Communications:RecipientHashKey",
+                "test-only-stable-hmac-key-at-least-32-characters"
+            );
+            builder.UseSetting("Communications:AllowedRecipients:0", "+351912100008");
+            builder.UseSetting("Communications:AllowedRecipients:1", "+351912100009");
+            builder.UseSetting("USendit:CreditsPerSegmentPortugal", "1");
+            builder.UseSetting("USendit:CreditsPerSegmentInternational", "4");
+            builder.UseSetting("Communications:Limits:SmsCreditsPerOrganizationPerDay", "1000");
+            builder.UseSetting("Communications:Limits:SmsCreditsPlatformPerDay", "1000");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+                services.RemoveAll<ISmsAccountSource>();
+                services.RemoveAll<StoredSmsAccounts>();
+                services.RemoveAll<SingleSmsAccount>();
+                services.RemoveAll<IDeliveryGate>();
+                services.AddSingleton<IDeliveryGate, OpenGate>();
+                services.RemoveAll<ICommunicationsLicensing>();
+                services.AddSingleton<ICommunicationsLicensing, AllLicensed>();
+                services.RemoveAll<ISmsGateway>();
+                services.AddSingleton<ISmsGateway>(sms);
+                services.RemoveAll<IEmailGateway>();
+                services.AddSingleton<IEmailGateway, FakeEmailGateway>();
+            });
+        });
+
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        var staleTask = Task.Run(() => worker.ReconcileAsync(default));
+        await staleStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Advance past ReconcileEvery (5 min) so Worker B legitimately re-claims and wins acceptedId.
+        clock.Set(t0.AddMinutes(6));
+        await worker.ReconcileAsync(default);
+        winnerDone.TrySetResult();
+        await staleTask;
+
+        await using (var check = factory.Services.CreateAsyncScope())
+        {
+            var row = await check
+                .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                .Set<OutboxMessage>()
+                .AsNoTracking()
+                .SingleAsync(x => x.Id == acceptedId);
+            Assert.Equal(OutboxMessageStatus.Accepted, row.Status);
+            Assert.Equal("event:won", row.ExternalMessageId);
+        }
+
+        var acceptedLedger = (await credits.LedgerAsync(organization, 100, default))
+            .Where(x => x.MessageId == acceptedId)
+            .ToList();
+        Assert.Contains(acceptedLedger, x => x.Kind == SmsLedgerKind.Settle);
+        Assert.DoesNotContain(acceptedLedger, x => x.Kind == SmsLedgerKind.Refund);
+        Assert.Equal(5, await credits.BalanceAsync(organization, default));
+
+        // Now verify the winning Rejected path persists FailedAt and refunds reserved credits.
+        clock.Set(t0.AddHours(2));
+        await worker.ReconcileAsync(default);
+
+        await using (var check = factory.Services.CreateAsyncScope())
+        {
+            var row = await check
+                .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                .Set<OutboxMessage>()
+                .AsNoTracking()
+                .SingleAsync(x => x.Id == rejectedId);
+            Assert.Equal(OutboxMessageStatus.Failed, row.Status);
+            Assert.Equal(t0.AddHours(2), row.FailedAt);
+        }
+        var rejectedLedger = (await credits.LedgerAsync(organization, 100, default))
+            .Where(x => x.MessageId == rejectedId)
+            .ToList();
+        Assert.Contains(rejectedLedger, x => x.Kind == SmsLedgerKind.Refund);
+        Assert.Equal(8, await credits.BalanceAsync(organization, default));
+    }
+
+    private sealed class LockOrderRecorder : DbCommandInterceptor
+    {
+        public List<string> Events { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Record(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Record(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void Record(DbCommand command)
+        {
+            var sql = command.CommandText;
+            if (sql.Contains("pg_advisory_xact_lock", StringComparison.Ordinal))
+            {
+                var key = command.Parameters.Count > 0 ? command.Parameters[0].Value?.ToString() ?? "" : "";
+                Events.Add("lock:" + key);
+            }
+            else if (
+                sql.Contains("communications.outbox_messages", StringComparison.Ordinal)
+                && sql.Contains("FOR UPDATE", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                var id = command
+                    .Parameters.Cast<DbParameter>()
+                    .Select(p => p.Value)
+                    .OfType<Guid>()
+                    .Skip(1)
+                    .FirstOrDefault();
+                Events.Add("for-update:" + id);
+            }
+            else if (
+                sql.Contains("UPDATE communications.outbox_messages", StringComparison.OrdinalIgnoreCase)
+                || sql.Contains(
+                    "UPDATE \"communications\".\"outbox_messages\"",
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                Events.Add("update-outbox");
+            }
+        }
+    }
+
+    [PostgresFact]
+    public async Task AppointmentNotificationInterceptor_and_ErasePatientMessages_follow_global_lock_order()
+    {
+        var (organization, clinic, appointment, firstReminderId, _) = await SeedAppointmentWithReminderAsync(
+            "+351912100010"
+        );
+        Guid secondReminderId;
+        await using (var setup = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = setup.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var extra = OutboxMessage.Create(
+                clinic,
+                organization,
+                "sms",
+                "+351912100010",
+                "Paciente Teste",
+                null,
+                "Segundo lembrete",
+                "order-check-" + Guid.NewGuid(),
+                AppointmentNotificationPlanner.Reminder,
+                notBefore: DateTimeOffset.UtcNow.AddHours(12),
+                appointmentId: appointment.Id,
+                appointmentStartsAt: appointment.StartsAt
+            );
+            db.Set<OutboxMessage>().Add(extra);
+            await db.SaveChangesAsync();
+            secondReminderId = extra.Id;
+        }
+
+        // 1. Interceptor must acquire appointment-notify -> message-privacy BEFORE WithdrawPendingAsync updates outbox rows.
+        var notifyRecorder = new LockOrderRecorder();
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConfiguration>(
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(
+                        new Dictionary<string, string?>
+                        {
+                            ["Communications:RecipientHashKey"] =
+                                "test-only-stable-hmac-key-at-least-32-characters",
+                        }
+                    )
+                    .Build()
+            )
+            .AddSingleton<ICommunicationsLicensing, AllLicensed>()
+            .BuildServiceProvider();
+        var interceptor = new AppointmentNotificationInterceptor(
+            new OpenGate(),
+            provider,
+            TimeProvider.System,
+            NullLogger<AppointmentNotificationInterceptor>.Instance
+        );
+        var notifyOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(fixture.Connection)
+            .AddInterceptors(interceptor, notifyRecorder)
+            .Options;
+        await using (var db = new ApplicationDbContext(notifyOptions))
+        {
+            var tracked = await db.Appointments.SingleAsync(x => x.Id == appointment.Id);
+            tracked.Reschedule(tracked.StartsAt.AddDays(1), 30);
+            await db.SaveChangesAsync();
+        }
+
+        var notifyLockIndex = notifyRecorder.Events.FindIndex(x =>
+            x.StartsWith("lock:appointment-notify:", StringComparison.Ordinal)
+        );
+        var privacyLockIndex = notifyRecorder.Events.FindIndex(x =>
+            x.StartsWith("lock:message-privacy:", StringComparison.Ordinal)
+        );
+        var updateIndex = notifyRecorder.Events.IndexOf("update-outbox");
+        Assert.True(notifyLockIndex >= 0);
+        Assert.True(privacyLockIndex > notifyLockIndex);
+        Assert.True(updateIndex > privacyLockIndex);
+
+        // 2. ErasePatientMessagesAsync must acquire message-privacy first, then FOR UPDATE rows in ascending Id order.
+        var eraseRecorder = new LockOrderRecorder();
+        var eraseOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(fixture.Connection)
+            .AddInterceptors(eraseRecorder)
+            .Options;
+        await using (var db = new ApplicationDbContext(eraseOptions))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var privacyService = new CommunicationPrivacyService(
+                new DatabasePort(db),
+                provider.GetRequiredService<IConfiguration>()
+            );
+            await privacyService.ErasePatientMessagesAsync(organization, appointment.PatientId, default);
+            await tx.CommitAsync();
+        }
+
+        var erasePrivacyIdx = eraseRecorder.Events.FindIndex(x =>
+            x.StartsWith("lock:message-privacy:", StringComparison.Ordinal)
+        );
+        var lockedIds = eraseRecorder
+            .Events.Where(x => x.StartsWith("for-update:", StringComparison.Ordinal))
+            .Select(x => Guid.Parse(x["for-update:".Length..]))
+            .ToList();
+        Assert.Equal(0, erasePrivacyIdx);
+        Assert.True(lockedIds.Count >= 2);
+        Assert.Contains(firstReminderId, lockedIds);
+        Assert.Contains(secondReminderId, lockedIds);
+        Assert.Equal(lockedIds.OrderBy(x => x).ToList(), lockedIds);
     }
 
     private WebApplicationFactory<Program> CreateDispatchFactory(ControllableSmsGateway sms, string phone) =>

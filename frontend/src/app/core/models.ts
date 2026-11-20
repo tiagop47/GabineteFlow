@@ -330,6 +330,9 @@ export interface CashMovement {
   description: string;
   createdAt: string;
   createdBy: string;
+  saleId?: string | null;
+  cashDate?: string | null;
+  notice?: string | null;
 }
 
 export type CashMovementView = CashMovement;

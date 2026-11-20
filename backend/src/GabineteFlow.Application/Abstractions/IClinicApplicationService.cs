@@ -177,7 +177,7 @@ public interface IClinicApplicationService
         bool useXd,
         int? version,
         CancellationToken ct
-    ) => ResolveXdContactIssueAsync(context, id, useXd, ct);
+    );
 
     // =========================================================================
     // Catálogo de Serviços e Tratamentos
@@ -420,12 +420,12 @@ public interface IClinicApplicationService
         CancellationToken ct
     );
 
-    async Task<CreatedCashMovement> AddCashMovementAsync(
+    Task<CreatedCashMovement> AddCashMovementAsync(
         ClinicContext context,
         CreateCashMovement request,
         string? idempotencyKey,
         CancellationToken ct
-    ) => new(await AddCashMovementAsync(context, request, ct), false);
+    );
 
     /// <summary>
     /// Obtém o resumo diário dos movimentos de caixa agrupados por método de pagamento (Numerário, Multibanco, MB WAY).

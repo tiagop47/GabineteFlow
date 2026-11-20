@@ -18,8 +18,17 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         CancellationToken ct
     ) => db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
 
-    // Order: catalog-type → practitioner → service → equipment → staff → patient (ascending Guid) → message-privacy.
-    // A fixed global order avoids lock cycles across scheduling, catalogue and privacy operations.
+    // Global lock order (single source of truth):
+    // 1. Scheduling/catalogue/privacy:
+    //    catalog-type -> practitioner -> service -> equipment -> staff
+    //    -> patient (ascending Guid)
+    //    -> appointment-notify (ascending AppointmentId)
+    //    -> message-privacy (ascending OrganizationId, PatientId)
+    //    -> communications.outbox_messages row locks (ascending Id)
+    //    -> xd-erasure (ascending OrganizationId, ConnectionId).
+    // 2. Cash days (disjoint from scheduling/privacy):
+    //    cash-day (ascending DateOnly, e.g. today -> today + 1 when rolling over a closed day).
+    // A fixed global order avoids lock cycles across scheduling, catalogue, notifications, privacy and cash operations.
     internal static Task LockServiceAsync(
         ApplicationDbContext db,
         Guid clinic,

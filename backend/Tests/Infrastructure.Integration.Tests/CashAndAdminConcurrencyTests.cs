@@ -263,6 +263,78 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
             default
         );
 
+        // Owner decision (P1): a manual movement after today's cash is closed rolls over to tomorrow's cash
+        // without altering the closed day, and returns a clear PT-PT notice.
+        var nextDay = day.AddDays(1);
+        var postCloseKey = $"mv-next-{Guid.NewGuid():N}";
+        var postClose = await repo.AddCashMovementWithIdempotencyAsync(
+            context,
+            CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Expense,
+                PaymentMethod.Cash,
+                5m,
+                "Após fecho",
+                context.ActorId,
+                noon,
+                idempotencyKey: postCloseKey
+            ),
+            default
+        );
+        Assert.False(postClose.Replayed);
+        Assert.Equal(nextDay, postClose.Movement.CashDate);
+        Assert.Equal(
+            $"Caixa de hoje já fechada: movimento registado na caixa de amanhã, {nextDay.ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)}.",
+            postClose.Movement.Notice
+        );
+
+        var postCloseReplay = await repo.AddCashMovementWithIdempotencyAsync(
+            context,
+            CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Expense,
+                PaymentMethod.Cash,
+                5m,
+                "Após fecho",
+                context.ActorId,
+                noon,
+                idempotencyKey: postCloseKey
+            ),
+            default
+        );
+        Assert.True(postCloseReplay.Replayed);
+        Assert.Equal(postClose.Movement.Id, postCloseReplay.Movement.Id);
+        Assert.Equal(nextDay, postCloseReplay.Movement.CashDate);
+        Assert.Equal(postClose.Movement.Notice, postCloseReplay.Movement.Notice);
+
+        var tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var (dayFrom, dayTo) = CashRegisterCalculator.DayWindowUtc(day, tz);
+        var (nextFrom, nextTo) = CashRegisterCalculator.DayWindowUtc(nextDay, tz);
+        var todayMovements = await repo.ListCashMovementsAsync(
+            fixture.ClinicId,
+            day,
+            dayFrom,
+            dayTo,
+            default
+        );
+        var tomorrowMovements = await repo.ListCashMovementsAsync(
+            fixture.ClinicId,
+            nextDay,
+            nextFrom,
+            nextTo,
+            default
+        );
+        Assert.DoesNotContain(todayMovements, x => x.Id == postClose.Movement.Id);
+        Assert.Contains(tomorrowMovements, x => x.Id == postClose.Movement.Id);
+
+        // No movement may ever be added to a closed day: if tomorrow is also closed, 409 is returned.
+        await repo.CloseCashDayAsync(
+            context,
+            new(nextDay.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+            noon.AddDays(1),
+            "Fechado",
+            default
+        );
         await Assert.ThrowsAsync<ConflictException>(() =>
             repo.AddCashMovementWithIdempotencyAsync(
                 context,
@@ -270,8 +342,8 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
                     fixture.ClinicId,
                     CashMovementType.Expense,
                     PaymentMethod.Cash,
-                    5m,
-                    "Após fecho",
+                    3m,
+                    "Ambos fechados",
                     context.ActorId,
                     noon
                 ),
@@ -323,6 +395,242 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
             .AuditEntries.AsNoTracking()
             .CountAsync(x => x.ResourceId == closed.Id && x.Action == "CashClosure.Reopened");
         Assert.Equal(1, reopenAudits);
+    }
+
+    // Owner decision (P1): appointment payments after today's cash close land on tomorrow's cash,
+    // mark the appointment paid, replay idempotently, and race safely with CloseCashDayAsync.
+    [PostgresFact]
+    public async Task Payment_after_close_lands_on_next_day_replays_idempotently_and_races_safely_with_close()
+    {
+        var tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var context = new ClinicContext(fixture.ClinicId, "cash-p1");
+
+        async Task<Appointment> SeedAppointmentAsync(DateTimeOffset at, decimal price)
+        {
+            await using var setup = AppDb();
+            var orgId = await setup
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var patient = new Patient(orgId, $"Utente {Guid.NewGuid():N}"[..24], at);
+            var service = new Service(fixture.ClinicId, $"Consulta {Guid.NewGuid():N}"[..24], 30, price);
+            var practitioner = new Practitioner(fixture.ClinicId, $"Dr {Guid.NewGuid():N}"[..20]);
+            var appointment = Appointment.Schedule(
+                fixture.ClinicId,
+                patient,
+                service,
+                practitioner,
+                at.AddHours(1),
+                null,
+                null,
+                null
+            );
+            setup.AddRange(patient, service, practitioner, appointment);
+            await setup.SaveChangesAsync();
+            return appointment;
+        }
+
+        // Case 1: Payment after close lands on next day, marks appointment paid, and replays idempotently.
+        var day1 = UniqueDay(Random.Shared.Next(1800, 2100));
+        var nextDay1 = day1.AddDays(1);
+        var noon1 = new DateTimeOffset(day1.ToDateTime(new TimeOnly(14, 0)), TimeSpan.Zero);
+        var appt1 = await SeedAppointmentAsync(noon1, 35m);
+
+        await using (var db = AppDb())
+        {
+            var repo = new ClinicRepository(db, new FixedClock(noon1));
+            await repo.CloseCashDayAsync(
+                context,
+                new(day1.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+                noon1,
+                "Fechado",
+                default
+            );
+
+            var payKey = $"pay-{Guid.NewGuid():N}";
+            var created = await repo.AddCashMovementWithIdempotencyAsync(
+                context,
+                CashMovement.Create(
+                    fixture.ClinicId,
+                    CashMovementType.Income,
+                    PaymentMethod.Cash,
+                    35m,
+                    "Pagamento consulta após fecho",
+                    context.ActorId,
+                    noon1,
+                    appointmentId: appt1.Id,
+                    patientId: appt1.PatientId,
+                    idempotencyKey: payKey
+                ),
+                default
+            );
+            Assert.False(created.Replayed);
+            Assert.Equal(nextDay1, created.Movement.CashDate);
+            Assert.Equal(
+                $"Caixa de hoje já fechada: pagamento registado na caixa de amanhã, {nextDay1.ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)}.",
+                created.Movement.Notice
+            );
+
+            var replayed = await repo.AddCashMovementWithIdempotencyAsync(
+                context,
+                CashMovement.Create(
+                    fixture.ClinicId,
+                    CashMovementType.Income,
+                    PaymentMethod.Cash,
+                    35m,
+                    "Pagamento consulta após fecho",
+                    context.ActorId,
+                    noon1.AddMinutes(5),
+                    appointmentId: appt1.Id,
+                    patientId: appt1.PatientId,
+                    idempotencyKey: payKey
+                ),
+                default
+            );
+            Assert.True(replayed.Replayed);
+            Assert.Equal(created.Movement.Id, replayed.Movement.Id);
+            Assert.Equal(nextDay1, replayed.Movement.CashDate);
+            Assert.Equal(created.Movement.Notice, replayed.Movement.Notice);
+
+            Assert.True(
+                await db
+                    .Appointments.Where(x => x.Id == appt1.Id)
+                    .Select(x => x.PaymentRecorded)
+                    .SingleAsync()
+            );
+            var (d1From, d1To) = CashRegisterCalculator.DayWindowUtc(day1, tz);
+            var (n1From, n1To) = CashRegisterCalculator.DayWindowUtc(nextDay1, tz);
+            Assert.DoesNotContain(
+                await repo.ListCashMovementsAsync(fixture.ClinicId, day1, d1From, d1To, default),
+                x => x.Id == created.Movement.Id
+            );
+            Assert.Contains(
+                await repo.ListCashMovementsAsync(fixture.ClinicId, nextDay1, n1From, n1To, default),
+                x => x.Id == created.Movement.Id
+            );
+        }
+
+        // Case 2a: Payment wins lock before close -> counted in today's close.
+        var day2 = UniqueDay(Random.Shared.Next(2150, 2400));
+        var noon2 = new DateTimeOffset(day2.ToDateTime(new TimeOnly(15, 0)), TimeSpan.Zero);
+        var appt2 = await SeedAppointmentAsync(noon2, 40m);
+        var pausePay = new PauseSave();
+        await using (var payDb = AppDb(pausePay))
+        await using (var closeDb = AppDb())
+        {
+            var payTask = new ClinicRepository(
+                payDb,
+                new FixedClock(noon2)
+            ).AddCashMovementWithIdempotencyAsync(
+                context,
+                CashMovement.Create(
+                    fixture.ClinicId,
+                    CashMovementType.Income,
+                    PaymentMethod.Cash,
+                    40m,
+                    "Pagamento antes do fecho",
+                    context.ActorId,
+                    noon2,
+                    appointmentId: appt2.Id,
+                    patientId: appt2.PatientId
+                ),
+                default
+            );
+            await pausePay.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var closeTask = new ClinicRepository(closeDb, new FixedClock(noon2)).CloseCashDayAsync(
+                context,
+                new(day2.ToString("yyyy-MM-dd"), 40m, 0m, 0m, null),
+                noon2,
+                "Fechado",
+                default
+            );
+            try
+            {
+                await Task.Delay(200);
+                Assert.False(closeTask.IsCompleted);
+            }
+            finally
+            {
+                pausePay.Continue.TrySetResult();
+            }
+            var paid = await payTask;
+            var (closure, _) = await closeTask;
+            Assert.Equal(day2, paid.Movement.CashDate);
+            Assert.Null(paid.Movement.Notice);
+            Assert.Equal(40m, closure.ExpectedCash);
+        }
+
+        // Case 2b: Close wins lock before payment -> today closes at 0, payment lands cleanly on tomorrow's cash.
+        var day3 = UniqueDay(Random.Shared.Next(2450, 2700));
+        var nextDay3 = day3.AddDays(1);
+        var noon3 = new DateTimeOffset(day3.ToDateTime(new TimeOnly(16, 0)), TimeSpan.Zero);
+        var appt3 = await SeedAppointmentAsync(noon3, 55m);
+        var pauseClose = new PauseSave();
+        await using (var closeDb = AppDb(pauseClose))
+        await using (var payDb = AppDb())
+        {
+            var closeTask = new ClinicRepository(closeDb, new FixedClock(noon3)).CloseCashDayAsync(
+                context,
+                new(day3.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+                noon3,
+                "Fechado",
+                default
+            );
+            await pauseClose.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var payTask = new ClinicRepository(
+                payDb,
+                new FixedClock(noon3)
+            ).AddCashMovementWithIdempotencyAsync(
+                context,
+                CashMovement.Create(
+                    fixture.ClinicId,
+                    CashMovementType.Income,
+                    PaymentMethod.Cash,
+                    55m,
+                    "Pagamento concorrente após fecho",
+                    context.ActorId,
+                    noon3,
+                    appointmentId: appt3.Id,
+                    patientId: appt3.PatientId
+                ),
+                default
+            );
+            try
+            {
+                await Task.Delay(200);
+                Assert.False(payTask.IsCompleted);
+            }
+            finally
+            {
+                pauseClose.Continue.TrySetResult();
+            }
+            var (closure, _) = await closeTask;
+            var paid = await payTask;
+            Assert.Equal(0m, closure.ExpectedCash);
+            Assert.Equal(nextDay3, paid.Movement.CashDate);
+            Assert.Equal(
+                $"Caixa de hoje já fechada: pagamento registado na caixa de amanhã, {nextDay3.ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)}.",
+                paid.Movement.Notice
+            );
+            await using var verifyDb = AppDb();
+            Assert.True(
+                await verifyDb
+                    .Appointments.Where(x => x.Id == appt3.Id)
+                    .Select(x => x.PaymentRecorded)
+                    .SingleAsync()
+            );
+            var verifyRepo = new ClinicRepository(verifyDb, new FixedClock(noon3));
+            var (d3From, d3To) = CashRegisterCalculator.DayWindowUtc(day3, tz);
+            var (n3From, n3To) = CashRegisterCalculator.DayWindowUtc(nextDay3, tz);
+            Assert.DoesNotContain(
+                await verifyRepo.ListCashMovementsAsync(fixture.ClinicId, day3, d3From, d3To, default),
+                x => x.Id == paid.Movement.Id
+            );
+            Assert.Contains(
+                await verifyRepo.ListCashMovementsAsync(fixture.ClinicId, nextDay3, n3From, n3To, default),
+                x => x.Id == paid.Movement.Id
+            );
+        }
     }
 
     // Finding 3a & 3b: XD sync lease serialization, XdContactState version token, and GDPR erasure guard + trigger.
@@ -382,13 +690,19 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
         comms
             .Setup(x => x.ErasePatientMessagesAsync(orgId, patient.Id, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        var prefs = new Mock<IRecipientPreferencesService>();
+        prefs
+            .Setup(x =>
+                x.WithdrawAllAsync(orgId, patient.Id, It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .Returns(Task.CompletedTask);
         var pause = new PauseSave();
         await using var anonDb = AppDb(pause);
         await using var importDb = AppDb();
         var context = new ClinicContext(fixture.ClinicId, "gdpr-race");
 
         var anonTask = Record.ExceptionAsync(() =>
-            new PatientPrivacyRepository(anonDb, clock, comms.Object).AnonymizeAsync(
+            new PatientPrivacyRepository(anonDb, clock, comms.Object, prefs.Object).AnonymizeAsync(
                 context,
                 orgId,
                 patient.Id,
@@ -452,6 +766,89 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
         var pg = Assert.IsType<PostgresException>(dbErr.InnerException);
         Assert.Equal("23514", pg.SqlState);
         Assert.Equal("customer_reference_not_erased", pg.ConstraintName);
+
+        // XdContactState version race in PostgreSQL: SaveXdContactStatesAsync vs ResolveXdContactIssueAsync.
+        var contactCustomerId = Random.Shared.Next(100000, 900000);
+        var contactPatient = new Patient(orgId, "Contacto Versão", now, "v@example.com", "912000222");
+        var contactRef = new ExternalCustomerReference(
+            fixture.ClinicId,
+            contactPatient.Id,
+            connId,
+            contactCustomerId,
+            $"KC{contactCustomerId}",
+            now
+        );
+        var contactState = new XdContactState(fixture.ClinicId, contactRef.Id, XdContactField.Phone);
+        contactState.Reconcile("912000222", "912000222", "s0", false);
+        contactState.Reconcile("912000333", "912000444", "s1", false);
+        Assert.Equal(XdContactIssue.Conflict, contactState.Issue);
+        await using (var stateSetup = AppDb())
+        {
+            stateSetup.Patients.Add(contactPatient);
+            stateSetup.CustomerReferences.Add(contactRef);
+            stateSetup.XdContactStates.Add(contactState);
+            await stateSetup.SaveChangesAsync();
+        }
+        var initialStateVersion = contactState.Version;
+
+        // Snapshot loaded by a concurrent XD sync pass before reception resolves the issue.
+        XdContactState syncSnapshot;
+        await using (var snapDb = AppDb())
+        {
+            syncSnapshot = await snapDb
+                .XdContactStates.AsNoTracking()
+                .SingleAsync(x => x.Id == contactState.Id);
+            syncSnapshot.AcceptVersion();
+        }
+
+        // Two concurrent ResolveXdContactIssueAsync calls with the same version: exactly one wins, other gets 412.
+        var resolvePause = new PauseSave();
+        await using (var resolveDb1 = AppDb(resolvePause))
+        await using (var resolveDb2 = AppDb())
+        {
+            var r1 = Record.ExceptionAsync(() =>
+                new ClinicRepository(resolveDb1, clock).ResolveXdContactIssueAsync(
+                    context,
+                    contactState.Id,
+                    useXd: true,
+                    version: initialStateVersion,
+                    default
+                )
+            );
+            await resolvePause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var r2 = Record.ExceptionAsync(() =>
+                new ClinicRepository(resolveDb2, clock).ResolveXdContactIssueAsync(
+                    context,
+                    contactState.Id,
+                    useXd: false,
+                    version: initialStateVersion,
+                    default
+                )
+            );
+            resolvePause.Continue.TrySetResult();
+            await Task.WhenAll(r1, r2).WaitAsync(TimeSpan.FromSeconds(10));
+            var resolveResults = new[] { await r1, await r2 };
+            Assert.Single(resolveResults, x => x is null);
+            Assert.Single(resolveResults, x => x is StaleVersionException);
+        }
+
+        // Stale SaveXdContactStatesAsync using the pre-resolution ExpectedVersion must throw StaleVersionException.
+        syncSnapshot.Reconcile("912000333", "912000555", "s2", false);
+        await using (var staleSaveDb = AppDb())
+        {
+            await Assert.ThrowsAsync<StaleVersionException>(() =>
+                new ClinicRepository(staleSaveDb, clock).SaveXdContactStatesAsync([syncSnapshot], default)
+            );
+        }
+
+        await using (var stateCheck = AppDb())
+        {
+            var persisted = await stateCheck
+                .XdContactStates.AsNoTracking()
+                .SingleAsync(x => x.Id == contactState.Id);
+            Assert.Equal(XdContactIssue.None, persisted.Issue);
+            Assert.Equal(initialStateVersion + 1, persisted.Version);
+        }
     }
 
     // Article catalogue changes share one lock.
@@ -509,15 +906,25 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
             .Select(x => x.Id)
             .SingleAsync();
 
-        await using var db1 = AdminDb();
+        var modPause = new PauseSave();
+        await using var db1 = AdminDb(modPause);
         await using var db2 = AdminDb();
         var svc1 = new SubscriptionAdminService(new AdminRepository(db1), TimeProvider.System);
         var svc2 = new SubscriptionAdminService(new AdminRepository(db2), TimeProvider.System);
 
-        await Task.WhenAll(
-            svc1.AssignModuleAsync("actor", orgId, new("Communications"), default),
-            svc2.AssignModuleAsync("actor", orgId, new("Communications"), default)
-        );
+        var assign1 = svc1.AssignModuleAsync("actor", orgId, new("Communications"), default);
+        await modPause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var assign2 = svc2.AssignModuleAsync("actor", orgId, new("Communications"), default);
+        try
+        {
+            await Task.Delay(200);
+            Assert.False(assign2.IsCompleted);
+        }
+        finally
+        {
+            modPause.Continue.TrySetResult();
+            await Task.WhenAll(assign1, assign2).WaitAsync(TimeSpan.FromSeconds(10));
+        }
 
         await using var verify = AdminDb();
         var commRows = await verify
@@ -529,7 +936,8 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
 
         // Concurrent uSendit creation: only one active uSendit connection may exist per organization.
         var protector = new IntegrationSecretProtection(DataProtectionProvider.Create("GabineteFlow.Tests"));
-        await using var u1 = AdminDb();
+        var uPause = new PauseSave();
+        await using var u1 = AdminDb(uPause);
         await using var u2 = AdminDb();
         var int1 = new IntegrationAdminService(new AdminRepository(u1), TimeProvider.System, null, protector);
         var int2 = new IntegrationAdminService(new AdminRepository(u2), TimeProvider.System, null, protector);
@@ -544,19 +952,30 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
             200,
             1000
         );
-        var uResults = await Task.WhenAll(
-            Record.ExceptionAsync(() =>
-                int1.ConfigureUSenditIntegrationAsync("actor", orgId, null, uReq, default)
-            ),
-            Record.ExceptionAsync(() =>
-                int2.ConfigureUSenditIntegrationAsync("actor", orgId, null, uReq, default)
-            )
+        var uTask1 = Record.ExceptionAsync(() =>
+            int1.ConfigureUSenditIntegrationAsync("actor", orgId, null, uReq, default)
         );
+        await uPause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var uTask2 = Record.ExceptionAsync(() =>
+            int2.ConfigureUSenditIntegrationAsync("actor", orgId, null, uReq, default)
+        );
+        try
+        {
+            await Task.Delay(200);
+            Assert.False(uTask2.IsCompleted);
+        }
+        finally
+        {
+            uPause.Continue.TrySetResult();
+            await Task.WhenAll(uTask1, uTask2).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        var uResults = new[] { await uTask1, await uTask2 };
         Assert.Single(uResults, x => x is null);
         Assert.Single(uResults, x => x is AdminConflictException);
 
         // Concurrent XD establishment assignment: one establishment maps to at most one XD integration.
-        await using var x1 = AdminDb();
+        var xdPause = new PauseSave();
+        await using var x1 = AdminDb(xdPause);
         await using var x2 = AdminDb();
         var xdSvc1 = new IntegrationAdminService(
             new AdminRepository(x1),
@@ -572,10 +991,19 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
         );
         var xdReq1 = new ConfigureXdIntegrationRequest("XD 1", "127.0.0.1", 3308, "xd", "u", "p", 0);
         var xdReq2 = new ConfigureXdIntegrationRequest("XD 2", "127.0.0.1", 3308, "xd", "u", "p", 0);
-        await Task.WhenAll(
-            xdSvc1.ConfigureXdIntegrationAsync("actor", orgId, null, xdReq1, [estId], default),
-            xdSvc2.ConfigureXdIntegrationAsync("actor", orgId, null, xdReq2, [estId], default)
-        );
+        var xdTask1 = xdSvc1.ConfigureXdIntegrationAsync("actor", orgId, null, xdReq1, [estId], default);
+        await xdPause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var xdTask2 = xdSvc2.ConfigureXdIntegrationAsync("actor", orgId, null, xdReq2, [estId], default);
+        try
+        {
+            await Task.Delay(200);
+            Assert.False(xdTask2.IsCompleted);
+        }
+        finally
+        {
+            xdPause.Continue.TrySetResult();
+            await Task.WhenAll(xdTask1, xdTask2).WaitAsync(TimeSpan.FromSeconds(10));
+        }
         var mapped = await verify
             .EstablishmentIntegrations.AsNoTracking()
             .CountAsync(x => x.EstablishmentId == estId);
