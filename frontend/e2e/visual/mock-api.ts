@@ -31,6 +31,7 @@ import {
   pagedResult,
   PATIENT_HISTORY_FIXTURE,
   PATIENTS_FIXTURE,
+  PORTAL_REQUESTS_FIXTURE,
   PRACTITIONER_USER,
   PRACTITIONERS_FIXTURE,
   PUBLIC_BOOKING_PAGE_FIXTURE,
@@ -59,6 +60,7 @@ export interface MockApiOptions {
   lockedAccount?: boolean;
   mustChangePassword?: boolean;
   staffProfileRequired?: boolean;
+  portalSession?: boolean;
   /** Override specific paths to stay pending in 'loading' state (defaults to all data endpoints). */
   loadingPaths?: (string | RegExp)[];
   /** Override specific paths to return HTTP 500 in 'error' state (defaults to all data endpoints). */
@@ -557,10 +559,26 @@ export async function installMockApi(
       return;
     }
     if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/slots$/.test(path)) {
+      const practitionerId = url.searchParams.get('practitionerId');
       await route.fulfill({
-        json: state === 'empty' ? [] : PUBLIC_SLOTS_FIXTURE,
+        json:
+          state === 'empty'
+            ? []
+            : PUBLIC_SLOTS_FIXTURE.filter(
+                (slot) => !practitionerId || slot.practitionerId === practitionerId,
+              ),
       });
       return;
+    }
+    if (method === 'GET' && options.portalSession) {
+      if (path === '/api/patient-portal/session/clinica-tejo') {
+        await route.fulfill({ json: { token: 'visual-portal-token' } });
+        return;
+      }
+      if (path === '/api/patient-portal/session/clinica-tejo/requests') {
+        await route.fulfill({ json: PORTAL_REQUESTS_FIXTURE });
+        return;
+      }
     }
 
     // Unmocked API request -> record and fail!
