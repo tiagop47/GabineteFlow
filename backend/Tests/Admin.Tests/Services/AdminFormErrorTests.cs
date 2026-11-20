@@ -1,0 +1,66 @@
+using GabineteFlow.Admin.Api.Pages.Organizations;
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Core.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+
+namespace GabineteFlow.Admin.Tests.Services;
+
+public sealed class AdminFormErrorTests
+{
+    [Fact]
+    public async Task Xd_probe_returns_safe_feedback_when_connection_options_cannot_be_built()
+    {
+        var service = new IntegrationAdminService(Mock.Of<IAdminRepository>(), TimeProvider.System);
+        var request = new ConfigureXdIntegrationRequest("Teste", null!, 3308, "xd", "fake-user", null, 0);
+
+        var result = await service.TestXdIntegrationAsync(request, default);
+
+        Assert.False(result.Success);
+        Assert.Equal(
+            "Não foi possível ligar ao XD. Verifique os dados de ligação e tente novamente.",
+            result.Message
+        );
+    }
+
+    [Fact]
+    public async Task Subscription_form_replaces_a_repository_exception_with_a_reference()
+    {
+        var repository = new Mock<IAdminRepository>();
+        var organizationId = Guid.NewGuid();
+        repository
+            .Setup(x => x.GetSubscriptionByOrganizationAsync(organizationId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(
+                new InvalidOperationException(
+                    "Dados clínicos fictícios contact@example.invalid",
+                    new TimeoutException("Falha do fornecedor para +351912345678")
+                )
+            );
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services,
+            TraceIdentifier = "test-reference",
+        };
+        var page = new IndexModel(
+            repository.Object,
+            new AdminApplicationService(repository.Object, TimeProvider.System),
+            TimeProvider.System
+        )
+        {
+            PageContext = new PageContext { HttpContext = context },
+            TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),
+        };
+
+        await page.OnPostSuspendAsync(organizationId, null, default);
+
+        Assert.Equal(
+            "Não foi possível suspender a subscrição. Referência test-reference.",
+            page.TempData["Error"]
+        );
+    }
+}

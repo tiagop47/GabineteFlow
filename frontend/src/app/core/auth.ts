@@ -52,6 +52,7 @@ export class Session {
   readonly establishmentId = signal<string | null>(storedEstablishment());
   readonly defaultEstablishmentId = signal<string | null>(storedDefaultEstablishment());
   readonly selectionRequired = signal(false);
+  readonly reauthenticationRequired = signal(false);
   operatorName(actorId: string): string {
     const user = this.user();
     if (user?.id === actorId) return user.name || 'Operador';
@@ -170,13 +171,7 @@ export class Auth {
   }
   async login(username: string, password: string): Promise<void> {
     this.clearContext();
-    await firstValueFrom(
-      this.http.post(
-        '/api/auth/login',
-        { username, password },
-        { context: new HttpContext().set(QUIET_AUTH, true) },
-      ),
-    );
+    await this.postLogin(username, password);
     const def = this.session.defaultEstablishmentId();
     if (def) {
       this.session.selectEstablishment(def);
@@ -205,7 +200,47 @@ export class Auth {
       this.session.selectionRequired.set(true);
     }
   }
+  async reauthenticate(password: string): Promise<void> {
+    const previous = this.session.user();
+    if (!previous || !this.session.reauthenticationRequired()) return;
+
+    await this.postLogin(previous.name, password);
+    const user = await firstValueFrom(
+      this.http.get<User>('/api/auth/me', {
+        context: new HttpContext().set(QUIET_AUTH, true),
+      }),
+    );
+    if (
+      this.session.user() !== previous ||
+      user.id !== previous.id ||
+      user.clinicId !== previous.clinicId ||
+      user.organizationId !== previous.organizationId ||
+      user.organizationRole !== previous.organizationRole ||
+      user.practitionerId !== previous.practitionerId ||
+      user.staffMemberId !== previous.staffMemberId ||
+      user.mustChangePassword ||
+      previous.roles.some((role) => !user.roles.includes(role)) ||
+      previous.capabilities?.some((capability) => !user.capabilities?.includes(capability)) ||
+      previous.activeModules?.some((module) => !user.activeModules?.includes(module))
+    ) {
+      throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
+    }
+    this.acceptSession(user);
+    this.session.reauthenticationRequired.set(false);
+  }
+
+  private postLogin(username: string, password: string): Promise<void> {
+    return firstValueFrom(
+      this.http.post<void>(
+        '/api/auth/login',
+        { username, password },
+        { context: new HttpContext().set(QUIET_AUTH, true) },
+      ),
+    );
+  }
+
   clearContext(): void {
+    this.session.reauthenticationRequired.set(false);
     this.session.user.set(null);
     this.session.selectEstablishment(null);
     this.session.selectionRequired.set(false);
@@ -268,6 +303,9 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
   const direct = new HttpClient(inject(HttpBackend));
   const session = inject(Session);
   const router = inject(Router);
+  const quiet = request.context.get(QUIET_AUTH);
+  if (session.reauthenticationRequired() && !quiet)
+    return throwError(() => new HttpErrorResponse({ status: 401 }));
   const requestUser = session.user();
   const establishment = session.establishmentId() ?? requestUser?.clinicId ?? null;
   const discoveryRoute = [
@@ -296,16 +334,13 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
       const currentContext =
         requestUser === session.user() &&
         establishment === (session.establishmentId() ?? session.user()?.clinicId ?? null);
-      if (
-        error instanceof HttpErrorResponse &&
-        error.status === 401 &&
-        currentContext &&
-        !request.context.get(QUIET_AUTH)
-      ) {
-        session.user.set(null);
-        session.selectEstablishment(null);
-        session.selectionRequired.set(false);
-        void router.navigate(['/entrar'], { queryParams: { returnUrl: router.url } });
+      if (error instanceof HttpErrorResponse && error.status === 401 && currentContext && !quiet) {
+        if (requestUser) session.reauthenticationRequired.set(true);
+        else {
+          session.selectEstablishment(null);
+          session.selectionRequired.set(false);
+          void router.navigate(['/entrar'], { queryParams: { returnUrl: router.url } });
+        }
       }
       if (
         error instanceof HttpErrorResponse &&
@@ -328,6 +363,7 @@ export const authenticated: CanActivateFn = async (_route, state) => {
   const auth = inject(Auth);
   const router = inject(Router);
   const session = inject(Session);
+  if (session.reauthenticationRequired()) return false;
   if (!(await auth.restore()))
     return router.createUrlTree([session.selectionRequired() ? '/estabelecimentos' : '/entrar'], {
       queryParams: { returnUrl: state.url },

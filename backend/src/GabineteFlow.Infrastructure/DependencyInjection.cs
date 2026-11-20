@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure.Repositories;

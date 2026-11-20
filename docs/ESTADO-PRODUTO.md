@@ -37,7 +37,7 @@ Atualizado em 20/11/2026. [Contratos e procedimentos](README.md). O estado do re
 | Área de cliente | Link Mailgun num endereço de teste autorizado. Provar em PostgreSQL persistência/concorrência da identidade por email e titularidade de pedidos. Na instalação, validar e publicar o [aviso de privacidade e cookies](MARCACAO-ONLINE.md#aviso-de-privacidade-e-cookies), inventariar cookies/fornecedores e fechar bases legais e acordos de subcontratação. |
 | Fotografias de profissionais | Persistência e concorrência PostgreSQL, restauro e aceitação humana. O gate de 15/11 aplicou `Equipment` e `OnlineBookingPhotos` em bases descartáveis e aprovou 7 testes PostgreSQL de conflitos de máquinas. |
 
-Se o HTTP 500 intermitente da primeira validação MVC voltar a ocorrer, recolher o erro sanitizado e corrigir a causa. `MvcValidationWarmup` foi aplicado sem reprodução determinística. Usar dados sintéticos e distinguir testes locais, fornecedor simulado e ensaio real.
+O ensaio concorrente de R14 reproduziu a falha na primeira validação MVC de `OnlineBookingRequest`, seguida da mesma exceção numa validação sequencial da cache afetada. A API e o Admin preparam os metadados de parâmetros e tipos, incluindo records aninhados, antes de aceitar pedidos. O ensaio sem PostgreSQL compara 300 arranques a frio e 300 com preparação, usando dados sintéticos.
 
 ## Segurança e privacidade
 

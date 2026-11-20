@@ -41,7 +41,7 @@ describe('Segurança HTTP', () => {
     requests.expectNone('/api/patients');
     expect(failed).toHaveBeenCalledOnce();
   });
-  it('limpa a identidade quando a sessão expira', () => {
+  it('bloqueia o ecrã sem navegar nem repetir a escrita quando a sessão expira', () => {
     const session = TestBed.inject(Session);
     session.user.set({
       id: 'u',
@@ -51,13 +51,61 @@ describe('Segurança HTTP', () => {
       clinicName: 'Gabinete',
       timeZone: 'Europe/Lisbon',
     });
-    http.get('/api/patients').subscribe({ error: () => undefined });
+    const failed = vi.fn();
+    http.post('/api/patients', { notes: 'Rascunho fictício' }).subscribe({ error: failed });
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
     requests.expectOne('/api/patients').flush({}, { status: 401, statusText: 'Unauthorized' });
-    expect(session.user()).toBeNull();
-    expect(router.navigate).toHaveBeenCalledWith(['/entrar'], {
-      queryParams: { returnUrl: '/agenda' },
-    });
+    expect(failed).toHaveBeenCalledOnce();
+    expect(session.user()?.id).toBe('u');
+    expect(session.reauthenticationRequired()).toBe(true);
+    expect(router.navigate).not.toHaveBeenCalled();
+    http.get('/api/patients').subscribe({ error: failed });
+    requests.expectNone('/api/patients');
+    expect(failed).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    [{}, true],
+    [{ id: 'other-user' }, false],
+    [{ clinicId: 'other-clinic' }, false],
+    [{ capabilities: [] }, false],
+    [{ mustChangePassword: true }, false],
+  ])(
+    'só desbloqueia com a mesma identidade e com acesso ao rascunho (%j)',
+    async (change, unlock) => {
+      const auth = TestBed.inject(Auth);
+      const session = TestBed.inject(Session);
+      const user = {
+        id: 'u',
+        name: 'nome',
+        roles: ['Admin'],
+        clinicId: 'c',
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        capabilities: ['Clinical.Manage'],
+      };
+      session.user.set(user);
+      session.reauthenticationRequired.set(true);
+      const pending = auth.reauthenticate('palavra-passe-fictícia');
+      const result = pending.then(
+        () => true,
+        () => false,
+      );
+      requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+      const login = requests.expectOne('/api/auth/login');
+      expect(login.request.body).toEqual({ username: 'nome', password: 'palavra-passe-fictícia' });
+      login.flush(null, { status: 204, statusText: 'No Content' });
+      await Promise.resolve();
+      const me = requests.expectOne('/api/auth/me');
+      expect(me.request.headers.get('X-Establishment-Id')).toBe('c');
+      me.flush({ ...user, ...change });
+      expect(await result).toBe(unlock);
+      expect(session.reauthenticationRequired()).toBe(!unlock);
+      expect(session.user()?.id).toBe('u');
+      expect(session.user()?.clinicId).toBe('c');
+      expect(router.navigate).not.toHaveBeenCalled();
+      requests.expectNone('/api/patients');
+    },
+  );
   it('fecha a sessão no servidor sem apagar o contexto local nem desviar o bloqueio', async () => {
     const auth = TestBed.inject(Auth);
     const session = TestBed.inject(Session);

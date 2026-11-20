@@ -1,13 +1,19 @@
 using System.IO;
+using System.Security.Claims;
 using System.Text.Json;
 using GabineteFlow.Admin.Api.Middleware;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Npgsql;
 
 namespace GabineteFlow.Admin.Tests.Middleware;
 
@@ -18,7 +24,7 @@ public sealed class AdminExceptionHandlerTests
 
     public AdminExceptionHandlerTests()
     {
-        handler = new(NullLogger<AdminExceptionHandler>.Instance);
+        handler = new(NullLogger<AdminExceptionHandler>.Instance, new PersistenceFailureClassifier());
     }
 
     [Theory]
@@ -32,7 +38,10 @@ public sealed class AdminExceptionHandlerTests
         int expectedStatus
     )
     {
-        using var services = new ServiceCollection().AddSingleton(errorService.Object).BuildServiceProvider();
+        using var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(errorService.Object)
+            .BuildServiceProvider();
         var context = new DefaultHttpContext();
         context.RequestServices = services;
         context.Response.Body = new MemoryStream();
@@ -77,7 +86,8 @@ public sealed class AdminExceptionHandlerTests
     [Fact]
     public async Task Concurrency_exception_maps_to_409_with_safe_message()
     {
-        var context = new DefaultHttpContext();
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
         context.Response.Body = new MemoryStream();
 
         var ex = new DbUpdateConcurrencyException("Erro interno de concorrência com nomes de tabelas");
@@ -90,5 +100,98 @@ public sealed class AdminExceptionHandlerTests
         using var doc = await JsonDocument.ParseAsync(context.Response.Body);
         var detail = doc.RootElement.GetProperty("detail").GetString();
         Assert.Equal("O registo foi alterado concorrentemente. Atualize e tente novamente.", detail);
+    }
+
+    [Theory]
+    [InlineData(400, "bad-request")]
+    [InlineData(403, "access-denied")]
+    [InlineData(503, "40P01")]
+    [InlineData(500, "22001")]
+    public async Task Handler_keeps_diagnostics_safe_even_when_storage_fails(int expected, string kind)
+    {
+        const string payload = "patient@example.invalid +351912345678 palavra-passe-fictícia";
+        var userId = Guid.NewGuid();
+        var log = new Mock<ILogger<AdminExceptionHandler>>();
+        using var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(errorService.Object)
+            .BuildServiceProvider();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = services,
+            Response = { Body = new MemoryStream() },
+            User = new ClaimsPrincipal(
+                new ClaimsIdentity([
+                    new Claim(ClaimTypes.Name, payload),
+                    new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+                ])
+            ),
+        };
+        context.Request.Path = "/api/operations/patient@example.invalid";
+        context.Request.QueryString = new("?private=+351912345678");
+        context.Request.Headers.UserAgent = payload;
+        context.Request.Method = "POST";
+        context.SetEndpoint(
+            new RouteEndpoint(
+                _ => Task.CompletedTask,
+                RoutePatternFactory.Parse("/api/operations/{id}"),
+                0,
+                null,
+                null
+            )
+        );
+        var failure = kind switch
+        {
+            "bad-request" => (Exception)new BadHttpRequestException(payload),
+            "access-denied" => new UnauthorizedAccessException(
+                payload,
+                new InvalidOperationException(payload)
+            ),
+            _ => new DbUpdateException(payload, new PostgresException(payload, "ERROR", "ERROR", kind)),
+        };
+        if (expected >= 500)
+            errorService
+                .Setup(x =>
+                    x.RecordErrorAsync(
+                        $"DbUpdateException>PostgresException SQLSTATE={kind}",
+                        typeof(DbUpdateException).FullName!,
+                        null,
+                        "/api/operations/{id}",
+                        "POST",
+                        expected,
+                        null,
+                        userId.ToString(),
+                        null,
+                        null,
+                        context.TraceIdentifier,
+                        It.IsAny<CancellationToken>()
+                    )
+                )
+                .ThrowsAsync(new InvalidOperationException(payload));
+
+        var handled = await new AdminExceptionHandler(
+            log.Object,
+            new PersistenceFailureClassifier()
+        ).TryHandleAsync(context, failure, default);
+        Assert.True(handled);
+        errorService.VerifyAll();
+        Assert.Equal(expected, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType);
+        Assert.Equal(expected == 503 ? "1" : "", context.Response.Headers.RetryAfter.ToString());
+        context.Response.Body.Position = 0;
+        using var doc = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal(context.TraceIdentifier, doc.RootElement.GetProperty("traceId").GetString());
+        Assert.Equal(context.TraceIdentifier, context.Response.Headers["X-Correlation-Id"].ToString());
+        Assert.DoesNotContain("patient@example.invalid", doc.RootElement.GetRawText());
+        Assert.DoesNotContain("912345678", doc.RootElement.GetRawText());
+        Assert.All(
+            log.Invocations.Where(entry => entry.Method.Name == "Log"),
+            entry =>
+            {
+                Assert.Null(entry.Arguments[3]);
+                Assert.DoesNotContain("patient@example.invalid", entry.Arguments[2].ToString());
+                Assert.DoesNotContain("912345678", entry.Arguments[2].ToString());
+            }
+        );
     }
 }

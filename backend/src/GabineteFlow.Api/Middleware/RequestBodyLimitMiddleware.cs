@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Hosting;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace GabineteFlow.Api.Middleware;
@@ -17,13 +18,7 @@ public sealed class RequestBodyLimitMiddleware(RequestDelegate next)
         {
             // Nothing was read: tell the client to close instead of streaming the rest.
             ctx.Response.Headers.Connection = "close";
-            await Results
-                .Problem(
-                    statusCode: StatusCodes.Status413PayloadTooLarge,
-                    title: "O pedido excede o tamanho máximo permitido.",
-                    extensions: new Dictionary<string, object?> { ["traceId"] = ctx.TraceIdentifier }
-                )
-                .ExecuteAsync(ctx);
+            await HttpProblems.WriteAsync(ctx, StatusCodes.Status413PayloadTooLarge);
             return;
         }
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)

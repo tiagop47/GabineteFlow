@@ -1,17 +1,20 @@
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace GabineteFlow.Api;
+namespace GabineteFlow.Admin.Core.Hosting;
 
 /// <summary>
 /// MVC works out how to validate a record the first time it sees it, without a lock. Requests arriving
-/// together right after startup could get different results and fail with a 500 inside MVC, before any
-/// application code (R14). Validating every request type once, before serving, closes that window.
+/// together right after startup can corrupt the mapping and fail inside MVC before reaching application
+/// code (R14). Prepare both action parameters and runtime types, including nested records, before serving.
 /// </summary>
 public static class MvcValidationWarmup
 {
@@ -39,6 +42,7 @@ public static class MvcValidationWarmup
         foreach (var parameter in parameters)
             Prepare(
                 metadata.GetMetadataForParameter(parameter.ParameterInfo, parameter.ParameterType),
+                metadata,
                 validator,
                 context,
                 seen
@@ -48,6 +52,7 @@ public static class MvcValidationWarmup
 
     private static void Prepare(
         ModelMetadata model,
+        ModelMetadataProvider metadata,
         ObjectModelValidator validator,
         ActionContext context,
         HashSet<ModelMetadata> seen
@@ -56,27 +61,22 @@ public static class MvcValidationWarmup
         if (!seen.Add(model))
             return;
         if (model.ElementMetadata is not null)
-            Prepare(model.ElementMetadata, validator, context, seen);
+            Prepare(model.ElementMetadata, metadata, validator, context, seen);
         if (!model.IsComplexType || model.ModelType.IsAbstract || model.ModelType.IsInterface)
             return;
+        Prepare(metadata.GetMetadataForType(model.ModelType), metadata, validator, context, seen);
         if (model.BoundConstructor is not null)
         {
-            try
-            {
-                validator.Validate(
-                    context,
-                    null,
-                    "",
-                    RuntimeHelpers.GetUninitializedObject(model.ModelType),
-                    model
-                );
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                // Only a preparation: an empty instance may fail a validator, and the real request decides.
-            }
+            context.ModelState.Clear();
+            validator.Validate(
+                context,
+                null,
+                "",
+                RuntimeHelpers.GetUninitializedObject(model.ModelType),
+                model
+            );
         }
         foreach (var property in model.Properties)
-            Prepare(property, validator, context, seen);
+            Prepare(property, metadata, validator, context, seen);
     }
 }

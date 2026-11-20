@@ -1,0 +1,85 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { onTestFinished } from 'vitest';
+import { App } from './app';
+import { Auth, Session } from './core/auth';
+
+@Component({
+  template: '<label>Nota <textarea></textarea></label>',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class DraftPage {}
+
+it('conserva o formulário montado após a expiração e a reautenticação', async () => {
+  const prototype = HTMLDialogElement.prototype;
+  const methods = Object.getOwnPropertyDescriptors(prototype);
+  Object.defineProperties(prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+  onTestFinished(() => {
+    for (const name of ['showModal', 'close']) {
+      if (methods[name]) Object.defineProperty(prototype, name, methods[name]);
+      else Reflect.deleteProperty(prototype, name);
+    }
+  });
+  const reauthenticate = vi.fn(() => {
+    TestBed.inject(Session).reauthenticationRequired.set(false);
+    return Promise.resolve();
+  });
+  TestBed.configureTestingModule({
+    imports: [App],
+    providers: [
+      provideRouter([{ path: 'draft', component: DraftPage }]),
+      { provide: Auth, useValue: { reauthenticate } },
+    ],
+  });
+  const session = TestBed.inject(Session);
+  session.user.set({
+    id: 'user',
+    name: 'operador',
+    roles: ['Admin'],
+    clinicId: 'clinic',
+    clinicName: 'Gabinete',
+    timeZone: 'Europe/Lisbon',
+  });
+  const fixture = TestBed.createComponent(App);
+  fixture.detectChanges();
+  const router = TestBed.inject(Router);
+  await router.navigateByUrl('/draft');
+  fixture.detectChanges();
+  const element: HTMLElement = fixture.nativeElement;
+  const draft = element.querySelector('textarea')!;
+  draft.value = 'Rascunho clínico fictício';
+
+  session.reauthenticationRequired.set(true);
+  fixture.detectChanges();
+  const dialog = element.querySelector('dialog')!;
+  expect(dialog.open).toBe(true);
+  expect(dialog.querySelector('[aria-label="Fechar"]')).toBeNull();
+  expect(element.querySelector('textarea')).toBe(draft);
+  expect(router.url).toBe('/draft');
+
+  const input = dialog.querySelector('input')!;
+  input.value = 'palavra-passe-fictícia';
+  input.dispatchEvent(new Event('input'));
+  dialog.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  await fixture.whenStable();
+  fixture.detectChanges();
+
+  expect(reauthenticate).toHaveBeenCalledWith('palavra-passe-fictícia');
+  expect(element.querySelector('dialog')).toBeNull();
+  expect(element.querySelector('textarea')).toBe(draft);
+  expect(draft.value).toBe('Rascunho clínico fictício');
+});

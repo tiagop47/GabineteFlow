@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Exceptions;
@@ -30,7 +31,7 @@ public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepositor
     [BindProperty, StringLength(200)]
     public string Reason { get; set; } = "";
 
-    private string Actor => User.Identity?.Name ?? "PlatformOwner";
+    private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
     public async Task OnGetAsync(CancellationToken ct)
     {
@@ -65,7 +66,7 @@ public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepositor
         }
         catch (DomainException ex)
         {
-            TempData["Error"] = ex.Message;
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível alterar os créditos.");
         }
         return RedirectToPage(new { org = organization });
     }

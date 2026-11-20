@@ -418,20 +418,20 @@ public sealed class IntegrationAdminService(
         CancellationToken ct
     )
     {
-        var builder = new MySqlConnector.MySqlConnectionStringBuilder
-        {
-            Server = request.Host.Trim(),
-            Port = (uint)(request.Port > 0 ? request.Port : 3308),
-            Database = string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
-            UserID = request.User.Trim(),
-            Password = request.Password ?? "",
-            ConnectionTimeout = 3,
-            DefaultCommandTimeout = 3,
-            SslMode = MySqlConnector.MySqlSslMode.Preferred,
-        };
-
         try
         {
+            var builder = new MySqlConnector.MySqlConnectionStringBuilder
+            {
+                Server = request.Host.Trim(),
+                Port = (uint)(request.Port > 0 ? request.Port : 3308),
+                Database = string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
+                UserID = request.User.Trim(),
+                Password = request.Password ?? "",
+                ConnectionTimeout = 3,
+                DefaultCommandTimeout = 3,
+                SslMode = MySqlConnector.MySqlSslMode.Preferred,
+            };
+
             await using var conn = new MySqlConnector.MySqlConnection(builder.ConnectionString);
             await conn.OpenAsync(ct);
             var version = conn.ServerVersion;
@@ -442,9 +442,13 @@ public sealed class IntegrationAdminService(
                 version
             );
         }
-        catch (Exception ex)
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return new TestIntegrationResult(false, $"Falha na ligação ao XD: {ex.Message}", null);
+            return new TestIntegrationResult(
+                false,
+                "Não foi possível ligar ao XD. Verifique os dados de ligação e tente novamente.",
+                null
+            );
         }
     }
 

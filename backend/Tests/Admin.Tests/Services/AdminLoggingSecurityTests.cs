@@ -1,6 +1,7 @@
 using System.Data.Common;
 using GabineteFlow.Admin.Api.Middleware;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Safety;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Exceptions;
@@ -28,6 +29,7 @@ public sealed class AdminLoggingSecurityTests
     {
         var logger = new Mock<ILogger<AdminExceptionHandler>>();
         using var provider = new ServiceCollection()
+            .AddLogging()
             .AddSingleton(new Mock<IPlatformErrorService>().Object)
             .BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = provider };
@@ -40,7 +42,11 @@ public sealed class AdminLoggingSecurityTests
             _ => new InvalidOperationException(Payload, new Exception(Payload)),
         };
         failure.Data["payload"] = Payload;
-        await new AdminExceptionHandler(logger.Object).TryHandleAsync(context, failure, default);
+        await new AdminExceptionHandler(logger.Object, new PersistenceFailureClassifier()).TryHandleAsync(
+            context,
+            failure,
+            default
+        );
         Assert.Equal(status, context.Response.StatusCode);
         AssertSafeLogs(logger);
     }
