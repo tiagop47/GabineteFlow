@@ -293,29 +293,42 @@ public sealed class ClinicApplicationTests
     }
 
     [Fact]
-    public async Task Schedule_loads_participants_and_persists_snapshot_once()
+    public async Task Schedule_builds_and_persists_snapshot_inside_locked_repository_call()
     {
         // Arrange
         var b = Booking();
+        Appointment? built = null;
         repository
             .Setup(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default))
             .ReturnsAsync((CreatedAppointment?)null);
         repository
-            .Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default))
-            .ReturnsAsync(b.Patient);
-        repository
-            .Setup(r => r.GetServiceAsync(context.ClinicId, b.Service.Id, default))
-            .ReturnsAsync(b.Service);
-        repository
-            .Setup(r => r.GetPractitionerAsync(context.ClinicId, b.Practitioner.Id, default))
-            .ReturnsAsync(b.Practitioner);
-        repository
             .Setup(r =>
-                r.AddAppointmentAsync(It.IsAny<Appointment>(), context, "key", It.IsAny<string>(), default)
+                r.AddAppointmentAsync(
+                    context,
+                    b.Patient.Id,
+                    b.Service.Id,
+                    b.Practitioner.Id,
+                    "key",
+                    It.Is<string>(hash => hash.Length == 64),
+                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
+                    default
+                )
             )
             .ReturnsAsync(
-                (Appointment a, ClinicContext _, string _, string _, CancellationToken _) =>
-                    new CreatedAppointment(a.ToDto("Ana", "Maria"), false)
+                (
+                    ClinicContext _,
+                    Guid _,
+                    Guid _,
+                    Guid _,
+                    string _,
+                    string _,
+                    Func<Patient, Service, Practitioner, Appointment> build,
+                    CancellationToken _
+                ) =>
+                {
+                    built = build(b.Patient, b.Service, b.Practitioner);
+                    return new CreatedAppointment(built.ToDto("Ana", "Maria"), false);
+                }
             );
 
         // Act
@@ -323,30 +336,30 @@ public sealed class ClinicApplicationTests
 
         // Assert
         Assert.False(result.Replayed);
+        Assert.NotNull(built);
+        Assert.Equal(b.Patient.Id, built!.PatientId);
+        Assert.Equal(b.Service.Id, built.ServiceId);
+        Assert.Equal(b.Practitioner.Id, built.PractitionerId);
+        Assert.Equal(20, built.ExpectedPrice);
+        Assert.Equal(Now, built.StartsAt);
+        Assert.Equal(Now.AddMinutes(30), built.EndsAt);
+        // No stale pre-reads outside AddAppointmentAsync: participants are loaded inside the repository transaction.
+        repository.Verify(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default), Times.Once);
         repository.Verify(
             r =>
                 r.AddAppointmentAsync(
-                    It.Is<Appointment>(a =>
-                        a.PatientId == b.Patient.Id
-                        && a.ServiceId == b.Service.Id
-                        && a.PractitionerId == b.Practitioner.Id
-                        && a.ExpectedPrice == 20
-                        && a.StartsAt == Now
-                        && a.EndsAt == Now.AddMinutes(30)
-                    ),
                     context,
+                    b.Patient.Id,
+                    b.Service.Id,
+                    b.Practitioner.Id,
                     "key",
                     It.Is<string>(hash => hash.Length == 64),
+                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
                     default
                 ),
             Times.Once
         );
-        repository.Verify(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default), Times.Once);
-        repository.Verify(r => r.GetServiceAsync(context.ClinicId, b.Service.Id, default), Times.Once);
-        repository.Verify(
-            r => r.GetPractitionerAsync(context.ClinicId, b.Practitioner.Id, default),
-            Times.Once
-        );
+        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -368,10 +381,13 @@ public sealed class ClinicApplicationTests
         repository.Verify(
             r =>
                 r.AddAppointmentAsync(
-                    It.IsAny<Appointment>(),
                     It.IsAny<ClinicContext>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
                     It.IsAny<string>(),
                     It.IsAny<string>(),
+                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never
@@ -379,11 +395,8 @@ public sealed class ClinicApplicationTests
         repository.VerifyNoOtherCalls();
     }
 
-    [Theory]
-    [InlineData("patient")]
-    [InlineData("service")]
-    [InlineData("practitioner")]
-    public async Task Missing_participant_prevents_appointment_creation(string missing)
+    [Fact]
+    public async Task Missing_participant_in_repository_propagates_not_found()
     {
         // Arrange
         var b = Booking();
@@ -391,32 +404,40 @@ public sealed class ClinicApplicationTests
             .Setup(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default))
             .ReturnsAsync((CreatedAppointment?)null);
         repository
-            .Setup(r => r.GetPatientAsync(context.ClinicId, b.Patient.Id, default))
-            .ReturnsAsync(missing == "patient" ? null : b.Patient);
-        repository
-            .Setup(r => r.GetServiceAsync(context.ClinicId, b.Service.Id, default))
-            .ReturnsAsync(missing == "service" ? null : b.Service);
-        repository
-            .Setup(r => r.GetPractitionerAsync(context.ClinicId, b.Practitioner.Id, default))
-            .ReturnsAsync(missing == "practitioner" ? null : b.Practitioner);
+            .Setup(r =>
+                r.AddAppointmentAsync(
+                    context,
+                    b.Patient.Id,
+                    b.Service.Id,
+                    b.Practitioner.Id,
+                    "key",
+                    It.IsAny<string>(),
+                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
+                    default
+                )
+            )
+            .ThrowsAsync(new NotFoundException());
 
-        // Act
+        // Act & Assert
         await Assert.ThrowsAsync<NotFoundException>(() =>
             service.ScheduleAsync(context, b.Request, "key", default)
         );
-
-        // Assert
+        repository.Verify(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default), Times.Once);
         repository.Verify(
             r =>
                 r.AddAppointmentAsync(
-                    It.IsAny<Appointment>(),
-                    It.IsAny<ClinicContext>(),
+                    context,
+                    b.Patient.Id,
+                    b.Service.Id,
+                    b.Practitioner.Id,
+                    "key",
                     It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
+                    default
                 ),
-            Times.Never
+            Times.Once
         );
+        repository.VerifyNoOtherCalls();
     }
 
     [Theory]

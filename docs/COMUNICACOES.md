@@ -33,6 +33,8 @@ O host regista `AddCommunications`, integra o modelo EF e o interceptor da agend
 
 `NotAttempted` só permite backoff quando há prova de que o pedido não chegou ao fornecedor. Uma ausência em `GetPartnerEvents` não prova ausência de envio. Mensagens por reconciliar mantêm proteção contra repetição; uma falha de uma mensagem não deve bloquear a reconciliação das restantes.
 
+Se a leitura da conta SMS falhar, a alteração da consulta e a retirada dos avisos antigos continuam na mesma transação. Nesse evento, o planeamento é interrompido. O processo periódico volta a procurar o lembrete para o horário atual, enquanto ainda for possível cumprir as 24 horas.
+
 ## Conta e configuração
 
 A empresa usa o subutilizador uSendit cifrado do Admin, sem fallback para `USendit__*` do `.env` nem para a conta principal. O modo SMS da conta não ativa email. [Protocolo uSendit](USENDIT-SUBUTILIZADORES.md).

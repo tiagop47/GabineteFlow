@@ -380,4 +380,65 @@ describe('Preparar a marcação online', () => {
     expect(root.textContent).toContain('Já atingiu o limite de 6 destaques');
     fixture.destroy();
   });
+
+  it('oferece Atualizar dados após 412 ao guardar definições de marcação online e recarrega a versão', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi
+      .fn()
+      .mockReturnValueOnce(
+        of({
+          enabled: true,
+          slug: 'teste',
+          minNoticeHours: 0,
+          maxDaysAhead: 30,
+          serviceIds: [],
+          intro: null,
+          version: 1,
+        }),
+      )
+      .mockReturnValueOnce(
+        of({
+          enabled: true,
+          slug: 'teste',
+          minNoticeHours: 0,
+          maxDaysAhead: 30,
+          serviceIds: [],
+          intro: null,
+          version: 4,
+        }),
+      );
+    saveSettings
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of({ privacyNotice: '', version: 5, slug: 'teste', enabled: true }));
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const settingsForm = root.querySelectorAll('form')[0];
+    settingsForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('Este registo foi alterado por outra pessoa');
+    const reloadBtn = Array.from(root.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Atualizar dados',
+    )!;
+    expect(reloadBtn).toBeDefined();
+    reloadBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    settingsForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ version: 4 }));
+    fixture.destroy();
+  });
 });

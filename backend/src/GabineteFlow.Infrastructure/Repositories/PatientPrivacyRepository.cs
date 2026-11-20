@@ -12,7 +12,8 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class PatientPrivacyRepository(
     ApplicationDbContext db,
     TimeProvider clock,
-    ICommunicationPrivacyService communications
+    ICommunicationPrivacyService communications,
+    IRecipientPreferencesService preferences
 ) : IPatientPrivacyRepository
 {
     public async Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct)
@@ -85,6 +86,9 @@ public sealed class PatientPrivacyRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Global lock order (AvailabilityRepository): patient -> message-privacy -> outbox rows -> xd-erasure.
+        // Matches AddAppointmentAsync's patient lock so an upcoming booking and anonymization can never both succeed.
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
         await db.LockPatientMessagesAsync(organizationId, patientId, ct);
         var patient =
             await db.Patients.SingleOrDefaultAsync(
@@ -95,7 +99,15 @@ public sealed class PatientPrivacyRepository(
             throw new StaleVersionException();
         var alreadyAnonymized = patient.IsAnonymized;
         if (!alreadyAnonymized)
+        {
+            if (await HasUpcomingAppointmentsAsync(organizationId, patientId, clock.GetUtcNow(), ct))
+                throw new ConflictException(
+                    "O paciente tem consultas futuras. Cancele-as antes de anonimizar."
+                );
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
+        }
+        // Runs inside the transaction after patient/message locks so the atomic upsert handles concurrent updates.
+        await preferences.WithdrawAllAsync(organizationId, patientId, context.ActorId, ct);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
         await db
             .Appointments.Where(x =>
@@ -112,6 +124,8 @@ public sealed class PatientPrivacyRepository(
             .Select(x => new { x.ConnectionId, x.CustomerId })
             .Distinct()
             .ToListAsync(ct);
+        foreach (var connectionId in customers.Select(x => x.ConnectionId).Distinct().Order())
+            await XdErasureLock.AcquireAsync(db, organizationId, connectionId, ct);
         var customerIds = customers.Select(x => x.CustomerId).ToArray();
         var alreadyErased = await db
             .ErasedXdCustomers.Where(x =>

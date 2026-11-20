@@ -11,6 +11,7 @@ public sealed class ClinicConfiguration : IEntityTypeConfiguration<Clinic>
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.TimeZone).HasMaxLength(80);
         builder.Property(x => x.TicketWidthMm).HasDefaultValue(80);
+        builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(1);
         builder.ToTable(table =>
             table.HasCheckConstraint("CK_Clinics_TicketWidthMm", "\"TicketWidthMm\" BETWEEN 40 AND 210")
         );

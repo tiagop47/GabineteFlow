@@ -35,6 +35,7 @@ export interface Workspace {
   name: string;
   timeZone: string;
   ticketWidthMm?: number;
+  version?: number;
 }
 export interface Patient {
   version?: number;
@@ -329,6 +330,9 @@ export interface CashMovement {
   description: string;
   createdAt: string;
   createdBy: string;
+  saleId?: string | null;
+  cashDate?: string | null;
+  notice?: string | null;
 }
 
 export type CashMovementView = CashMovement;
@@ -399,6 +403,7 @@ export interface XdContactIssue {
   issue: 'Conflict' | 'WriteLost' | 'NotWritable';
   appValue: string | null;
   xdValue: string | null;
+  version?: number;
 }
 
 export interface BlindCashCloseRequest {

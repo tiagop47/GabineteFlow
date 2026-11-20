@@ -9,6 +9,7 @@ public sealed class OperationalClinic(Guid id, string name, string timeZone)
     public Guid Id { get; set; } = id;
     public string Name { get; set; } = name;
     public string TimeZone { get; set; } = timeZone;
+    public int Version { get; set; } = 1;
 }
 
 public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : DbContext(options)

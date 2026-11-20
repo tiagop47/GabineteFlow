@@ -169,8 +169,6 @@ public sealed class PatientPrivacyService(
             await store.HasUpcomingAppointmentsAsync(patient.OrganizationId, patientId, clock.GetUtcNow(), ct)
         )
             throw new ConflictException("O paciente tem consultas futuras. Cancele-as antes de anonimizar.");
-        // Tracked in the shared DbContext: committed by the anonymization's SaveChanges, all or nothing.
-        await preferences.WithdrawAllAsync(patient.OrganizationId, patientId, context.ActorId, ct);
         await store.AnonymizeAsync(context, patient.OrganizationId, patientId, request.Version, ct);
     }
 }

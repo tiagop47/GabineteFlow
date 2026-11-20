@@ -53,7 +53,7 @@ public sealed class XdController(IClinicApplicationService service, ClinicContex
         CancellationToken ct
     )
     {
-        await service.ResolveXdContactIssueAsync(context, id, request.UseXd, ct);
+        await service.ResolveXdContactIssueAsync(context, id, request.UseXd, request.Version, ct);
         return NoContent();
     }
 }

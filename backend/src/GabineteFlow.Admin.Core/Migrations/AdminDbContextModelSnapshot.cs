@@ -150,6 +150,12 @@ namespace GabineteFlow.Admin.Core.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
                     b.ToTable("Clinics", "public", t =>
@@ -642,6 +648,12 @@ namespace GabineteFlow.Admin.Core.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
                     b.HasIndex("OrganizationId");
@@ -707,6 +719,10 @@ namespace GabineteFlow.Admin.Core.Migrations
 
                     b.HasKey("EstablishmentId", "IntegrationConnectionId");
 
+                    b.HasIndex("EstablishmentId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_establishment_integrations_EstablishmentId");
+
                     b.ToTable("establishment_integrations", "admin");
                 });
 
@@ -749,9 +765,19 @@ namespace GabineteFlow.Admin.Core.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("OrganizationId");
+                    b.HasIndex(new[] { "OrganizationId" }, "IX_integration_connections_ActiveUSenditPerOrg")
+                        .IsUnique()
+                        .HasFilter("\"Provider\" = 'USendit' AND \"Status\" <> 'Archived'");
+
+                    b.HasIndex(new[] { "OrganizationId" }, "IX_integration_connections_OrganizationId");
 
                     b.ToTable("integration_connections", "admin");
                 });
@@ -782,6 +808,12 @@ namespace GabineteFlow.Admin.Core.Migrations
                     b.Property<string>("VatNumber")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 
@@ -970,6 +1002,8 @@ namespace GabineteFlow.Admin.Core.Migrations
 
                     b.HasIndex("SubscriptionId", "ModuleCode", "EstablishmentId")
                         .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("SubscriptionId", "ModuleCode", "EstablishmentId"), false);
 
                     b.ToTable("subscription_modules", "admin", t =>
                         {

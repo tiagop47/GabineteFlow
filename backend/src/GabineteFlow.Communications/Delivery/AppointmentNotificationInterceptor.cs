@@ -77,9 +77,23 @@ internal sealed class AppointmentNotificationInterceptor(
 
     private async Task PlanAsync(DbContext db, CancellationToken ct)
     {
-        var changes = Changes(db).ToList();
+        var changes = Changes(db).OrderBy(x => x.Appointment.Id).ToList();
         if (changes.Count == 0)
             return;
+        if (db.Database.CurrentTransaction is not null)
+        {
+            // Follow the global lock order (AvailabilityRepository): appointment-notify -> message-privacy -> outbox rows.
+            foreach (var (appointment, _) in changes)
+                await db.LockAppointmentNotificationsAsync(appointment.Id, ct);
+            foreach (
+                var key in changes
+                    .Select(x => (x.Appointment.OrganizationId, x.Appointment.PatientId))
+                    .Distinct()
+                    .OrderBy(x => x.OrganizationId)
+                    .ThenBy(x => x.PatientId)
+            )
+                await db.LockPatientMessagesAsync(key.OrganizationId, key.PatientId, ct);
+        }
         var now = clock.GetUtcNow();
         foreach (var (appointment, @event) in changes)
             await PlanAppointmentAsync(db, appointment, @event, now, ct);
@@ -95,7 +109,25 @@ internal sealed class AppointmentNotificationInterceptor(
         CancellationToken ct
     )
     {
+        if (db.Database.CurrentTransaction is not null)
+        {
+            // Acquire in global lock order before touching outbox rows so withdrawal never deadlocks with erasure.
+            await db.LockAppointmentNotificationsAsync(appointment.Id, ct);
+            await db.LockPatientMessagesAsync(appointment.OrganizationId, appointment.PatientId, ct);
+        }
+
+        // Withdrawals must roll back if the appointment save fails.
+        if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
+        {
+            if (db.Database.CurrentTransaction is null)
+                throw new InvalidOperationException(
+                    "A retirada de notificações exige a transação da consulta."
+                );
+            await WithdrawPendingAsync(db, appointment.Id, ct);
+        }
+
         IReadOnlyDictionary<string, string?>? accountSettings = null;
+        var smsAccountUnavailable = false;
         try
         {
             if (services.GetService<ISmsAccountSource>() is { } accountSource)
@@ -103,12 +135,11 @@ internal sealed class AppointmentNotificationInterceptor(
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Notificações não planeadas: configuração SMS indisponível.");
-            return;
+            // Block only SMS (no global fallback); email notifications still plan and SMS reminders recover later.
+            smsAccountUnavailable = true;
+            logger.LogWarning("Configuração SMS indisponível ao planear notificações; canal SMS bloqueado.");
         }
         using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
-        if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
-            await WithdrawPendingAsync(db, appointment.Id, ct);
 
         var settings = await db.Set<CommunicationSettings>()
             .AsNoTracking()
@@ -199,20 +230,23 @@ internal sealed class AppointmentNotificationInterceptor(
             )
         );
 
+        bool ChannelReady(string channel) =>
+            !(smsAccountUnavailable && channel == "sms") && gate.ChannelReady(channel);
+
         foreach (var reason in plan.Skipped)
             logger.LogInformation(
                 "Notificação da consulta {Appointment} não planeada: {Reason}",
                 appointment.Id,
                 reason
             );
-        foreach (var message in plan.Messages.Where(m => !gate.ChannelReady(m.Channel)))
+        foreach (var message in plan.Messages.Where(m => !ChannelReady(m.Channel)))
             logger.LogInformation(
                 "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
                 appointment.Id,
                 message.Channel
             );
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
-        foreach (var message in plan.Messages.Where(m => gate.ChannelReady(m.Channel)))
+        foreach (var message in plan.Messages.Where(m => ChannelReady(m.Channel)))
             db.Set<OutboxMessage>()
                 .Add(
                     OutboxMessage.Create(
@@ -246,13 +280,32 @@ internal sealed class AppointmentNotificationInterceptor(
             : Task.FromResult(false);
 
     // Messages of the old time or of a cancelled appointment that nobody tried to send yet.
+    // Conditional SQL update prevents overwriting rows concurrently claimed or transitioned by OutboxProcessor.
     private static async Task WithdrawPendingAsync(DbContext db, Guid appointmentId, CancellationToken ct)
     {
-        var pending = await db.Set<OutboxMessage>()
+        const string reason = "Consulta alterada ou cancelada antes do envio.";
+        await db.Set<OutboxMessage>()
             .Where(x => x.AppointmentId == appointmentId && x.Status == OutboxMessageStatus.Pending)
-            .ToListAsync(ct);
-        foreach (var message in pending)
-            message.Cancel("Consulta alterada ou cancelada antes do envio.");
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.Status, OutboxMessageStatus.Cancelled)
+                        .SetProperty(
+                            x => x.LastError,
+                            x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? null : reason
+                        ),
+                ct
+            );
+        foreach (
+            var tracked in db
+                .ChangeTracker.Entries<OutboxMessage>()
+                .Where(x =>
+                    x.Entity.AppointmentId == appointmentId
+                    && x.Entity.Status == OutboxMessageStatus.Pending
+                    && x.State != EntityState.Added
+                )
+                .ToList()
+        )
+            tracked.State = EntityState.Detached;
     }
 
     private static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(DbContext db)

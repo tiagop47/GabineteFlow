@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import {
   ChangeDetectionStrategy,
@@ -58,6 +59,7 @@ export class AppointmentDetail {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly stale = signal(false);
   protected readonly refresh = signal(0);
   private readonly now = signal(Date.now());
   protected readonly rescheduling = signal(false);
@@ -112,6 +114,7 @@ export class AppointmentDetail {
       this.refresh();
       this.loading.set(true);
       this.error.set('');
+      this.stale.set(false);
       this.confirming.set(null);
       const subscription = this.api.appointment(id).subscribe({
         next: (data) => {
@@ -184,6 +187,7 @@ export class AppointmentDetail {
     )
       return;
     this.error.set('');
+    this.stale.set(false);
     try {
       const values = this.form.getRawValue();
       const start = toInstant(values.startsAt, this.session.timeZone());
@@ -195,6 +199,7 @@ export class AppointmentDetail {
       this.rescheduling.set(false);
       this.changed.emit();
     } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 412) this.stale.set(true);
       this.error.set(errorMessage(error));
     } finally {
       this.busy.set(false);
@@ -280,7 +285,15 @@ export class AppointmentDetail {
           description: val.notes || `Consulta: ${appt.serviceName}`,
         }),
       );
-      this.data.update((data) => (data ? { ...data, payment } : data));
+      this.data.update((data) =>
+        data
+          ? {
+              ...data,
+              appointment: { ...data.appointment, paymentRecorded: true },
+              payment,
+            }
+          : data,
+      );
       this.showPaymentTicket(payment);
       this.paying.set(false);
       this.changed.emit();

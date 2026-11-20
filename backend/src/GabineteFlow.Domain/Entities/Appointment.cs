@@ -102,7 +102,7 @@ public sealed class Appointment : ClinicEntity
             throw new DomainException("Esta marcação não é um pedido online por aceitar.");
         if (patient.OrganizationId != OrganizationId)
             throw new NotFoundException();
-        if (!patient.Active)
+        if (!patient.Active || patient.IsAnonymized)
             throw new ConflictException("Essa ficha está inativa. Escolha outra.");
         PatientId = patient.Id;
     }
@@ -143,7 +143,7 @@ public sealed class Appointment : ClinicEntity
     {
         if (clinic == Guid.Empty || service.ClinicId != clinic || practitioner.ClinicId != clinic)
             throw new DomainException("Os dados não pertencem ao gabinete.");
-        if (!patient.Active || !service.Active || !practitioner.Active)
+        if (!patient.Active || patient.IsAnonymized || !service.Active || !practitioner.Active)
             throw new DomainException("Paciente, serviço e profissional devem estar ativos.");
         var minutes = duration ?? service.DurationMinutes;
         var amount = price ?? service.Price;

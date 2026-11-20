@@ -19,7 +19,21 @@
     </div>
   </gf-dialog>
   } @if (error()) {
-  <gf-alert tone="danger">{{ error() }}</gf-alert>
+  <gf-alert tone="danger">
+    {{ error() }} @if (stale()) {
+    <p class="m-0 mt-1 text-xs">
+      Atualizar carrega a versão mais recente e substitui as alterações por guardar.
+    </p>
+    <button
+      type="button"
+      class="secondary mt-2"
+      [disabled]="saving() || loading()"
+      (click)="reload()"
+    >
+      Atualizar dados
+    </button>
+    }
+  </gf-alert>
   } @if (notice()) {
   <gf-alert tone="success">{{ notice() }}</gf-alert>
   } @if (loading()) {

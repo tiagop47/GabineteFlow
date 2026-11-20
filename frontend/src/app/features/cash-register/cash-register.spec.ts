@@ -49,6 +49,7 @@ describe('Cash register availability', () => {
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.restoreAllMocks();
     if (originalShowModal)
       Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
@@ -254,5 +255,112 @@ describe('Cash register availability', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('999');
     expect(fixture.nativeElement.textContent).toContain('Saldo esperado na gaveta');
+  });
+
+  it('persiste e reutiliza a mesma Idempotency-Key em resultado incerto (0/408), restaura após recarga e bloqueia descarte em voo', async () => {
+    sessionStorage.clear();
+    TestBed.inject(Session).user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    api.addCashMovement.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 408 })),
+    );
+
+    const first = TestBed.createComponent(CashRegister);
+    first.detectChanges();
+    await first.whenStable();
+    first.componentInstance.openManualModal();
+    first.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 18.5,
+      paymentMethod: 'Cash',
+      notes: 'Material de consumo',
+    });
+    await first.componentInstance.submitManualMovement();
+    first.detectChanges();
+
+    expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+    const [firstBody, firstKey] = api.addCashMovement.mock.calls[0];
+    expect(typeof firstKey).toBe('string');
+    expect(firstKey.length).toBeGreaterThan(10);
+    expect(first.componentInstance['pendingMovement']()).toEqual({
+      key: firstKey,
+      body: firstBody,
+    });
+    first.destroy();
+
+    // Remount simulates page reload: pending movement is restored without auto-submitting.
+    const inFlight = new Subject<unknown>();
+    api.addCashMovement.mockReturnValueOnce(inFlight);
+    const second = TestBed.createComponent(CashRegister);
+    second.detectChanges();
+    await second.whenStable();
+    second.detectChanges();
+
+    expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+    expect(second.componentInstance['pendingMovement']()).toEqual({
+      key: firstKey,
+      body: firstBody,
+    });
+    expect((second.nativeElement as HTMLElement).textContent).toContain('Repetir movimento');
+
+    const retry = second.componentInstance['retryPendingMovement']();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(2);
+    expect(api.addCashMovement.mock.calls[1]).toEqual([firstBody, firstKey]);
+
+    // Discarding while in flight must be ignored.
+    second.componentInstance['discardPendingMovement']();
+    expect(second.componentInstance['pendingMovement']()).not.toBeNull();
+
+    inFlight.next({
+      id: 'mov-1',
+      type: 'Expense',
+      amount: 18.5,
+      method: 'Cash',
+      description: 'Material de consumo',
+      createdAt: '2026-10-17T10:00:00Z',
+      createdBy: 'op-1',
+    });
+    inFlight.complete();
+    await retry;
+    expect(second.componentInstance['pendingMovement']()).toBeNull();
+  });
+
+  it('mostra o aviso de caixa de amanhã devolvido pela API para movimentos manuais após o fecho', async () => {
+    const nextDayNotice =
+      'Caixa de hoje já fechada: movimento registado na caixa de amanhã, 21/11.';
+    api.addCashMovement.mockReturnValueOnce(
+      of({
+        id: 'mov-next',
+        type: 'Expense',
+        amount: 12,
+        method: 'Cash',
+        description: 'Material após fecho',
+        createdAt: '2026-11-20T19:30:00Z',
+        createdBy: 'op-1',
+        cashDate: '2026-11-21',
+        notice: nextDayNotice,
+      }),
+    );
+
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openManualModal();
+    fixture.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 12,
+      paymentMethod: 'Cash',
+      notes: 'Material após fecho',
+    });
+    await fixture.componentInstance.submitManualMovement();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(nextDayNotice);
   });
 });
