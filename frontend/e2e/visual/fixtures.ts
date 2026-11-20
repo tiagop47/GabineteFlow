@@ -1041,6 +1041,34 @@ export const PUBLIC_BOOKING_PAGE_FIXTURE: PublicBookingPage = {
   privacyNotice: 'Os dados recolhidos destinam-se exclusivamente à confirmação da sua consulta.',
 };
 
+export const PORTAL_REQUESTS_FIXTURE = {
+  timeZone: 'Europe/Lisbon',
+  items: [
+    {
+      id: 'portal-request-pending',
+      startsAt: '2026-10-16T13:00:00.000Z',
+      serviceName: 'Fisioterapia Motora',
+      practitionerName: 'Dra. Ana Marques',
+      status: 'Pending',
+    },
+    {
+      id: 'portal-request-accepted',
+      startsAt: '2026-10-19T09:30:00.000Z',
+      serviceName: 'Avaliação Funcional Inicial',
+      practitionerName: 'Dr. Rui Tavares',
+      status: 'Accepted',
+    },
+    {
+      id: 'portal-request-completed',
+      startsAt: '2026-10-12T14:00:00.000Z',
+      serviceName: 'Terapia Manual Osteopática',
+      practitionerName: 'Dr. Rui Tavares',
+      status: 'Completed',
+    },
+  ],
+  hasMore: false,
+};
+
 export const PUBLIC_SLOTS_FIXTURE: PublicSlot[] = [
   {
     practitionerId: 'prac-ana',

@@ -94,6 +94,57 @@ describe('Preparar a marcação online', () => {
     expect(saveSettings).not.toHaveBeenCalled();
     fixture.destroy();
   });
+  it('pré-visualiza a mensagem da marcação e a frase da página pública nos seus destinos', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const enter = (field: string, value: string) => {
+      const control = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[aria-describedby="booking-${field}-help"]`,
+      )!;
+      control.value = value;
+      control.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const booking = root.querySelector('figure[aria-labelledby="booking-intro-preview"]')!;
+    const home = root.querySelector('figure[aria-labelledby="booking-tagline-preview"]')!;
+    enter('intro', 'Escolha a sua consulta');
+    enter('tagline', 'Fisioterapia e reabilitação');
+
+    expect(booking.textContent).toContain('Escolha a sua consulta');
+    expect(booking.textContent).not.toContain('Fisioterapia e reabilitação');
+    expect(home.textContent).toContain('Fisioterapia e reabilitação');
+    expect(home.textContent).not.toContain('Escolha a sua consulta');
+
+    saveSettings.mockReturnValue(
+      of({ slug: 'teste', enabled: true, version: 2, intro: '  Fisioterapia e reabilitação  ' }),
+    );
+    root
+      .querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-intro-help"]')!
+      .form!.dispatchEvent(new Event('submit'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(home.querySelectorAll('p')).toHaveLength(2);
+
+    saveSettings.mockReturnValue(
+      of({ slug: 'teste', enabled: true, version: 3, intro: '  Escolha a sua consulta  ' }),
+    );
+    root
+      .querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-intro-help"]')!
+      .form!.dispatchEvent(new Event('submit'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(home.textContent).toContain('Escolha a sua consulta');
+    expect(saveProfile).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
   it('permite guardar quando a equipa tem horário publicado', async () => {
     readiness.mockReturnValue(
       of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),

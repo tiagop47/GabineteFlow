@@ -293,14 +293,12 @@ export class Settings {
     if (this.equipmentForm.invalid || this.savingEquipment()) return;
     const original = this.editingEquipment();
     const raw = this.equipmentForm.getRawValue();
-    const payload = original
-      ? {
-          name: raw.name,
-          active: original.active,
-          published: raw.published,
-          publicDescription: raw.publicDescription.trim() || null,
-        }
-      : { name: raw.name, active: true };
+    const payload = {
+      name: raw.name,
+      active: original?.active ?? true,
+      published: raw.published,
+      publicDescription: raw.publicDescription.trim() || null,
+    };
     const saved = await this.persistEquipment(
       payload,
       original,

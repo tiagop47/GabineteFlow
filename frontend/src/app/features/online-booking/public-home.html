@@ -3,79 +3,55 @@
 </a>
 
 @if (home(); as h) {
-<header class="sticky top-0 z-20 border-b border-line bg-surface">
-  <div
-    class="mx-auto flex items-center justify-between gap-4 px-4 py-3 sm:px-6"
-    [class.max-w-3xl]="isSparse()"
-    [class.max-w-5xl]="!isSparse()"
-  >
+<gf-public-header [slug]="h.slug" [clinicName]="h.clinicName" [compact]="isSparse()">
+  <nav class="hidden items-center gap-1 md:flex" aria-label="Secções da página">
+    @if (hasAboutSection()) {
     <a
-      [routerLink]="['/g', h.slug]"
-      class="flex min-h-10 min-w-0 items-center gap-3 text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      gfButton
+      variant="quiet"
+      [href]="'/g/' + h.slug + '#sobre'"
+      (click)="scrollToSection($event, 'sobre')"
+      >Sobre</a
     >
-      <span
-        class="grid size-9 shrink-0 place-items-center rounded-md bg-brand-700 text-xs font-semibold tracking-wide text-surface"
-        aria-hidden="true"
-      >
-        {{ initials(h.clinicName) }}
-      </span>
-      <span class="truncate text-base font-semibold tracking-tight">{{ h.clinicName }}</span>
-    </a>
+    } @if (h.services.length) {
+    <a
+      gfButton
+      variant="quiet"
+      [href]="'/g/' + h.slug + '#servicos'"
+      (click)="scrollToSection($event, 'servicos')"
+      >Serviços</a
+    >
+    } @if (h.team.length) {
+    <a
+      gfButton
+      variant="quiet"
+      [href]="'/g/' + h.slug + '#equipa'"
+      (click)="scrollToSection($event, 'equipa')"
+      >Equipa</a
+    >
+    } @if (h.equipment.length) {
+    <a
+      gfButton
+      variant="quiet"
+      [href]="'/g/' + h.slug + '#equipamentos'"
+      (click)="scrollToSection($event, 'equipamentos')"
+      >Equipamentos</a
+    >
+    } @if (hasContacts()) {
+    <a
+      gfButton
+      variant="quiet"
+      [href]="'/g/' + h.slug + '#contactos'"
+      (click)="scrollToSection($event, 'contactos')"
+      >Contactos</a
+    >
+    }
+  </nav>
 
-    <nav class="hidden items-center gap-1 md:flex" aria-label="Secções da página">
-      @if (hasAboutSection()) {
-      <a
-        gfButton
-        variant="quiet"
-        [routerLink]="['/g', h.slug]"
-        fragment="sobre"
-        (click)="scrollToSection('sobre')"
-        >Sobre</a
-      >
-      } @if (h.services.length) {
-      <a
-        gfButton
-        variant="quiet"
-        [routerLink]="['/g', h.slug]"
-        fragment="servicos"
-        (click)="scrollToSection('servicos')"
-        >Serviços</a
-      >
-      } @if (h.team.length) {
-      <a
-        gfButton
-        variant="quiet"
-        [routerLink]="['/g', h.slug]"
-        fragment="equipa"
-        (click)="scrollToSection('equipa')"
-        >Equipa</a
-      >
-      } @if (h.equipment.length) {
-      <a
-        gfButton
-        variant="quiet"
-        [routerLink]="['/g', h.slug]"
-        fragment="equipamentos"
-        (click)="scrollToSection('equipamentos')"
-        >Equipamentos</a
-      >
-      } @if (hasContacts()) {
-      <a
-        gfButton
-        variant="quiet"
-        [routerLink]="['/g', h.slug]"
-        fragment="contactos"
-        (click)="scrollToSection('contactos')"
-        >Contactos</a
-      >
-      }
-    </nav>
-
-    <a gfButton variant="quiet" class="shrink-0" [routerLink]="['/marcar', h.slug, 'conta']">
-      Área de cliente
-    </a>
-  </div>
-</header>
+  <a gfButton variant="quiet" class="shrink-0" [routerLink]="['/marcar', h.slug, 'conta']">
+    Área de cliente
+  </a>
+</gf-public-header>
 }
 
 <main
@@ -209,7 +185,7 @@
             }
           </div>
         </div>
-        } @if (shortLocation(); as location) {
+        } @if (formattedAddress(); as location) {
         <div class="flex items-start gap-3">
           <span
             class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-sm bg-surface text-brand-700"
@@ -218,20 +194,19 @@
             <gf-icon name="mapPin" />
           </span>
           <div class="min-w-0">
-            <p class="m-0 text-xs font-medium text-muted">Localização</p>
+            <p class="m-0 text-xs font-medium text-muted">Morada</p>
             <p class="m-0 mt-1 text-sm leading-snug wrap-anywhere text-ink">{{ location }}</p>
           </div>
         </div>
         }
         <div
-          [class.border-t]="!!c.phone || !!shortLocation()"
-          [class.border-brand-200]="!!c.phone || !!shortLocation()"
-          [class.pt-3]="!!c.phone || !!shortLocation()"
+          [class.border-t]="!!c.phone || !!formattedAddress()"
+          [class.border-brand-200]="!!c.phone || !!formattedAddress()"
+          [class.pt-3]="!!c.phone || !!formattedAddress()"
         >
           <a
-            [routerLink]="['/g', h.slug]"
-            fragment="contactos"
-            (click)="scrollToSection('contactos')"
+            [href]="'/g/' + h.slug + '#contactos'"
+            (click)="scrollToSection($event, 'contactos')"
             class="-my-2 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-brand-700 underline"
           >
             <gf-icon [name]="c.openingHours ? 'clock' : 'mapPin'" />
@@ -245,7 +220,12 @@
 
   <!-- Sobre nós e destaques -->
   @if (hasAboutSection()) {
-  <section id="sobre" class="flex scroll-mt-20 flex-col gap-5" aria-labelledby="home-about-title">
+  <section
+    id="sobre"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
+    aria-labelledby="home-about-title"
+  >
     <h2 id="home-about-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">
       Sobre nós
     </h2>
@@ -303,7 +283,8 @@
   @if (h.services.length) {
   <section
     id="servicos"
-    class="flex scroll-mt-20 flex-col gap-6"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-6 focus:outline-none"
     aria-labelledby="home-services-title"
   >
     <div class="flex flex-col gap-1">
@@ -326,7 +307,7 @@
         {{ group.category }}
       </h3>
       }
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid gap-4" [class.md:grid-cols-2]="group.items.length > 1">
         @for (service of group.items; track service.id) {
         <article
           gfCard
@@ -372,37 +353,21 @@
   }
 
   <!-- Equipa -->
-  @if (teamCards().length) {
-  <section id="equipa" class="flex scroll-mt-20 flex-col gap-5" aria-labelledby="home-team-title">
+  @if (h.team.length) {
+  <section
+    id="equipa"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
+    aria-labelledby="home-team-title"
+  >
     <h2 id="home-team-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">Equipa</h2>
     <div class="grid gap-4" [class]="teamGridClass()">
-      @for (card of teamCards(); track card.person.id) {
+      @for (person of h.team; track person.id) {
       <article gfCard class="flex min-w-0 flex-col justify-between gap-4 p-5 shadow-card">
         <div class="flex min-w-0 items-center gap-4">
-          @if (card.image; as image) {
-          <img
-            [src]="image"
-            alt=""
-            width="64"
-            height="64"
-            loading="lazy"
-            decoding="async"
-            referrerpolicy="no-referrer"
-            class="size-16 shrink-0 rounded-full border border-line object-cover"
-            (error)="imageFailed(image)"
-          />
-          } @else {
-          <span
-            class="grid size-16 shrink-0 place-items-center rounded-full bg-brand-100 text-lg font-semibold text-brand-800"
-            aria-hidden="true"
-          >
-            {{ initials(card.person.name) }}
-          </span>
-          }
+          <gf-public-avatar [name]="person.name" [imageUrl]="person.imageUrl" />
           <div class="min-w-0">
-            <h3 class="m-0 text-base font-semibold wrap-anywhere text-ink">
-              {{ card.person.name }}
-            </h3>
+            <h3 class="m-0 text-base font-semibold wrap-anywhere text-ink">{{ person.name }}</h3>
             @if (h.bookingAvailable) {
             <p class="m-0 mt-0.5 text-xs text-muted">Marcação online disponível</p>
             }
@@ -414,9 +379,9 @@
           variant="secondary"
           class="w-full text-center wrap-anywhere"
           [routerLink]="['/marcar', h.slug]"
-          [queryParams]="{ profissional: card.person.id }"
+          [queryParams]="{ profissional: person.id }"
         >
-          Marcar com {{ card.person.name }}
+          Marcar com {{ person.name }}
         </a>
         }
       </article>
@@ -429,7 +394,8 @@
   @if (h.equipment.length) {
   <section
     id="equipamentos"
-    class="flex scroll-mt-20 flex-col gap-5"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
     aria-labelledby="home-equipment-title"
   >
     <h2 id="home-equipment-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">
@@ -455,7 +421,8 @@
   @if (hasContacts() && h.contacts; as c) {
   <section
     id="contactos"
-    class="flex scroll-mt-20 flex-col gap-5"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
     aria-labelledby="home-contacts-title"
   >
     <h2 id="home-contacts-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">
@@ -549,7 +516,9 @@
       </div>
       <div class="flex flex-wrap items-center gap-2">
         @if (h.bookingAvailable) {
-        <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug]">Marcar consulta</a>
+        <div class="hidden sm:block">
+          <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug]">Marcar consulta</a>
+        </div>
         }
         <a gfButton variant="quiet" [routerLink]="['/marcar', h.slug, 'conta']">
           Área de cliente

@@ -1,29 +1,23 @@
+@if (page(); as p) {
+<gf-public-header [slug]="slug()" [clinicName]="p.clinicName" [backToHome]="true" />
+}
 <main
   id="main"
   tabindex="-1"
-  class="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 md:gap-6 md:py-12"
+  class="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 md:gap-6 md:py-8"
 >
   @if (loadError()) {
   <gf-empty-state title="Página de marcação indisponível" [description]="loadError()!" />
   } @else if (page(); as p) {
-  <nav class="flex flex-wrap items-center gap-2" aria-label="Navegação">
-    <a gfButton variant="quiet" [routerLink]="['/g', slug()]">
-      <span aria-hidden="true">←</span> Página inicial
-    </a>
-  </nav>
-  <header
-    class="flex flex-col gap-4 rounded-lg border border-line bg-brand-50 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-8"
-  >
+  <header gfCard class="flex flex-wrap items-start justify-between gap-3 p-4 shadow-card sm:p-6">
     <div class="min-w-0">
-      <p class="m-0 text-sm font-semibold text-brand-700">
-        Marcação online@if (!portalBooking()) { · Sem criar conta }
-      </p>
-      <h1 class="m-0 mt-2 text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">
-        {{ p.clinicName }}
-      </h1>
-      <p class="m-0 mt-3 max-w-lg text-base leading-relaxed text-muted">
+      <h1 class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">Marcação online</h1>
+      <p class="m-0 mt-1 max-w-lg text-sm leading-relaxed wrap-anywhere text-muted">
         {{ p.intro || 'Escolha o serviço e a hora que lhe dão mais jeito.' }}
       </p>
+      @if (!portalBooking()) {
+      <p class="m-0 mt-1 text-sm text-muted">Pode fazer um pedido sem criar conta.</p>
+      }
     </div>
     <a
       gfButton
@@ -125,7 +119,16 @@
         {{ labels[step()] }}
       </h2>
       @if (error()) { <gf-alert tone="danger">{{ error() }}</gf-alert> } @switch (step()) { @case
-      (0) {
+      (0) { @if (selectedPractitioner(); as preferred) {
+      <div
+        class="flex flex-wrap items-center gap-x-3 rounded-md border border-line bg-subtle px-3 py-1"
+      >
+        <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
+          Profissional <strong class="block font-semibold text-ink">{{ preferred.name }}</strong>
+        </p>
+        <button gfButton variant="quiet" (click)="clearPractitioner()">Ver toda a equipa</button>
+      </div>
+      }
       <p class="m-0 text-sm text-muted">O que gostaria de marcar?</p>
       @if (p.services.length > 5) {
       <label class="flex flex-col gap-1 text-sm font-medium"
@@ -164,24 +167,36 @@
         />
         }
       </div>
-      } @case (1) {
-      <label class="flex flex-col gap-1 text-sm font-medium"
-        >Com quem prefere marcar?
-        <select
-          gfField
-          [value]="practitionerId() ?? ''"
-          (change)="choosePractitioner($any($event.target).value)"
-        >
-          <option value="" [selected]="!practitionerId()">
-            Sem preferência — ver toda a equipa
-          </option>
-          @for (person of p.practitioners; track person.id) {
-          <option [value]="person.id" [selected]="person.id === practitionerId()">
-            {{ person.name }}
-          </option>
-          }
-        </select>
-      </label>
+      } @case (1) { @if (service(); as selectedService) {
+      <div
+        class="flex flex-wrap items-center gap-x-3 rounded-md border border-line bg-subtle px-3 py-1 lg:hidden"
+      >
+        <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
+          Serviço <strong class="block font-semibold text-ink">{{ selectedService.name }}</strong>
+        </p>
+        <button gfButton variant="quiet" (click)="go(0)">Alterar serviço</button>
+      </div>
+      }
+      <div class="flex items-end gap-3">
+        @if (selectedPractitioner(); as preferred) {
+        <gf-public-avatar [name]="preferred.name" [imageUrl]="preferred.imageUrl" size="sm" />
+        }
+        <label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium"
+          >Com quem prefere marcar?
+          <select
+            gfField
+            [value]="practitionerId() ?? ''"
+            (change)="choosePractitioner($any($event.target).value)"
+          >
+            <option value="" [selected]="!practitionerId()">Toda a equipa</option>
+            @for (person of p.practitioners; track person.id) {
+            <option [value]="person.id" [selected]="person.id === practitionerId()">
+              {{ person.name }}
+            </option>
+            }
+          </select>
+        </label>
+      </div>
       <div class="flex flex-wrap items-end gap-2">
         <label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium"
           >Escolher dia
@@ -218,9 +233,10 @@
         }
       </div>
       <p class="m-0 text-sm text-muted">
-        Horários no fuso {{ p.timeZone }}. O envio é um pedido; só a aprovação do gabinete reserva o
-        horário.
+        @if (timeZoneNote(); as zone) { {{ zone }}. } O horário só fica reservado quando o gabinete
+        aprovar o pedido.
       </p>
+      @if (!practitionerId()) {
       <gf-public-availability
         [people]="visiblePractitioners()"
         [slots]="slots()"
@@ -230,7 +246,7 @@
         [failed]="!!slotError()"
         (selected)="selectSlot($event)"
       />
-      @if (slotsReadAt(); as readAt) {
+      } @if (slotsReadAt(); as readAt) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="m-0 text-sm text-muted">
           Consultado às {{ time(readAt) }}. As vagas podem mudar.
@@ -247,15 +263,21 @@
       } @else { @if (searchNotice()) {
       <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
       }
-      <h3 class="m-0 text-base font-semibold">{{ longDay(date()) }}</h3>
+      <h3 class="m-0 text-base font-semibold">{{ longDayHeading(date()) }}</h3>
       @for (period of periods(); track period.name) {
       <div class="flex flex-col gap-2">
         <h4 class="m-0 text-sm font-medium text-muted">{{ period.name }}</h4>
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           @for (slot of period.slots; track slot.practitionerId + slot.startsAt) {
-          <button gfButton layout="stack" (click)="selectSlot(slot)">
+          <button
+            gfButton
+            [layout]="practitionerId() ? 'inline' : 'stack'"
+            (click)="selectSlot(slot)"
+          >
             <span class="text-base">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }}</span>
-            <span class="text-sm font-normal wrap-anywhere">{{ slot.practitionerName }}</span>
+            <span class="text-sm font-normal wrap-anywhere" [class.sr-only]="!!practitionerId()"
+              >{{ slot.practitionerName }}</span
+            >
           </button>
           }
         </div>
@@ -401,16 +423,17 @@
         <p class="m-0 font-semibold wrap-anywhere">{{ s.name }}</p>
         <p class="m-0 text-sm text-muted">{{ s.durationMinutes }} minutos</p>
       </div>
-      <button gfButton variant="quiet" [disabled]="sending()" (click)="go(0)">
+      <button
+        gfButton
+        variant="quiet"
+        [class]="step() === 1 ? 'max-lg:hidden' : ''"
+        [disabled]="sending()"
+        (click)="go(0)"
+      >
         Alterar serviço
       </button>
       } @else {
       <p class="m-0 text-sm text-muted">Comece por escolher um serviço.</p>
-      } @if (!chosen() && selectedPractitioner(); as preferred) {
-      <div class="border-t border-line pt-4">
-        <p class="m-0 text-xs font-medium text-muted">Profissional selecionado</p>
-        <p class="m-0 mt-0.5 font-medium wrap-anywhere">{{ preferred.name }}</p>
-      </div>
       } @if (chosen(); as slot) {
       <div class="border-t border-line pt-4">
         <p class="m-0 font-medium">{{ longDate(slot.startsAt) }}</p>

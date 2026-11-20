@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
   auditResponsiveLayout,
@@ -14,8 +14,16 @@ interface LoadedScreenCase {
   id: string;
   route: string;
   options?: MockApiOptions;
+  auditAllViewports?: boolean;
   prepare?: (page: Page) => Promise<void>;
   ready: (page: Page) => Promise<void>;
+  checkKeyboard?: (page: Page) => Promise<void>;
+}
+
+async function expectVisibleFocus(control: Locator): Promise<void> {
+  await expect(control).toBeFocused();
+  await expect(control).toHaveCSS('outline-style', 'solid');
+  await expect(control).toHaveCSS('outline-width', '2px');
 }
 
 const LOADED_CASES: LoadedScreenCase[] = [
@@ -227,8 +235,9 @@ const LOADED_CASES: LoadedScreenCase[] = [
     route: '/marcar/clinica-tejo',
     options: { role: 'anonymous' },
     ready: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Marcação online' })).toBeVisible();
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
+        page.locator('gf-public-header').getByText('Clínica Tejo · Lisboa'),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: /Fisioterapia Motora/ })).toBeVisible();
     },
@@ -245,6 +254,74 @@ const LOADED_CASES: LoadedScreenCase[] = [
         page.getByRole('heading', { level: 3, name: 'Disponibilidade da equipa' }),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: /Pedir este horário/ }).first()).toBeVisible();
+    },
+  },
+  {
+    id: 'marcar-publico-profissional-pre-selecionado',
+    route: '/marcar/clinica-tejo?profissional=prac-ana',
+    options: { role: 'anonymous' },
+    auditAllViewports: true,
+    prepare: async (page) => {
+      await expect(
+        page
+          .getByRole('region', { name: 'Serviço' })
+          .getByText('Dra. Ana Marques', { exact: true }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
+    },
+    ready: async (page) => {
+      const select = page.getByRole('combobox', { name: 'Com quem prefere marcar?' });
+      await expect(select).toHaveValue('prac-ana');
+      const photo = page.locator('gf-public-avatar img');
+      await expect(photo).toBeVisible();
+      await expect
+        .poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+        .toBeGreaterThan(0);
+      await expect(page.getByRole('button', { name: /14:00–14:45/ })).toBeVisible();
+      await expect(
+        page.getByRole('complementary', { name: 'Resumo da marcação' }),
+      ).not.toContainText('Dra. Ana Marques');
+      await expect(page.getByRole('button', { name: 'Alterar serviço', exact: true })).toHaveCount(
+        1,
+      );
+    },
+    checkKeyboard: async (page) => {
+      await page.getByRole('heading', { name: 'Horário', exact: true }).focus();
+      await page.keyboard.press('Tab');
+      await expectVisibleFocus(page.getByRole('button', { name: 'Alterar serviço', exact: true }));
+      await page.keyboard.press('Tab');
+      await expectVisibleFocus(page.getByRole('combobox', { name: 'Com quem prefere marcar?' }));
+    },
+  },
+  {
+    id: 'area-cliente-pedidos-carregado',
+    route: '/marcar/clinica-tejo/conta',
+    options: { role: 'anonymous', portalSession: true },
+    auditAllViewports: true,
+    ready: async (page) => {
+      const header = page.getByRole('banner');
+      await expect(header.getByText('Clínica Tejo · Lisboa')).toBeVisible();
+      await expect(header.getByRole('link', { name: 'Página inicial' })).toHaveAttribute(
+        'href',
+        '/g/clinica-tejo',
+      );
+      await expect(page.getByRole('heading', { name: 'Os meus pedidos' })).toBeVisible();
+      const bookingLink = page.locator('a[href^="/marcar/clinica-tejo"]');
+      await expect(bookingLink).toHaveCount(1);
+      await expect(bookingLink).toHaveText('Fazer um pedido');
+      await expect(bookingLink).toHaveAttribute('href', '/marcar/clinica-tejo?conta=1');
+      const upcoming = page.getByRole('region', { name: 'Próximas' });
+      await expect(upcoming.getByText('Sexta-feira, 16 de outubro às 14:00')).toBeVisible();
+      await expect(upcoming.getByText('Aguarda confirmação')).toBeVisible();
+      await expect(upcoming.getByText('Aceite')).toBeVisible();
+      await expect(
+        page.getByRole('region', { name: 'Anteriores' }).getByText('Concluído'),
+      ).toBeVisible();
+    },
+    checkKeyboard: async (page) => {
+      await page.getByRole('main').focus();
+      await page.keyboard.press('Tab');
+      await expectVisibleFocus(page.getByRole('link', { name: 'Fazer um pedido' }));
     },
   },
   {
@@ -299,8 +376,11 @@ for (const screen of LOADED_CASES) {
 
       await expectNoHorizontalOverflow(page, label);
 
-      if (viewport.width === 390 || viewport.width === 1440) {
-        const responsive = viewport.width === 390 ? await auditResponsiveLayout(page) : [];
+      if (screen.auditAllViewports || viewport.width === 390 || viewport.width === 1440) {
+        const responsive =
+          screen.auditAllViewports || viewport.width === 390
+            ? await auditResponsiveLayout(page)
+            : [];
         const axe = await runAxeAudit(page);
         if (responsive.length > 0 || axe.length > 0) {
           auditReport[label] = { responsive, axe };
@@ -310,6 +390,7 @@ for (const screen of LOADED_CASES) {
       }
     }
 
+    await screen.checkKeyboard?.(page);
     api.assertClean();
   });
 }

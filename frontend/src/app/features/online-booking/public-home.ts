@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, Location } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -20,6 +20,7 @@ import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingPrivacy } from './booking-privacy';
+import { PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { OnlineBookingApi, PublicHomePage, PublicHomeService } from './online-booking-api';
 
 interface ServiceGroup {
@@ -27,32 +28,10 @@ interface ServiceGroup {
   items: PublicHomeService[];
 }
 
-const FRIENDLY_ZONES: Readonly<Record<string, string>> = {
-  'Europe/Lisbon': 'Horas de Lisboa',
-  'Atlantic/Madeira': 'Horas da Madeira',
-  'Atlantic/Azores': 'Horas dos Açores',
-  UTC: 'Horas UTC',
-};
-
-function friendlyTimeZone(zone: string): string {
-  const known = FRIENDLY_ZONES[zone];
-  if (known) return known;
-  const city = zone.split('/').pop()?.replace(/_/g, ' ').trim();
-  return city ? `Horas de ${city}` : 'Hora local do estabelecimento';
-}
-
-function visitorTimeZone(): string | null {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
-  } catch {
-    return null;
-  }
-}
-
 /** Public establishment homepage (/g/:slug): anonymous, token-based, renders only populated sections. */
 @Component({
   selector: 'gf-public-home',
-  imports: [RouterLink, Icon, BookingPrivacy, ...UI_PRIMITIVES],
+  imports: [RouterLink, Icon, BookingPrivacy, PublicAvatar, PublicHeader, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-home.html',
@@ -64,6 +43,7 @@ export class PublicHome {
   private readonly title = inject(Title);
   private readonly meta = inject(Meta);
   private readonly doc = inject(DOCUMENT);
+  private readonly location = inject(Location);
   private readonly destroy = inject(DestroyRef);
 
   private readonly retry$ = new Subject<void>();
@@ -77,7 +57,6 @@ export class PublicHome {
   protected readonly notFound = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly home = signal<PublicHomePage | null>(null);
-  protected readonly failedImages = signal<ReadonlySet<string>>(new Set());
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
   protected readonly showStickyCta = signal(false);
@@ -121,12 +100,6 @@ export class PublicHome {
       .join(', ');
   });
 
-  protected readonly shortLocation = computed(() => {
-    const c = this.home()?.contacts;
-    if (!c) return '';
-    return c.city?.trim() || this.formattedAddress();
-  });
-
   protected readonly mapUrl = computed(() => {
     const address = this.formattedAddress();
     return address
@@ -160,33 +133,22 @@ export class PublicHome {
     );
   });
 
-  protected readonly timeZoneNote = computed<string | null>(() => {
-    const zone = this.home()?.timeZone?.trim();
-    if (!zone) return null;
-    const localZone = visitorTimeZone();
-    if (localZone && localZone === zone) return null;
-    return friendlyTimeZone(zone);
-  });
+  protected readonly timeZoneNote = computed(() => publicTimeZoneNote(this.home()?.timeZone));
 
-  protected readonly teamCards = computed(() =>
-    (this.home()?.team ?? []).map((person) => ({
-      person,
-      image: this.publicImage(person.imageUrl),
-    })),
-  );
-
-  protected readonly teamGridClass = computed(() =>
-    this.isSparse() ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
-  );
-
-  protected readonly equipmentGridClass = computed(() => {
-    const count = this.home()?.equipment.length ?? 0;
-    if (count <= 2 || count === 4) return 'grid-cols-1 md:grid-cols-2';
+  protected readonly teamGridClass = computed(() => {
+    const count = this.home()?.team.length ?? 0;
+    if (count <= 1) return 'grid-cols-1';
+    if (count === 2 || this.isSparse()) return 'grid-cols-1 sm:grid-cols-2';
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
   });
 
+  protected readonly equipmentGridClass = computed(() =>
+    this.highlightsGridClass(this.home()?.equipment.length ?? 0),
+  );
+
   protected highlightsGridClass(count: number): string {
-    if (count <= 2 || count === 4) return 'grid-cols-1 sm:grid-cols-2';
+    if (count <= 1) return 'grid-cols-1';
+    if (count === 2 || count === 4) return 'grid-cols-1 sm:grid-cols-2';
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
   }
 
@@ -219,7 +181,6 @@ export class PublicHome {
               this.notFound.set(false);
               this.error.set(null);
               this.home.set(null);
-              this.failedImages.set(new Set());
               this.privacyNotice.set(undefined);
               this.privacyFailed.set(false);
               this.privacyLoadedSlug = null;
@@ -292,8 +253,16 @@ export class PublicHome {
     main.focus();
   }
 
-  protected scrollToSection(id: string): void {
-    this.doc.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+  protected scrollToSection(event: MouseEvent, id: string): void {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    const section = this.doc.getElementById(id);
+    if (!section) return;
+    event.preventDefault();
+    const path = this.location.path();
+    if (this.location.path(true) !== `${path}#${id}`) this.location.go(`${path}#${id}`);
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: 'start' });
   }
 
   protected onPrivacyOpened(): void {
@@ -310,16 +279,6 @@ export class PublicHome {
     this.privacyTrigger$.next(slug);
   }
 
-  protected initials(name: string): string {
-    return name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => Array.from(part)[0] ?? '')
-      .join('')
-      .toLocaleUpperCase('pt-PT');
-  }
-
   protected sanitizeTel(phone: string | null | undefined): string | null {
     if (!phone) return null;
     const cleaned = phone.replace(/[^\d+]/g, '');
@@ -330,29 +289,6 @@ export class PublicHome {
     const trimmed = email?.trim() ?? '';
     if (!trimmed || /[\s?&#]/.test(trimmed) || !trimmed.includes('@')) return null;
     return `mailto:${trimmed}`;
-  }
-
-  protected imageFailed(url: string): void {
-    this.failedImages.update((failed) => new Set([...failed, url]));
-  }
-
-  private publicImage(value: string | null | undefined): string | null {
-    if (!value) return null;
-    try {
-      const url = new URL(value, window.location.origin);
-      if (
-        url.origin !== window.location.origin ||
-        !url.pathname.startsWith('/api/public/booking/') ||
-        url.username ||
-        url.password ||
-        this.failedImages().has(url.href)
-      ) {
-        return null;
-      }
-      return url.href;
-    } catch {
-      return null;
-    }
   }
 
   private applySeo(data: PublicHomePage): void {

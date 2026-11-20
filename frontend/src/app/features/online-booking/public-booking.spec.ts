@@ -399,6 +399,9 @@ describe('Marcação online para o cliente', () => {
     await settle();
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
     expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('Avaliação');
+    expect(fixture.nativeElement.querySelector('#step-title + div')?.textContent).toContain(
+      'Avaliação',
+    );
     expect(api.slots).toHaveBeenCalledTimes(1);
     expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), null);
   });
@@ -416,7 +419,7 @@ describe('Marcação online para o cliente', () => {
   });
 
   it('pré-seleciona ?profissional válido, combina com ?servico, ignora inválido e liga a /g/:slug', async () => {
-    const backLink = fixture.nativeElement.querySelector('a[href="/g/gabinete"]');
+    const backLink = fixture.nativeElement.querySelector('gf-public-header a[gfButton]');
     expect(backLink?.textContent).toContain('Página inicial');
 
     // ?profissional alone keeps Step 0 without fetching slots, then filters slots when service is chosen.
@@ -428,7 +431,8 @@ describe('Marcação online para o cliente', () => {
     fixture.detectChanges();
     await settle();
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
-    expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('Rui');
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).not.toContain('Rui');
+    expect(fixture.nativeElement.querySelector('#step-title + div')?.textContent).toContain('Rui');
     expect(api.slots).not.toHaveBeenCalled();
     click('Avaliação');
     await settle();
@@ -437,6 +441,7 @@ describe('Marcação online para o cliente', () => {
     // ?servico + ?profissional combined jumps to Step 1 filtered to rui.
     fixture.destroy();
     api.slots.mockClear();
+    api.slots.mockReturnValue(of([{ ...slot, practitionerId: 'rui', practitionerName: 'Rui' }]));
     fixture = TestBed.createComponent(PublicBooking);
     fixture.componentRef.setInput('slug', 'gabinete');
     fixture.componentRef.setInput('servico', 'service');
@@ -445,6 +450,14 @@ describe('Marcação online para o cliente', () => {
     await settle();
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
     expect((fixture.nativeElement.querySelector('select') as HTMLSelectElement).value).toBe('rui');
+    expect(fixture.nativeElement.querySelector('gf-public-availability')).toBeNull();
+    expect(fixture.nativeElement.querySelector('gf-public-avatar')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).not.toContain('Rui');
+    const filteredSlot = buttons().find((b) => b.textContent?.includes('09:00'))!;
+    expect(filteredSlot.querySelector('.sr-only')?.textContent?.trim()).toBe('Rui');
+    expect(fixture.nativeElement.querySelector('section h3')?.textContent?.trim()).toMatch(
+      /^\p{Lu}/u,
+    );
     expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), 'rui');
 
     // Unknown ?profissional is silently ignored.
@@ -457,5 +470,28 @@ describe('Marcação online para o cliente', () => {
     fixture.detectChanges();
     await settle();
     expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), null);
+  });
+  it('permite retirar a preferência antes de escolher o serviço, sem consultar vagas', async () => {
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('profissional', 'rui');
+    fixture.detectChanges();
+    await settle();
+
+    click('Ver toda a equipa');
+    expect(
+      fixture.nativeElement.querySelector('#step-title + div')?.textContent ?? '',
+    ).not.toContain('Rui');
+    expect(api.slots).not.toHaveBeenCalled();
+
+    click('Avaliação');
+    await settle();
+    expect(api.slots).toHaveBeenCalledExactlyOnceWith(
+      'gabinete',
+      'service',
+      expect.any(String),
+      null,
+    );
   });
 });

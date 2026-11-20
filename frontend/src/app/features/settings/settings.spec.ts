@@ -212,6 +212,24 @@ describe('Máquinas na configuração', () => {
     );
   });
 
+  it('guarda a publicação e a descrição quando adiciona uma máquina', async () => {
+    const { fixture, el } = await render();
+    const form = el.querySelector<HTMLInputElement>('input[formcontrolname="published"]')!.form!;
+    const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    name.value = 'Laser novo';
+    name.dispatchEvent(new Event('input'));
+    form.querySelector<HTMLInputElement>('input[formcontrolname="published"]')!.click();
+    const description = form.querySelector<HTMLTextAreaElement>('textarea')!;
+    description.value = '  Terapia laser  ';
+    description.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(api['saveEquipment']).toHaveBeenCalledWith(
+      { name: 'Laser novo', active: true, published: true, publicDescription: 'Terapia laser' },
+      null,
+    );
+  });
+
   it('desativa e reativa sem confirmação, preservando nome, publicação e descrição', async () => {
     const { fixture, el } = await render();
     button(el, 'Desativar').click();

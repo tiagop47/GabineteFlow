@@ -12,13 +12,15 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { catchError, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingPrivacy } from './booking-privacy';
+import { PublicBookingPage } from './online-booking-api';
+import { capitalizeLabel, PublicHeader } from './public-chrome';
 
 const requestStatuses = {
   Pending: { label: 'Aguarda confirmação', tone: 'warning' },
@@ -42,32 +44,35 @@ interface PortalRequests {
 
 @Component({
   selector: 'gf-patient-portal',
-  imports: [ReactiveFormsModule, RouterLink, BookingPrivacy, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, RouterLink, BookingPrivacy, PublicHeader, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   template: `
+    <gf-public-header
+      [slug]="slug()"
+      [clinicName]="clinicName()"
+      [backToHome]="true"
+      [compact]="true"
+    />
     <main
       id="main"
       tabindex="-1"
-      class="mx-auto flex flex-col gap-4 px-4 py-6 sm:px-6 md:py-12"
+      class="mx-auto flex flex-col gap-4 px-4 py-6 sm:px-6 md:py-8"
       [class.max-w-lg]="!session()"
       [class.max-w-3xl]="session()"
     >
-      <nav class="flex flex-wrap items-center gap-2" aria-label="Navegação">
-        <a gfButton variant="quiet" [routerLink]="['/g', slug()]">
-          <span aria-hidden="true">←</span> Página inicial
-        </a>
-        <a gfButton variant="quiet" [routerLink]="['/marcar', slug()]"> Marcação online </a>
-      </nav>
       <section
         gfCard
         class="flex flex-col gap-6 p-5 shadow-card sm:p-8"
         aria-labelledby="portal-title"
       >
-        <header>
+        <header class="flex flex-wrap items-center justify-between gap-3">
           <h1 id="portal-title" class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
             Área de cliente
           </h1>
+          @if (!session()) {
+            <a gfButton variant="quiet" [routerLink]="['/marcar', slug()]">Marcação online</a>
+          }
         </header>
         @if (error(); as message) {
           <p
@@ -114,10 +119,7 @@ interface PortalRequests {
               <div class="flex flex-col gap-6">
                 @if (groupedRequests().upcoming.length) {
                   <section class="flex flex-col gap-2" aria-labelledby="portal-upcoming-title">
-                    <h3
-                      id="portal-upcoming-title"
-                      class="m-0 text-sm font-semibold tracking-wide text-muted uppercase"
-                    >
+                    <h3 id="portal-upcoming-title" class="m-0 text-sm font-semibold text-muted">
                       Próximas
                     </h3>
                     <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
@@ -144,10 +146,7 @@ interface PortalRequests {
                 }
                 @if (groupedRequests().past.length) {
                   <section class="flex flex-col gap-2" aria-labelledby="portal-past-title">
-                    <h3
-                      id="portal-past-title"
-                      class="m-0 text-sm font-semibold tracking-wide text-muted uppercase"
-                    >
+                    <h3 id="portal-past-title" class="m-0 text-sm font-semibold text-muted">
                       Anteriores
                     </h3>
                     <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
@@ -174,9 +173,12 @@ interface PortalRequests {
                 }
               </div>
             } @else if (requestedPage() === 1) {
-              <p class="m-0">Ainda não tem pedidos feitos nesta área de cliente.</p>
+              <gf-empty-state
+                title="Ainda não tem pedidos"
+                description="Os pedidos de marcação que fizer nesta área de cliente aparecem aqui."
+              />
             } @else {
-              <p class="m-0">Não há mais pedidos nesta página.</p>
+              <gf-empty-state title="Não há mais pedidos nesta página" />
             }
             @if (requestedPage() > 1 || result.hasMore) {
               <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
@@ -295,7 +297,6 @@ export class PatientPortal implements OnInit {
   protected readonly loadingRequests = signal(false);
   protected readonly requestsError = signal(false);
   protected readonly requestedPage = signal(1);
-  protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly requestStatuses = requestStatuses;
   private readonly requestsHeading = viewChild<ElementRef<HTMLHeadingElement>>('requestsHeading');
   protected linkToken: string | null = null;
@@ -303,12 +304,37 @@ export class PatientPortal implements OnInit {
   private readonly window = inject(DOCUMENT).defaultView;
   // The portal has its own cookie and antiforgery identity.
   private readonly http = new HttpClient(inject(HttpBackend));
+  private readonly publicContext = toSignal(
+    toObservable(this.slug).pipe(
+      switchMap((slug) =>
+        this.http
+          .get<Pick<PublicBookingPage, 'clinicName' | 'privacyNotice'>>(
+            `/api/public/booking/${encodeURIComponent(slug)}`,
+          )
+          .pipe(
+            map(({ clinicName, privacyNotice }) => ({
+              slug,
+              clinicName,
+              privacyNotice: privacyNotice ?? null,
+            })),
+            catchError(() => of({ slug, clinicName: null, privacyNotice: null })),
+          ),
+      ),
+    ),
+  );
+  protected readonly clinicName = computed(() => {
+    const ctx = this.publicContext();
+    return ctx && ctx.slug === this.slug() ? ctx.clinicName : null;
+  });
+  protected readonly privacyNotice = computed<string | null | undefined>(() => {
+    const ctx = this.publicContext();
+    return ctx && ctx.slug === this.slug() ? ctx.privacyNotice : undefined;
+  });
   private readonly endpoint = computed(
     () => `/api/patient-portal/session/${encodeURIComponent(this.slug())}`,
   );
 
   async ngOnInit(): Promise<void> {
-    void this.loadPrivacyNotice();
     const location = this.window?.location;
     if (location?.hash.startsWith('#link=')) {
       this.linkToken = location.hash.slice(6);
@@ -322,22 +348,6 @@ export class PatientPortal implements OnInit {
       }
     } finally {
       this.checking.set(false);
-    }
-  }
-
-  private async loadPrivacyNotice(): Promise<void> {
-    const slug = this.slug();
-    try {
-      const { privacyNotice } = await firstValueFrom(
-        this.http
-          .get<{ privacyNotice: string | null }>(
-            `/api/public/booking/${encodeURIComponent(slug)}/privacy`,
-          )
-          .pipe(takeUntilDestroyed(this.destroy)),
-      );
-      if (slug === this.slug()) this.privacyNotice.set(privacyNotice ?? null);
-    } catch {
-      if (!this.destroy.destroyed && slug === this.slug()) this.privacyNotice.set(null);
     }
   }
 
@@ -449,7 +459,7 @@ export class PatientPortal implements OnInit {
   }
 
   protected appointmentDate(instant: string, zone: string): string {
-    return `${dateLabel(localDate(instant, zone))} às ${timeLabel(instant, zone)}`;
+    return `${capitalizeLabel(dateLabel(localDate(instant, zone)))} às ${timeLabel(instant, zone)}`;
   }
 
   private clearSession(): void {
