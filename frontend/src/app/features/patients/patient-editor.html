@@ -56,7 +56,7 @@
     <div class="form-actions">
       <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
         {{ cancelLabel() }}</button
-      ><button type="submit" class="primary" [disabled]="busy()">
+      ><button type="submit" class="primary" [disabled]="busy() || birthDateLoading()">
         {{ busy() ? 'A guardar…' : (patient() ? 'Guardar alterações' : 'Criar paciente') }}
       </button>
     </div>

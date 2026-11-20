@@ -41,6 +41,8 @@ describe('Articles', () => {
     capabilities: vi.fn(),
     createArticle: vi.fn(),
     updateArticle: vi.fn(),
+    setArticleActive: vi.fn(),
+    deactivateArticleFamily: vi.fn(),
     importXdArticles: vi.fn(),
   };
 
@@ -245,4 +247,48 @@ describe('Articles', () => {
       expect(page.notice()).toBe('Importação anterior concluída');
     },
   );
+
+  it('bloqueia submissões duplas síncronas em setActive, removeFamily e importFromXd', async () => {
+    const togglePending = new Subject<Article>();
+    const familyPending = new Subject<void>();
+    const importPending = new Subject<{
+      importedArticles: number;
+      updatedArticles: number;
+      skipped: number;
+    }>();
+    api.setArticleActive.mockReturnValue(togglePending);
+    api.deactivateArticleFamily.mockReturnValue(familyPending);
+    api.importXdArticles.mockReturnValue(importPending);
+
+    const fixture = await start();
+    const page = fixture.componentInstance as unknown as {
+      setActive(item: Article, active: boolean): Promise<void>;
+      removeFamily(family: { id: string; name: string }): Promise<void>;
+      importFromXd(): Promise<void>;
+      busy(): boolean;
+    };
+
+    const firstToggle = page.setActive(article, false);
+    const secondToggle = page.setActive(article, false);
+    expect(api.setArticleActive).toHaveBeenCalledTimes(1);
+    expect(page.busy()).toBe(true);
+    togglePending.next({ ...article, active: false, version: 4 });
+    togglePending.complete();
+    await Promise.all([firstToggle, secondToggle]);
+    expect(page.busy()).toBe(false);
+
+    const firstRemove = page.removeFamily({ id: 'fam-1', name: 'Creme' });
+    const secondRemove = page.removeFamily({ id: 'fam-1', name: 'Creme' });
+    expect(api.deactivateArticleFamily).toHaveBeenCalledTimes(1);
+    familyPending.next();
+    familyPending.complete();
+    await Promise.all([firstRemove, secondRemove]);
+
+    const firstImport = page.importFromXd();
+    const secondImport = page.importFromXd();
+    expect(api.importXdArticles).toHaveBeenCalledTimes(1);
+    importPending.next({ importedArticles: 1, updatedArticles: 0, skipped: 0 });
+    importPending.complete();
+    await Promise.all([firstImport, secondImport]);
+  });
 });

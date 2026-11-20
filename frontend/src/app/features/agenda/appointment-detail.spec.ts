@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
@@ -209,5 +210,31 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(changed).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain('10:45');
     expect(fixture.nativeElement.textContent).toContain('Atualizar dados da marcação');
+  });
+
+  it('recarrega a versão mais recente ao clicar Atualizar dados da marcação após 412', async () => {
+    const updatedAppointment = { ...appointment, version: 3 };
+    api.transition
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of({ ...updatedAppointment, status: 'Confirmed', version: 4 }));
+    api.appointment
+      .mockReturnValueOnce(of(details))
+      .mockReturnValueOnce(of({ ...details, appointment: updatedAppointment }));
+
+    const fixture = await render();
+    await fixture.componentInstance.action('confirm');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Atualizar dados da marcação');
+
+    const reloadBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Atualizar dados da marcação'))!;
+    reloadBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    await fixture.componentInstance.action('confirm');
+    expect(api.transition).toHaveBeenLastCalledWith(updatedAppointment, 'confirm');
   });
 });

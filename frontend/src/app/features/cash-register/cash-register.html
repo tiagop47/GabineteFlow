@@ -14,6 +14,7 @@
           ? 'secondary'
           : 'primary'
       "
+      [disabled]="movementRecoveryUnreadable()"
       (click)="openManualModal()"
     >
       <gf-icon name="plus" /> Registar movimento
@@ -50,7 +51,33 @@
 <gf-alert tone="warning" class="mb-4">
   A abertura de hoje difere {{ status.difference | number: '1.2-2' }} € do último fecho.
 </gf-alert>
-} } @if (notice()) {
+} } @if (movementRecoveryUnreadable()) {
+<div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
+  <gf-alert tone="danger" class="min-w-0 flex-1">
+    Não foi possível ler um movimento de caixa pendente. Descarte-o antes de registar outro
+    movimento manual.
+  </gf-alert>
+  <button type="button" class="secondary" [disabled]="busy()" (click)="discardPendingMovement()">
+    Descartar
+  </button>
+</div>
+} @else if (pendingMovement(); as pending) {
+<div class="mb-4 flex flex-wrap items-center gap-3" role="status">
+  <gf-alert tone="warning" class="min-w-0 flex-1">
+    Ficou um movimento manual por confirmar ({{ movementTypeLabels[pending.body.type] }} · {{
+    pending.body.amount | number: '1.2-2' }} € · {{ pending.body.description }}). Confira os
+    movimentos do dia antes de repetir com a mesma chave ou descartar.
+  </gf-alert>
+  <div class="flex flex-wrap gap-2">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="retryPendingMovement()">
+      Repetir movimento
+    </button>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="discardPendingMovement()">
+      Descartar
+    </button>
+  </div>
+</div>
+} @if (notice()) {
 <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
 <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -339,43 +366,45 @@
 @if (showManualModal()) {
 <gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="closeManualModal()">
   <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
-    <div class="form-grid">
-      <label>
-        Tipo de movimento
-        <select gfField formControlName="type" required>
-          @for (opt of movementTypeOptions; track opt.value) {
-          <option [value]="opt.value">{{ opt.label }}</option>
-          }
-        </select>
-      </label>
+    <fieldset class="plain-fieldset" [disabled]="busy() || !!pendingMovement()">
+      <div class="form-grid">
+        <label>
+          Tipo de movimento
+          <select gfField formControlName="type" required>
+            @for (opt of movementTypeOptions; track opt.value) {
+            <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+        </label>
 
-      <label>
-        Método de pagamento
-        <select gfField formControlName="paymentMethod" required>
-          @for (opt of paymentMethodOptions; track opt.value) {
-          <option [value]="opt.value">{{ opt.label }}</option>
-          }
-        </select>
-      </label>
-    </div>
+        <label>
+          Método de pagamento
+          <select gfField formControlName="paymentMethod" required>
+            @for (opt of paymentMethodOptions; track opt.value) {
+            <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+        </label>
+      </div>
 
-    <div class="form-grid">
-      <label>
-        Valor (€)
-        <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />
-      </label>
+      <div class="form-grid">
+        <label>
+          Valor (€)
+          <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />
+        </label>
 
-      <label>
-        Descrição ou motivo
-        <input
-          gfField
-          type="text"
-          formControlName="notes"
-          placeholder="Ex.: pagamento de consulta, compra de material, trocos"
-          required
-        />
-      </label>
-    </div>
+        <label>
+          Descrição ou motivo
+          <input
+            gfField
+            type="text"
+            formControlName="notes"
+            placeholder="Ex.: pagamento de consulta, compra de material, trocos"
+            required
+          />
+        </label>
+      </div>
+    </fieldset>
 
     @if (manualForm.touched && manualForm.invalid) {
     <p class="field-error">Preencha um valor válido superior a zero e a respetiva descrição.</p>
@@ -384,11 +413,26 @@
     }
 
     <div class="form-actions mt-6">
+      @if (pendingMovement()) {
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy()"
+        (click)="discardPendingMovement()"
+      >
+        Descartar
+      </button>
+      }
       <button type="button" class="secondary" [disabled]="busy()" (click)="closeManualModal()">
         Cancelar
       </button>
-      <button type="submit" class="primary" [disabled]="busy() || manualForm.invalid">
-        {{ busy() ? 'A registar…' : 'Registar movimento' }}
+      <button
+        type="submit"
+        class="primary"
+        [disabled]="busy() || (!pendingMovement() && manualForm.invalid)"
+      >
+        {{ busy() ? 'A registar…' : pendingMovement() ? 'Repetir movimento' : 'Registar movimento'
+        }}
       </button>
     </div>
   </form>

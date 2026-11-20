@@ -334,4 +334,130 @@ describe('Segurança HTTP', () => {
       practitionerName: 'Ana',
     });
   });
+
+  it('partilha um único GET /api/auth/csrf em escritas paralelas e pede novo token depois', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    http.post('/api/patients', { name: 'A' }).subscribe(first);
+    http.post('/api/services', { name: 'B' }).subscribe(second);
+
+    const csrf = requests.expectOne('/api/auth/csrf');
+    csrf.flush({ token: 'shared-csrf' });
+
+    const reqA = requests.expectOne('/api/patients');
+    const reqB = requests.expectOne('/api/services');
+    expect(reqA.request.headers.get('X-CSRF-TOKEN')).toBe('shared-csrf');
+    expect(reqB.request.headers.get('X-CSRF-TOKEN')).toBe('shared-csrf');
+    reqA.flush({});
+    reqB.flush({});
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+
+    http.post('/api/patients', { name: 'C' }).subscribe();
+    requests.expectOne('/api/auth/csrf').flush({ token: 'next-csrf' });
+    const reqC = requests.expectOne('/api/patients');
+    expect(reqC.request.headers.get('X-CSRF-TOKEN')).toBe('next-csrf');
+    reqC.flush({});
+  });
+
+  it('aborta uma escrita antes de a enviar quando /api/auth/csrf devolve outro operador', () => {
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'operator-1',
+      name: 'Ana',
+      roles: ['Admin'],
+      clinicId: 'clinic-x',
+      clinicName: 'Gabinete X',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.selectEstablishment('clinic-x');
+
+    const failed = vi.fn();
+    http.post('/api/cash-register/movements', { amount: 10 }).subscribe({ error: failed });
+    requests.expectOne('/api/auth/csrf').flush({ token: 'op2-csrf', userId: 'operator-2' });
+    requests.expectNone('/api/cash-register/movements');
+
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed.mock.calls[0][0].status).toBe(401);
+    expect(failed.mock.calls[0][0].error.code).toBe('SessionIdentityChanged');
+    expect(session.user()).toBeNull();
+    expect(session.establishmentId()).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(['/entrar'], {
+      queryParams: { returnUrl: '/agenda' },
+    });
+  });
+
+  it('sincroniza bloqueio, logout e troca de conta recebidos de outro separador', () => {
+    TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const op1 = {
+      id: 'operator-1',
+      name: 'ana',
+      roles: ['Admin'],
+      clinicId: 'clinic-x',
+      clinicName: 'Gabinete X',
+      timeZone: 'Europe/Lisbon',
+    };
+    session.user.set(op1);
+    session.selectEstablishment('clinic-x');
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.session-event',
+        newValue: JSON.stringify({ id: 'ev-lock', senderId: 'other-tab', type: 'lock' }),
+      }),
+    );
+    expect(session.user()).toBeNull();
+    expect(session.establishmentId()).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('gabineteflow.screen-lock') ?? 'null')).toEqual({
+      username: 'ana',
+      returnUrl: '/agenda',
+      establishmentId: 'clinic-x',
+    });
+    expect(router.navigate).toHaveBeenCalledWith(['/bloqueado'], { replaceUrl: true });
+
+    router.navigate.mockClear();
+    session.user.set(op1);
+    session.selectEstablishment('clinic-x');
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.session-event',
+        newValue: JSON.stringify({
+          id: 'ev-same-login',
+          senderId: 'other-tab',
+          type: 'login',
+          userId: 'operator-1',
+        }),
+      }),
+    );
+    expect(session.user()).toBe(op1);
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.session-event',
+        newValue: JSON.stringify({
+          id: 'ev-other-login',
+          senderId: 'other-tab',
+          type: 'login',
+          userId: 'operator-2',
+        }),
+      }),
+    );
+    expect(session.user()).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+
+    router.navigate.mockClear();
+    session.user.set(op1);
+    session.selectEstablishment('clinic-x');
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.session-event',
+        newValue: JSON.stringify({ id: 'ev-logout', senderId: 'other-tab', type: 'logout' }),
+      }),
+    );
+    expect(session.user()).toBeNull();
+    expect(sessionStorage.getItem('gabineteflow.screen-lock')).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+  });
 });
