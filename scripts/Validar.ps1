@@ -3,6 +3,7 @@ param(
     [switch]$RequireClean,
     [switch]$Rapido,
     [switch]$Completo,
+    [switch]$Auto,
     [string]$BaseRef = '',
     [switch]$DryRun,
     # Test/override hooks for offline regression tests (scripts/tests/Validar.Tests.ps1).
@@ -95,7 +96,8 @@ function Invoke-ExternalProcess {
         # Invoke batch shims as data through PowerShell; never interpolate paths into cmd.exe text.
         $launcher = @'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$toolArgs = @(ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GF_VAL_ARGUMENTS))))
+$rawJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:GF_VAL_ARGUMENTS))
+$toolArgs = if ($rawJson -eq '[]') { @() } else { @(ConvertFrom-Json $rawJson) }
 & $env:GF_VAL_COMMAND @toolArgs
 exit $LASTEXITCODE
 '@
@@ -117,6 +119,7 @@ exit $LASTEXITCODE
         }
     }
 
+    $process = $null
     try {
         $process = [Diagnostics.Process]::Start($info)
         $errorTask = $process.StandardError.ReadToEndAsync()
@@ -134,6 +137,9 @@ exit $LASTEXITCODE
             Output    = ''
             ErrorText = $_.Exception.Message
         }
+    }
+    finally {
+        if ($null -ne $process) { $process.Dispose() }
     }
 }
 
@@ -244,7 +250,7 @@ function Get-ChangedFiles {
         }
     }
     else {
-        foreach ($candidate in @('main', 'origin/main')) {
+        foreach ($candidate in @('@{upstream}', 'main', 'origin/main')) {
             $mb = Invoke-ExternalProcess -Command $GitCommand -Arguments @('merge-base', 'HEAD', $candidate) -WorkingDirectory $taskRoot
             if ($mb.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($mb.Output)) {
                 $baseCommit = $mb.Output.Trim()
@@ -260,11 +266,11 @@ function Get-ChangedFiles {
     $set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $queries = New-Object System.Collections.Generic.List[object]
     if ($null -ne $baseCommit) {
-        $queries.Add(@('diff', '--name-only', $baseCommit, 'HEAD'))
+        $queries.Add(@('-c', 'core.quotepath=false', 'diff', '--name-only', $baseCommit, 'HEAD'))
     }
-    $queries.Add(@('diff', '--name-only'))
-    $queries.Add(@('diff', '--cached', '--name-only'))
-    $queries.Add(@('ls-files', '--others', '--exclude-standard'))
+    $queries.Add(@('-c', 'core.quotepath=false', 'diff', '--name-only'))
+    $queries.Add(@('-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
+    $queries.Add(@('-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard'))
 
     foreach ($q in $queries) {
         $res = Invoke-ExternalProcess -Command $GitCommand -Arguments $q -WorkingDirectory $taskRoot
@@ -286,31 +292,58 @@ function Get-ChangedFiles {
     }
 }
 
+function Test-IsReparsePoint {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    return (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+
+function Get-NpmCiFingerprint {
+    param([string]$FrontendDir)
+    $pkgFile = Join-Path $FrontendDir 'package.json'
+    $lockFile = Join-Path $FrontendDir 'package-lock.json'
+    $npmInternalLock = Join-Path (Join-Path $FrontendDir 'node_modules') '.package-lock.json'
+    if (-not (Test-Path -LiteralPath $pkgFile -PathType Leaf)) { return $null }
+    if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) { return $null }
+    if (-not (Test-Path -LiteralPath $npmInternalLock -PathType Leaf)) { return $null }
+    $pkgHash = Get-FileSha256 -Path $pkgFile
+    $lockHash = Get-FileSha256 -Path $lockFile
+    $internalHash = Get-FileSha256 -Path $npmInternalLock
+    return "package.json=$pkgHash`npackage-lock.json=$lockHash`nnode_modules/.package-lock.json=$internalHash"
+}
+
 function Test-NpmCiCanSkip {
     param([string]$FrontendDir)
+    $pkgFile = Join-Path $FrontendDir 'package.json'
     $lockFile = Join-Path $FrontendDir 'package-lock.json'
     $nodeModules = Join-Path $FrontendDir 'node_modules'
     $npmInternalLock = Join-Path $nodeModules '.package-lock.json'
     $markerFile = Join-Path $nodeModules '.validar-lock.sha256'
 
-    if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
-        return [pscustomobject]@{ CanSkip = $false; Hash = $null; Reason = 'package-lock.json ausente'; MarkerPath = $markerFile }
+    if (-not (Test-Path -LiteralPath $pkgFile -PathType Leaf)) {
+        return [pscustomobject]@{ CanSkip = $false; IsJunction = $false; Reason = 'package.json ausente'; MarkerPath = $markerFile }
     }
-    $hash = Get-FileSha256 -Path $lockFile
+    if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
+        return [pscustomobject]@{ CanSkip = $false; IsJunction = $false; Reason = 'package-lock.json ausente'; MarkerPath = $markerFile }
+    }
     if (-not (Test-Path -LiteralPath $nodeModules -PathType Container)) {
-        return [pscustomobject]@{ CanSkip = $false; Hash = $hash; Reason = 'node_modules ausente'; MarkerPath = $markerFile }
+        return [pscustomobject]@{ CanSkip = $false; IsJunction = $false; Reason = 'node_modules ausente'; MarkerPath = $markerFile }
+    }
+    if (Test-IsReparsePoint -Path $nodeModules) {
+        return [pscustomobject]@{ CanSkip = $false; IsJunction = $true; Reason = 'node_modules e uma juncao/symlink (proibido; use npm ci proprio)'; MarkerPath = $markerFile }
     }
     if (-not (Test-Path -LiteralPath $npmInternalLock -PathType Leaf)) {
-        return [pscustomobject]@{ CanSkip = $false; Hash = $hash; Reason = 'node_modules sem .package-lock.json'; MarkerPath = $markerFile }
+        return [pscustomobject]@{ CanSkip = $false; IsJunction = $false; Reason = 'node_modules sem .package-lock.json'; MarkerPath = $markerFile }
     }
     if (-not (Test-Path -LiteralPath $markerFile -PathType Leaf)) {
-        return [pscustomobject]@{ CanSkip = $false; Hash = $hash; Reason = 'marcador de hash ausente'; MarkerPath = $markerFile }
+        return [pscustomobject]@{ CanSkip = $false; IsJunction = $false; Reason = 'marcador de hash ausente'; MarkerPath = $markerFile }
     }
-    $stored = ([IO.File]::ReadAllText($markerFile)).Trim()
-    if ($stored -ceq $hash) {
-        return [pscustomobject]@{ CanSkip = $true; Hash = $hash; Reason = 'package-lock.json inalterado'; MarkerPath = $markerFile }
+    $currentFingerprint = Get-NpmCiFingerprint -FrontendDir $FrontendDir
+    $stored = ([IO.File]::ReadAllText($markerFile)).Replace("`r`n", "`n").Trim()
+    if ($null -ne $currentFingerprint -and $stored -ceq $currentFingerprint) {
+        return [pscustomobject]@{ CanSkip = $true; IsJunction = $false; Reason = 'package.json, package-lock.json e node_modules/.package-lock.json inalterados'; MarkerPath = $markerFile }
     }
-    return [pscustomobject]@{ CanSkip = $false; Hash = $hash; Reason = 'hash de package-lock.json alterado'; MarkerPath = $markerFile }
+    return [pscustomobject]@{ CanSkip = $false; IsJunction = $false; Reason = 'conteudo de dependencias ou node_modules alterado'; MarkerPath = $markerFile }
 }
 
 function Invoke-ParallelLanes {
@@ -320,7 +353,7 @@ function Invoke-ParallelLanes {
     if ($Lanes.Count -eq 0) { return }
 
     $iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-    foreach ($fnName in @('ConvertTo-ProcessArgument', 'Invoke-ExternalProcess', 'Get-FileSha256', 'Test-NpmCiCanSkip')) {
+    foreach ($fnName in @('ConvertTo-ProcessArgument', 'Invoke-ExternalProcess', 'Get-FileSha256', 'Test-IsReparsePoint', 'Get-NpmCiFingerprint', 'Test-NpmCiCanSkip')) {
         $def = (Get-Item "Function:$fnName").Definition
         $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry -ArgumentList $fnName, $def))
     }
@@ -480,15 +513,18 @@ function Get-RapidoPlan {
             }
             elseif ($file -like 'backend/Tests/Domain.Tests/*') {
                 [void]$unitTestProjects.Add('backend/Tests/Domain.Tests/Domain.Tests.csproj')
-                if ($file -match '/([^/]+Tests)\.cs$') { [void]$specificTestFilters.Add("FullyQualifiedName~$($Matches[1])") } else { $broadBackendChange = $true }
+                $fullTest = Join-Path $taskRoot ($file -replace '/', [IO.Path]::DirectorySeparatorChar)
+                if ($file -match '/([^/]+Tests)\.cs$' -and (Test-Path -LiteralPath $fullTest -PathType Leaf)) { [void]$specificTestFilters.Add("FullyQualifiedName~$($Matches[1])") } else { $broadBackendChange = $true }
             }
             elseif ($file -like 'backend/Tests/Application.Tests/*') {
                 [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
-                if ($file -match '/([^/]+Tests)\.cs$') { [void]$specificTestFilters.Add("FullyQualifiedName~$($Matches[1])") } else { $broadBackendChange = $true }
+                $fullTest = Join-Path $taskRoot ($file -replace '/', [IO.Path]::DirectorySeparatorChar)
+                if ($file -match '/([^/]+Tests)\.cs$' -and (Test-Path -LiteralPath $fullTest -PathType Leaf)) { [void]$specificTestFilters.Add("FullyQualifiedName~$($Matches[1])") } else { $broadBackendChange = $true }
             }
             elseif ($file -like 'backend/Tests/Infrastructure.Tests/*') {
                 [void]$unitTestProjects.Add('backend/Tests/Infrastructure.Tests/Infrastructure.Tests.csproj')
-                if ($file -match '/([^/]+Tests)\.cs$') { [void]$specificTestFilters.Add("FullyQualifiedName~$($Matches[1])") } else { $broadBackendChange = $true }
+                $fullTest = Join-Path $taskRoot ($file -replace '/', [IO.Path]::DirectorySeparatorChar)
+                if ($file -match '/([^/]+Tests)\.cs$' -and (Test-Path -LiteralPath $fullTest -PathType Leaf)) { [void]$specificTestFilters.Add("FullyQualifiedName~$($Matches[1])") } else { $broadBackendChange = $true }
             }
             elseif ($file -like 'backend/Tests/Api.Integration.Tests/*') {
                 [void]$buildProjects.Add('backend/Tests/Api.Integration.Tests/Api.Integration.Tests.csproj')
@@ -561,6 +597,112 @@ function Get-RapidoPlan {
     }
 }
 
+function Get-AutoModeDecision {
+    param(
+        [object]$Changes,
+        [string]$RepoRoot
+    )
+    $escalations = New-Object System.Collections.Generic.List[object]
+
+    if ($null -eq $Changes.BaseHash -or $Changes.Files.Count -eq 0) {
+        $reason = if ($null -eq $Changes.BaseHash) {
+            'sem base Git (upstream/main) para comparar'
+        }
+        else {
+            'sem ficheiros alterados face a base (escalar por seguranca)'
+        }
+        $escalations.Add([pscustomobject]@{ File = '(base/diff)'; Reason = $reason })
+        return [pscustomobject]@{
+            Mode        = 'completo'
+            Escalations = $escalations.ToArray()
+        }
+    }
+
+    foreach ($file in $Changes.Files) {
+        # 1. Docs, markdown, PNG snapshots, visual e2e.
+        if ($file -match '^(?i)docs/' -or $file -match '(?i)\.md$' -or $file -match '(?i)\.png$' -or $file -match '^(?i)frontend/e2e/visual/') {
+            continue
+        }
+
+        # 2. Pure UI templates and stylesheets under frontend/src/app/features/.
+        if ($file -match '^(?i)frontend/src/app/features/.+\.(html|css|scss)$') {
+            continue
+        }
+
+        # 3. Component .ts under frontend/src/app/features/ without sensitive domain or core/api/auth/guards/interceptors imports.
+        if ($file -match '^(?i)frontend/src/app/features/.+\.ts$') {
+            if ($file -match '(?i)(^|/)(sms|cash|cash-register|scheduling|smart-scheduling)(/|[._-])') {
+                $escalations.Add([pscustomobject]@{ File = $file; Reason = 'area sensivel (SMS/cash/scheduling)' })
+                continue
+            }
+            if ($file -match '(?i)(^|[._-])(api|auth|guards?|interceptors?|service)s?\.ts$') {
+                $escalations.Add([pscustomobject]@{ File = $file; Reason = 'ficheiro de servico/api/auth/guard/interceptor' })
+                continue
+            }
+            $fullPath = Join-Path $RepoRoot ($file -replace '/', [IO.Path]::DirectorySeparatorChar)
+            if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+                $escalations.Add([pscustomobject]@{ File = $file; Reason = 'ficheiro .ts removido (nao verificavel)' })
+                continue
+            }
+            $content = [IO.File]::ReadAllText($fullPath)
+            $importMatches = [regex]::Matches($content, '(?im)\bfrom\s+[''"]([^''"]+)[''"]|\bimport\s*(?:\(\s*)?[''"]([^''"]+)[''"]')
+            $blockedImport = $null
+            foreach ($m in $importMatches) {
+                $spec = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+                if ($spec -notmatch '^@angular/core$' -and $spec -match '(?i)(^|/)core(/|$)|(^|/|[._-])(api|auth|guards?|interceptors?)([._/-]|$)') {
+                    $blockedImport = $spec
+                    break
+                }
+            }
+            if ($null -ne $blockedImport) {
+                $escalations.Add([pscustomobject]@{ File = $file; Reason = "importa core/api/auth/guard/interceptor ('$blockedImport')" })
+                continue
+            }
+            continue
+        }
+
+        # 4. Anything else escalates to the full gate.
+        $escalations.Add([pscustomobject]@{ File = $file; Reason = 'fora do conjunto ligeiro' })
+    }
+
+    $mode = if ($escalations.Count -eq 0) { 'rapido' } else { 'completo' }
+    return [pscustomobject]@{
+        Mode        = $mode
+        Escalations = $escalations.ToArray()
+    }
+}
+
+function Write-ValidationReceipt {
+    param(
+        [string]$RepoRoot,
+        [string]$Mode,
+        [string]$Head,
+        [string]$BaseLabel,
+        [string[]]$ChangedFiles,
+        [object[]]$Escalations = @(),
+        [bool]$AutoMode = $false,
+        [bool]$RequireCleanMode = $false
+    )
+    $dir = Join-Path (Join-Path $RepoRoot '.local') 'validar'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+    $receiptPath = Join-Path $dir "last-$Mode.json"
+    $payload = [ordered]@{
+        mode           = $Mode
+        head           = $Head
+        timestampUtc   = [DateTime]::UtcNow.ToString('o')
+        auto           = $AutoMode
+        requireClean   = $RequireCleanMode
+        base           = $BaseLabel
+        changedFiles   = @($ChangedFiles)
+        escalatedFiles = @($Escalations | ForEach-Object { "$($_.File): $($_.Reason)" })
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [IO.File]::WriteAllText($receiptPath, ($payload | ConvertTo-Json -Depth 4), $utf8NoBom)
+    return $receiptPath
+}
+
 function Write-TimingSummary {
     $overallStopwatch.Stop()
     $totalSeconds = [Math]::Round($overallStopwatch.Elapsed.TotalSeconds, 2)
@@ -579,8 +721,11 @@ function Write-TimingSummary {
 
 Push-Location $taskRoot
 try {
-    if ($Rapido -and ($RequireClean -or $Completo)) {
-        throw 'O modo -Rapido nao pode ser combinado com -RequireClean ou -Completo. Para o gate obrigatorio, execute scripts/Validar.ps1 sem -Rapido.'
+    if ($Rapido -and ($RequireClean -or $Completo -or $Auto)) {
+        throw 'O modo -Rapido nao pode ser combinado com -RequireClean, -Completo ou -Auto. Use -Auto -RequireClean (pre-push) ou o gate completo.'
+    }
+    if ($Auto -and $Completo) {
+        throw 'Os modos -Auto e -Completo sao mutuamente exclusivos.'
     }
 
     if ($RequireClean) { Assert-Clean }
@@ -593,7 +738,21 @@ try {
     $scriptsDir = Join-Path $taskRoot 'scripts'
     $changes = Get-ChangedFiles -RequestedBaseRef $BaseRef
 
-    if ($Rapido) {
+    $autoDecision = $null
+    $effectiveRapido = [bool]$Rapido
+    if ($Auto) {
+        $autoDecision = Get-AutoModeDecision -Changes $changes -RepoRoot $taskRoot
+        $effectiveRapido = ($autoDecision.Mode -eq 'rapido')
+        Write-Host "Modo -Auto: base $($changes.BaseLabel) ($($changes.Files.Count) ficheiro(s) alterado(s)) -> escolhido '$($autoDecision.Mode)'." -ForegroundColor Cyan
+        if (-not $effectiveRapido) {
+            Write-Host 'Escalada para gate completo causada por:' -ForegroundColor Yellow
+            foreach ($esc in $autoDecision.Escalations) {
+                Write-Host "  - $($esc.File) ($($esc.Reason))" -ForegroundColor Yellow
+            }
+        }
+    }
+
+    if ($effectiveRapido) {
         $plan = Get-RapidoPlan -ChangedFiles $changes.Files
         Write-Host 'Validacao rapida (-Rapido): sem contentores, apenas areas afetadas. NAO substitui o gate obrigatorio.' -ForegroundColor Yellow
         Write-Host "Base de comparacao: $($changes.BaseLabel) ($($changes.Files.Count) ficheiro(s) alterado(s))."
@@ -717,12 +876,17 @@ try {
 
             if ($plan.FrontendChanged) {
                 $frontendDir = Join-Path $taskRoot 'frontend'
-                if (-not (Test-Path -LiteralPath (Join-Path $frontendDir 'node_modules') -PathType Container)) {
+                $nmDir = Join-Path $frontendDir 'node_modules'
+                if (-not (Test-Path -LiteralPath $nmDir -PathType Container)) {
                     throw 'frontend/node_modules em falta; execute "npm ci" em frontend/ antes de correr -Rapido.'
+                }
+                if (Test-IsReparsePoint -Path $nmDir) {
+                    throw 'frontend/node_modules e uma juncao/symlink (proibido; remova a juncao e execute npm ci proprio).'
                 }
                 foreach ($target in @('format:check', 'lint', 'lint:ui', 'lint:contrast', 'build')) {
                     Invoke-TimedCheck -Name "frontend $target" -Command $resolvedNpmCommand -Arguments @('run', $target) -WorkingDirectory $frontendDir -QuietOnSuccess | Out-Null
                 }
+                if ($RequireClean) { Assert-Clean }
                 if (-not $plan.FrontendBroadChange -and $plan.FrontendSpecs.Count -gt 0) {
                     $ngArgs = @('run', 'test', '--')
                     foreach ($spec in $plan.FrontendSpecs) { $ngArgs += @('--include', $spec) }
@@ -740,6 +904,15 @@ try {
             Add-StepTiming -Name 'Contentores e testes de integracao' -Status 'IGNORADO' -Seconds 0 -Note 'modo -Rapido'
             Add-StepTiming -Name 'Testes VPS (deploy/vps)' -Status 'IGNORADO' -Seconds 0 -Note 'modo -Rapido'
 
+            if ($RequireClean) {
+                Assert-Clean
+                $finalHeadRes = Invoke-ExternalProcess -Command $GitCommand -Arguments @('rev-parse', 'HEAD') -WorkingDirectory $taskRoot
+                if ($finalHeadRes.ExitCode -ne 0 -or $finalHeadRes.Output.Trim() -ne $initialHead) {
+                    throw 'A revisao mudou durante os testes; repita a validacao.'
+                }
+            }
+
+            $receiptPath = Write-ValidationReceipt -RepoRoot $taskRoot -Mode 'rapido' -Head $initialHead -BaseLabel $changes.BaseLabel -ChangedFiles $changes.Files -AutoMode ([bool]$Auto) -RequireCleanMode ([bool]$RequireClean)
             Write-Host ''
             if ($plan.SkippedIntegrationNotes.Count -gt 0) {
                 Write-Host 'Notas sobre suites nao executadas em -Rapido:' -ForegroundColor Yellow
@@ -748,43 +921,58 @@ try {
             if ($plan.DeployChanged) {
                 Write-Host '  - Alteracoes em deploy/ detetadas: testes VPS exigem contentores (execute o gate completo).' -ForegroundColor Yellow
             }
-            Write-Host 'AVISO: Modo -Rapido concluido. Isto NAO substitui o gate obrigatorio (scripts/Validar.ps1 sem -Rapido) antes de entregar ou fazer push.' -ForegroundColor Yellow
+            if ($Auto) {
+                Write-Host "Validacao automatica concluida (-Rapido / conjunto ligeiro). Registo: $receiptPath" -ForegroundColor Green
+            }
+            else {
+                Write-Host "AVISO: Modo -Rapido concluido. Isto NAO substitui o gate obrigatorio (scripts/Validar.ps1 ou -Auto) antes de entregar ou fazer push. Registo: $receiptPath" -ForegroundColor Yellow
+            }
             $exitCode = 0
         }
     }
     else {
-        # --- FULL GATE MODE (default, and used by pre-push) ---
+        # --- FULL GATE MODE (default, -Completo, or -Auto escalation) ---
         $frontendDir = Join-Path $taskRoot 'frontend'
         $backendDir = Join-Path $taskRoot 'backend'
         $npmSkipInfo = Test-NpmCiCanSkip -FrontendDir $frontendDir
-        $deployChanged = (@($changes.Files | Where-Object { $_ -like 'deploy/*' }).Count -gt 0)
-        $runVpsTests = $Completo -or $RequireClean -or $deployChanged
-        $vpsReason = if ($RequireClean) { 'pre-push (-RequireClean)' } elseif ($Completo) { '-Completo' } elseif ($deployChanged) { 'alteracoes em deploy/' } else { 'sem alteracoes em deploy/' }
+        $scriptsChanged = (@($changes.Files | Where-Object { $_ -like 'scripts/*' }).Count -gt 0)
 
         if ($DryRun) {
             Write-Host '=== Plano (-DryRun / Gate completo) ===' -ForegroundColor Cyan
-            Write-Host "  Base de comparacao (deploy/): $($changes.BaseLabel)"
+            Write-Host "  Base de comparacao: $($changes.BaseLabel)"
             if ($RequireClean) { Write-Host '  [CORRER] Assert-Clean (inicio, apos build frontend e fim) + verificacao HEAD' }
             Write-Host '  [CORRER] git diff --check'
-            Write-Host '  [CORRER] Arranque antecipado de contentores descartaveis (postgres:18 e mariadb:10.11) em segundo plano'
-            Write-Host '  [CORRER] scripts/tests/Auditar-Dependencias.Tests.ps1 + scripts/tests/Validar.Tests.ps1'
-            Write-Host '  [CORRER] scripts/Auditar-Dependencias.ps1'
-            $npmCiPlan = if ($npmSkipInfo.CanSkip) { "IGNORAR ($($npmSkipInfo.Reason))" } else { "CORRER ($($npmSkipInfo.Reason))" }
-            Write-Host "  [PARALELO - Fase 1] Frontend: npm ci [$npmCiPlan] -> npm run build | Backend: dotnet tool restore -> csharpier check ."
-            Write-Host '  [PARALELO - Fase 2] Frontend: format:check, lint, lint:ui, lint:contrast, test | Backend: dotnet build (Release) -> aguardar Postgres/MariaDB -> dotnet test (Release)'
-            if ($runVpsTests) {
-                Write-Host "  [PARALELO - Fase 3] Testes VPS (instalar, atualizar, publicar, backup-agent) [$vpsReason]"
+            Write-Host '  [CORRER] scripts/tests/Auditar-Dependencias.Tests.ps1'
+            if ($scriptsChanged) {
+                Write-Host '  [CORRER] scripts/tests/Validar.Tests.ps1 (alteracoes em scripts/)'
             }
             else {
-                Write-Host "  [IGNORAR] Testes VPS ($vpsReason; use -Completo para forcar)"
+                Write-Host '  [IGNORAR] scripts/tests/Validar.Tests.ps1 (sem alteracoes em scripts/)'
             }
+            Write-Host '  [CORRER] scripts/Auditar-Dependencias.ps1 (antes de qualquer contentor)'
+            Write-Host '  [CORRER] Arranque de contentores descartaveis (postgres:18 e mariadb:10.11) em segundo plano apos auditoria'
+            $npmCiPlan = if ($npmSkipInfo.IsJunction) { "FALHAR ($($npmSkipInfo.Reason))" } elseif ($npmSkipInfo.CanSkip) { "IGNORAR ($($npmSkipInfo.Reason))" } else { "CORRER ($($npmSkipInfo.Reason))" }
+            Write-Host "  [PARALELO - Fase 1] Frontend: npm ci [$npmCiPlan] -> npm run build | Backend: dotnet tool restore -> csharpier check ."
+            Write-Host '  [PARALELO - Fase 2] Frontend: format:check, lint, lint:ui, lint:contrast, test | Backend: dotnet build (Release) -> aguardar Postgres/MariaDB -> dotnet test (Release)'
+            Write-Host '  [PARALELO - Fase 3] Testes VPS (instalar, atualizar, publicar, backup-agent) [sempre obrigatorio no gate completo]'
             $exitCode = 0
         }
         else {
             Write-Host 'Validacao local: dependencias, formatacao, lint, builds, testes e scripts VPS.'
             Invoke-TimedCheck -Name 'git diff --check' -Command $GitCommand -Arguments @('diff', '--check') -QuietOnSuccess | Out-Null
 
-            # Start disposable PostgreSQL and MariaDB containers early so they initialize while audits/lint/builds run.
+            # Dependency audit runs before ANY container is started and before parallel backend work (dotnet restore --force writes to obj/).
+            Invoke-TimedCheck -Name 'Testes Auditar-Dependencias' -Command (Join-Path (Join-Path $scriptsDir 'tests') 'Auditar-Dependencias.Tests.ps1') | Out-Null
+            $validarTestsPath = Join-Path (Join-Path $scriptsDir 'tests') 'Validar.Tests.ps1'
+            if ($scriptsChanged -and $env:GF_VALIDAR_TEST_RUNNING -ne '1' -and (Test-Path -LiteralPath $validarTestsPath -PathType Leaf)) {
+                Invoke-TimedCheck -Name 'Testes Validar.ps1' -Command $validarTestsPath | Out-Null
+            }
+            elseif (-not $scriptsChanged) {
+                Add-StepTiming -Name 'Testes Validar.ps1' -Status 'IGNORADO' -Seconds 0 -Note 'sem alteracoes em scripts/'
+            }
+            Invoke-TimedCheck -Name 'Auditoria de dependencias' -Command (Join-Path $scriptsDir 'Auditar-Dependencias.ps1') | Out-Null
+
+            # Start disposable PostgreSQL and MariaDB containers AFTER dependency audit, so they initialize while Phase 1 + dotnet build Release run.
             $testPassword = 'Disposable' + [Guid]::NewGuid().ToString('N')
             $containerRequested = $true
             Invoke-TimedCheck -Name 'Arrancar PostgreSQL descartavel' -Command $DockerCommand -Arguments @(
@@ -795,14 +983,6 @@ try {
                 'run', '-d', '--name', $ownedMariaDb, '-p', '127.0.0.1::3306',
                 '-e', "MARIADB_ROOT_PASSWORD=$testPassword", 'mariadb:10.11'
             ) -QuietOnSuccess | Out-Null
-
-            # Dependency audit runs before parallel backend work because dotnet restore --force writes to obj/.
-            Invoke-TimedCheck -Name 'Testes Auditar-Dependencias' -Command (Join-Path (Join-Path $scriptsDir 'tests') 'Auditar-Dependencias.Tests.ps1') | Out-Null
-            $validarTestsPath = Join-Path (Join-Path $scriptsDir 'tests') 'Validar.Tests.ps1'
-            if ($env:GF_VALIDAR_TEST_RUNNING -ne '1' -and (Test-Path -LiteralPath $validarTestsPath -PathType Leaf)) {
-                Invoke-TimedCheck -Name 'Testes Validar.ps1' -Command $validarTestsPath | Out-Null
-            }
-            Invoke-TimedCheck -Name 'Auditoria de dependencias' -Command (Join-Path $scriptsDir 'Auditar-Dependencias.ps1') | Out-Null
 
     # Parallel Phase 1: frontend install+build (runs prebuild build:admin) vs backend format check (read-only on .cs).
     $phase1Lanes = @(
@@ -816,6 +996,17 @@ try {
                 param([string]$FrontendDir, [string]$NpmCmd)
                 $steps = New-Object System.Collections.Generic.List[object]
                 $skipInfo = Test-NpmCiCanSkip -FrontendDir $FrontendDir
+                if ($skipInfo.IsJunction) {
+                    $steps.Add([pscustomobject]@{
+                        Name      = 'frontend npm ci'
+                        Status    = 'FALHOU'
+                        Seconds   = 0.0
+                        Note      = $skipInfo.Reason
+                        Output    = ''
+                        ErrorText = $skipInfo.Reason
+                    })
+                    return $steps
+                }
                 if ($skipInfo.CanSkip) {
                     $steps.Add([pscustomobject]@{
                         Name      = 'frontend npm ci'
@@ -842,8 +1033,9 @@ try {
                         })
                         return $steps
                     }
-                    if ($skipInfo.Hash -and (Test-Path -LiteralPath (Split-Path $skipInfo.MarkerPath -Parent) -PathType Container)) {
-                        [IO.File]::WriteAllText($skipInfo.MarkerPath, $skipInfo.Hash)
+                    $newFingerprint = Get-NpmCiFingerprint -FrontendDir $FrontendDir
+                    if ($null -ne $newFingerprint -and (Test-Path -LiteralPath (Split-Path $skipInfo.MarkerPath -Parent) -PathType Container)) {
+                        [IO.File]::WriteAllText($skipInfo.MarkerPath, $newFingerprint)
                     }
                     $steps.Add([pscustomobject]@{
                         Name      = 'frontend npm ci'
@@ -1144,46 +1336,41 @@ try {
     )
     Invoke-ParallelLanes -Lanes $phase2Lanes
 
-    # Phase 3: VPS script regressions (when deploy/ changed or -Completo/-RequireClean).
-    if ($runVpsTests) {
-        $vpsLanes = @()
-        foreach ($target in @('instalar', 'atualizar', 'publicar', 'backup-agent')) {
-            $vpsLanes += @{
-                Name        = "VPS $target-test.sh"
-                Parameters  = @{
-                    TaskRoot  = $taskRoot
-                    DockerCmd = $DockerCommand
-                    Target    = $target
-                }
-                ScriptBlock = {
-                    param([string]$TaskRoot, [string]$DockerCmd, [string]$Target)
-                    $sw = [Diagnostics.Stopwatch]::StartNew()
-                    $res = Invoke-ExternalProcess -Command $DockerCmd -Arguments @(
-                        'run', '--rm', '--network', 'none', '--entrypoint', 'bash',
-                        '-e', 'GF_PUBLISH_TEST_CONTAINER=1',
-                        '--mount', "type=bind,source=$TaskRoot,target=/source,readonly",
-                        'postgres:18', "/source/deploy/vps/tests/$Target-test.sh"
-                    ) -WorkingDirectory $TaskRoot
-                    $sw.Stop()
-                    $secs = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
-                    $status = if ($res.ExitCode -eq 0) { 'OK' } else { 'FALHOU' }
-                    $note = if ($res.ExitCode -eq 0) { '' } else { "codigo $($res.ExitCode)" }
-                    return @([pscustomobject]@{
-                        Name      = "VPS $Target-test.sh"
-                        Status    = $status
-                        Seconds   = $secs
-                        Note      = $note
-                        Output    = $res.Output
-                        ErrorText = $res.ErrorText
-                    })
-                }
+    # Phase 3: VPS script regressions (always run in full gate mode).
+    $vpsLanes = @()
+    foreach ($target in @('instalar', 'atualizar', 'publicar', 'backup-agent')) {
+        $vpsLanes += @{
+            Name        = "VPS $target-test.sh"
+            Parameters  = @{
+                TaskRoot  = $taskRoot
+                DockerCmd = $DockerCommand
+                Target    = $target
+            }
+            ScriptBlock = {
+                param([string]$TaskRoot, [string]$DockerCmd, [string]$Target)
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                $res = Invoke-ExternalProcess -Command $DockerCmd -Arguments @(
+                    'run', '--rm', '--network', 'none', '--entrypoint', 'bash',
+                    '-e', 'GF_PUBLISH_TEST_CONTAINER=1',
+                    '--mount', "type=bind,source=$TaskRoot,target=/source,readonly",
+                    'postgres:18', "/source/deploy/vps/tests/$Target-test.sh"
+                ) -WorkingDirectory $TaskRoot
+                $sw.Stop()
+                $secs = [Math]::Round($sw.Elapsed.TotalSeconds, 2)
+                $status = if ($res.ExitCode -eq 0) { 'OK' } else { 'FALHOU' }
+                $note = if ($res.ExitCode -eq 0) { '' } else { "codigo $($res.ExitCode)" }
+                return @([pscustomobject]@{
+                    Name      = "VPS $Target-test.sh"
+                    Status    = $status
+                    Seconds   = $secs
+                    Note      = $note
+                    Output    = $res.Output
+                    ErrorText = $res.ErrorText
+                })
             }
         }
-        Invoke-ParallelLanes -Lanes $vpsLanes
     }
-    else {
-        Add-StepTiming -Name 'Testes VPS (deploy/vps)' -Status 'IGNORADO' -Seconds 0 -Note "$vpsReason; use -Completo para forcar"
-    }
+    Invoke-ParallelLanes -Lanes $vpsLanes
 
     if ($RequireClean) {
         Assert-Clean
@@ -1193,7 +1380,9 @@ try {
         }
     }
 
-    Write-Host 'Validacao local concluida: todos os controlos aprovados.' -ForegroundColor Green
+    $escalationsToRecord = if ($null -ne $autoDecision) { $autoDecision.Escalations } else { @() }
+    $receiptPath = Write-ValidationReceipt -RepoRoot $taskRoot -Mode 'completo' -Head $initialHead -BaseLabel $changes.BaseLabel -ChangedFiles $changes.Files -Escalations $escalationsToRecord -AutoMode ([bool]$Auto) -RequireCleanMode ([bool]$RequireClean)
+    Write-Host "Validacao local concluida: todos os controlos aprovados. Registo: $receiptPath" -ForegroundColor Green
     $exitCode = 0
         }
     }
