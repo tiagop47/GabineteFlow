@@ -13,7 +13,7 @@ Cada suite tem o seu `.csproj` e é executada pela solução `GabineteFlow.slnx`
 
 `Api.Integration.Tests` inclui testes da pipeline HTTP com mocks e percursos completos com PostgreSQL. XD/SMS/email são substituídos nesses percursos; não são enviados SMS reais. A leitura real do XD fica em `Infrastructure.Integration.Tests/XdConnectionTests.cs`, opcional e ativada apenas por `GABINETEFLOW_TEST_XD_CONNECTION` para uma base XD de testes só de leitura. Sem configuração fica explicitamente ignorada; quando configurada, erros de ligação fazem o teste falhar. `Infrastructure.Tests` não abre ligações ao XD.
 
-As fixtures comuns em `Shared/Integration` são compiladas nos projetos de integração por inclusão de fontes. Não há referências entre projetos de testes. Os namespaces acompanham os projetos; `Application.Tests/Unitarios` conserva os testes unitários existentes.
+As suites de integração incluem as fontes comuns de `backend/Tests/Shared/Integration`. Não há referências entre projetos de testes. `AuthorizationQueryTests` mede consultas e revogação em PostgreSQL. `ControllerTests`, `RequestBoundarySweepTests` e `RequestBodyLimitKestrelTests` cobrem tipos JSON, limites de corpo e parsing, incluindo transferência chunked em Kestrel. Validação de campo pertence aos testes de cada área. Estes testes não medem carga nem incluem Caddy.
 
 ## Execução
 
@@ -35,11 +35,13 @@ dotnet test backend/Tests/Infrastructure.Integration.Tests --artifacts-path .loc
 
 A configuração comum também reconhece o PostgreSQL local a partir do `.env` da raiz; não usa connection strings de produção. Cada fixture cria e elimina apenas a sua base temporária. Sem configuração disponível, os casos `[PostgresFact]`/`[PostgresTheory]` ficam ignorados. O ensaio de volume tem ativação adicional própria.
 
-A validação integral fornece PostgreSQL e MariaDB descartáveis próprios, compila para artefactos separados e inclui todos os projetos. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
+O gate fornece PostgreSQL e MariaDB descartáveis, compila para artefactos separados e inclui todos os projetos. Aplica-se a regra de autorização de contentores do [AGENTS.md](../AGENTS.md#comandos).
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
 ```
+
+`npm run test:api:check`, na raiz, valida a coleção Postman, asserções e cobertura de operações. Ver [pendência de cobertura](ESTADO-PRODUTO.md#outras-pendências).
 
 ## Frontend: unitários, regressão visual e E2E
 
@@ -53,6 +55,6 @@ Na pasta `frontend/` (ou com `npm --prefix frontend`):
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/E2E-Local.ps1
 ```
 
-O script compila frontend/API/Admin para artefactos próprios, arranca um PostgreSQL 18 descartável (nunca a base de desenvolvimento), aplica migrations, provisiona empresa e líder pelo caminho oficial do Admin, executa `frontend/e2e/*.spec.ts` e remove o contentor no fim.
+O E2E usa uma base própria PostgreSQL 18, aplica migrations, provisiona no Admin, executa `frontend/e2e/*.spec.ts` e remove o contentor no fim. A compilação corre `npm run publish:api`, que apaga e substitui `backend/src/GabineteFlow.Api/wwwroot` antes da compilação .NET. `-SkipBuild` reutiliza os artefactos quando todos existem.
 
-O histórico de contagens antigas fica no Git. O estado de aceitação atual está em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
+Estado de aceitação em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
