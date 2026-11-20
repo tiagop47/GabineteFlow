@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-20 — Codex — Erros HTTP, Admin e reautenticação (concluído)
+
+`wt/err`: mensagens e diagnósticos sanitizados na API e no Admin, referência HTTP, reautenticação no ecrã e preparação MVC nos dois hosts. Build e CSharpier conformes. Sem contentores, passaram 815 testes .NET (247 ignorados e suites Admin dependentes de PostgreSQL excluídas) e 552 Angular. Edge com API simulada confirmou o rascunho. R14 reproduzido a frio e 300 arranques com preparação passaram. O integrador fica com o gate completo e a decisão sobre limpeza histórica. Reserva libertada. Workers e Communications ficam com o respetivo responsável.
+
 ### 2026-11-19 — Ronda 2 — Polimento UI (em curso)
 
 `wt/ui2`: `frontend/src/app/features/online-booking/` (homepage, formulário, disponibilidade e elementos comuns); o WIP interrompido toca também `frontend/src/app/features/settings/`, `frontend/src/app/core/clinic-api.ts` e `frontend/e2e/visual/` (por verificar; `settings/` mantém a reserva abaixo). Coordenar antes de editar nessa área. Provar regressões com dados sintéticos e validar a apresentação no browser.

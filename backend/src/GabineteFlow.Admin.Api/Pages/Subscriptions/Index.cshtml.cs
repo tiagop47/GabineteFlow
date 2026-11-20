@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
@@ -46,7 +47,7 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
         CancellationToken ct
     )
     {
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
         try
         {
@@ -66,9 +67,9 @@ public sealed class IndexModel(IAdminRepository repository, AdminApplicationServ
                 TempData["Success"] = $"Módulo '{moduleCode}' revogado com sucesso.";
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            TempData["Error"] = "Erro ao alterar módulo: " + ex.Message;
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível alterar o módulo.");
         }
 
         return RedirectToPage();

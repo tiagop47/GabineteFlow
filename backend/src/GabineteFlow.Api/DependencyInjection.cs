@@ -244,12 +244,12 @@ public static class DependencyInjection
     {
         builder.Services.ConfigureHttpJsonOptions(o => ConfigureJson(o.SerializerOptions));
         builder.Services.AddOpenApi();
-        builder.Services.AddProblemDetails();
         builder
             .Services.AddControllers(options =>
                 options.Filters.Add<GabineteFlow.Api.Team.EmployeeAccessFilter>()
             )
-            .AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions));
+            .AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions))
+            .AddHttpProblems();
     }
 
     private static void ConfigureJson(JsonSerializerOptions options)
@@ -380,9 +380,13 @@ public static class DependencyInjection
 
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
+        app.UseRequestCorrelation();
         app.UseInternalReadiness();
         app.UseForwardedHeaders();
         app.UseMiddleware<ExcecoesMiddleware>();
+        app.UseStatusCodePages(status =>
+            HttpProblems.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode)
+        );
         app.UseMiddleware<RequestBodyLimitMiddleware>();
         if (!app.Environment.IsDevelopment())
             app.UseHsts();

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
@@ -43,7 +44,7 @@ public sealed class IndexModel(
 
     public async Task<IActionResult> OnPostSuspendAsync(Guid orgId, string? reason, CancellationToken ct)
     {
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
         try
         {
             await applicationService.SuspendSubscriptionAsync(
@@ -54,9 +55,13 @@ public sealed class IndexModel(
             );
             TempData["Success"] = "Subscrição suspensa com sucesso. Operações bloqueadas.";
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            TempData["Error"] = "Erro ao suspender subscrição: " + ex.Message;
+            TempData["Error"] = PageErrors.Report(
+                HttpContext,
+                ex,
+                "Não foi possível suspender a subscrição."
+            );
         }
 
         return RedirectToPage();
@@ -64,7 +69,7 @@ public sealed class IndexModel(
 
     public async Task<IActionResult> OnPostReactivateAsync(Guid orgId, CancellationToken ct)
     {
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
         try
         {
             await applicationService.ReactivateSubscriptionAsync(
@@ -75,9 +80,9 @@ public sealed class IndexModel(
             );
             TempData["Success"] = "Subscrição reativada com sucesso para o cliente.";
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            TempData["Error"] = "Erro ao reativar subscrição: " + ex.Message;
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível reativar a subscrição.");
         }
 
         return RedirectToPage();

@@ -1,8 +1,13 @@
+using System.Text.Json;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Hosting;
+using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -35,13 +40,13 @@ public sealed class ExcecoesMiddlewareTests
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<string?>(),
-                    "/api/patients",
+                    "/api/patients/{id}",
                     "POST",
                     status,
                     null,
                     null,
                     null,
-                    "",
+                    null,
                     "synthetic-trace",
                     It.IsAny<CancellationToken>()
                 )
@@ -76,7 +81,17 @@ public sealed class ExcecoesMiddlewareTests
                 .BuildServiceProvider(),
             TraceIdentifier = "synthetic-trace",
         };
-        context.Request.Path = "/api/patients";
+        context.Request.Path = "/api/patients/patient@example.invalid";
+        context.Request.QueryString = new("?input=+351912345678");
+        context.SetEndpoint(
+            new RouteEndpoint(
+                _ => Task.CompletedTask,
+                RoutePatternFactory.Parse("/api/patients/{id}"),
+                0,
+                null,
+                null
+            )
+        );
         context.Request.Method = "POST";
         context.Response.Body = new MemoryStream();
         await new ExcecoesMiddleware(
@@ -133,6 +148,11 @@ public sealed class ExcecoesMiddlewareTests
             new PersistenceFailureClassifier()
         ).InvokeAsync(context);
         Assert.Equal(status, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.DoesNotContain(secret, body.RootElement.GetRawText());
+        Assert.Equal(context.TraceIdentifier, body.RootElement.GetProperty("traceId").GetString());
+        Assert.Equal(context.TraceIdentifier, context.Response.Headers["X-Correlation-Id"].ToString());
         Assert.NotEmpty(logger.Entries);
         Assert.All(
             logger.Entries,
@@ -187,6 +207,34 @@ public sealed class ExcecoesMiddlewareTests
     {
         var context = await Run(new PostgresException("deadlock detected", "ERROR", "ERROR", "40P01"));
         Assert.Equal(503, context.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("admin-not-found", 404)]
+    [InlineData("admin-conflict", 409)]
+    [InlineData("subscription-limit", 409)]
+    [InlineData("smart-scheduling-access", 403)]
+    [InlineData("bad-request", 400)]
+    public async Task Specialized_errors_keep_their_status_and_do_not_expose_messages(
+        string kind,
+        int expected
+    )
+    {
+        const string fakeContact = "patient@example.invalid +351912345678";
+        Exception failure = kind switch
+        {
+            "admin-not-found" => new AdminNotFoundException(fakeContact),
+            "admin-conflict" => new AdminConflictException(fakeContact),
+            "subscription-limit" => new SubscriptionLimitExceededException(fakeContact),
+            "smart-scheduling-access" => new SmartSchedulingAccessException(fakeContact),
+            _ => new BadHttpRequestException(fakeContact),
+        };
+        var context = await Run(failure);
+        Assert.Equal(expected, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.DoesNotContain("patient@example.invalid", body.RootElement.GetRawText());
+        Assert.DoesNotContain("912345678", body.RootElement.GetRawText());
     }
 
     private static async Task<DefaultHttpContext> Run(Exception failure)

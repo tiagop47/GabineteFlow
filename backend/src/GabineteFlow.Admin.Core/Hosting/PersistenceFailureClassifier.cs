@@ -2,7 +2,7 @@ using GabineteFlow.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-namespace GabineteFlow.Infrastructure;
+namespace GabineteFlow.Admin.Core.Hosting;
 
 public sealed class PersistenceFailureClassifier : IPersistenceFailureClassifier
 {

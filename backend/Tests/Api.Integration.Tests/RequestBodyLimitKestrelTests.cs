@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;

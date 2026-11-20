@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Application.Security;
 using Microsoft.AspNetCore.Authorization;
 
@@ -31,13 +32,11 @@ public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
             && !Allowed.Any(path => context.Request.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
         )
         {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            await context.Response.WriteAsJsonAsync(
-                new
-                {
-                    code = "password_change_required",
-                    message = "Defina uma nova palavra-passe para continuar.",
-                }
+            await HttpProblems.WriteAsync(
+                context,
+                StatusCodes.Status403Forbidden,
+                "Defina uma nova palavra-passe para continuar.",
+                code: "password_change_required"
             );
             return;
         }
