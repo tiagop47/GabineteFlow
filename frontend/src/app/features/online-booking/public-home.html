@@ -1,11 +1,30 @@
+@if (crash.crashed()) {
+<gf-public-state
+  kind="unexpected"
+  [slug]="slug()"
+  [clinicName]="home()?.clinicName ?? null"
+  (retry)="reloadPage()"
+/>
+} @else if (notFound()) {
+<gf-public-state kind="not-found" [slug]="slug()" />
+} @else if (serverError()) {
+<gf-public-state kind="server-error" [slug]="slug()" (retry)="retry()" />
+} @else { @if (home(); as h) {
 <a class="skip-link" [routerLink]="['/g', slug()]" fragment="main" (click)="focusMain($event)">
   Saltar para o conteúdo principal
 </a>
 
-@if (home(); as h) {
 <gf-public-header [slug]="h.slug" [clinicName]="h.clinicName" [compact]="isSparse()">
   <nav class="hidden items-center gap-1 md:flex" aria-label="Secções da página">
-    @if (hasAboutSection()) {
+    @if (newsItems().length) {
+    <a
+      gfButton
+      variant="quiet"
+      [href]="'/g/' + h.slug + '#novidades'"
+      (click)="scrollToSection($event, 'novidades')"
+      >Novidades</a
+    >
+    } @if (hasAboutSection()) {
     <a
       gfButton
       variant="quiet"
@@ -88,25 +107,6 @@
       </section>
     </div>
   </div>
-  } @else if (notFound()) {
-  <section
-    gfCard
-    class="mx-auto my-8 flex w-full max-w-lg flex-col gap-3 p-6 text-center shadow-card"
-  >
-    <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink">Página não encontrada</h1>
-    <p class="m-0 text-sm leading-relaxed text-muted">
-      Este endereço não existe ou está indisponível neste momento. Confirme o endereço e tente
-      novamente.
-    </p>
-  </section>
-  } @else if (error(); as message) {
-  <section gfCard class="mx-auto my-8 flex w-full max-w-lg flex-col gap-4 p-6 shadow-card">
-    <h1 class="m-0 text-2xl font-semibold">Não foi possível abrir a página</h1>
-    <gf-alert tone="danger">{{ message }}</gf-alert>
-    <button gfButton variant="secondary" class="self-start" (click)="retry()">
-      Tentar novamente
-    </button>
-  </section>
   } @else if (home(); as h) {
   <!-- Hero -->
   <section gfCard class="p-6 shadow-card sm:p-8 md:p-10" aria-labelledby="home-hero-title">
@@ -148,6 +148,13 @@
             <gf-icon name="calendar" />
             Marcar consulta
           </a>
+        </div>
+        } @else if (h.bookingPaused) {
+        <div class="pt-1">
+          <gf-alert tone="info">
+            Os novos pedidos de marcação online estão temporariamente em pausa. Pode continuar a
+            consultar informações, novidades e os seus pedidos na Área de cliente.
+          </gf-alert>
         </div>
         } @else {
         <div class="pt-1">
@@ -217,6 +224,92 @@
       }
     </div>
   </section>
+
+  <!-- Os meus pedidos (apenas com sessão válida na Área de cliente) -->
+  @if (portalRequests(); as ownRequests) {
+  <section
+    gfCard
+    class="flex flex-col gap-4 p-5 shadow-card sm:p-6"
+    aria-labelledby="home-own-requests-title"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+      <div class="min-w-0">
+        <h2 id="home-own-requests-title" class="m-0 text-xl font-semibold tracking-tight text-ink">
+          Os meus pedidos
+        </h2>
+        <p class="m-0 mt-0.5 text-xs text-muted">Sessão ativa na Área de cliente</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        @if (h.bookingAvailable) {
+        <a
+          gfButton
+          variant="secondary"
+          [routerLink]="['/marcar', h.slug]"
+          [queryParams]="{ conta: '1' }"
+        >
+          Fazer um pedido
+        </a>
+        }
+        <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug, 'conta']">
+          {{ hasMoreSummaryRequests() ? 'Ver todos os pedidos' : 'Abrir área de cliente' }}
+        </a>
+      </div>
+    </div>
+
+    @if (summaryRequests().length) {
+    <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+      @for (item of summaryRequests(); track item.id) {
+      <li
+        class="flex min-w-0 flex-col items-start gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="min-w-0">
+          <p class="m-0 text-sm font-semibold wrap-anywhere text-ink">{{ item.serviceName }}</p>
+          <time class="mt-0.5 block text-sm text-ink" [attr.datetime]="item.startsAt">
+            {{ formatRequestDate(item.startsAt, ownRequests.timeZone) }}
+          </time>
+          <p class="m-0 mt-0.5 text-xs wrap-anywhere text-muted">{{ item.practitionerName }}</p>
+        </div>
+        <gf-badge class="shrink-0" [tone]="requestStatuses[item.status].tone">
+          {{ requestStatuses[item.status].label }}
+        </gf-badge>
+      </li>
+      }
+    </ul>
+    } @else {
+    <p class="m-0 text-sm text-muted">Ainda não tem pedidos registados neste estabelecimento.</p>
+    }
+  </section>
+  }
+
+  <!-- Novidades -->
+  @if (newsItems().length) {
+  <section
+    id="novidades"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
+    aria-labelledby="home-news-title"
+  >
+    <h2 id="home-news-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">
+      Novidades
+    </h2>
+    <div class="flex flex-col gap-4">
+      @for (item of newsItems(); track item.id) {
+      <article gfCard class="flex min-w-0 flex-col gap-2.5 p-5 shadow-card sm:p-6">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.title }}</h3>
+          <time class="shrink-0 text-xs font-medium text-muted" [attr.datetime]="item.publishedAt">
+            {{ formatNewsDate(item.publishedAt, h.timeZone) }}
+          </time>
+        </div>
+        <p
+          class="m-0 max-w-3xl text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-ink sm:text-base"
+          [textContent]="item.body"
+        ></p>
+      </article>
+      }
+    </div>
+  </section>
+  }
 
   <!-- Sobre nós e destaques -->
   @if (hasAboutSection()) {
@@ -547,4 +640,4 @@
     Marcar consulta
   </a>
 </div>
-} }
+} } }

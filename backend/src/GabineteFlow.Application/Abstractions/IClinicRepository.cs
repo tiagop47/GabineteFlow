@@ -49,6 +49,12 @@ public interface IClinicRepository : IAppointmentRepository
         UpdatePatient request,
         CancellationToken ct
     );
+    Task<Patient> SetPatientActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    );
     Task<Service> UpdateServiceAsync(
         ClinicContext context,
         Guid id,
@@ -102,7 +108,8 @@ public interface IClinicRepository : IAppointmentRepository
         string query,
         int page,
         int pageSize,
-        CancellationToken ct
+        CancellationToken ct,
+        bool archived = false
     );
 
     /// <summary>
@@ -434,6 +441,14 @@ public interface IClinicRepository : IAppointmentRepository
     /// Adiciona uma nova nota clínica ou registo de evolução ao prontuário do paciente.
     /// </summary>
     Task<ClinicalRecord> AddClinicalRecordAsync(ClinicalRecord record, string actor, CancellationToken ct);
+
+    Task<ClinicalRecord> AddIdempotentClinicalRecordAsync(
+        ClinicContext context,
+        string keyHash,
+        string requestHash,
+        Func<Task<ClinicalRecord>> create,
+        CancellationToken ct
+    );
 
     /// <summary>
     /// Atualiza uma nota clínica existente e regista auditoria da alteração.

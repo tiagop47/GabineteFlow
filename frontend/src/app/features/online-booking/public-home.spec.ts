@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Meta, Title } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import { PublicCrashState } from '../../core/public-error-handler';
 import { PublicHomePage } from './online-booking-api';
 import { PublicHome } from './public-home';
 
@@ -74,6 +75,11 @@ describe('Página pública (/g/:slug)', () => {
   };
 
   const root = () => fixture.nativeElement as HTMLElement;
+  const flushAnonymousPortal = (slug = 'gabinete-exemplo', status = 401) => {
+    http
+      .expectOne(`/api/patient-portal/session/${slug}/requests?page=1`)
+      .flush(null, { status, statusText: status === 401 ? 'Unauthorized' : 'Not Found' });
+  };
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -105,6 +111,7 @@ describe('Página pública (/g/:slug)', () => {
     );
     expect(root().querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
     fixture.detectChanges();
     expect(root().querySelectorAll('gf-skeleton').length).toBe(0);
   });
@@ -112,6 +119,7 @@ describe('Página pública (/g/:slug)', () => {
   it('apresenta secções preenchidas, CTAs corretos, texto simples, mapa e não clobbera título ao sair', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
     fixture.detectChanges();
 
     expect(title.getTitle()).toBe('Gabinete Exemplo · Fisioterapia e bem-estar clínico');
@@ -194,6 +202,7 @@ describe('Página pública (/g/:slug)', () => {
   it('mantém /g/:slug nos links de fragmento e foca #main ao usar o skip link', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
     fixture.detectChanges();
 
     const fragmentLinks = Array.from(root().querySelectorAll<HTMLAnchorElement>('a[href*="#"]'));
@@ -214,6 +223,7 @@ describe('Página pública (/g/:slug)', () => {
   it('foca a secção ao seguir um link e dá a largura disponível às categorias com um serviço', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
     fixture.detectChanges();
 
     const contacts = root().querySelector<HTMLElement>('#contactos')!;
@@ -245,14 +255,18 @@ describe('Página pública (/g/:slug)', () => {
       .flush(null, { status: 503, statusText: 'Service Unavailable' });
     fixture.detectChanges();
 
-    expect(root().querySelector('[role="alert"]')?.textContent).toContain('indisponível');
+    expect(root().querySelector('h1')?.textContent?.trim()).toBe(
+      'Não foi possível carregar a página',
+    );
     const retry = Array.from(root().querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Tentar novamente'),
     )!;
+    expect(retry).toBeDefined();
     retry.click();
     fixture.detectChanges();
 
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
     fixture.detectChanges();
     expect(root().querySelector('h1')?.textContent).toContain('Gabinete Exemplo');
   });
@@ -273,8 +287,10 @@ describe('Página pública (/g/:slug)', () => {
       equipment: [],
       bookingAvailable: true,
     });
+    flushAnonymousPortal();
     fixture.detectChanges();
 
+    expect(root().querySelector('#novidades')).toBeNull();
     expect(root().querySelector('#sobre')).toBeNull();
     expect(root().querySelector('#servicos')).toBeNull();
     expect(root().querySelector('#equipa')).toBeNull();
@@ -287,6 +303,7 @@ describe('Página pública (/g/:slug)', () => {
     http
       .expectOne('/api/public/booking/gabinete-exemplo/home')
       .flush({ ...fullHome, bookingAvailable: false });
+    flushAnonymousPortal();
     fixture.detectChanges();
 
     expect(root().textContent).toContain('A marcação online está temporariamente indisponível');
@@ -311,6 +328,7 @@ describe('Página pública (/g/:slug)', () => {
         openingHours: null,
       },
     });
+    flushAnonymousPortal();
     fixture.detectChanges();
 
     expect(root().querySelector('a[href^="tel:"]')).toBeNull();
@@ -325,6 +343,7 @@ describe('Página pública (/g/:slug)', () => {
   it('reutiliza gf-booking-privacy, cancela pedidos de privacidade ao mudar slug e permite tentar novamente após erro', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
     fixture.detectChanges();
 
     const details = root().querySelector('gf-booking-privacy details') as HTMLDetailsElement;
@@ -344,6 +363,7 @@ describe('Página pública (/g/:slug)', () => {
     http
       .expectOne('/api/public/booking/outro-gabinete/home')
       .flush({ ...fullHome, clinicName: 'Outro Gabinete', slug: 'outro-gabinete' });
+    flushAnonymousPortal('outro-gabinete');
     fixture.detectChanges();
 
     // Open privacy on new slug, fail with 503, then retry and succeed.
@@ -382,8 +402,247 @@ describe('Página pública (/g/:slug)', () => {
     expect(first.cancelled).toBe(true);
     const second = http.expectOne('/api/public/booking/outro-gabinete/home');
     second.flush({ ...fullHome, clinicName: 'Outro Gabinete', slug: 'outro-gabinete' });
+    flushAnonymousPortal('outro-gabinete');
     fixture.detectChanges();
 
     expect(root().querySelector('h1')?.textContent).toContain('Outro Gabinete');
+  });
+
+  it('apresenta novidades publicadas em texto simples e inclui ligação #novidades', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      news: [
+        {
+          id: 'n-2',
+          title: 'Novo horário de inverno',
+          body: 'Passamos a abrir às 08:30.\n<script>alert(2)</script>',
+          publishedAt: '2026-11-20T12:00:00Z',
+        },
+        {
+          id: 'n-1',
+          title: 'Reabertura da sala 2',
+          body: 'Já disponível para sessões de reabilitação.',
+          publishedAt: '2026-11-18T09:00:00Z',
+        },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const newsSection = root().querySelector('#novidades')!;
+    expect(newsSection).not.toBeNull();
+    const titles = Array.from(newsSection.querySelectorAll('article h3')).map((h) =>
+      h.textContent?.trim(),
+    );
+    expect(titles).toEqual(['Novo horário de inverno', 'Reabertura da sala 2']);
+    expect(newsSection.querySelector('script')).toBeNull();
+    expect(newsSection.textContent).toContain('<script>alert(2)</script>');
+    expect(root().querySelector('a[href="/g/gabinete-exemplo#novidades"]')).not.toBeNull();
+  });
+
+  it('mostra estado de marcações em pausa e mantém novidades e pedidos históricos autenticados', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      bookingAvailable: false,
+      bookingPaused: true,
+      news: [
+        {
+          id: 'n-1',
+          title: 'Manutenção anual',
+          body: 'Voltamos a abrir novas marcações na próxima semana.',
+          publishedAt: '2026-11-19T10:00:00Z',
+        },
+      ],
+    });
+    http.expectOne('/api/patient-portal/session/gabinete-exemplo/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      items: [
+        {
+          id: 'req-1',
+          startsAt: '2026-11-10T10:00:00Z',
+          serviceName: 'Avaliação inicial',
+          practitionerName: 'Ana Silva',
+          status: 'Completed',
+        },
+      ],
+      hasMore: false,
+    });
+    fixture.detectChanges();
+
+    expect(root().textContent).toContain('temporariamente em pausa');
+    expect(root().querySelector('a[href="/marcar/gabinete-exemplo"]')).toBeNull();
+    expect(root().querySelector('a[href*="?conta=1"]')).toBeNull();
+    expect(root().querySelector('#novidades')?.textContent).toContain('Manutenção anual');
+
+    const own = root().querySelector('section[aria-labelledby="home-own-requests-title"]')!;
+    expect(own).not.toBeNull();
+    expect(own.textContent).toContain('Avaliação inicial');
+    expect(own.textContent).toContain('Ana Silva');
+    expect(own.textContent).toContain('Concluído');
+    expect(own.querySelector('a[href="/marcar/gabinete-exemplo/conta"]')).not.toBeNull();
+  });
+
+  it('emite resumo limitado dos próprios pedidos com sessão ativa e cancela pedidos pendentes ao mudar de slug', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    const firstPortal = http.expectOne(
+      '/api/patient-portal/session/gabinete-exemplo/requests?page=1',
+    );
+    firstPortal.flush({
+      timeZone: 'Europe/Lisbon',
+      items: [
+        {
+          id: 'req-1',
+          startsAt: '2099-05-10T09:00:00Z',
+          serviceName: 'Fisioterapia respiratória',
+          practitionerName: 'Ana Silva',
+          status: 'Accepted',
+        },
+        {
+          id: 'req-2',
+          startsAt: '2099-05-12T11:00:00Z',
+          serviceName: 'Drenagem linfática',
+          practitionerName: 'Rui Costa',
+          status: 'Pending',
+        },
+        {
+          id: 'req-3',
+          startsAt: '2025-01-10T10:00:00Z',
+          serviceName: 'Consulta antiga 1',
+          practitionerName: 'Ana Silva',
+          status: 'Completed',
+        },
+        {
+          id: 'req-4',
+          startsAt: '2024-01-10T10:00:00Z',
+          serviceName: 'Consulta antiga 2',
+          practitionerName: 'Rui Costa',
+          status: 'Completed',
+        },
+      ],
+      hasMore: false,
+    });
+    fixture.detectChanges();
+
+    const own = root().querySelector('section[aria-labelledby="home-own-requests-title"]')!;
+    expect(own).not.toBeNull();
+    expect(own.querySelectorAll('li')).toHaveLength(3);
+    expect(own.textContent).toContain('Fisioterapia respiratória');
+    expect(own.textContent).toContain('Ver todos os pedidos');
+    expect(own.querySelector('a[href="/marcar/gabinete-exemplo?conta=1"]')).not.toBeNull();
+
+    // Switch slug -> immediately clears private data and cancels in-flight portal requests on next navigation.
+    fixture.componentRef.setInput('slug', 'outro-gabinete');
+    fixture.detectChanges();
+    expect(root().querySelector('section[aria-labelledby="home-own-requests-title"]')).toBeNull();
+
+    http
+      .expectOne('/api/public/booking/outro-gabinete/home')
+      .flush({ ...fullHome, clinicName: 'Outro Gabinete', slug: 'outro-gabinete' });
+    const pendingPortal = http.expectOne(
+      '/api/patient-portal/session/outro-gabinete/requests?page=1',
+    );
+    fixture.componentRef.setInput('slug', 'terceiro-gabinete');
+    fixture.detectChanges();
+    expect(pendingPortal.cancelled).toBe(true);
+
+    http
+      .expectOne('/api/public/booking/terceiro-gabinete/home')
+      .flush({ ...fullHome, clinicName: 'Terceiro Gabinete', slug: 'terceiro-gabinete' });
+    flushAnonymousPortal('terceiro-gabinete', 404);
+    fixture.detectChanges();
+    expect(root().querySelector('section[aria-labelledby="home-own-requests-title"]')).toBeNull();
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('limpa imediatamente o resumo em logout de outro separador e suprime resposta 200 atrasada em voo', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    const inFlightPortal = http.expectOne(
+      '/api/patient-portal/session/gabinete-exemplo/requests?page=1',
+    );
+
+    // Cross-tab logout arrives while the portal requests GET is still in flight.
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({
+          id: 'evt-logout-inflight',
+          senderId: 'other-tab',
+          type: 'logout',
+        }),
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(inFlightPortal.cancelled).toBe(true);
+    expect(root().querySelector('section[aria-labelledby="home-own-requests-title"]')).toBeNull();
+    expect(root().querySelector('h1')?.textContent).toContain('Gabinete Exemplo');
+
+    // Now simulate a new session in another tab, load summary, then log out from another tab.
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({
+          id: 'evt-changed-1',
+          senderId: 'other-tab',
+          type: 'changed',
+          slug: 'gabinete-exemplo',
+        }),
+      }),
+    );
+    fixture.detectChanges();
+
+    http.expectOne('/api/patient-portal/session/gabinete-exemplo/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      items: [
+        {
+          id: 'req-99',
+          startsAt: '2099-06-01T10:00:00Z',
+          serviceName: 'Avaliação inicial',
+          practitionerName: 'Ana Silva',
+          status: 'Accepted',
+        },
+      ],
+      hasMore: false,
+    });
+    fixture.detectChanges();
+    expect(
+      root().querySelector('section[aria-labelledby="home-own-requests-title"]'),
+    ).not.toBeNull();
+
+    // Logout event from another tab immediately clears the visible summary without touching public content.
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({
+          id: 'evt-logout-2',
+          senderId: 'other-tab',
+          type: 'logout',
+        }),
+      }),
+    );
+    fixture.detectChanges();
+    expect(root().querySelector('section[aria-labelledby="home-own-requests-title"]')).toBeNull();
+    expect(root().querySelector('h1')?.textContent).toContain('Gabinete Exemplo');
+    expect(root().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('mostra fallback inesperado sem texto técnico quando ocorre um erro imprevisto', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    TestBed.inject(PublicCrashState).markCrashed();
+    fixture.detectChanges();
+
+    expect(root().querySelector('h1')?.textContent?.trim()).toBe('Ocorreu um erro inesperado');
+    expect(root().textContent).toContain('Tentar novamente');
+    expect(root().textContent).not.toContain('TypeError');
+    expect(root().textContent).not.toContain('stack');
+    expect(root().textContent).not.toContain('Exception');
   });
 });

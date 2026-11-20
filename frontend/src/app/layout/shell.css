@@ -10,15 +10,12 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  padding: 20px 16px 16px;
+  padding: 16px 12px 12px;
   border-right: 1px solid var(--color-line);
   display: flex;
   flex-direction: column;
   background: var(--color-surface);
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+  overflow: hidden;
 }
 .brand {
   display: flex;
@@ -57,58 +54,94 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
   flex-shrink: 0;
 }
-nav {
+.main-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* Keeps its height: on short screens the whole sidebar scrolls, instead of the links passing under the user block. */
-  flex: 1 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
-.nav-heading {
-  margin: 12px 12px 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-}
-.settings-heading {
-  margin-top: 20px;
-}
-nav a {
+.main-nav a,
+.nav-group-toggle {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-height: 40px;
-  padding: 8px 12px;
+  padding: 6px 10px;
+  border: 0;
   border-radius: var(--radius-md);
+  background: transparent;
   color: var(--color-ink);
+  font: inherit;
   font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
   text-decoration: none;
+  cursor: pointer;
   transition:
     background var(--duration-micro) var(--ease-motion),
     color var(--duration-micro) var(--ease-motion);
 }
-nav a gf-icon {
+.main-nav a gf-icon,
+.nav-group-toggle gf-icon {
+  flex-shrink: 0;
   color: var(--color-muted);
 }
-nav a:hover {
+.main-nav a:hover,
+.nav-group-toggle:hover {
   background: var(--color-subtle);
 }
-nav a.active {
+.main-nav a:focus-visible,
+.nav-group-toggle:focus-visible {
+  outline: 2px solid var(--color-brand-700);
+  outline-offset: 2px;
+}
+.main-nav a.active {
   background: var(--color-brand-700);
   color: var(--color-surface);
   font-weight: 600;
 }
-nav a.active gf-icon {
+.main-nav a.active gf-icon {
   color: var(--color-surface);
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nav-group-label {
+  flex: 1;
+  min-width: 0;
+}
+.nav-group-chevron {
+  margin-left: auto;
+  transition: transform var(--duration-micro) var(--ease-motion);
+}
+.nav-group.expanded .nav-group-chevron {
+  transform: rotate(180deg);
+}
+.nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 8px;
+}
+.nav-group-items[hidden] {
+  display: none;
+}
+.nav-group-items a {
+  min-height: 40px;
+  padding: 5px 10px 5px 12px;
+  font-size: 0.8125rem;
 }
 .nav-module-badge {
   margin-left: auto;
+  flex-shrink: 0;
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid var(--color-line);
@@ -120,13 +153,13 @@ nav a.active gf-icon {
 .sidebar-bottom {
   margin-top: auto;
   flex-shrink: 0;
-  padding-top: 12px;
+  padding-top: 8px;
 }
 .user-block {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 4px 0;
+  gap: 8px;
+  padding: 8px 2px 0;
   border-top: 1px solid var(--color-line);
 }
 .user-block strong {
@@ -453,6 +486,8 @@ main {
     width: min(288px, 85vw);
     height: 100dvh;
     box-shadow: var(--shadow-overlay);
+    overflow-y: auto;
+    overflow-x: hidden;
     transform: translateX(-100%);
     visibility: hidden;
     transition:
@@ -490,7 +525,9 @@ main {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  nav a,
+  .main-nav a,
+  .nav-group-toggle,
+  .nav-group-chevron,
   .establishment-switcher-btn,
   .establishment-chevron,
   .dropdown-item,

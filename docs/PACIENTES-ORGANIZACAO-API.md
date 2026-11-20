@@ -10,6 +10,14 @@ A ficha de paciente é partilhada pelos gabinetes da empresa. Consultas, caixa, 
 - A timeline clínica agrega os gabinetes autorizados para os perfis com acesso global. Para Practitioner limita-se ao gabinete atual, exige uma consulta com `ClinicalAccessAuthorized` e oculta notas confidenciais de colegas. Sem acesso clínico devolve 403. Alterações conservam o gabinete de origem.
 - Exportação RGPD inclui dados próprios, compras e estados de contactos XD. Anonimização remove identidade/contactos e vínculos identificadores, revoga preferências e impede reimportação através do registo de supressão XD. Preserva histórico operacional. Limites da supressão em [XD-VALIDACAO.md](XD-VALIDACAO.md#anonimização-e-exportação).
 
+### Arquivo manual de clientes
+
+O líder arquiva ou reativa a ficha da empresa com `PUT /api/patients/{id}/active` e `{ active, version }`. Uma versão obsoleta devolve 412. Fichas anonimizadas ou inativas por mecanismos anteriores ficam fora do arquivo manual e não podem ser reativadas por este percurso. `GET /api/patients/page?archived=true` é reservado ao líder e lista apenas fichas arquivadas manualmente.
+
+O arquivo conserva o histórico, as consultas existentes e as autorizações da Área de cliente. Bloqueia novas marcações associadas à ficha, novos registos clínicos e avisos automáticos enquanto a ficha estiver inativa. A reativação permite voltar a usar a ficha para novas operações. Confirmar a corrida entre arquivar e marcar em PostgreSQL antes de aceitar a versão.
+
+A reversão da migration de arquivo remove o marcador de arquivo manual. Depois de arquivar fichas, a recuperação deve conservar esse marcador com uma cópia validada ou correção para a frente, pois voltar a aplicar a migration deixa as fichas inativas sem marcador.
+
 ### Sessão da área do paciente
 
 A «Área de cliente» está em `/marcar/:slug/conta`. O cliente introduz o email e confirma a entrada depois de abrir o link. O primeiro acesso cria uma conta Identity sem palavra-passe, com papel exclusivo `Patient` e âmbito do estabelecimento. Uma conta nova guarda um identificador derivado do email e da chave estável `Communications:RecipientHashKey`, que tem de ser preservada em backups e atualizações. A conta permite acompanhar os pedidos da mesma identidade. Sessões da versão anterior exigem nova autenticação e o histórico de titularidade incerta fica reservado à receção. A ficha interna permanece acessível apenas pelos percursos autorizados da equipa.

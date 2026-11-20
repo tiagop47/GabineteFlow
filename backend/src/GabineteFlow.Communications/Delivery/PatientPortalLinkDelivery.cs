@@ -47,7 +47,7 @@ internal sealed class PatientPortalLinkDelivery(
             ct
         );
         if (result.Outcome is DeliveryOutcome.Rejected or DeliveryOutcome.NotAttempted)
-            await safeguards.ReleaseAsync(organizationId, id, channel, 1, ct);
+            await safeguards.ReleaseAsync(organizationId, id, channel, ct);
         await safeguards.RecordOutcomeAsync(channel, result.Outcome, ct);
         return result.Outcome is DeliveryOutcome.Accepted or DeliveryOutcome.Unknown;
     }

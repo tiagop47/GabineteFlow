@@ -17,7 +17,7 @@ public sealed record CreateOrganizationRequest(
     string? VatNumber,
     string? InitialEstablishmentName,
     string? TimeZone,
-    int? MaxActiveUsers
+    int? MaxActiveUsers = null
 );
 
 public sealed record EstablishmentView(
@@ -46,7 +46,6 @@ public sealed record SubscriptionView(
     SubscriptionStatus Status,
     DateTimeOffset StartsAt,
     DateTimeOffset CurrentPeriodEnd,
-    int MaxActiveUsers,
     int GracePeriodDays,
     bool IsOperational,
     DateTimeOffset? SuspendedAt,
@@ -141,7 +140,6 @@ public sealed record OrganizationUsageMetricsView(
     string? TradeName,
     string Status,
     int ActiveUsersCount,
-    int MaxActiveUsers,
     int EstablishmentsCount,
     bool HasCommunicationsModule,
     bool HasXdModule,
@@ -223,7 +221,6 @@ public sealed record PlatformGlobalMetricsView(
     int TotalSmsSentMonth,
     int TotalEmailsSentMonth,
     int AtRiskOrganizationsCount,
-    int UpsellOpportunitiesCount,
     int PowerUsersCount,
     int RegularUsersCount,
     int DormantUsersCount,

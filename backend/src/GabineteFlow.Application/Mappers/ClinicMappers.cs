@@ -29,7 +29,8 @@ public static class ClinicMappers
         x.IsAnonymized,
         x.BirthDate,
         false,
-        null
+        null,
+        !x.Active && !x.IsAnonymized && x.ArchivedUtc != null
     );
 
     public static readonly Expression<Func<Service, ServiceView>> AsServiceView = x => new ServiceView(
@@ -79,7 +80,10 @@ public static class ClinicMappers
             entity.CreatedAt,
             entity.Version,
             entity.IsAnonymized,
-            entity.BirthDate
+            entity.BirthDate,
+            false,
+            null,
+            entity.IsArchived
         );
 
     public static ServiceView ToDto(this Service entity) =>

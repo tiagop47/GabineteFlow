@@ -2,6 +2,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Application.Tests" />
         <InternalsVisibleTo Include="Infrastructure.Tests" />
+        <InternalsVisibleTo Include="Api.Integration.Tests" />
         <ProjectReference Include="../GabineteFlow.Application/GabineteFlow.Application.csproj" />
         <ProjectReference Include="../GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />

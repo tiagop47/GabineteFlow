@@ -130,11 +130,14 @@ public sealed class OnlineBookingPhotoHttpTests
         var service = Guid.NewGuid();
         settings.Update(enabled, "gabinete", 0, 30, [service], null);
         booking
-            .Setup(x => x.FindEnabledBySlugAsync("gabinete", It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindPublicAccessBySlugAsync("gabinete", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PublicBookingTarget(root.ClinicId, root.ClinicId));
         booking
             .Setup(x => x.GetSettingsAsync(root.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(settings);
+        booking
+            .Setup(x => x.GetProfileAsync(root.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PublicProfile?)null);
         booking
             .Setup(x => x.GetClinicAsync(root.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(("Gabinete", "Europe/Lisbon"));
@@ -154,6 +157,9 @@ public sealed class OnlineBookingPhotoHttpTests
                     ? [new PublicPractitioner(Person, "Ana", "/api/public/booking/gabinete/images/" + Person)]
                     : []
             );
+        booking
+            .Setup(x => x.ListPublishedEquipmentForBookingAsync(root.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>

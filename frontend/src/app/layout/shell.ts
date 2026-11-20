@@ -16,11 +16,27 @@ import { filter } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
-import { Icon } from '../shared/icon';
+import { Icon, type IconName } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
 import { ToastOutlet } from '../shared/ui/toast';
+
+interface NavItem {
+  path: string;
+  label: string;
+  icon: IconName;
+  moduleBadge?: string;
+  visible: () => boolean;
+}
+
+interface NavGroup {
+  id: string;
+  label: string;
+  items: NavItem[];
+}
+
+const NAV_EXPANDED_STORAGE_KEY = 'gf.nav.expanded';
 
 @Component({
   selector: 'gf-shell',
@@ -62,8 +78,151 @@ export class Shell implements OnInit {
   protected readonly switcherStatus = signal('');
   /** Mobile/tablet drawer (<1024px); on desktop the sidebar is always visible and this has no effect. */
   protected readonly navOpen = signal(false);
+  protected readonly expandedGroups = signal<Record<string, boolean>>(this.readExpandedGroups());
   protected readonly activeEstablishmentSlots = computed(() => [
     { id: this.session.user()?.clinicId ?? 'default' },
+  ]);
+  protected readonly topNavItems = computed<NavItem[]>(() => {
+    const items: NavItem[] = [
+      {
+        path: '/hoje',
+        label: 'Hoje',
+        icon: 'sun',
+        visible: () => this.session.canReadAgenda(),
+      },
+      {
+        path: '/agenda',
+        label: this.session.ownAgendaOnly() ? 'A minha agenda' : 'Agenda',
+        icon: 'calendar',
+        visible: () => this.session.canReadAgenda(),
+      },
+      {
+        path: '/pacientes',
+        label: 'Pacientes',
+        icon: 'people',
+        visible: () => this.session.can('Patients.Manage'),
+      },
+    ];
+    return items.filter((item) => item.visible());
+  });
+  protected readonly navGroups = computed<NavGroup[]>(() => [
+    {
+      id: 'atendimento',
+      label: 'Atendimento',
+      items: [
+        {
+          path: '/agenda-inteligente',
+          label: 'Agenda Inteligente',
+          icon: 'calendar',
+          visible: () =>
+            this.session.can('Patients.Manage') && this.session.hasModule('SmartScheduling'),
+        },
+        {
+          path: '/meu-gabinete',
+          label: 'O meu gabinete',
+          icon: 'settings',
+          visible: () => true,
+        },
+        {
+          path: '/minhas-comunicacoes',
+          label: 'Os meus avisos',
+          icon: 'message',
+          visible: () => !this.session.can('Communications.Manage'),
+        },
+      ],
+    },
+    {
+      id: 'vendas-caixa',
+      label: 'Vendas e caixa',
+      items: [
+        {
+          path: '/vendas',
+          label: 'POS',
+          icon: 'bag',
+          visible: () => this.session.can('Finance.Read'),
+        },
+        {
+          path: '/caixa',
+          label: 'Caixa',
+          icon: 'wallet',
+          visible: () => this.session.can('Finance.Read'),
+        },
+        {
+          path: '/artigos',
+          label: 'Artigos',
+          icon: 'tag',
+          visible: () => this.session.can('Finance.Read') && this.session.isAdmin(),
+        },
+        {
+          path: '/relatorios',
+          label: 'Relatórios',
+          icon: 'chart',
+          moduleBadge: this.session.hasModule('Reports') ? undefined : 'PRO',
+          visible: () => this.session.can('Finance.Read'),
+        },
+      ],
+    },
+    {
+      id: 'comunicacoes',
+      label: 'Comunicações',
+      items: [
+        {
+          path: '/comunicacoes',
+          label: 'Comunicações',
+          icon: 'message',
+          moduleBadge: this.session.hasModule('Communications') ? undefined : 'PRO',
+          visible: () => this.session.can('Communications.Manage'),
+        },
+      ],
+    },
+    {
+      id: 'equipa',
+      label: 'Equipa',
+      items: [
+        {
+          path: '/funcionarios',
+          label: 'Funcionários',
+          icon: 'people',
+          visible: () => this.session.canManageTeam(),
+        },
+        {
+          path: '/horarios',
+          label: 'Horários',
+          icon: 'calendar',
+          visible: () => this.session.can('Availability.Manage'),
+        },
+        {
+          path: '/gabinetes',
+          label: 'Gabinetes',
+          icon: 'settings',
+          visible: () => this.session.canManageTeam(),
+        },
+      ],
+    },
+    {
+      id: 'configuracao',
+      label: 'Configuração',
+      items: [
+        {
+          path: '/configuracao',
+          label: 'Configuração',
+          icon: 'settings',
+          visible: () => this.session.isAdmin(),
+        },
+        {
+          path: '/marcacao-online',
+          label: 'Marcação online',
+          icon: 'link',
+          visible: () => this.session.isAdmin() && this.session.hasModule('OnlineBooking'),
+        },
+        {
+          path: '/modulos',
+          label: 'Módulos',
+          icon: 'settings',
+          visible: () => true,
+        },
+      ],
+    },
   ]);
   private readonly navigation = viewChild<ElementRef<HTMLElement>>('navigation');
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
@@ -71,17 +230,95 @@ export class Shell implements OnInit {
   private readonly switcherButton = viewChild<ElementRef<HTMLButtonElement>>('switcherButton');
   private establishmentsRequest = 0;
 
+  protected readonly currentUrl = signal(this.router.url);
+
   constructor() {
     this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
         takeUntilDestroyed(inject(DestroyRef)),
       )
-      .subscribe(() => {
+      .subscribe((event) => {
+        this.currentUrl.set((event as NavigationEnd).urlAfterRedirects);
+        this.syncActiveGroup();
         this.navOpen.set(false);
         this.focusMain();
         this.announceRoute();
       });
+    this.syncActiveGroup();
+  }
+
+  protected visibleItems(group: NavGroup): NavItem[] {
+    return group.items.filter((item) => item.visible());
+  }
+
+  protected isGroupExpanded(group: NavGroup): boolean {
+    return this.visibleItems(group).length > 1 && this.expandedGroups()[group.id] === true;
+  }
+
+  private activeGroupId(): string | undefined {
+    return this.navGroups().find(
+      (group) =>
+        this.visibleItems(group).length > 1 &&
+        this.visibleItems(group).some((item) => this.isItemActive(item.path)),
+    )?.id;
+  }
+
+  protected toggleGroup(group: NavGroup): void {
+    if (this.visibleItems(group).length <= 1) return;
+    // One group at a time: the sidebar must never grow past the viewport at 1366x768.
+    if (this.expandedGroups()[group.id]) this.setExpandedGroups({ [group.id]: false });
+    else this.setExpandedGroup(group.id);
+  }
+
+  protected isItemActive(path: string): boolean {
+    const url = this.currentUrl();
+    return url === path || url.startsWith(`${path}/`) || url.startsWith(`${path}?`);
+  }
+
+  private syncActiveGroup(): void {
+    const activeId = this.activeGroupId();
+    if (!activeId) return;
+    const stored = this.expandedGroups();
+    if (stored[activeId] && Object.keys(stored).every((id) => stored[id] === (id === activeId)))
+      return;
+    this.setExpandedGroup(activeId);
+  }
+
+  private setExpandedGroup(id: string | null): void {
+    this.setExpandedGroups(id ? { [id]: true } : {});
+  }
+
+  private setExpandedGroups(next: Record<string, boolean>): void {
+    this.expandedGroups.set(next);
+    this.writeExpandedGroups(next);
+  }
+
+  private readExpandedGroups(): Record<string, boolean> {
+    try {
+      const stored = localStorage.getItem(NAV_EXPANDED_STORAGE_KEY);
+      if (!stored) return {};
+      const parsed = JSON.parse(stored) as unknown;
+      if (!parsed || typeof parsed !== 'object') return {};
+      const result: Record<string, boolean> = {};
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === 'boolean') result[key] = value;
+      }
+      // Older sessions may have several open groups; keep only one so the sidebar still fits.
+      const open = Object.keys(result).filter((key) => result[key]);
+      for (const key of open.slice(1)) result[key] = false;
+      return result;
+    } catch {
+      return {};
+    }
+  }
+
+  private writeExpandedGroups(value: Record<string, boolean>): void {
+    try {
+      localStorage.setItem(NAV_EXPANDED_STORAGE_KEY, JSON.stringify(value));
+    } catch {
+      // Sem armazenamento disponível: o estado vive apenas nesta sessão.
+    }
   }
 
   /** Route changes start at the page content; the skip link remains available for in-page jumps. */

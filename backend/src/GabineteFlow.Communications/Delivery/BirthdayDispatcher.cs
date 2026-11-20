@@ -80,18 +80,19 @@ internal sealed class BirthdayDispatcher(
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(1), clock, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
                     await RunOnceAsync(stoppingToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
+                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     logger.LogError("Birthday planning failed ({ErrorType}).", ex.GetType().Name);
                 }
-                await Task.Delay(TimeSpan.FromMinutes(15), stoppingToken);
+                await Task.Delay(TimeSpan.FromMinutes(15), clock, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
@@ -112,7 +113,7 @@ internal sealed class BirthdayDispatcher(
             {
                 total += await PlanClinicAsync(clinic.ClinicId, clinic.OrganizationId, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(
                     "Birthday planning failed for clinic {ClinicId} ({ErrorType}).",
@@ -220,7 +221,7 @@ internal sealed class BirthdayDispatcher(
                         ct
                     );
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(
                     "Birthday XD read failed for clinic {ClinicId} ({ErrorType}).",

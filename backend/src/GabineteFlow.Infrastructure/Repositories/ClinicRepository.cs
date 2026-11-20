@@ -78,13 +78,15 @@ public sealed class ClinicRepository(
         string query,
         int page,
         int pageSize,
-        CancellationToken ct
+        CancellationToken ct,
+        bool archived = false
     ) =>
         PageAsync(
             OrganizationPatients(clinic)
                 .AsNoTracking()
                 .Where(x =>
-                    (
+                    (archived ? !x.Active && !x.IsAnonymized && x.ArchivedUtc != null : x.ArchivedUtc == null)
+                    && (
                         query == ""
                         || EF.Functions.ILike(
                             ApplicationDbContext.Unaccent(x.Name),
@@ -246,7 +248,8 @@ public sealed class ClinicRepository(
         await OrganizationPatients(clinic)
             .AsNoTracking()
             .Where(x =>
-                (
+                x.ArchivedUtc == null
+                && (
                     query == ""
                     || EF.Functions.ILike(
                         ApplicationDbContext.Unaccent(x.Name),
@@ -1088,13 +1091,15 @@ public sealed class ClinicRepository(
             throw new StaleVersionException();
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, resources.PatientId, ct);
+        // Archiving prevents new bookings and approvals. Existing bookings can still be rescheduled.
+        var rescheduling = action == "Appointment.Rescheduled";
         if (
-            action is "Appointment.OnlineApproved" or "Appointment.Rescheduled"
+            (action == "Appointment.OnlineApproved" || rescheduling)
             && !await db.Patients.AnyAsync(
                 x =>
                     x.OrganizationId == appointment.OrganizationId
                     && x.Id == appointment.PatientId
-                    && x.Active
+                    && (x.Active || (rescheduling && x.ArchivedUtc != null))
                     && !x.IsAnonymized,
                 ct
             )
@@ -1676,6 +1681,78 @@ public sealed class ClinicRepository(
         return record;
     }
 
+    private Task<ClinicalRecordSubmission?> FindClinicalRecordSubmissionAsync(
+        ClinicContext context,
+        string keyHash,
+        CancellationToken ct
+    ) =>
+        db
+            .ClinicalRecordSubmissions.AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.ClinicId == context.ClinicId && x.ActorId == context.ActorId && x.KeyHash == keyHash,
+                ct
+            );
+
+    public async Task<ClinicalRecord> AddIdempotentClinicalRecordAsync(
+        ClinicContext context,
+        string keyHash,
+        string requestHash,
+        Func<Task<ClinicalRecord>> create,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
+        await db.Database.AdvisoryLockAsync(
+            $"clinical-record:{context.ClinicId}:{context.ActorId}:{keyHash}",
+            ct
+        );
+        var existing = await FindClinicalRecordSubmissionAsync(context, keyHash, ct);
+        if (existing is not null)
+        {
+            if (existing.RequestHash != requestHash)
+                throw new ConflictException(ClinicalRecordIdempotencyConflictMessage);
+            var replay =
+                await GetClinicalRecordAsync(context.ClinicId, existing.ClinicalRecordId, ct)
+                ?? throw new NotFoundException();
+            if (transaction is not null)
+                await transaction.CommitAsync(ct);
+            return replay;
+        }
+
+        var created = await create();
+        db.ClinicalRecordSubmissions.Add(
+            new(context.ClinicId, context.ActorId, keyHash, requestHash, created.Id, clock.GetUtcNow())
+        );
+        db.ClinicalRecords.Add(created);
+        Audit(created.ClinicId, context.ActorId, "ClinicalRecord.Created", created.Id);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsClinicalRecordSubmissionConflict(ex))
+        {
+            if (transaction is null)
+                throw new ConflictException(ClinicalRecordIdempotencyConflictMessage);
+            await transaction.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            var raced = await FindClinicalRecordSubmissionAsync(context, keyHash, ct);
+            if (raced is not null && raced.RequestHash == requestHash)
+            {
+                return await GetClinicalRecordAsync(context.ClinicId, raced.ClinicalRecordId, ct)
+                    ?? throw new NotFoundException();
+            }
+            throw new ConflictException(ClinicalRecordIdempotencyConflictMessage);
+        }
+
+        var record =
+            await GetClinicalRecordAsync(context.ClinicId, created.Id, ct) ?? throw new NotFoundException();
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return record;
+    }
+
     public async Task<ClinicalRecord> UpdateClinicalRecordAsync(
         ClinicalRecord record,
         string actor,
@@ -1712,6 +1789,36 @@ public sealed class ClinicRepository(
         entity.Update(request.Name, request.Email, request.Phone, request.TaxNumber);
         Audit(context.ClinicId, context.ActorId, "Patient.Updated", id);
         await Save(ct);
+        return entity;
+    }
+
+    public async Task<Patient> SetPatientActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Serialize archive with new bookings and anonymization across clinics.
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, id, ct);
+        var entity =
+            await OrganizationPatients(context.ClinicId).SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException();
+        if (entity.Version != request.Version)
+            throw new StaleVersionException();
+        var changed = request.Active ? entity.Reactivate() : entity.Archive(clock.GetUtcNow());
+        if (changed)
+        {
+            Audit(
+                context.ClinicId,
+                context.ActorId,
+                request.Active ? "Patient.Reactivated" : "Patient.Archived",
+                id
+            );
+            await Save(ct);
+        }
+        await transaction.CommitAsync(ct);
         return entity;
     }
 
@@ -2201,13 +2308,25 @@ public sealed class ClinicRepository(
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
         {
-            throw new ConflictException("Já existe uma associação para este cliente ou paciente.");
+            throw new ConflictException(UniqueConstraintMessage(ex));
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23P01" })
         {
             throw new ConflictException(AppointmentConflictMessage(ex));
         }
     }
+
+    internal const string ClinicalRecordIdempotencyConflictMessage =
+        "Idempotency-Key já usada com dados diferentes.";
+
+    internal static bool IsClinicalRecordSubmissionConflict(DbUpdateException exception) =>
+        exception.InnerException
+            is PostgresException { SqlState: "23505", ConstraintName: "PK_ClinicalRecordSubmissions" };
+
+    internal static string UniqueConstraintMessage(DbUpdateException exception) =>
+        IsClinicalRecordSubmissionConflict(exception)
+            ? ClinicalRecordIdempotencyConflictMessage
+            : "Já existe uma associação para este cliente ou paciente.";
 
     private static string AppointmentConflictMessage(DbUpdateException exception) =>
         (exception.InnerException as PostgresException)?.ConstraintName switch

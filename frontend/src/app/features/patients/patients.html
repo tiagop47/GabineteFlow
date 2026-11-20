@@ -36,7 +36,16 @@
         [formControl]="list.query"
         placeholder="Pesquisar por nome ou NIF…"
         maxlength="100" /></label
-    ><span class="help">Até 10 pacientes por página</span>
+    >@if (session.isAdmin()) {
+    <button
+      gfButton
+      [variant]="archivedOnly() ? 'primary' : 'secondary'"
+      [attr.aria-pressed]="archivedOnly()"
+      (click)="toggleArchived()"
+    >
+      Arquivados
+    </button>
+    }<span class="help">Até 10 pacientes por página</span>
   </div>
   <gf-pagination
     label="Paginação de pacientes"
@@ -83,7 +92,7 @@
   <div class="overflow-x-auto">
     <table gfTable class="table-cards mt-4">
       <caption class="sr-only">
-        Pacientes
+        {{ archivedOnly() ? 'Clientes arquivados' : 'Pacientes' }}
       </caption>
       <thead>
         <tr>
@@ -101,7 +110,9 @@
               [routerLink]="['/pacientes', patient.id]"
               ><span class="avatar" aria-hidden="true"
                 >{{ patient.name.slice(0, 1).toUpperCase() }}</span
-              ><span class="wrap-anywhere">{{ patient.name }}</span></a
+              ><span class="wrap-anywhere">{{ patient.name }}</span>@if (patient.isArchived) {
+              <gf-badge tone="warning">Arquivado</gf-badge>
+              }</a
             >
           </td>
           <td data-label="Contacto" class="text-muted">
@@ -117,6 +128,11 @@
   <gf-empty-state
     title="Não encontrámos esse paciente."
     description="Experimente outro nome ou NIF."
+  />
+  }@else if (archivedOnly()) {
+  <gf-empty-state
+    title="Sem clientes arquivados."
+    description="Os clientes arquivados aparecem aqui e podem ser reativados quando necessário."
   />
   }@else {
   <gf-empty-state

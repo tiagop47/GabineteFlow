@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
@@ -10,6 +10,7 @@ import { Session } from '../../core/auth';
 import {
   ClinicalRecord,
   PagedResult,
+  Patient,
   PatientAppointmentHistoryItem,
   Sale,
   User,
@@ -339,6 +340,374 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
     expect(text).toContain('Paciente B');
     expect(text).not.toContain('REF-PACIENTE-A');
     expect(text).toContain('Sem compras.');
+    fixture.destroy();
+  });
+});
+
+describe('Arquivo e reativação de cliente na ficha', () => {
+  const originalShowModal = Object.getOwnPropertyDescriptor(
+    HTMLDialogElement.prototype,
+    'showModal',
+  );
+  const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+
+  beforeEach(() => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    if (originalShowModal)
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  });
+
+  function setupArchive(
+    initialPatient: Patient,
+    roles: string[] = ['Admin'],
+    setPatientActiveImpl?: (
+      patient: Pick<Patient, 'id' | 'version'>,
+      active: boolean,
+    ) => Observable<Patient>,
+  ) {
+    let currentPatient = initialPatient;
+    const patientLoader = vi.fn(() => of(currentPatient));
+    const setPatientActive = vi.fn(
+      setPatientActiveImpl ??
+        ((p, active) =>
+          of({
+            ...currentPatient,
+            active,
+            isArchived: !active,
+            version: (p.version ?? 1) + 1,
+          })),
+    );
+    TestBed.configureTestingModule({
+      imports: [PatientDetail],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: Session,
+          useValue: {
+            user: signal<User | null>(userWith(roles)),
+            can: () => true,
+            isAdmin: () => roles.includes('Admin'),
+            timeZone: () => 'Europe/Lisbon',
+          },
+        },
+        {
+          provide: ClinicApi,
+          useValue: {
+            patient: patientLoader,
+            patientAppointmentHistory: (_id: string, page: number) =>
+              of({ items: [], page, pageSize: 20, totalCount: 0, totalPages: 1 }),
+            clinicalTimeline: () => of([]),
+            setPatientActive,
+          },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(PatientDetail);
+    fixture.componentRef.setInput('id', initialPatient.id);
+    fixture.detectChanges();
+    return {
+      fixture,
+      element: fixture.nativeElement as HTMLElement,
+      patientLoader,
+      setPatientActive,
+      setCurrentPatient(next: Patient) {
+        currentPatient = next;
+      },
+    };
+  }
+
+  function findButton(root: ParentNode, text: string): HTMLButtonElement | undefined {
+    return Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes(text),
+    );
+  }
+
+  it('permite ao administrador arquivar e reativar com confirmação que explica a conservação do histórico', async () => {
+    const activePatient: Patient = {
+      id: 'pat-1',
+      name: 'Marta Teste',
+      email: 'marta@example.test',
+      phone: '+351910000222',
+      taxNumber: null,
+      active: true,
+      version: 3,
+    };
+    const { fixture, element, setPatientActive } = setupArchive(activePatient, ['Admin']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const archiveBtn = findButton(element, 'Arquivar cliente');
+    expect(archiveBtn).toBeDefined();
+    expect(findButton(element, 'Reativar cliente')).toBeUndefined();
+
+    archiveBtn!.click();
+    fixture.detectChanges();
+
+    const dialog = element.querySelector('gf-dialog')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('histórico');
+    expect(dialog.textContent).toContain('marcações');
+    expect(dialog.textContent).toContain('avisos automáticos');
+    expect(dialog.textContent).toContain('registos clínicos');
+
+    findButton(dialog, 'Arquivar cliente')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(setPatientActive).toHaveBeenCalledWith(activePatient, false);
+    expect(element.querySelector('gf-dialog')).toBeNull();
+    expect(element.textContent).toContain('Arquivado');
+    expect(element.textContent).toContain('avisos automáticos');
+    expect(findButton(element, 'Marcar consulta')?.disabled).toBe(true);
+    expect(findButton(element, 'Novo registo clínico')?.disabled).toBe(true);
+    expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
+
+    const reactivateBtn = findButton(element, 'Reativar cliente');
+    expect(reactivateBtn).toBeDefined();
+    reactivateBtn!.click();
+    fixture.detectChanges();
+
+    const reactivateDialog = element.querySelector('gf-dialog')!;
+    expect(reactivateDialog).not.toBeNull();
+    findButton(reactivateDialog, 'Reativar cliente')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(setPatientActive).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'pat-1', version: 4 }),
+      true,
+    );
+    expect(findButton(element, 'Marcar consulta')?.disabled).toBe(false);
+    expect(findButton(element, 'Arquivar cliente')).toBeDefined();
+    fixture.destroy();
+  });
+
+  it('não mostra «Arquivar cliente» nem «Reativar cliente» a perfis sem papel de administrador', async () => {
+    const archivedPatient: Patient = {
+      id: 'pat-2',
+      name: 'Rui Teste',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: false,
+      isArchived: true,
+      version: 2,
+    };
+    const { fixture, element } = setupArchive(archivedPatient, ['Reception']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('Arquivado');
+    expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
+    expect(findButton(element, 'Reativar cliente')).toBeUndefined();
+    expect(findButton(element, 'Marcar consulta')?.disabled).toBe(true);
+    fixture.destroy();
+  });
+
+  it('não oferece reativação para fichas inativas legadas (sem isArchived) ou anonimizadas', async () => {
+    const legacyInactive: Patient = {
+      id: 'pat-legacy',
+      name: 'Duplicado Legado',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: false,
+      version: 1,
+    };
+    const { fixture, element } = setupArchive(legacyInactive, ['Admin']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
+    expect(findButton(element, 'Reativar cliente')).toBeUndefined();
+    expect(element.textContent).not.toContain('Arquivado');
+    fixture.destroy();
+  });
+
+  it('retira as ações de arquivo e reativação assim que a anonimização é confirmada', async () => {
+    const patient: Patient = {
+      id: 'pat-anonymize',
+      name: 'Paciente de teste',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 2,
+    };
+    const { fixture, element, patientLoader } = setupArchive(patient);
+    const reloaded = new Subject<Patient>();
+    patientLoader.mockReturnValueOnce(reloaded);
+    const http = TestBed.inject(HttpTestingController);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(findButton(element, 'Arquivar cliente')).toBeDefined();
+    const anonymize = findButton(element, 'Anonimizar paciente');
+    expect(anonymize).toBeDefined();
+    anonymize!.click();
+    fixture.detectChanges();
+    const confirm = element.querySelector<HTMLInputElement>(
+      'gf-patient-privacy input[autocomplete="off"]',
+    )!;
+    confirm.value = patient.name;
+    findButton(element, 'Confirmar anonimização')!.click();
+    const request = http.expectOne({
+      method: 'POST',
+      url: '/api/patients/pat-anonymize/anonymize',
+    });
+    expect(request.request.body).toEqual({ confirmName: patient.name, version: 2 });
+
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(patientLoader).toHaveBeenCalledTimes(2);
+    expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
+    expect(findButton(element, 'Reativar cliente')).toBeUndefined();
+    expect(element.textContent).not.toContain(patient.name);
+
+    reloaded.next({
+      ...patient,
+      name: 'Paciente anonimizado',
+      active: false,
+      isArchived: false,
+      isAnonymized: true,
+      version: 3,
+    });
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Anonimizado');
+    expect(element.textContent).not.toContain('Arquivado');
+    expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
+    expect(findButton(element, 'Reativar cliente')).toBeUndefined();
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('mantém a ficha carregada ao guardar preferências de comunicação', async () => {
+    const { fixture, element, patientLoader } = setupArchive({
+      id: 'pat-preferences',
+      name: 'Paciente de teste',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const url = '/api/patients/pat-preferences/communication-preferences';
+    const preferences = {
+      transactionalSmsAllowed: true,
+      transactionalEmailAllowed: true,
+      birthdaySmsAllowed: true,
+      promotionalSmsConsent: false,
+      promotionalEmailConsent: false,
+      version: 1,
+    };
+    findButton(element, 'Consultar preferências')!.click();
+    http.expectOne({ method: 'GET', url }).flush(preferences);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    findButton(element, 'Guardar preferências')!.click();
+    http.expectOne({ method: 'PUT', url }).flush({ ...preferences, version: 2 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(patientLoader).toHaveBeenCalledTimes(1);
+    expect(element.textContent).toContain('Preferências guardadas.');
+    expect(findButton(element, 'Arquivar cliente')).toBeDefined();
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('reporta conflito de versão concorrente (412) no diálogo e permite atualizar a ficha', async () => {
+    const initial: Patient = {
+      id: 'pat-conflict',
+      name: 'Sofia Teste',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 2,
+    };
+    const { fixture, element, patientLoader, setCurrentPatient } = setupArchive(
+      initial,
+      ['Admin'],
+      () => throwError(() => new HttpErrorResponse({ status: 412, error: {} })),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    findButton(element, 'Arquivar cliente')!.click();
+    fixture.detectChanges();
+
+    const dialog = element.querySelector('gf-dialog')!;
+    findButton(dialog, 'Arquivar cliente')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const alert = dialog.querySelector('gf-alert [role="alert"]');
+    expect(alert?.textContent).toContain('alterado por outra pessoa');
+
+    const callsBefore = patientLoader.mock.calls.length;
+    setCurrentPatient({ ...initial, active: false, isArchived: true, version: 3 });
+    findButton(dialog, 'Atualizar ficha')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(patientLoader.mock.calls.length).toBe(callsBefore + 1);
+    expect(element.querySelector('gf-dialog')).toBeNull();
+    expect(element.textContent).toContain('Arquivado');
+    fixture.destroy();
+  });
+
+  it('mostra erro em alerta quando o servidor devolve 409', async () => {
+    const archived: Patient = {
+      id: 'pat-409',
+      name: 'Tiago Teste',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: false,
+      isArchived: true,
+      version: 2,
+    };
+    const { fixture, element } = setupArchive(archived, ['Admin'], () =>
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { code: 'DomainRule', title: 'Esta ficha não pode ser reativada.' },
+          }),
+      ),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    findButton(element, 'Reativar cliente')!.click();
+    fixture.detectChanges();
+
+    const dialog = element.querySelector('gf-dialog')!;
+    findButton(dialog, 'Reativar cliente')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(dialog.querySelector('gf-alert [role="alert"]')?.textContent).toContain(
+      'Esta ficha não pode ser reativada.',
+    );
     fixture.destroy();
   });
 });

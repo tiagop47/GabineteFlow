@@ -1,10 +1,17 @@
+using System.Security.Claims;
+using GabineteFlow.Api.Controllers;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Primitives;
 using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -707,6 +714,272 @@ public sealed class ClinicApplicationTests
                     default
                 ),
             Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Clinical_creation_passes_stable_fingerprints_and_returns_the_existing_record()
+    {
+        var patientId = Guid.NewGuid();
+        var practitionerId = Guid.NewGuid();
+        var request = new CreateClinicalRecord(
+            null,
+            practitionerId,
+            ClinicalRecordType.Consultation,
+            "Teste",
+            "Notas sintéticas"
+        );
+        var existing = ClinicalRecord.Create(
+            context.ClinicId,
+            patientId,
+            practitionerId,
+            "Profissional",
+            request.Type,
+            request.Title,
+            request.Notes,
+            null,
+            null,
+            false,
+            Now,
+            Now,
+            context.ActorId,
+            null
+        );
+        var fingerprints = new List<(string Key, string Request)>();
+        repository
+            .Setup(r =>
+                r.AddIdempotentClinicalRecordAsync(
+                    context,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Func<Task<ClinicalRecord>>>(),
+                    default
+                )
+            )
+            .Callback<ClinicContext, string, string, Func<Task<ClinicalRecord>>, CancellationToken>(
+                (_, key, hash, _, _) => fingerprints.Add((key, hash))
+            )
+            .ReturnsAsync(existing);
+
+        var first = await service.AddClinicalRecordAsync(
+            context,
+            patientId,
+            request,
+            default,
+            "clinical-key"
+        );
+        var replay = await service.AddClinicalRecordAsync(
+            context,
+            patientId,
+            request,
+            default,
+            "clinical-key"
+        );
+        await service.AddClinicalRecordAsync(
+            context,
+            patientId,
+            request with
+            {
+                Notes = "Outras notas",
+            },
+            default,
+            "clinical-key"
+        );
+        await service.AddClinicalRecordAsync(context, Guid.NewGuid(), request, default, "clinical-key");
+
+        Assert.Equal(existing.Id, first.Id);
+        Assert.Equal(first, replay);
+        Assert.Equal(fingerprints[0], fingerprints[1]);
+        Assert.All(fingerprints, pair => Assert.Equal(fingerprints[0].Key, pair.Key));
+        Assert.NotEqual(fingerprints[0].Request, fingerprints[2].Request);
+        Assert.NotEqual(fingerprints[0].Request, fingerprints[3].Request);
+        Assert.All(
+            fingerprints,
+            pair =>
+            {
+                Assert.Matches("^[0-9A-F]{64}$", pair.Key);
+                Assert.Matches("^[0-9A-F]{64}$", pair.Request);
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Clinical_creation_request_hash_normalizes_whitespace_empty_optionals_and_recorded_at_offset()
+    {
+        var patientId = Guid.NewGuid();
+        var practitionerId = Guid.NewGuid();
+        var utcInstant = new DateTimeOffset(2026, 11, 20, 10, 30, 0, TimeSpan.Zero);
+        var plusOneInstant = utcInstant.ToOffset(TimeSpan.FromHours(1));
+        var canonical = new CreateClinicalRecord(
+            null,
+            practitionerId,
+            ClinicalRecordType.Consultation,
+            "Evolução",
+            "Notas sintéticas",
+            null,
+            null,
+            false,
+            utcInstant
+        );
+        var equivalent = new CreateClinicalRecord(
+            null,
+            practitionerId,
+            ClinicalRecordType.Consultation,
+            "  Evolução  ",
+            "  Notas sintéticas  ",
+            "   ",
+            "",
+            false,
+            plusOneInstant
+        );
+        var differentInstant = canonical with { RecordedAt = utcInstant.AddMinutes(1) };
+        var differentDiagnosis = canonical with { Diagnosis = "Lombalgia" };
+        var existing = ClinicalRecord.Create(
+            context.ClinicId,
+            patientId,
+            practitionerId,
+            "Profissional",
+            canonical.Type,
+            canonical.Title,
+            canonical.Notes,
+            null,
+            null,
+            false,
+            utcInstant,
+            Now,
+            context.ActorId,
+            null
+        );
+        var hashes = new List<string>();
+        repository
+            .Setup(r =>
+                r.AddIdempotentClinicalRecordAsync(
+                    context,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    It.IsAny<Func<Task<ClinicalRecord>>>(),
+                    default
+                )
+            )
+            .Callback<ClinicContext, string, string, Func<Task<ClinicalRecord>>, CancellationToken>(
+                (_, _, hash, _, _) => hashes.Add(hash)
+            )
+            .ReturnsAsync(existing);
+
+        await service.AddClinicalRecordAsync(context, patientId, canonical, default, "norm-key");
+        await service.AddClinicalRecordAsync(context, patientId, equivalent, default, "norm-key");
+        await service.AddClinicalRecordAsync(context, patientId, differentInstant, default, "norm-key");
+        await service.AddClinicalRecordAsync(context, patientId, differentDiagnosis, default, "norm-key");
+
+        Assert.Equal(hashes[0], hashes[1]);
+        Assert.NotEqual(hashes[0], hashes[2]);
+        Assert.NotEqual(hashes[0], hashes[3]);
+    }
+
+    [Fact]
+    public async Task PatientsController_rejects_duplicated_idempotency_key_header_with_domain_error()
+    {
+        var clinicService = new Mock<IClinicApplicationService>(MockBehavior.Strict);
+        var privacy = new PatientPrivacyService(
+            clinicService.Object,
+            new Mock<IPatientPrivacyRepository>(MockBehavior.Strict).Object,
+            new Mock<IRecipientPreferencesService>(MockBehavior.Strict).Object,
+            new FixedClock(),
+            new AgendaAccessContext(),
+            new Mock<ISalesRepository>(MockBehavior.Strict).Object
+        );
+        var controller = new PatientsController(clinicService.Object, privacy, context)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(
+                        new ClaimsIdentity([new Claim(ClaimTypes.Role, "Admin")], "test")
+                    ),
+                },
+            },
+        };
+        controller.Request.Headers["Idempotency-Key"] = new StringValues(["first-key", "second-key"]);
+        var request = new CreateClinicalRecord(
+            null,
+            Guid.NewGuid(),
+            ClinicalRecordType.Evolution,
+            "Título",
+            "Notas"
+        );
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            controller.AddClinicalRecord(Guid.NewGuid(), request, default)
+        );
+        Assert.Contains("Idempotency-Key", ex.Message);
+        clinicService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task PatientsController_passes_single_idempotency_key_header_and_rejects_whitespace()
+    {
+        var patientId = Guid.NewGuid();
+        var practitionerId = Guid.NewGuid();
+        var request = new CreateClinicalRecord(
+            null,
+            practitionerId,
+            ClinicalRecordType.Evolution,
+            "Título",
+            "Notas"
+        );
+        var view = ClinicalRecord
+            .Create(
+                context.ClinicId,
+                patientId,
+                practitionerId,
+                "Profissional",
+                request.Type,
+                request.Title,
+                request.Notes,
+                null,
+                null,
+                false,
+                Now,
+                Now,
+                context.ActorId
+            )
+            .ToDto();
+        var clinicService = new Mock<IClinicApplicationService>(MockBehavior.Strict);
+        clinicService
+            .Setup(s => s.AddClinicalRecordAsync(context, patientId, request, default, "single-key"))
+            .ReturnsAsync(view);
+        clinicService
+            .Setup(s => s.AddClinicalRecordAsync(context, patientId, request, default, "   "))
+            .ThrowsAsync(new DomainException("Idempotency-Key: indique entre 1 e 100 caracteres."));
+        var privacy = new PatientPrivacyService(
+            clinicService.Object,
+            new Mock<IPatientPrivacyRepository>(MockBehavior.Strict).Object,
+            new Mock<IRecipientPreferencesService>(MockBehavior.Strict).Object,
+            new FixedClock(),
+            new AgendaAccessContext(),
+            new Mock<ISalesRepository>(MockBehavior.Strict).Object
+        );
+        var controller = new PatientsController(clinicService.Object, privacy, context)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(
+                        new ClaimsIdentity([new Claim(ClaimTypes.Role, "Admin")], "test")
+                    ),
+                },
+            },
+        };
+
+        controller.Request.Headers["Idempotency-Key"] = "single-key";
+        var created = await controller.AddClinicalRecord(patientId, request, default);
+        Assert.IsType<CreatedResult>(created.Result);
+
+        controller.Request.Headers["Idempotency-Key"] = "   ";
+        await Assert.ThrowsAsync<DomainException>(() =>
+            controller.AddClinicalRecord(patientId, request, default)
         );
     }
 

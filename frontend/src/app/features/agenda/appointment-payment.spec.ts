@@ -115,6 +115,71 @@ describe('Recebimento da consulta', () => {
     expect(api.addCashMovement).toHaveBeenCalledTimes(1);
   });
 
+  it('reapresenta o pagamento com a mesma chave após erro de rede e conclui com sucesso', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    api.addCashMovement
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValueOnce(of(payment));
+    component.startPayment();
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+    const [firstBody, firstKey] = api.addCashMovement.mock.calls[0];
+    expect(firstKey).toBeTruthy();
+    expect(component['paying']()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain(
+      'O resultado do pagamento ficou por confirmar. Repita a operação.',
+    );
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(2);
+    expect(api.addCashMovement.mock.calls[1][0]).toEqual(firstBody);
+    expect(api.addCashMovement.mock.calls[1][1]).toBe(firstKey);
+    expect(fixture.nativeElement.textContent).toContain('Pagamento registado · 35,00');
+    expect(component['paying']()).toBe(false);
+  });
+
+  it('gera chave nova após alterar o valor do pagamento', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    api.addCashMovement
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValue(of(payment));
+    component.startPayment();
+    await component.submitPayment();
+    const firstKey = api.addCashMovement.mock.calls[0][1];
+    expect(firstKey).toBeTruthy();
+    component['paymentForm'].patchValue({ amount: 50 });
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(2);
+    const secondCall = api.addCashMovement.mock.calls[1];
+    expect(secondCall[0].amount).toBe(50);
+    expect(secondCall[1]).toBeTruthy();
+    expect(secondCall[1]).not.toBe(firstKey);
+  });
+
+  it('trata a repetição de pagamento já registado como sucesso', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    api.addCashMovement.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 409, error: { title: 'Pagamento já registado' } }),
+      ),
+    );
+    api.appointment.mockReturnValue(of({ ...details, payment }));
+    component.startPayment();
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+    const key = api.addCashMovement.mock.calls[0][1];
+    expect(key).toBeTruthy();
+    expect(component['error']()).toBe('');
+    expect(component['paying']()).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Pagamento registado · 35,00');
+  });
+
   it('liquida consulta gratuita (0,00 €) sem criar movimento de caixa e atualiza o estado para liquidada', async () => {
     const freeAppointment = { ...appointment, expectedPrice: 0 };
     api.appointment.mockReturnValue(

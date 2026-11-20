@@ -4,13 +4,29 @@
 } @else if (patient(); as p) {
 <div class="page-header">
   <div>
-    <h1>{{ p.name }}</h1>
+    <div class="flex flex-wrap items-center gap-2">
+      <h1>{{ p.name }}</h1>
+      @if (p.isAnonymized) {
+      <gf-badge tone="neutral">Anonimizado</gf-badge>
+      } @else if (p.isArchived) {
+      <gf-badge tone="warning">Arquivado</gf-badge>
+      }
+    </div>
     <p class="subtle">Acompanhamento clínico, histórico de consultas e dados do paciente.</p>
   </div>
   <div class="header-actions">
     <button gfButton variant="quiet" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
       Editar paciente
     </button>
+    @if (canArchive()) {
+    <button gfButton variant="quiet" (click)="openArchiveDialog('archive')">
+      Arquivar cliente
+    </button>
+    } @else if (canReactivate()) {
+    <button gfButton variant="secondary" (click)="openArchiveDialog('reactivate')">
+      Reativar cliente
+    </button>
+    }
     <a gfButton variant="quiet" routerLink="/comunicacoes">
       <gf-icon name="message" />Enviar mensagem
     </a>
@@ -25,7 +41,14 @@
   </div>
 </div>
 
-@if (patientEditor()) {
+@if (archiveNotice()) {
+<gf-alert tone="success" class="mb-4">{{ archiveNotice() }}</gf-alert>
+} @if (!p.active && p.isArchived && !p.isAnonymized) {
+<gf-alert tone="warning" class="mb-4">
+  Cliente arquivado. O histórico e as consultas já marcadas mantêm-se. Até à reativação, ficam
+  suspensos os avisos automáticos e a criação de novas marcações e de novos registos clínicos.
+</gf-alert>
+} @if (patientEditor()) {
 <gf-patient-editor
   [patient]="p"
   (closed)="patientEditor.set(false)"
@@ -350,8 +373,55 @@
   (closed)="recordEditor.set(false)"
   (saved)="recordSaved()"
 />
+} @if (archiveDialog(); as mode) {
+<gf-dialog
+  [title]="mode === 'archive' ? 'Arquivar cliente' : 'Reativar cliente'"
+  [busy]="archiveBusy()"
+  (closed)="closeArchiveDialog()"
+>
+  @if (mode === 'archive') {
+  <p class="m-0 text-sm text-ink">
+    Arquivar <strong>{{ p.name }}</strong>? A ficha deixa de aparecer na lista habitual e nas
+    pesquisas de novas marcações. O histórico e as consultas já marcadas mantêm-se. Até à
+    reativação, ficam suspensos os avisos automáticos e a criação de novas marcações e de novos
+    registos clínicos.
+  </p>
+  } @else {
+  <p class="m-0 text-sm text-ink">
+    Reativar <strong>{{ p.name }}</strong>? A ficha volta a aparecer na lista habitual e pode voltar
+    a receber novas marcações. O histórico e as marcações existentes mantêm-se.
+  </p>
+  } @if (archiveError()) {
+  <gf-alert tone="danger" class="mt-4">{{ archiveError() }}</gf-alert>
+  @if (archiveStale()) {
+  <div class="mt-3">
+    <button
+      gfButton
+      variant="secondary"
+      [disabled]="archiveBusy()"
+      (click)="refreshAfterArchiveConflict()"
+    >
+      Atualizar ficha
+    </button>
+  </div>
+  } }
+  <div class="mt-6 flex flex-wrap justify-end gap-2">
+    <button gfButton variant="secondary" [disabled]="archiveBusy()" (click)="closeArchiveDialog()">
+      Cancelar
+    </button>
+    <button
+      gfButton
+      [variant]="mode === 'archive' ? 'danger' : 'primary'"
+      [disabled]="archiveBusy()"
+      (click)="confirmArchiveChange()"
+    >
+      @if (mode === 'archive') { {{ archiveBusy() ? 'A arquivar…' : 'Arquivar cliente' }} } @else {
+      {{ archiveBusy() ? 'A reativar…' : 'Reativar cliente' }} }
+    </button>
+  </div>
+</gf-dialog>
 } @if (session.isAdmin()) {
-<gf-patient-privacy [patient]="p" (changed)="reload()" />
+<gf-patient-privacy [patient]="p" (changed)="reload()" (anonymized)="patientAnonymized($event)" />
 } } @else {
 <p class="sr-only" role="status">A carregar ficha.</p>
 <div class="mt-4" aria-hidden="true" data-testid="patient-skeleton">

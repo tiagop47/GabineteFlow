@@ -189,6 +189,7 @@ export class Communications implements OnInit {
   /** Template chosen while another one is being typed; nothing is lost before confirmation. */
   protected readonly pendingEdit = signal<{ template: MessageTemplate | null } | null>(null);
   // Declared before the form: the body length rule depends on the channel.
+  private createRequestId: string | undefined;
   private readonly body = signal('');
   private readonly channel = signal<'sms' | 'email'>('sms');
   protected readonly form = inject(FormBuilder).nonNullable.group({
@@ -270,6 +271,7 @@ export class Communications implements OnInit {
   }
 
   protected edit(template: MessageTemplate | null): void {
+    this.createRequestId = undefined;
     this.editing.set(template);
     this.notice.set(null);
     this.form.reset({
@@ -320,16 +322,16 @@ export class Communications implements OnInit {
       const saved = await firstValueFrom(
         current
           ? this.http.put<MessageTemplate>(`/api/communications/templates/${current.id}`, request)
-          : this.http.post<MessageTemplate>('/api/communications/templates', request),
+          : this.http.post<MessageTemplate>('/api/communications/templates', request, {
+              headers: { 'Idempotency-Key': (this.createRequestId ??= crypto.randomUUID()) },
+            }),
       );
       this.templates.update((list) =>
         [...list.filter((x) => x.id !== saved.id), saved].sort((a, b) =>
           a.name.localeCompare(b.name, 'pt'),
         ),
       );
-      this.editing.set(saved);
-      // The saved values are the new baseline: leaving them now loses nothing.
-      this.form.markAsPristine();
+      this.edit(saved);
       this.notice.set('Modelo guardado.');
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 412) {

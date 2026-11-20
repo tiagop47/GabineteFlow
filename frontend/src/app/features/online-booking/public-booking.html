@@ -1,4 +1,26 @@
-@if (page(); as p) {
+@if (crash.crashed()) {
+<gf-public-state
+  kind="unexpected"
+  [slug]="slug()"
+  [clinicName]="page()?.clinicName ?? null"
+  (retry)="reloadPage()"
+/>
+} @else if (pageState() === 'not-found') {
+<gf-public-state kind="not-found" [slug]="slug()" />
+} @else if (pageState() === 'server-error') {
+<gf-public-state
+  kind="server-error"
+  [slug]="slug()"
+  [clinicName]="page()?.clinicName ?? null"
+  (retry)="loadPage()"
+/>
+} @else if (pageState() === 'booking-unavailable') {
+<gf-public-state
+  kind="booking-unavailable"
+  [slug]="slug()"
+  [clinicName]="page()?.clinicName ?? null"
+/>
+} @else { @if (page(); as p) {
 <gf-public-header [slug]="slug()" [clinicName]="p.clinicName" [backToHome]="true" />
 }
 <main
@@ -6,8 +28,8 @@
   tabindex="-1"
   class="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 md:gap-6 md:py-8"
 >
-  @if (loadError()) {
-  <gf-empty-state title="Página de marcação indisponível" [description]="loadError()!" />
+  @if (pageState() === 'loading') {
+  <p class="m-0 text-sm text-muted" role="status">A carregar página de marcação…</p>
   } @else if (page(); as p) {
   <header gfCard class="flex flex-wrap items-start justify-between gap-3 p-4 shadow-card sm:p-6">
     <div class="min-w-0">
@@ -28,14 +50,7 @@
       {{ portalBooking() ? 'Os meus pedidos' : 'Área de cliente' }}
     </a>
   </header>
-  @if (!p.practitioners.length && !receipt()) {
-  <section gfCard class="p-6">
-    <gf-empty-state
-      title="Marcações online temporariamente indisponíveis"
-      description="O gabinete ainda não disponibilizou horários para marcação online. Contacte o gabinete para marcar a sua consulta."
-    />
-  </section>
-  } @else if (receipt(); as r) {
+  @if (receipt(); as r) {
   <section
     gfCard
     class="mx-auto flex w-full max-w-2xl flex-col gap-5 p-6"
@@ -51,7 +66,7 @@
     <p class="m-0">
       Acompanhe o estado em
       <a class="font-medium text-brand-700 underline" [routerLink]="['/marcar', slug(), 'conta']">
-        Os meus pedidos </a
+        Os meus pedidos</a
       >.
     </p>
     }
@@ -118,13 +133,15 @@
       >
         {{ labels[step()] }}
       </h2>
-      @if (error()) { <gf-alert tone="danger">{{ error() }}</gf-alert> } @switch (step()) { @case
-      (0) { @if (selectedPractitioner(); as preferred) {
+      @if (error()) {
+      <gf-alert tone="danger">{{ error() }}</gf-alert>
+      } @switch (step()) { @case (0) { @if (selectedPractitioner(); as preferred) {
       <div
         class="flex flex-wrap items-center gap-x-3 rounded-md border border-line bg-subtle px-3 py-1"
       >
         <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
-          Profissional <strong class="block font-semibold text-ink">{{ preferred.name }}</strong>
+          Profissional
+          <strong class="block font-semibold text-ink">{{ preferred.name }}</strong>
         </p>
         <button gfButton variant="quiet" (click)="clearPractitioner()">Ver toda a equipa</button>
       </div>
@@ -162,7 +179,11 @@
         </button>
         } @empty {
         <gf-empty-state
-          [title]="p.services.length ? 'Nenhum serviço encontrado' : 'Ainda não há serviços disponíveis online'"
+          [title]="
+                        p.services.length
+                          ? 'Nenhum serviço encontrado'
+                          : 'Ainda não há serviços disponíveis online'
+                      "
           description="Contacte o gabinete se não encontrar o serviço de que precisa."
         />
         }
@@ -172,7 +193,8 @@
         class="flex flex-wrap items-center gap-x-3 rounded-md border border-line bg-subtle px-3 py-1 lg:hidden"
       >
         <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
-          Serviço <strong class="block font-semibold text-ink">{{ selectedService.name }}</strong>
+          Serviço
+          <strong class="block font-semibold text-ink">{{ selectedService.name }}</strong>
         </p>
         <button gfButton variant="quiet" (click)="go(0)">Alterar serviço</button>
       </div>
@@ -246,7 +268,18 @@
         [failed]="!!slotError()"
         (selected)="selectSlot($event)"
       />
-      } @if (slotsReadAt(); as readAt) {
+      @if (serviceEquipment().length) {
+      <gf-public-availability
+        [people]="serviceEquipment()"
+        [slots]="slots()"
+        [day]="date()"
+        [timeZone]="p.timeZone"
+        [loading]="loadingSlots()"
+        [failed]="!!slotError()"
+        groupBy="equipment"
+        (selected)="selectSlot($event)"
+      />
+      } } @if (slotsReadAt(); as readAt) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="m-0 text-sm text-muted">
           Consultado às {{ time(readAt) }}. As vagas podem mudar.
@@ -308,7 +341,8 @@
             [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
           />
           @if (form.controls.name.touched && form.controls.name.invalid) {
-          <span class="text-sm text-danger">Indique o nome completo (3 a 100 caracteres).</span> }
+          <span class="text-sm text-danger">Indique o nome completo (3 a 100 caracteres).</span>
+          }
         </label>
         <div class="flex flex-col gap-1 text-sm font-medium">
           <label for="public-phone">Telemóvel</label>
@@ -338,7 +372,8 @@
             >Portugal (+351) predefinido. Indique o número ou altere o indicativo.</span
           >
           @if (form.controls.phone.touched && form.controls.phone.invalid) {
-          <span class="text-sm text-danger">Verifique o número de telemóvel.</span> }
+          <span class="text-sm text-danger">Verifique o número de telemóvel.</span>
+          }
         </div>
         <label class="flex flex-col gap-1 text-sm font-medium"
           >Email (opcional)
@@ -350,7 +385,8 @@
             maxlength="254"
           />
           @if (form.controls.email.touched && form.controls.email.invalid) {
-          <span class="text-sm text-danger">Indique um email válido ou deixe em branco.</span> }
+          <span class="text-sm text-danger">Indique um email válido ou deixe em branco.</span>
+          }
         </label>
         <input
           class="sr-only"
@@ -449,7 +485,6 @@
       </p>
     </aside>
   </div>
-  } } @else {
-  <p class="m-0 text-sm text-muted" role="status">A carregar página de marcação…</p>
-  }
+  } }
 </main>
+}

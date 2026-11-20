@@ -359,6 +359,173 @@ describe('Máquinas na configuração', () => {
   });
 });
 
+describe('Separadores de tipos de catálogo', () => {
+  const serviceType = {
+    id: 'type-svc',
+    kind: 'Service' as const,
+    name: 'Consulta',
+    active: true,
+    version: 1,
+  };
+  const practitionerType = {
+    id: 'type-prac',
+    kind: 'Practitioner' as const,
+    name: 'Osteopatia',
+    active: true,
+    version: 1,
+  };
+  const emptyPage = { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 };
+  const api = {
+    workspace: vi.fn(() => of({ id: 'clinic', name: 'Gabinete', timeZone: 'Europe/Lisbon' })),
+    servicesPage: vi.fn(() => of(emptyPage)),
+    practitionersPage: vi.fn(() => of(emptyPage)),
+    catalogTypes: vi.fn(() => of([serviceType, practitionerType])),
+    equipment: vi.fn(() => of([])),
+    saveCatalogType: vi.fn(() => of(undefined)),
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      organizationId: 'company',
+      organizationRole: 'Leader',
+      capabilities: ['Team.Manage'],
+      activeModules: ['Core'],
+    });
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const tab = (id: string) => root.querySelector<HTMLButtonElement>('#' + id)!;
+    const services = tab('service-types-tab');
+    const specialties = tab('practitioner-types-tab');
+    const panel = root.querySelector<HTMLElement>('#catalog-types-panel')!;
+    const input = panel.querySelector<HTMLInputElement>('input[formControlName="name"]')!;
+    const button = (name: string) =>
+      Array.from(panel.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === name,
+      )!;
+
+    function setName(name: string) {
+      input.value = name;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    async function submit(name: string) {
+      setName(name);
+      panel.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    return { fixture, services, specialties, panel, input, button, submit };
+  }
+
+  it('filtra os tipos e muda a seleção e o foco com as setas', async () => {
+    const { fixture, services, specialties, panel } = await render();
+    expect(panel.textContent).toContain('Consulta');
+    expect(panel.textContent).not.toContain('Osteopatia');
+    expect(services.tabIndex).toBe(0);
+    expect(specialties.tabIndex).toBe(-1);
+
+    services.focus();
+    services.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(specialties.ownerDocument.activeElement).toBe(specialties);
+    expect(specialties.getAttribute('aria-selected')).toBe('true');
+    expect(specialties.tabIndex).toBe(0);
+    expect(services.tabIndex).toBe(-1);
+    expect(panel.textContent).toContain('Osteopatia');
+    expect(panel.textContent).not.toContain('Consulta');
+
+    services.click();
+    fixture.detectChanges();
+    expect(services.getAttribute('aria-selected')).toBe('true');
+    expect(panel.textContent).toContain('Consulta');
+  });
+
+  it('guarda novas especialidades sucessivas com o tipo do separador selecionado', async () => {
+    const { fixture, specialties, submit } = await render();
+    specialties.click();
+    fixture.detectChanges();
+
+    await submit('Acupuntura');
+    await submit('Cardiologia');
+    expect(api.saveCatalogType).toHaveBeenNthCalledWith(
+      1,
+      { kind: 'Practitioner', name: 'Acupuntura' },
+      null,
+    );
+    expect(api.saveCatalogType).toHaveBeenNthCalledWith(
+      2,
+      { kind: 'Practitioner', name: 'Cardiologia' },
+      null,
+    );
+  });
+
+  it('mantém o tipo ao editar e ao criar depois de guardar ou cancelar', async () => {
+    const { fixture, specialties, panel, button, submit, input } = await render();
+    specialties.click();
+    fixture.detectChanges();
+    button('Editar tipo').click();
+    fixture.detectChanges();
+    expect(panel.querySelector('fieldset')?.textContent).toContain('Especialidade');
+    expect(input.value).toBe('Osteopatia');
+
+    await submit('Osteopatia clínica');
+    expect(api.saveCatalogType).toHaveBeenNthCalledWith(
+      1,
+      { kind: 'Practitioner', name: 'Osteopatia clínica' },
+      practitionerType,
+    );
+
+    button('Editar tipo').click();
+    fixture.detectChanges();
+    button('Cancelar').click();
+    fixture.detectChanges();
+    expect(input.value).toBe('');
+    await submit('Nutrição');
+    expect(api.saveCatalogType).toHaveBeenNthCalledWith(
+      2,
+      { kind: 'Practitioner', name: 'Nutrição' },
+      null,
+    );
+  });
+
+  it('termina a edição ao mudar de separador e deixa criar no novo tipo', async () => {
+    const { fixture, services, specialties, button, submit, input } = await render();
+    button('Editar tipo').click();
+    fixture.detectChanges();
+    expect(input.value).toBe('Consulta');
+
+    services.click();
+    fixture.detectChanges();
+    expect(input.value).toBe('Consulta');
+    specialties.click();
+    fixture.detectChanges();
+    expect(input.value).toBe('');
+
+    await submit('Dermatologia');
+    expect(api.saveCatalogType).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'Practitioner', name: 'Dermatologia' },
+      null,
+    );
+  });
+});
+
 describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
   const activeType = {
     id: 't-active',

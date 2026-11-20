@@ -15,23 +15,53 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
-import { catchError, EMPTY, map, startWith, Subject, switchMap, takeUntil } from 'rxjs';
-import { errorMessage } from '../../core/errors';
+import { catchError, EMPTY, map, merge, startWith, Subject, switchMap, takeUntil } from 'rxjs';
+import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingPrivacy } from './booking-privacy';
-import { PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
-import { OnlineBookingApi, PublicHomePage, PublicHomeService } from './online-booking-api';
+import {
+  OnlineBookingApi,
+  PortalRequestItem,
+  PortalRequests,
+  PortalRequestStatus,
+  PublicHomePage,
+  PublicHomeService,
+} from './online-booking-api';
+import { PatientPortalSessionSync } from './patient-portal-session-sync';
+import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
+import { PublicState } from './public-state';
 
 interface ServiceGroup {
   category: string | null;
   items: PublicHomeService[];
 }
 
+const PORTAL_REQUEST_STATUSES: Readonly<
+  Record<PortalRequestStatus, { label: string; tone: 'neutral' | 'success' | 'warning' }>
+> = {
+  Pending: { label: 'Aguarda confirmação', tone: 'warning' },
+  Accepted: { label: 'Aceite', tone: 'success' },
+  Cancelled: { label: 'Cancelado', tone: 'neutral' },
+  Completed: { label: 'Concluído', tone: 'neutral' },
+  NoShow: { label: 'Falta registada', tone: 'neutral' },
+};
+
+const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>(['Cancelled', 'Completed', 'NoShow']);
+
 /** Public establishment homepage (/g/:slug): anonymous, token-based, renders only populated sections. */
 @Component({
   selector: 'gf-public-home',
-  imports: [RouterLink, Icon, BookingPrivacy, PublicAvatar, PublicHeader, ...UI_PRIMITIVES],
+  imports: [
+    RouterLink,
+    Icon,
+    BookingPrivacy,
+    PublicAvatar,
+    PublicHeader,
+    PublicState,
+    ...UI_PRIMITIVES,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-home.html',
@@ -45,22 +75,55 @@ export class PublicHome {
   private readonly doc = inject(DOCUMENT);
   private readonly location = inject(Location);
   private readonly destroy = inject(DestroyRef);
+  private readonly portalSync = inject(PatientPortalSessionSync);
+  protected readonly crash = inject(PublicCrashState);
 
   private readonly retry$ = new Subject<void>();
   private readonly slugChanged$ = new Subject<void>();
   private readonly privacyTrigger$ = new Subject<string>();
+  private readonly portalTrigger$ = new Subject<string>();
+  private readonly portalInvalidated$ = new Subject<void>();
+  private portalGeneration = 0;
   private readonly previousDescription =
     this.meta.getTag('name="description"')?.getAttribute('content') ?? null;
   private readonly heroCta = viewChild<ElementRef<HTMLElement>>('heroCta');
 
   protected readonly loading = signal(true);
   protected readonly notFound = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly serverError = signal(false);
   protected readonly home = signal<PublicHomePage | null>(null);
+  protected readonly portalRequests = signal<PortalRequests | null>(null);
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
   protected readonly showStickyCta = signal(false);
+  protected readonly requestStatuses = PORTAL_REQUEST_STATUSES;
   private privacyLoadedSlug: string | null = null;
+
+  protected readonly newsItems = computed(() => this.home()?.news ?? []);
+
+  protected readonly summaryRequests = computed<PortalRequestItem[]>(() => {
+    const result = this.portalRequests();
+    if (!result?.items.length) return [];
+    const now = Date.now();
+    const upcoming: PortalRequestItem[] = [];
+    const past: PortalRequestItem[] = [];
+    for (const item of result.items) {
+      if (PAST_REQUEST_STATUSES.has(item.status) || Date.parse(item.startsAt) < now) {
+        past.push(item);
+      } else {
+        upcoming.push(item);
+      }
+    }
+    upcoming.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+    past.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+    return [...upcoming, ...past].slice(0, 3);
+  });
+
+  protected readonly hasMoreSummaryRequests = computed(() => {
+    const result = this.portalRequests();
+    if (!result) return false;
+    return result.hasMore || result.items.length > 3;
+  });
 
   protected readonly hasAboutSection = computed(() => {
     const h = this.home();
@@ -128,6 +191,7 @@ export class PublicHome {
     return (
       !this.hasHeroQuickInfo() &&
       !this.hasAboutSection() &&
+      !this.newsItems().length &&
       h.services.length <= 2 &&
       h.equipment.length === 0
     );
@@ -153,6 +217,8 @@ export class PublicHome {
   }
 
   constructor() {
+    this.crash.reset();
+
     effect((onCleanup) => {
       const target = this.heroCta()?.nativeElement;
       const available = this.home()?.bookingAvailable ?? false;
@@ -177,20 +243,24 @@ export class PublicHome {
             startWith(undefined),
             switchMap(() => {
               this.slugChanged$.next();
+              this.crash.reset();
               this.loading.set(true);
               this.notFound.set(false);
-              this.error.set(null);
+              this.serverError.set(false);
               this.home.set(null);
+              this.portalRequests.set(null);
               this.privacyNotice.set(undefined);
               this.privacyFailed.set(false);
               this.privacyLoadedSlug = null;
               return this.api.home(slug).pipe(
+                map((data) => ({ slug, data })),
                 catchError((err: unknown) => {
                   if (err instanceof HttpErrorResponse && err.status === 404) {
                     this.notFound.set(true);
                     this.title.setTitle('Página não encontrada');
                   } else {
-                    this.error.set(errorMessage(err));
+                    this.serverError.set(true);
+                    this.title.setTitle('Não foi possível carregar a página');
                   }
                   this.loading.set(false);
                   return EMPTY;
@@ -201,11 +271,44 @@ export class PublicHome {
         ),
         takeUntilDestroyed(this.destroy),
       )
-      .subscribe((data) => {
+      .subscribe(({ slug, data }) => {
+        if (slug !== this.slug()) return;
         this.home.set(data);
         this.loading.set(false);
         this.applySeo(data);
+        this.portalTrigger$.next(slug);
       });
+
+    this.portalTrigger$
+      .pipe(
+        switchMap((slug) => {
+          const generation = ++this.portalGeneration;
+          return this.api.portalRequests(slug, 1).pipe(
+            takeUntil(merge(this.slugChanged$, this.portalInvalidated$)),
+            map((requests) => ({ slug, generation, requests })),
+            catchError(() => {
+              if (slug === this.slug() && generation === this.portalGeneration) {
+                this.portalRequests.set(null);
+              }
+              return EMPTY;
+            }),
+          );
+        }),
+        takeUntilDestroyed(this.destroy),
+      )
+      .subscribe(({ slug, generation, requests }) => {
+        if (slug !== this.slug() || generation !== this.portalGeneration) return;
+        this.portalRequests.set(requests);
+      });
+
+    const unsubscribePortalSync = this.portalSync.onEvent((event) => {
+      this.portalGeneration++;
+      this.portalInvalidated$.next();
+      this.portalRequests.set(null);
+      if (event.type === 'changed' && this.home() && (!event.slug || event.slug === this.slug())) {
+        this.portalTrigger$.next(this.slug());
+      }
+    });
 
     this.privacyTrigger$
       .pipe(
@@ -232,7 +335,11 @@ export class PublicHome {
       });
 
     this.destroy.onDestroy(() => {
+      unsubscribePortalSync();
+      this.portalGeneration++;
+      this.portalInvalidated$.next();
       this.slugChanged$.next();
+      this.portalRequests.set(null);
       if (this.previousDescription !== null) {
         this.meta.updateTag({ name: 'description', content: this.previousDescription });
       } else {
@@ -243,6 +350,11 @@ export class PublicHome {
 
   protected retry(): void {
     this.retry$.next();
+  }
+
+  protected reloadPage(): void {
+    this.crash.reset();
+    this.doc.defaultView?.location.reload();
   }
 
   protected focusMain(event?: Event): void {
@@ -277,6 +389,27 @@ export class PublicHome {
     this.privacyFailed.set(false);
     this.privacyNotice.set(undefined);
     this.privacyTrigger$.next(slug);
+  }
+
+  protected formatNewsDate(instant: string, zone: string): string {
+    try {
+      return new Intl.DateTimeFormat('pt-PT', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: zone,
+      }).format(new Date(instant));
+    } catch {
+      return instant;
+    }
+  }
+
+  protected formatRequestDate(instant: string, zone: string): string {
+    try {
+      return `${capitalizeLabel(dateLabel(localDate(instant, zone)))} às ${timeLabel(instant, zone)}`;
+    } catch {
+      return instant;
+    }
   }
 
   protected sanitizeTel(phone: string | null | undefined): string | null {

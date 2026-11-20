@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { addDays, today } from '../../core/clinic-time';
+import { PublicCrashState } from '../../core/public-error-handler';
 import { OnlineBookingApi, OnlineBookingReceipt, PublicSlot } from './online-booking-api';
 import { PublicBooking } from './public-booking';
 
@@ -154,7 +155,13 @@ describe('Marcação online para o cliente', () => {
     fixture.componentRef.setInput('slug', 'sem-horarios');
     fixture.detectChanges();
     await settle();
-    expect(text()).toContain('Marcações online temporariamente indisponíveis');
+    expect(text()).toContain('Marcação online indisponível');
+    const links = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>(
+        'a[href="/g/sem-horarios"]',
+      ),
+    );
+    expect(links.some((a) => a.textContent?.includes('Ver página do gabinete'))).toBe(true);
     expect(fixture.nativeElement.querySelector('input[type="date"]')).toBeNull();
     expect(api.slots).not.toHaveBeenCalled();
     expect(buttons()).toHaveLength(0);
@@ -493,5 +500,56 @@ describe('Marcação online para o cliente', () => {
       expect.any(String),
       null,
     );
+  });
+
+  it('mostra estado não encontrado quando a página de marcação não existe', async () => {
+    fixture.destroy();
+    api.page.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'inexistente');
+    fixture.detectChanges();
+    await settle();
+
+    expect(text()).toContain('Página não encontrada');
+    expect(text()).toContain('Voltar ao início');
+  });
+
+  it('mostra erro de servidor com tentativa novamente ao carregar a página', async () => {
+    fixture.destroy();
+    const page = {
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      intro: null,
+      privacyNotice: null,
+      minNoticeHours: 0,
+      maxDaysAhead: 30,
+      services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+      practitioners: [{ id: 'ana', name: 'Ana' }],
+    };
+    api.page
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of(page));
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+
+    expect(text()).toContain('Não foi possível carregar a página');
+    click('Tentar novamente');
+    await settle();
+
+    expect(text()).toContain('Marcação online');
+    expect(text()).toContain('Gabinete');
+  });
+
+  it('mostra fallback inesperado sem texto técnico quando ocorre um erro imprevisto', async () => {
+    TestBed.inject(PublicCrashState).markCrashed();
+    fixture.detectChanges();
+
+    expect(text()).toContain('Ocorreu um erro inesperado');
+    expect(text()).toContain('Tentar novamente');
+    expect(text()).not.toContain('TypeError');
+    expect(text()).not.toContain('stack');
+    expect(text()).not.toContain('Exception');
   });
 });

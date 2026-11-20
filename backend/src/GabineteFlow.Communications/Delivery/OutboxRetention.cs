@@ -22,12 +22,20 @@ internal sealed class OutboxRetention(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Retention:Enabled", true))
+        if (bool.TryParse(configuration["Retention:Enabled"], out var enabled) && !enabled)
             return;
-        var interval = TimeSpan.FromHours(Days("Retention:IntervalHours", 6));
+        var configuredHours = configuration["Retention:IntervalHours"];
+        // Timer durations are limited to just under 50 days.
+        if (!int.TryParse(configuredHours, out var hours) || hours is < 1 or > 1193)
+        {
+            hours = 6;
+            if (configuredHours is not null)
+                logger.LogWarning("Retention:IntervalHours invalid; using {Hours} hours.", hours);
+        }
+        var interval = TimeSpan.FromHours(hours);
         try
         {
-            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(1), clock, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -36,19 +44,19 @@ internal sealed class OutboxRetention(
                     if (removed > 0)
                         logger.LogInformation("Retenção: {Outbox} mensagens antigas removidas.", removed);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
+                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    // Type, code and frames only: database errors may quote the values of the rows involved.
+                    // Type and code only: database errors may quote the values of the rows involved.
                     var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
                     logger.LogError(
-                        "Retenção de mensagens falhou ({ErrorType}, {ErrorCode}); nova tentativa em {Interval}. stack={StackTrace}",
+                        "Retenção de mensagens falhou ({ErrorType}, {ErrorCode}); nova tentativa em {Interval}.",
                         errorType,
                         errorCode,
-                        interval,
-                        ex.StackTrace
+                        interval
                     );
                 }
-                await Task.Delay(interval, stoppingToken);
+                await Task.Delay(interval, clock, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

@@ -17,6 +17,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
@@ -441,7 +442,14 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
     {
         var organization = await EnsureOrganizationAsync(Guid.NewGuid());
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        await credits.AdjustAsync("operador", organization, 40, "Pacote concorrência", default);
+        await credits.AdjustAsync(
+            "operador",
+            organization,
+            40,
+            "Pacote concorrência",
+            Guid.NewGuid(),
+            default
+        );
 
         for (var i = 0; i < 8; i++)
         {
@@ -481,7 +489,7 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
     {
         var organization = await EnsureOrganizationAsync(Guid.NewGuid());
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        await credits.AdjustAsync("operador", organization, 1, "Crédito único", default);
+        await credits.AdjustAsync("operador", organization, 1, "Crédito único", Guid.NewGuid(), default);
 
         var messageId = Guid.NewGuid();
         Assert.True(await credits.TryReserveAsync(organization, messageId, 1, default));
@@ -581,7 +589,7 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             dueNow: true
         );
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        await credits.AdjustAsync("operador", organization, 10, "Saldo shutdown", default);
+        await credits.AdjustAsync("operador", organization, 10, "Saldo shutdown", Guid.NewGuid(), default);
         var worker = factory.Services.GetRequiredService<OutboxProcessor>();
 
         // Case 1: Host shutdown arrives while SendAsync is in flight and provider returns Accepted.
@@ -615,7 +623,7 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
             "+351912100004",
             dueNow: true
         );
-        await credits.AdjustAsync("operador", org2, 10, "Saldo shutdown 2", default);
+        await credits.AdjustAsync("operador", org2, 10, "Saldo shutdown 2", Guid.NewGuid(), default);
         using (var cts = new CancellationTokenSource())
         {
             sms.OnSendAsync = (_, _) =>
@@ -880,7 +888,14 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
         var organization = await EnsureOrganizationAsync(Guid.NewGuid());
         var clinic = Guid.NewGuid();
         var credits = new SmsCreditService(Ledger, clock);
-        await credits.AdjustAsync("operador", organization, 10, "Pacote reconciliação", default);
+        await credits.AdjustAsync(
+            "operador",
+            organization,
+            10,
+            "Pacote reconciliação",
+            Guid.NewGuid(),
+            default
+        );
 
         Guid acceptedId;
         Guid rejectedId;
@@ -1209,6 +1224,85 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
         Assert.Contains(firstReminderId, lockedIds);
         Assert.Contains(secondReminderId, lockedIds);
         Assert.Equal(lockedIds.OrderBy(x => x).ToList(), lockedIds);
+    }
+
+    [PostgresFact]
+    public async Task Manual_credit_adjustment_commits_once_and_replays_the_original_balance()
+    {
+        var organization = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+        var credits = new SmsCreditService(Ledger, TimeProvider.System);
+        var results = await Task.WhenAll(
+            Enumerable
+                .Range(0, 8)
+                .Select(_ => credits.AdjustAsync("operador", organization, 5, "Teste", requestId, default))
+        );
+        Assert.All(results, balance => Assert.Equal(5, balance));
+        Assert.Single(await credits.LedgerAsync(organization, 10, default));
+        Assert.Equal(
+            7,
+            await credits.AdjustAsync("operador", organization, 2, "Reforço", Guid.NewGuid(), default)
+        );
+
+        Assert.Equal(5, await credits.AdjustAsync("operador", organization, 5, "Teste", requestId, default));
+        await Assert.ThrowsAsync<GabineteFlow.Domain.Exceptions.ConflictException>(() =>
+            credits.AdjustAsync("operador", organization, -5, "Teste", requestId, default)
+        );
+        Assert.Equal(7, await credits.BalanceAsync(organization, default));
+    }
+
+    [PostgresFact]
+    public async Task Cancellation_recording_provider_health_preserves_acceptance_and_prevents_resend()
+    {
+        const string phone = "+351912100019";
+        var sends = 0;
+        var sms = new ControllableSmsGateway
+        {
+            OnSendAsync = (_, _) =>
+            {
+                sends++;
+                return Task.FromResult(
+                    new GatewayResult(DeliveryOutcome.Accepted, "accepted-19", CreditsSpent: 1)
+                );
+            },
+        };
+        var guard = new Mock<ISendSafeguards>();
+        guard.Setup(x => x.RecipientAllowed("sms", phone)).Returns(true);
+        guard
+            .Setup(x =>
+                x.TryConsumeQuotaAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    "sms",
+                    1,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        guard
+            .Setup(x => x.RecordOutcomeAsync("sms", DeliveryOutcome.Accepted, CancellationToken.None))
+            .ThrowsAsync(new OperationCanceledException("synthetic@example.invalid"));
+        await using var baseline = CreateDispatchFactory(sms, phone);
+        await using var factory = baseline.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISendSafeguards>();
+                services.AddSingleton(guard.Object);
+            })
+        );
+        var (organization, _, _, id, _) = await SeedAppointmentWithReminderAsync(phone, dueNow: true);
+        var credits = new SmsCreditService(Ledger, TimeProvider.System);
+        await credits.AdjustAsync("operador", organization, 10, "Saldo", Guid.NewGuid(), default);
+
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        await worker.ProcessBatchAsync(default);
+        await worker.ProcessBatchAsync(default);
+        Assert.Equal(1, sends);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var sent = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == id);
+        Assert.Equal(OutboxMessageStatus.Accepted, sent.Status);
+        Assert.Equal("accepted-19", sent.ExternalMessageId);
     }
 
     private WebApplicationFactory<Program> CreateDispatchFactory(ControllableSmsGateway sms, string phone) =>

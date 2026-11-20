@@ -156,7 +156,19 @@ const LOADED_CASES: LoadedScreenCase[] = [
       await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
       await expect(page.getByText('Fisioterapia Motora')).toBeVisible();
       await expect(page.getByText('Laser Terapêutico L1', { exact: true })).toBeVisible();
-      await expect(page.getByText('Osteopata', { exact: true })).toBeVisible();
+      const serviceTypes = page.getByRole('tab', { name: 'Tipos de serviço' });
+      await serviceTypes.focus();
+      await serviceTypes.press('ArrowRight');
+      const specialties = page.getByRole('tab', { name: 'Especialidades', selected: true });
+      await expect(specialties).toBeFocused();
+      await expect(
+        page
+          .getByRole('tabpanel', { name: 'Especialidades' })
+          .getByText('Osteopata', { exact: true }),
+      ).toBeVisible();
+      await specialties.press('ArrowLeft');
+      await expect(serviceTypes).toHaveAttribute('aria-selected', 'true');
+      await serviceTypes.blur();
     },
   },
   {

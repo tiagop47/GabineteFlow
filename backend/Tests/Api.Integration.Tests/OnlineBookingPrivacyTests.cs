@@ -90,7 +90,7 @@ public sealed class OnlineBookingPrivacyTests
             var settings = new OnlineBookingSettings(clinicId, slug);
             settings.Update(true, slug, 0, 30, [service], null, notice);
             booking
-                .Setup(x => x.FindEnabledBySlugAsync(slug, It.IsAny<CancellationToken>()))
+                .Setup(x => x.FindPublicAccessBySlugAsync(slug, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                     settings.Enabled ? new PublicBookingTarget(clinicId, root.ClinicId) : null
                 );

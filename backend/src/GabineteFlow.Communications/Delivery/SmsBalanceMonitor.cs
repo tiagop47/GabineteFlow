@@ -32,18 +32,19 @@ internal sealed class SmsBalanceMonitor(
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(2), clock, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
                     await RunOnceAsync(stoppingToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
+                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     logger.LogError("SMS balance check failed ({ErrorType}).", ex.GetType().Name);
                 }
-                await Task.Delay(Interval, stoppingToken);
+                await Task.Delay(Interval, clock, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
@@ -72,7 +73,7 @@ internal sealed class SmsBalanceMonitor(
                 if (await CheckAsync(reader, organization, ct))
                     read++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(
                     "SMS balance check failed for one organization ({ErrorType}).",

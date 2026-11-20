@@ -12,11 +12,11 @@ import { capitalizeLabel, PublicAvatar } from './public-chrome';
   template: `
     <section
       class="flex flex-col gap-3"
-      aria-labelledby="availability-title"
+      [attr.aria-labelledby]="titleId()"
       [attr.aria-busy]="loading()"
     >
-      <h3 id="availability-title" class="m-0 text-lg font-semibold">
-        {{ showNextSlots() ? 'Disponibilidade da equipa' : 'Profissional selecionado' }}
+      <h3 [id]="titleId()" class="m-0 text-lg font-semibold">
+        {{ title() }}
       </h3>
       @if (showNextSlots()) {
         <p class="m-0 text-sm text-muted">{{ dayLabel() }}</p>
@@ -75,15 +75,27 @@ export class PublicAvailability {
   readonly showNextSlots = input(true);
   readonly loading = input(false);
   readonly failed = input(false);
+  readonly groupBy = input<'practitioner' | 'equipment'>('practitioner');
   readonly selected = output<PublicSlot>();
+  protected readonly titleId = computed(() =>
+    this.groupBy() === 'equipment' ? 'equipment-availability-title' : 'availability-title',
+  );
+  protected readonly title = computed(() => {
+    if (this.groupBy() === 'equipment') return 'Disponibilidade das máquinas';
+    return this.showNextSlots() ? 'Disponibilidade da equipa' : 'Profissional selecionado';
+  });
   protected readonly dayLabel = computed(() => capitalizeLabel(dateLabel(this.day())));
   protected readonly cards = computed(() => {
     const first = new Map<string, PublicSlot>();
     if (this.showNextSlots() && !this.loading() && !this.failed()) {
       for (const slot of this.slots()) {
-        const previous = first.get(slot.practitionerId);
+        const key =
+          this.groupBy() === 'equipment'
+            ? (slot.equipmentId ?? slot.practitionerId)
+            : slot.practitionerId;
+        const previous = first.get(key);
         if (!previous || Date.parse(slot.startsAt) < Date.parse(previous.startsAt))
-          first.set(slot.practitionerId, slot);
+          first.set(key, slot);
       }
     }
     return this.people().map((person) => ({

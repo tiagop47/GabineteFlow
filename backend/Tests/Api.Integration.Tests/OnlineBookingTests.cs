@@ -333,6 +333,69 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     }
 
     [PostgresFact]
+    public async Task Online_approval_cannot_book_an_archived_patient()
+    {
+        var s = await Configure(practitioners: 1);
+        using var staff = s.Staff;
+        using var visitor = Anonymous();
+        var start = (await Slots(visitor, s, null))[0];
+        const string phone = "918000089";
+        using var created = await Send(
+            staff,
+            HttpMethod.Post,
+            "/api/patients",
+            new CreatePatient("Paciente de teste", Phone: phone)
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var patient = Assert.IsType<PatientView>(await created.Content.ReadFromJsonAsync<PatientView>());
+        using var archive = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/patients/{patient.Id}/active",
+            new ChangeActive(false, patient.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+        var archived = Assert.IsType<PatientView>(await archive.Content.ReadFromJsonAsync<PatientView>());
+
+        // A shared, unverified contact never links the request to an existing patient.
+        using var request = await Request(visitor, s, start, null, phone);
+        Assert.Equal(HttpStatusCode.Created, request.StatusCode);
+        var pending = Assert.Single(await PendingFrom(s, phone));
+        Assert.NotEqual(patient.Id, pending.GetProperty("patientId").GetGuid());
+        var approve = $"/api/online-booking/requests/{pending.GetProperty("id").GetGuid()}/approve";
+        var version = pending.GetProperty("version").GetInt32();
+        using var blocked = await Send(
+            staff,
+            HttpMethod.Post,
+            approve,
+            new ApproveOnlineRequest(patient.Id),
+            version: version
+        );
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Single(await PendingFrom(s, phone));
+
+        using var restore = await Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/patients/{patient.Id}/active",
+            new ChangeActive(true, archived.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+        using var accepted = await Send(
+            staff,
+            HttpMethod.Post,
+            approve,
+            new ApproveOnlineRequest(patient.Id),
+            version: version
+        );
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Equal(
+            patient.Id,
+            (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("patientId").GetGuid()
+        );
+    }
+
+    [PostgresFact]
     public async Task Expired_requests_cannot_be_approved_and_public_contacts_never_reuse_a_verified_patient()
     {
         var s = await Configure(practitioners: 1);

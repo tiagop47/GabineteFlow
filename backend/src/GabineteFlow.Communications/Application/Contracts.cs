@@ -42,6 +42,7 @@ public interface IMessageTemplateService
         Guid clinicId,
         string actorId,
         SaveMessageTemplate request,
+        Guid? requestId,
         CancellationToken ct
     );
     Task<MessageTemplateView> UpdateAsync(
@@ -100,6 +101,7 @@ public interface ISmsCreditAdministration
         Guid organizationId,
         int amount,
         string reason,
+        Guid requestId,
         CancellationToken ct
     );
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);

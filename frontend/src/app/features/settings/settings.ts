@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom, of } from 'rxjs';
@@ -158,10 +165,43 @@ export class Settings {
   protected readonly typesError = signal('');
   protected readonly editingType = signal<CatalogType | null>(null);
   protected readonly savingType = signal(false);
+  protected readonly selectedKind = signal<CatalogType['kind']>('Service');
   protected readonly typeForm = this.fb.nonNullable.group({
-    kind: ['Service' as CatalogType['kind'], Validators.required],
     name: ['', [Validators.required, Validators.maxLength(100)]],
   });
+  protected readonly filteredTypes = computed(() =>
+    this.types().filter((type) => type.kind === this.selectedKind()),
+  );
+  protected selectKind(kind: CatalogType['kind']): void {
+    if (this.selectedKind() === kind) return;
+    if (this.editingType()) this.cancelType();
+    this.selectedKind.set(kind);
+  }
+  protected onKindTabKeydown(
+    event: KeyboardEvent,
+    serviceTab: HTMLButtonElement,
+    practitionerTab: HTMLButtonElement,
+  ): void {
+    let kind: CatalogType['kind'];
+    switch (event.key) {
+      case 'Home':
+        kind = 'Service';
+        break;
+      case 'End':
+        kind = 'Practitioner';
+        break;
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        kind = this.selectedKind() === 'Service' ? 'Practitioner' : 'Service';
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.selectKind(kind);
+    const tab = kind === 'Service' ? serviceTab : practitionerTab;
+    tab.focus();
+  }
   protected typesFor(kind: CatalogType['kind'], currentId?: string | null): CatalogType[] {
     return this.types().filter(
       (t) => t.kind === kind && (t.active !== false || (!!currentId && t.id === currentId)),
@@ -214,20 +254,22 @@ export class Settings {
   }
   protected editType(type: CatalogType): void {
     this.editingType.set(type);
-    this.typeForm.reset({ kind: type.kind, name: type.name });
+    this.typeForm.reset({ name: type.name });
   }
   protected cancelType(): void {
     this.editingType.set(null);
-    this.typeForm.reset({ kind: 'Service', name: '' });
+    this.typeForm.reset();
   }
   protected async saveType(): Promise<void> {
     this.typeForm.markAllAsTouched();
     if (this.typeForm.invalid || this.savingType()) return;
     this.savingType.set(true);
     this.typesError.set('');
+    const editing = this.editingType();
+    const kind = editing?.kind ?? this.selectedKind();
     try {
       await firstValueFrom(
-        this.api.saveCatalogType(this.typeForm.getRawValue(), this.editingType()),
+        this.api.saveCatalogType({ kind, name: this.typeForm.controls.name.value }, editing),
       );
       this.cancelType();
       this.loadTypes();

@@ -50,6 +50,12 @@ export class ClinicApi {
       version: patient.version,
     });
   }
+  setPatientActive(patient: Pick<Patient, 'id' | 'version'>, active: boolean) {
+    return this.http.put<Patient>(`/api/patients/${patient.id}/active`, {
+      active,
+      version: patient.version ?? 1,
+    });
+  }
   updateService(
     service: Service,
     value: Pick<
@@ -117,9 +123,9 @@ export class ClinicApi {
       version: type.version,
     });
   }
-  patientsPage(query: string, page: number, pageSize: number) {
+  patientsPage(query: string, page: number, pageSize: number, archived = false) {
     return this.http.get<PagedResult<Patient>>('/api/patients/page', {
-      params: { query, page, pageSize },
+      params: archived ? { query, page, pageSize, archived: true } : { query, page, pageSize },
     });
   }
   servicesPage(

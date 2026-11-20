@@ -54,6 +54,17 @@ describe('Install app entry', () => {
     expect(install.getAttribute('aria-expanded')).toBe('true');
   });
 
+  it.each(['/g/gabinete', '/marcar/gabinete'])('renders nothing on the public page %s', (path) => {
+    history.replaceState(null, '', path);
+    try {
+      const fixture = start();
+      expect(fixture.nativeElement.querySelector('button')).toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('Instalar aplicação');
+    } finally {
+      history.replaceState(null, '', '/');
+    }
+  });
+
   it('goes away on "not now" and renders nothing when not installable', () => {
     const fixture = start();
     button(fixture, 'Agora não').click();

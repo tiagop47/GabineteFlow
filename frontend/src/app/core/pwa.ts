@@ -1,16 +1,18 @@
 import { computed, InjectionToken, isDevMode, signal } from '@angular/core';
+import { isPublicPageRoute } from './public-route';
 
 type WorkerHost = Pick<Navigator, 'serviceWorker'> | Partial<Navigator>;
 
-/** Registers the static-only service worker (public/sw.js) so the app can be installed.
- * Skipped in development so `ng serve` never serves a cached build. */
+/** Registers the static-only service worker (public/sw.js) for staff installation.
+ * Skips registration in development and on public pages. */
 export function registerServiceWorker(
   host: WorkerHost = navigator,
   target: Pick<Window, 'addEventListener'> = window,
   development = isDevMode(),
+  path: string = globalThis.location?.pathname ?? '',
 ): void {
   const container = host.serviceWorker;
-  if (development || !container) return;
+  if (development || isPublicPageRoute(path) || !container) return;
   // A failed registration only loses installability; the app keeps working online.
   target.addEventListener(
     'load',
@@ -31,6 +33,8 @@ export interface InstallEnvironment {
   /** iOS/iPadOS: no install event, the user adds it through the Share menu. */
   ios: boolean;
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
+  /** Anonymous /g/* and /marcar/* pages never show the install offer or listen for install events. */
+  publicPage?: boolean;
 }
 
 const DISMISSED_KEY = 'gf.installApp.dismissed';
@@ -52,6 +56,7 @@ function browserEnvironment(): InstallEnvironment {
       /iPad|iPhone|iPod/.test(nav.userAgent) ||
       (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1),
     storage,
+    publicPage: isPublicPageRoute(window.location.pathname),
   };
 }
 
@@ -60,13 +65,19 @@ export class InstallPrompt {
   private readonly event = signal<BeforeInstallPromptEvent | null>(null);
   private readonly installed = signal(false);
   private readonly dismissed = signal(false);
+  private readonly publicPage: boolean;
   readonly ios: boolean;
   readonly canPrompt = computed(() => this.event() !== null);
   readonly visible = computed(
-    () => !this.installed() && !this.dismissed() && (this.event() !== null || this.ios),
+    () =>
+      !this.publicPage &&
+      !this.installed() &&
+      !this.dismissed() &&
+      (this.event() !== null || this.ios),
   );
 
   constructor(private readonly environment: InstallEnvironment = browserEnvironment()) {
+    this.publicPage = environment.publicPage ?? false;
     this.ios = environment.ios;
     this.installed.set(environment.standalone);
     try {
@@ -74,15 +85,17 @@ export class InstallPrompt {
     } catch {
       // Unreadable storage: show the offer.
     }
-    environment.target.addEventListener('beforeinstallprompt', (event) => {
-      // Keep the browser's own mini-infobar away; the sidebar entry opens the prompt instead.
-      event.preventDefault();
-      this.event.set(event as BeforeInstallPromptEvent);
-    });
-    environment.target.addEventListener('appinstalled', () => {
-      this.installed.set(true);
-      this.event.set(null);
-    });
+    if (!this.publicPage) {
+      environment.target.addEventListener('beforeinstallprompt', (event) => {
+        // Keep the browser's own mini-infobar away; the sidebar entry opens the prompt instead.
+        event.preventDefault();
+        this.event.set(event as BeforeInstallPromptEvent);
+      });
+      environment.target.addEventListener('appinstalled', () => {
+        this.installed.set(true);
+        this.event.set(null);
+      });
+    }
   }
 
   /** Opens the browser's install dialog; the event can only be used once. */

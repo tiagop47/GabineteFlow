@@ -150,3 +150,38 @@
     min-height: 40px;
   }
 }
+
+.kind-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  --gf-button-height: 40px;
+  --gf-button-min-width: 80px;
+}
+
+.kind-tabs [gfButton] {
+  flex: 1;
+  min-width: unset;
+}
+
+.kind-tabs [gfButton]:focus-visible {
+  outline: 2px solid var(--color-brand-700);
+  outline-offset: 2px;
+}
+
+.kind-tabs [gfButton][aria-selected='true'] {
+  position: relative;
+  background: var(--color-surface);
+  border-color: var(--color-brand-700);
+}
+
+.kind-tabs [gfButton][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--color-brand-700);
+  border-radius: 0 0 4px 4px;
+}

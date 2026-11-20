@@ -1,8 +1,10 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { NEVER, Observable, of, throwError } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
-import { PagedResult, Patient } from '../../core/models';
+import { PagedResult, Patient, User } from '../../core/models';
 import { Patients } from './patients';
 
 const empty: PagedResult<Patient> = {
@@ -13,12 +15,38 @@ const empty: PagedResult<Patient> = {
   totalPages: 1,
 };
 
-function setup(patientsPage: () => Observable<PagedResult<Patient>>) {
+function userWith(roles: string[]): User {
+  return {
+    id: 'user-1',
+    name: 'Utilizador de teste',
+    roles,
+    clinicId: 'clinic-1',
+    clinicName: 'Gabinete Central',
+    timeZone: 'Europe/Lisbon',
+  };
+}
+
+function setup(
+  patientsPage: (
+    query: string,
+    page: number,
+    pageSize: number,
+    archived?: boolean,
+  ) => Observable<PagedResult<Patient>>,
+  roles: string[] = ['Reception'],
+) {
   const load = vi.fn(patientsPage);
+  const session = {
+    user: signal<User | null>(userWith(roles)),
+    can: () => true,
+    isAdmin: () => roles.includes('Admin'),
+    timeZone: () => 'Europe/Lisbon',
+  };
   TestBed.configureTestingModule({
     imports: [Patients],
     providers: [
       provideRouter([]),
+      { provide: Session, useValue: session },
       {
         provide: ClinicApi,
         useValue: {
@@ -81,6 +109,94 @@ describe('Lista de pacientes', () => {
     const state = element.querySelector('gf-empty-state')?.textContent ?? '';
     expect(state).toContain('Não encontrámos esse paciente.');
     expect(state).toContain('Experimente outro nome ou NIF.');
+    expect(element.textContent).not.toContain('Criar paciente');
+    fixture.destroy();
+  });
+
+  it('oculta o filtro «Arquivados» para quem não é administrador', () => {
+    const { fixture, element, load } = setup(() => of(empty), ['Reception']);
+    fixture.detectChanges();
+
+    const toggle = Array.from(element.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Arquivados'),
+    );
+    expect(toggle).toBeUndefined();
+    expect(load).toHaveBeenCalledWith('', 1, 10, false);
+    fixture.destroy();
+  });
+
+  it('permite ao administrador alternar o filtro «Arquivados» e mostra badge e estado vazio próprios', () => {
+    const archivedPatient: Patient = {
+      id: 'pat-arch-1',
+      name: 'Joana Teste',
+      email: null,
+      phone: '+351910000111',
+      taxNumber: null,
+      active: false,
+      isArchived: true,
+      version: 2,
+    };
+    const activePatient: Patient = {
+      id: 'pat-act-1',
+      name: 'Carlos Teste',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 1,
+    };
+    const { fixture, element, load } = setup(
+      (_query, _page, _size, archived) =>
+        of({
+          items: archived ? [archivedPatient] : [activePatient],
+          page: 1,
+          pageSize: 10,
+          totalCount: 1,
+          totalPages: 1,
+        }),
+      ['Admin'],
+    );
+    fixture.detectChanges();
+
+    // Absent isArchived is treated as false (no Arquivado badge in active list).
+    expect(element.textContent).toContain('Carlos Teste');
+    expect(element.querySelector('tbody')?.textContent).not.toContain('Arquivado');
+    expect(element.querySelector('tbody gf-badge')).toBeNull();
+
+    const toggle = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Arquivados'),
+    )!;
+    expect(toggle).toBeDefined();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(load).toHaveBeenLastCalledWith('', 1, 10, true);
+    expect(element.textContent).toContain('Joana Teste');
+    expect(element.textContent).toContain('Arquivado');
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(load).toHaveBeenLastCalledWith('', 1, 10, false);
+    fixture.destroy();
+  });
+
+  it('mostra estado vazio específico quando não existem clientes arquivados', () => {
+    const { fixture, element } = setup(() => of(empty), ['Admin']);
+    fixture.detectChanges();
+
+    const toggle = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Arquivados'),
+    )!;
+    toggle.click();
+    fixture.detectChanges();
+
+    const state = element.querySelector('gf-empty-state')?.textContent ?? '';
+    expect(state).toContain('Sem clientes arquivados.');
     expect(element.textContent).not.toContain('Criar paciente');
     fixture.destroy();
   });

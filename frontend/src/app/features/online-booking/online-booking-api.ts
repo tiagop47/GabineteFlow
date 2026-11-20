@@ -40,8 +40,9 @@ export interface PublicBookingPage {
   intro: string | null;
   minNoticeHours: number;
   maxDaysAhead: number;
-  services: { id: string; name: string; durationMinutes: number }[];
+  services: { id: string; name: string; durationMinutes: number; equipmentId?: string | null }[];
   practitioners: PublicPractitioner[];
+  equipment?: PublicPractitioner[] | null;
   privacyNotice?: string | null;
 }
 
@@ -50,6 +51,7 @@ export interface PublicSlot {
   practitionerName: string;
   startsAt: string;
   endsAt: string;
+  equipmentId?: string | null;
 }
 
 export interface OnlineBookingReadiness {
@@ -111,7 +113,57 @@ export interface PublicProfile {
   showTeam: boolean;
   showEquipment: boolean;
   showContacts: boolean;
+  pagePublished?: boolean | null;
   version: number;
+}
+
+export interface SavePublicProfile extends Omit<PublicProfile, 'pagePublished'> {
+  pagePublished?: boolean;
+}
+
+export type OnlineBookingNewsStatus = 'Draft' | 'Published' | 'Withdrawn';
+
+export interface OnlineBookingNewsItem {
+  id: string;
+  title: string;
+  body: string;
+  status: OnlineBookingNewsStatus;
+  publishedAt: string | null;
+  version: number;
+}
+
+export interface CreateOnlineBookingNews {
+  title: string;
+  body: string;
+}
+
+export interface UpdateOnlineBookingNews {
+  title: string;
+  body: string;
+  version: number;
+}
+
+export interface PublicHomeNewsItem {
+  id: string;
+  title: string;
+  body: string;
+  publishedAt: string;
+}
+
+export type PortalRequestStatus = 'Pending' | 'Accepted' | 'Cancelled' | 'Completed' | 'NoShow';
+
+export interface PortalRequestItem {
+  id: string;
+  startsAt: string;
+  serviceName: string;
+  practitionerName: string;
+  status: PortalRequestStatus;
+}
+
+export interface PortalRequests {
+  timeZone: string;
+  items: PortalRequestItem[];
+  hasMore: boolean;
 }
 
 export interface PublicHomeContacts {
@@ -149,7 +201,9 @@ export interface PublicHomePage {
   services: PublicHomeService[];
   team: PublicPractitioner[];
   equipment: PublicHomeEquipment[];
+  news?: PublicHomeNewsItem[];
   bookingAvailable: boolean;
+  bookingPaused?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -164,6 +218,17 @@ export class OnlineBookingApi {
   savePhoto(practitionerId: string, body: SaveOnlineBookingPhoto) {
     return this.http.put<OnlineBookingPhoto>(
       `/api/online-booking/practitioners/${encodeURIComponent(practitionerId)}/photo`,
+      body,
+    );
+  }
+  equipmentPhoto(equipmentId: string) {
+    return this.http.get<OnlineBookingPhoto>(
+      `/api/online-booking/equipment/${encodeURIComponent(equipmentId)}/photo`,
+    );
+  }
+  saveEquipmentPhoto(equipmentId: string, body: SaveOnlineBookingPhoto) {
+    return this.http.put<OnlineBookingPhoto>(
+      `/api/online-booking/equipment/${encodeURIComponent(equipmentId)}/photo`,
       body,
     );
   }
@@ -205,6 +270,15 @@ export class OnlineBookingApi {
       },
     );
   }
+  portalRequests(slug: string, page = 1) {
+    return this.http.get<PortalRequests>(
+      `/api/patient-portal/session/${encodeURIComponent(slug)}/requests`,
+      {
+        params: { page },
+        context: this.anonymousContext(),
+      },
+    );
+  }
 
   // Clinic side ---------------------------------------------------------------------------------------
   settings() {
@@ -219,8 +293,32 @@ export class OnlineBookingApi {
   profile() {
     return this.http.get<PublicProfile>('/api/online-booking/profile');
   }
-  saveProfile(value: PublicProfile) {
+  saveProfile(value: SavePublicProfile) {
     return this.http.put<PublicProfile>('/api/online-booking/profile', value);
+  }
+  news() {
+    return this.http.get<OnlineBookingNewsItem[]>('/api/online-booking/news');
+  }
+  createNews(body: CreateOnlineBookingNews) {
+    return this.http.post<OnlineBookingNewsItem>('/api/online-booking/news', body);
+  }
+  updateNews(id: string, body: UpdateOnlineBookingNews) {
+    return this.http.put<OnlineBookingNewsItem>(
+      `/api/online-booking/news/${encodeURIComponent(id)}`,
+      body,
+    );
+  }
+  publishNews(id: string, version: number) {
+    return this.http.post<OnlineBookingNewsItem>(
+      `/api/online-booking/news/${encodeURIComponent(id)}/publish`,
+      { version },
+    );
+  }
+  withdrawNews(id: string, version: number) {
+    return this.http.post<OnlineBookingNewsItem>(
+      `/api/online-booking/news/${encodeURIComponent(id)}/withdraw`,
+      { version },
+    );
   }
   pending() {
     return this.http.get<PendingOnlineRequest[]>('/api/online-booking/requests');

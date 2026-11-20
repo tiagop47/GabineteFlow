@@ -18,6 +18,7 @@ internal sealed class SmsLedgerEntry
     public SmsLedgerKind Kind { get; private set; }
     public string Reason { get; private set; } = "";
     public Guid? MessageId { get; private set; }
+    public Guid? RequestId { get; private set; }
     public string ActorId { get; private set; } = "";
     public int BalanceAfter { get; private set; }
     public DateTimeOffset At { get; private set; }

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Dtos;
 
@@ -41,10 +42,12 @@ public sealed record PublicHomeContent(
     PublicProfile? Profile,
     IReadOnlyList<PublicHomeService> Services,
     IReadOnlyList<PublicPractitioner> Team,
-    IReadOnlyList<PublicHomeEquipment> Equipment
+    IReadOnlyList<PublicHomeEquipment> Equipment,
+    bool BookingEnabled = true,
+    IReadOnlyList<PublicNewsItem>? News = null
 );
 
-public sealed record PublicService(Guid Id, string Name, int DurationMinutes);
+public sealed record PublicService(Guid Id, string Name, int DurationMinutes, Guid? EquipmentId = null);
 
 public sealed record PublicPractitioner(Guid Id, string Name, string? ImageUrl = null);
 
@@ -62,6 +65,7 @@ public sealed record PublicBookingPage(
     int MaxDaysAhead,
     IReadOnlyList<PublicService> Services,
     IReadOnlyList<PublicPractitioner> Practitioners,
+    IReadOnlyList<PublicPractitioner>? Equipment = null,
     string? PrivacyNotice = null
 );
 
@@ -82,7 +86,8 @@ public sealed record PublicProfileView(
     bool ShowTeam,
     bool ShowEquipment,
     bool ShowContacts,
-    int Version
+    int Version,
+    bool? PagePublished = null
 );
 
 public sealed record SavePublicProfile(
@@ -99,8 +104,26 @@ public sealed record SavePublicProfile(
     [property: JsonRequired] bool ShowTeam,
     [property: JsonRequired] bool ShowEquipment,
     [property: JsonRequired] bool ShowContacts,
-    [property: JsonRequired] int Version
+    [property: JsonRequired] int Version,
+    bool? PagePublished = null
 );
+
+public sealed record PublicNewsView(
+    Guid Id,
+    string Title,
+    string Body,
+    PublicNewsStatus Status,
+    DateTimeOffset? PublishedAt,
+    int Version
+);
+
+public sealed record CreatePublicNews(string Title, string Body);
+
+public sealed record UpdatePublicNews(string Title, string Body, [property: JsonRequired] int Version);
+
+public sealed record ChangePublicNewsStatus([property: JsonRequired] int Version);
+
+public sealed record PublicNewsItem(Guid Id, string Title, string Body, DateTimeOffset PublishedAt);
 
 public sealed record PublicHomeContacts(
     string? AddressLine,
@@ -136,14 +159,17 @@ public sealed record PublicHomePage(
     IReadOnlyList<PublicHomeService> Services,
     IReadOnlyList<PublicPractitioner> Team,
     IReadOnlyList<PublicHomeEquipment> Equipment,
-    bool BookingAvailable
+    bool BookingAvailable,
+    IReadOnlyList<PublicNewsItem>? News = null,
+    bool BookingPaused = false
 );
 
 public sealed record PublicSlot(
     Guid PractitionerId,
     string PractitionerName,
     DateTimeOffset StartsAt,
-    DateTimeOffset EndsAt
+    DateTimeOffset EndsAt,
+    Guid? EquipmentId = null
 );
 
 public sealed record OnlineBookingRequest(

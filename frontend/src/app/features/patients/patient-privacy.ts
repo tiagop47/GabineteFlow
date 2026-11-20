@@ -143,6 +143,7 @@ export class PatientPrivacy {
   private readonly http = inject(HttpClient);
   readonly patient = input.required<Patient>();
   readonly changed = output<void>();
+  readonly anonymized = output<string>();
   protected readonly busy = signal(false);
   protected readonly confirming = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -202,14 +203,17 @@ export class PatientPrivacy {
 
   protected async anonymize(confirmName: string): Promise<void> {
     await this.run(async () => {
+      const patient = this.patient();
       await firstValueFrom(
-        this.http.post(`/api/patients/${this.patient().id}/anonymize`, {
+        this.http.post(`/api/patients/${patient.id}/anonymize`, {
           confirmName,
-          version: this.patient().version ?? 1,
+          version: patient.version ?? 1,
         }),
       );
       this.confirming.set(false);
-      this.changed.emit();
+      this.preferences.set(null);
+      this.preferencesSaved.set(false);
+      this.anonymized.emit(patient.id);
     });
   }
 

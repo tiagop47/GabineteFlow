@@ -24,11 +24,7 @@ public sealed class OnlineBookingPhotoConfiguration : IEntityTypeConfiguration<O
         );
         builder.HasKey(x => new { x.ClinicId, x.PractitionerId });
         builder.Property(x => x.Version).IsConcurrencyToken();
-        builder
-            .HasOne<Practitioner>()
-            .WithMany()
-            .HasForeignKey(x => new { x.ClinicId, x.PractitionerId })
-            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
-            .OnDelete(DeleteBehavior.Restrict);
+        // A fotografia p�blica pode referir-se a um profissional ou a uma m�quina; a exist�ncia
+        // � validada na aplica��o, n�o na base, para reutilizar a mesma tabela de armazenamento.
     }
 }

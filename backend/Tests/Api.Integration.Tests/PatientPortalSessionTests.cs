@@ -68,10 +68,7 @@ public sealed class PatientPortalSessionTests
             Times.Once
         );
         gateway.VerifyNoOtherCalls();
-        safeguards.Verify(
-            x => x.ReleaseAsync(organization, It.IsAny<Guid>(), "email", 1, default),
-            Times.Never
-        );
+        safeguards.Verify(x => x.ReleaseAsync(organization, It.IsAny<Guid>(), "email", default), Times.Never);
     }
 
     [Theory]
@@ -96,7 +93,13 @@ public sealed class PatientPortalSessionTests
             .Setup(x => x.FindEnabledBySlugAsync(slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(target);
         booking
+            .Setup(x => x.FindPublicAccessBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
             .Setup(x => x.FindEnabledBySlugAsync("outro", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target with { ClinicId = Guid.NewGuid() });
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync("outro", It.IsAny<CancellationToken>()))
             .ReturnsAsync(target with { ClinicId = Guid.NewGuid() });
         booking
             .Setup(x =>

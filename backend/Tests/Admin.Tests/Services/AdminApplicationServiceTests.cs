@@ -4,6 +4,7 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Admin.Tests.Fakes;
+using GabineteFlow.Domain.Commercial;
 using Moq;
 
 namespace GabineteFlow.Admin.Tests.Services;
@@ -32,7 +33,7 @@ public sealed class AdminApplicationServiceTests
             "PT987654321",
             "Sede Central",
             "Europe/Lisbon",
-            MaxActiveUsers: 4
+            MaxActiveUsers: 0
         );
 
         var view = await service.CreateOrganizationAsync("admin-root", request, CancellationToken.None);
@@ -56,7 +57,6 @@ public sealed class AdminApplicationServiceTests
         var sub = await repo.GetSubscriptionByOrganizationAsync(view.Id, CancellationToken.None);
         Assert.NotNull(sub);
         Assert.Equal(SubscriptionStatus.Active, sub.Status);
-        Assert.Equal(4, sub.MaxActiveUsers);
 
         var modules = await repo.ListModulesAsync(sub.Id, CancellationToken.None);
         Assert.Contains(modules, m => m.ModuleCode == "Core" && m.Active);
@@ -64,14 +64,13 @@ public sealed class AdminApplicationServiceTests
     }
 
     [Fact]
-    public async Task AssociateUser_EnforcesActiveUserSeatLimit_AcrossOrganization()
+    public async Task AssociateUser_Creates_And_Restores_Access_Above_Legacy_Limit()
     {
         var repo = new InMemoryAdminRepository();
         var service = new AdminApplicationService(repo, _clock);
 
         var org = new Organization(Guid.NewGuid(), "Clinica Alpha Lda", null, null, _now);
         var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Alpha", "Europe/Lisbon", _now);
-        // Subscrição com limite estrito de 2 utilizadores
         var sub = new Subscription(
             Guid.NewGuid(),
             org.Id,
@@ -85,7 +84,6 @@ public sealed class AdminApplicationServiceTests
         repo.Establishments.Add(est);
         repo.Subscriptions.Add(sub);
 
-        // 1º Utilizador: deve suceder
         await service.AssociateUserAsync(
             "admin-root",
             org.Id,
@@ -94,7 +92,6 @@ public sealed class AdminApplicationServiceTests
             CancellationToken.None
         );
 
-        // 2º Utilizador: deve suceder
         await service.AssociateUserAsync(
             "admin-root",
             org.Id,
@@ -103,22 +100,34 @@ public sealed class AdminApplicationServiceTests
             CancellationToken.None
         );
 
-        // 3º Utilizador: deve falhar com SubscriptionLimitExceededException
-        var ex = await Assert.ThrowsAsync<SubscriptionLimitExceededException>(() =>
-            service.AssociateUserAsync(
-                "admin-root",
-                org.Id,
-                est.Id,
-                new AssociateUserRequest("user-3", EstablishmentRole.Practitioner),
-                CancellationToken.None
+        var request = new AssociateUserRequest("user-3", EstablishmentRole.Practitioner);
+        var created = await service.AssociateUserAsync("admin-root", org.Id, est.Id, request, default);
+        Assert.True(created.Active);
+        await service.RevokeUserAccessAsync("admin-root", org.Id, est.Id, request.UserId, default);
+
+        var reactivated = await service.AssociateUserAsync("admin-root", org.Id, est.Id, request, default);
+        Assert.Equal(created.Id, reactivated.Id);
+        Assert.True(reactivated.Active);
+        Assert.Equal(3, await repo.CountDistinctActiveUsersInOrganizationAsync(org.Id, default));
+
+        repo.SubscriptionModules.Add(
+            new SubscriptionModule(
+                Guid.NewGuid(),
+                sub.Id,
+                ModuleCatalog.XdSync,
+                ModuleScope.Organization,
+                null,
+                _now
             )
         );
-
-        Assert.Contains("atingiu o limite de 2 contas ativas", ex.Message);
+        var metrics = await service.GetPlatformMetricsAsync(default);
+        var usage = Assert.Single(metrics.OrganizationsUsage);
+        Assert.Equal(3, usage.ActiveUsersCount);
+        Assert.True(usage.HasXdModule);
     }
 
     [Fact]
-    public async Task AssociateUser_SameUserInMultipleEstablishments_CountsAsSingleActiveSeat()
+    public async Task AssociateUser_SameUserInMultipleEstablishments_CountsAsSingleActiveUser()
     {
         var repo = new InMemoryAdminRepository();
         var service = new AdminApplicationService(repo, _clock);
@@ -126,7 +135,6 @@ public sealed class AdminApplicationServiceTests
         var org = new Organization(Guid.NewGuid(), "Clinica Multi Lda", null, null, _now);
         var est1 = new Establishment(Guid.NewGuid(), org.Id, "Unidade 1", "Europe/Lisbon", _now);
         var est2 = new Establishment(Guid.NewGuid(), org.Id, "Unidade 2", "Europe/Lisbon", _now);
-        // Limite de 2 utilizadores
         var sub = new Subscription(
             Guid.NewGuid(),
             org.Id,
@@ -164,7 +172,6 @@ public sealed class AdminApplicationServiceTests
         );
         Assert.Equal(1, distinctUsersCount);
 
-        // Logo, ainda é possível associar o user-2 sem estourar o limite de 2
         var user2Access = await service.AssociateUserAsync(
             "admin-root",
             org.Id,

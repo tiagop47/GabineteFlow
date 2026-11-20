@@ -1,0 +1,113 @@
+import { expect, test } from '@playwright/test';
+import { expectNoHorizontalOverflow, runAxeAudit, stabilizePage, VISUAL_VIEWPORTS } from './audit';
+import { PUBLIC_BOOKING_PAGE_FIXTURE, PUBLIC_HOME_FIXTURE, PUBLIC_SLOTS_FIXTURE } from './fixtures';
+import { installMockApi } from './mock-api';
+
+const bookingApi = '/api/public/booking/clinica-tejo';
+const [equipment] = PUBLIC_HOME_FIXTURE.equipment;
+const equipmentServiceId = 'srv-reab';
+const ordinaryServiceId = 'srv-aval';
+
+for (const viewport of VISUAL_VIEWPORTS) {
+  test(`marcar-publico-maquinas (${viewport.width})`, async ({ page }, testInfo) => {
+    const api = await installMockApi(page, { role: 'anonymous' });
+    const bookingWrites: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (
+        (pathname === bookingApi || pathname.startsWith(`${bookingApi}/`)) &&
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method())
+      ) {
+        bookingWrites.push(`${request.method()} ${pathname}`);
+      }
+    });
+    const slotReads: {
+      method: string;
+      serviceId: string | null;
+      date: string | null;
+      practitionerId: string | null;
+    }[] = [];
+
+    await page.route(`**${bookingApi}`, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            json: {
+              ...PUBLIC_BOOKING_PAGE_FIXTURE,
+              equipment: [equipment],
+              services: PUBLIC_BOOKING_PAGE_FIXTURE.services.map((service) =>
+                service.id === equipmentServiceId
+                  ? { ...service, equipmentId: equipment.id }
+                  : service,
+              ),
+            },
+          })
+        : route.fallback(),
+    );
+    await page.route(`**${bookingApi}/slots?*`, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      slotReads.push({
+        method: request.method(),
+        serviceId: url.searchParams.get('serviceId'),
+        date: url.searchParams.get('date'),
+        practitionerId: url.searchParams.get('practitionerId'),
+      });
+      await route.fulfill({
+        json:
+          url.searchParams.get('serviceId') === equipmentServiceId
+            ? PUBLIC_SLOTS_FIXTURE.map((slot) => ({ ...slot, equipmentId: equipment.id }))
+            : [],
+      });
+    });
+
+    await page.setViewportSize(viewport);
+    await page.goto('/marcar/clinica-tejo');
+
+    const ordinaryService = page.getByRole('button', { name: /Avaliação Funcional Inicial/ });
+    await expect(ordinaryService).toBeVisible();
+    expect(slotReads).toEqual([]);
+
+    await ordinaryService.click();
+    await expect(page.getByText('Sem horários livres neste dia')).toBeVisible();
+    const equipmentName = page.getByRole('heading', { name: equipment.name });
+    await expect(equipmentName).toHaveCount(0);
+
+    const steps = page.getByRole('navigation', { name: 'Etapas da marcação' });
+    await steps.getByRole('button', { name: 'Serviço', exact: true }).click();
+    await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
+
+    await expect(page.getByRole('region', { name: 'Disponibilidade da equipa' })).toHaveCount(1);
+    const equipmentAvailability = page.getByRole('region', {
+      name: 'Disponibilidade das máquinas',
+    });
+    await expect(equipmentAvailability).toHaveCount(1);
+    const equipmentCard = equipmentAvailability.getByRole('article').filter({ has: equipmentName });
+    await expect(equipmentCard).toHaveCount(1);
+    await expect(equipmentCard.getByText('14:00–14:45')).toBeVisible();
+    const summary = page.getByRole('complementary', { name: 'Resumo da marcação' });
+    await expect(summary).toContainText('Fisioterapia Motora');
+    await expect(summary).toContainText('45 minutos');
+    const chooseEquipmentSlot = equipmentCard.getByRole('button', { name: /Pedir este horário/ });
+
+    await expectNoHorizontalOverflow(page, `marcar-publico-maquinas@${viewport.width}`);
+    await stabilizePage(page);
+    expect(await runAxeAudit(page)).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath(`marcar-publico-maquinas-${viewport.width}.png`),
+      fullPage: true,
+    });
+
+    await chooseEquipmentSlot.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Os seus dados', exact: true })).toBeFocused();
+    await expect(summary).toContainText('14:00–14:45');
+    await expect(summary).toContainText('Dra. Ana Marques');
+    await expect(page.getByRole('button', { name: 'Enviar pedido de marcação' })).toHaveCount(0);
+    expect(slotReads).toEqual([
+      { method: 'GET', serviceId: ordinaryServiceId, date: '2026-10-15', practitionerId: null },
+      { method: 'GET', serviceId: equipmentServiceId, date: '2026-10-15', practitionerId: null },
+    ]);
+    expect(bookingWrites).toEqual([]);
+    api.assertClean();
+  });
+}

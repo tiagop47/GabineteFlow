@@ -5,8 +5,14 @@ namespace GabineteFlow.Application.Abstractions;
 
 public interface IOnlineBookingRepository
 {
-    /// <summary>Public address lookup. The caller must run it with system data access: no tenant is known yet.</summary>
+    /// <summary>Public address lookup for booking endpoints (requires bookings enabled).</summary>
     Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct);
+
+    /// <summary>Public address lookup for the homepage (PagePublished ?? Enabled).</summary>
+    Task<PublicBookingTarget?> FindPublicPageBySlugAsync(string slug, CancellationToken ct);
+
+    /// <summary>Public address lookup for shared public resources and portal reads (Enabled || PagePublished == true).</summary>
+    Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct);
 
     Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct);
 
@@ -36,6 +42,12 @@ public interface IOnlineBookingRepository
 
     /// <summary>Active practitioners with a configured working schedule; others are never offered online.</summary>
     Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(Guid clinic, CancellationToken ct);
+
+    /// <summary>Published, active machines of the clinic, with their public photo when published.</summary>
+    Task<IReadOnlyList<PublicPractitioner>> ListPublishedEquipmentForBookingAsync(
+        Guid clinic,
+        CancellationToken ct
+    );
 
     /// <summary>Replays an existing receipt, prepares read-only checks outside the clinic lock, then serializes
     /// the pending limits, unverified patient creation and receipt persistence under the clinic lock.</summary>

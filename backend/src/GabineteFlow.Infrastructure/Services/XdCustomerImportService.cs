@@ -47,7 +47,7 @@ public sealed class XdCustomerImportService(
                 if (await ImportClinicAsync(clinic, organization, ct))
                     imported++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning("Falhou a importação automática do XD: {ErrorType}", ex.GetType().Name);
             }
@@ -98,9 +98,16 @@ public sealed class XdCustomerImportService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var minutes = configuration.GetValue("Xd:CustomerImportMinutes", 15);
-        if (minutes <= 0)
-            return;
+        var configuredMinutes = configuration["Xd:CustomerImportMinutes"];
+        var parsed = int.TryParse(configuredMinutes, out var minutes);
+        if (parsed && minutes <= 0)
+            return; // Explicitly disabled.
+        if (!parsed || minutes > 71582)
+        {
+            minutes = 15;
+            if (configuredMinutes is not null)
+                logger.LogWarning("Xd:CustomerImportMinutes invalid; using {Minutes} minutes.", minutes);
+        }
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(minutes), clock);
         try
         {
@@ -110,7 +117,8 @@ public sealed class XdCustomerImportService(
                 {
                     await RunOnceAsync(stoppingToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
+                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     // Reading the clinics can fail too (database restart): an unhandled error here stops the host.
                     logger.LogWarning(

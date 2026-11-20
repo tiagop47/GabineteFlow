@@ -1,4 +1,6 @@
+import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { isPublicPageRoute } from '../core/public-route';
 import { INSTALL_PROMPT } from '../core/pwa';
 import { Icon } from '../shared/icon';
 
@@ -7,7 +9,7 @@ import { Icon } from '../shared/icon';
   selector: 'gf-install-app',
   imports: [Icon],
   template: `
-    @if (prompt.visible()) {
+    @if (!publicPage && prompt.visible()) {
       <div class="install-app">
         <div class="install-row">
           <button
@@ -93,6 +95,7 @@ import { Icon } from '../shared/icon';
 export class InstallApp {
   protected readonly prompt = inject(INSTALL_PROMPT);
   protected readonly showHint = signal(false);
+  protected readonly publicPage = isPublicPageRoute(inject(DOCUMENT).location.pathname);
 
   async install(): Promise<void> {
     if (this.prompt.canPrompt()) await this.prompt.install();

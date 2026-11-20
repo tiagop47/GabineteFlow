@@ -46,6 +46,8 @@ public sealed class Patient
     public DateOnly? BirthDate { get; private set; }
     public bool Active { get; private set; } = true;
     public bool IsAnonymized { get; private set; }
+    public DateTimeOffset? ArchivedUtc { get; private set; }
+    public bool IsArchived => !Active && !IsAnonymized && ArchivedUtc.HasValue;
     public DateTimeOffset CreatedAt { get; private set; }
 
     public void Update(string name, string? email, string? phone, string? taxNumber)
@@ -78,6 +80,36 @@ public sealed class Patient
         Version++;
     }
 
+    public bool Archive(DateTimeOffset archivedAt)
+    {
+        if (IsAnonymized)
+            throw new ConflictException("Não é possível arquivar um paciente anonimizado.");
+        if (!Active)
+        {
+            if (ArchivedUtc.HasValue)
+                return false;
+            throw new ConflictException("Esta ficha já se encontra inativa e não pode ser arquivada.");
+        }
+        Active = false;
+        ArchivedUtc = archivedAt.ToUniversalTime();
+        Version++;
+        return true;
+    }
+
+    public bool Reactivate()
+    {
+        if (IsAnonymized)
+            throw new ConflictException("Não é possível reativar um paciente anonimizado.");
+        if (Active)
+            return false;
+        if (!ArchivedUtc.HasValue)
+            throw new ConflictException("Não é possível reativar uma ficha inativa que não foi arquivada.");
+        Active = true;
+        ArchivedUtc = null;
+        Version++;
+        return true;
+    }
+
     public void ChangeBirthDate(DateOnly? birthDate, DateOnly today)
     {
         if (IsAnonymized)
@@ -99,6 +131,7 @@ public sealed class Patient
         TaxNumber = null;
         BirthDate = null;
         Active = false;
+        ArchivedUtc = null;
         IsAnonymized = true;
         Version++;
     }

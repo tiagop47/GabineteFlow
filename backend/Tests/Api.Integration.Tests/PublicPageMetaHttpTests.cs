@@ -1,0 +1,446 @@
+using System.Net;
+using GabineteFlow.Api.Public;
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
+
+namespace GabineteFlow.Api.Integration.Tests;
+
+/// <summary>Real routing and HTML output for the server-rendered tags of the two anonymous routes.
+/// The public booking repository is a strict mock, so any read outside the public contract fails.</summary>
+public sealed class PublicPageMetaHttpTests
+{
+    private const string Slug = "gabinete";
+    private const string ClinicName = "Clinica <Sao> & \"Filha\"";
+    private const string Intro = "Bem-vindo & \"seguro\" <script>alert(1)</script>";
+
+    [Theory]
+    [InlineData("/g/", false)]
+    [InlineData("/g/", true)]
+    [InlineData("/marcar/", false)]
+    [InlineData("/marcar/", true)]
+    public async Task Public_routes_render_encoded_tags_and_never_private_data(string prefix, bool photo)
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var profile = new PublicProfile(root.ClinicId);
+        profile.Update(
+            "Fala sobre nos",
+            "Sobre a clinica",
+            "Rua Secreta 1",
+            "8000-001",
+            "Faro",
+            "+351 289 000 000",
+            "geral@example.invalid",
+            null,
+            ["Estacionamento"],
+            true,
+            true,
+            false,
+            true
+        );
+        IReadOnlyList<PublicPractitioner> team = photo
+            ?
+            [
+                new PublicPractitioner(
+                    Guid.NewGuid(),
+                    "Ana",
+                    $"/api/public/booking/{Slug}/images/{Guid.NewGuid()}"
+                ),
+            ]
+            : [new PublicPractitioner(Guid.NewGuid(), "Ana")];
+        var booking = Repository(root.ClinicId, profile, team);
+        using var factory = Public(root, booking);
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync($"{prefix}{Slug}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+        Assert.Contains("max-age=", response.Headers.CacheControl?.ToString());
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Contains("<title>Clinica &lt;Sao&gt; &amp; &quot;Filha&quot;</title>", html);
+        Assert.Contains(
+            "content=\"Bem-vindo &amp; &quot;seguro&quot; &lt;script&gt;alert(1)&lt;/script&gt;\"",
+            html
+        );
+        Assert.Contains("<meta property=\"og:type\" content=\"website\" />", html);
+        Assert.Contains($"content=\"https://localhost{prefix}{Slug}\"", html);
+        Assert.Contains("<meta name=\"twitter:card\" content=\"", html);
+        Assert.DoesNotContain("<script>alert(1)</script>", html);
+        Assert.DoesNotContain("Rua Secreta 1", html);
+        Assert.DoesNotContain("+351 289 000 000", html);
+        Assert.DoesNotContain("geral@example.invalid", html);
+        Assert.DoesNotContain("Aviso reservado à resposta da API", html);
+        Assert.DoesNotContain("price", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Estacionamento", html);
+
+        if (photo)
+        {
+            Assert.Contains(
+                "<meta property=\"og:image\" content=\"https://localhost/api/public/booking/",
+                html
+            );
+            Assert.Contains(
+                "<meta name=\"twitter:image\" content=\"https://localhost/api/public/booking/",
+                html
+            );
+            Assert.Contains("summary_large_image", html);
+        }
+        else
+        {
+            Assert.DoesNotContain("og:image", html);
+            Assert.DoesNotContain("twitter:image", html);
+            Assert.Contains("summary\"", html);
+        }
+    }
+
+    [Fact]
+    public async Task Tags_are_injected_into_the_published_index_html_replacing_its_title()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        using var factory = Public(root, booking, template: new FixedTemplate());
+        using var client = Client(factory);
+
+        var html = await client.GetStringAsync($"/g/{Slug}");
+
+        Assert.Contains("<gf-root></gf-root>", html);
+        Assert.DoesNotContain("<title>GabineteFlow</title>", html);
+        Assert.Contains("<title>", html);
+        Assert.True(
+            html.IndexOf("og:title", StringComparison.Ordinal)
+                < html.LastIndexOf("</head>", StringComparison.Ordinal)
+        );
+    }
+
+    [Theory]
+    [InlineData("/g/gabinete")]
+    [InlineData("/marcar/gabinete")]
+    [InlineData("/marcar/unknown/conta")]
+    public async Task Public_shell_omits_staff_install_metadata(string path)
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        using var factory = Public(root, booking, template: new FixedTemplate());
+        using var client = Client(factory);
+
+        var html = await client.GetStringAsync(path);
+
+        Assert.Contains("<gf-root></gf-root>", html);
+        Assert.Contains("<script src=\"main.js\"></script>", html);
+        Assert.Contains("<link rel=\"icon\" href=\"favicon.svg\">", html);
+        Assert.DoesNotContain("manifest.webmanifest", html);
+        Assert.DoesNotContain("apple-touch-icon", html);
+        Assert.DoesNotContain("apple-mobile-web-app-title", html);
+    }
+
+    [Fact]
+    public async Task Public_head_preserves_the_get_status_and_staff_keeps_the_manifest()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        booking
+            .Setup(x => x.FindPublicPageBySlugAsync("unknown", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PublicBookingTarget?)null);
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync("unknown", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PublicBookingTarget?)null);
+        var template = new FixedTemplate();
+        var webRoot = Directory.CreateTempSubdirectory("gabineteflow-meta-");
+        var index = Path.Combine(webRoot.FullName, "index.html");
+        try
+        {
+            await File.WriteAllTextAsync(index, template.Read());
+            using var factory = Public(root, booking, template: template, webRoot: webRoot.FullName);
+            using var client = Client(factory);
+
+            var staffHtml = await client.GetStringAsync("/entrar");
+            Assert.Contains("manifest.webmanifest", staffHtml);
+
+            foreach (
+                var (path, status) in new (string, HttpStatusCode)[]
+                {
+                    ($"/g/{Slug}", HttpStatusCode.OK),
+                    ($"/marcar/{Slug}", HttpStatusCode.OK),
+                    ("/g/unknown", HttpStatusCode.NotFound),
+                    ("/marcar/unknown", HttpStatusCode.NotFound),
+                    ("/marcar/unknown/conta", HttpStatusCode.OK),
+                }
+            )
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Head, path);
+                using var response = await client.SendAsync(request);
+                Assert.Equal(status, response.StatusCode);
+                Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+            }
+        }
+        finally
+        {
+            File.Delete(index);
+            webRoot.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("/g/", "unknown")]
+    [InlineData("/g/", "disabled")]
+    [InlineData("/g/", "unlicensed")]
+    [InlineData("/marcar/", "unknown")]
+    [InlineData("/marcar/", "disabled")]
+    [InlineData("/marcar/", "unlicensed")]
+    public async Task Unknown_disabled_or_unlicensed_address_answers_a_friendly_404(
+        string prefix,
+        string mode
+    )
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        var target = mode == "unknown" ? null : new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        if (prefix == "/marcar/")
+        {
+            booking
+                .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(mode == "disabled" ? null : target);
+        }
+        else
+        {
+            booking
+                .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(target);
+            if (mode == "disabled")
+                booking
+                    .Setup(x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((PublicHomeContent?)null);
+        }
+        using var factory = Public(
+            root,
+            booking,
+            licensed: mode != "unlicensed",
+            template: new FixedTemplate()
+        );
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync($"{prefix}{Slug}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Página não encontrada", html);
+        Assert.Contains("O endereço que indicou não existe ou já não está disponível.", html);
+        Assert.Contains(">Voltar ao início</a>", html);
+        Assert.Contains("href=\"/\"", html);
+        Assert.Contains("<svg", html);
+        Assert.Contains("lang=\"pt-PT\"", html);
+        Assert.DoesNotContain(ClinicName, html);
+        Assert.DoesNotContain(Slug, html);
+        Assert.DoesNotContain("og:title", html);
+        Assert.DoesNotContain("<link rel=\"stylesheet\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<script src", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<img src=\"http", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Homepage_publication_and_booking_availability_govern_their_own_html_routes(
+        bool pagePublished,
+        bool bookingEnabled
+    )
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(
+            root.ClinicId,
+            null,
+            [],
+            pagePublished: pagePublished,
+            bookingEnabled: bookingEnabled
+        );
+        using var factory = Public(root, booking);
+        using var client = Client(factory);
+
+        foreach (var (prefix, available) in new[] { ("/g/", pagePublished), ("/marcar/", bookingEnabled) })
+        {
+            var path = prefix + Slug.ToUpperInvariant();
+            using var get = await client.GetAsync(path);
+            using var headRequest = new HttpRequestMessage(HttpMethod.Head, path);
+            using var head = await client.SendAsync(headRequest);
+            var expectedStatus = available ? HttpStatusCode.OK : HttpStatusCode.NotFound;
+
+            Assert.Equal(expectedStatus, get.StatusCode);
+            Assert.Equal(expectedStatus, head.StatusCode);
+            Assert.Equal(get.Content.Headers.ContentType, head.Content.Headers.ContentType);
+            Assert.Equal(get.Headers.CacheControl?.ToString(), head.Headers.CacheControl?.ToString());
+            Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+            var html = await get.Content.ReadAsStringAsync();
+            if (available)
+            {
+                Assert.Contains("<title>Clinica &lt;Sao&gt; &amp; &quot;Filha&quot;</title>", html);
+                Assert.Contains($"content=\"https://localhost{prefix}{Slug}\"", html);
+            }
+            else
+            {
+                Assert.True(get.Headers.CacheControl!.NoStore);
+                Assert.Contains("Página não encontrada", html);
+                Assert.DoesNotContain("og:title", html);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_rendered_page_is_cached_only_briefly()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        using var factory = Public(root, booking);
+        using var client = Client(factory);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/g/{Slug}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/g/{Slug}")).StatusCode);
+
+        booking.Verify(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()), Times.Once);
+        booking.Verify(
+            x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()),
+            Times.Once
+        );
+    }
+
+    [Fact]
+    public async Task Cached_metadata_uses_the_origin_of_each_request()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var photo = $"/api/public/booking/{Slug}/images/{Guid.NewGuid()}";
+        var booking = Repository(root.ClinicId, null, [new PublicPractitioner(Guid.NewGuid(), "Ana", photo)]);
+        using var factory = Public(root, booking);
+        using var primary = Client(factory);
+        using var alternate = factory.CreateClient(
+            new() { BaseAddress = new("https://127.0.0.1:9443"), AllowAutoRedirect = false }
+        );
+
+        foreach (var client in new[] { primary, alternate, primary })
+        {
+            var origin = client.BaseAddress!.GetLeftPart(UriPartial.Authority);
+            var html = await client.GetStringAsync($"/g/{Slug}");
+
+            Assert.Contains($"<meta property=\"og:url\" content=\"{origin}/g/{Slug}\"", html);
+            Assert.Contains($"<meta property=\"og:image\" content=\"{origin}{photo}\"", html);
+        }
+
+        booking.Verify(
+            x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()),
+            Times.Exactly(2)
+        );
+    }
+
+    private static Mock<IOnlineBookingRepository> Repository(
+        Guid clinic,
+        PublicProfile? profile,
+        IReadOnlyList<PublicPractitioner> team,
+        bool pagePublished = true,
+        bool bookingEnabled = true
+    )
+    {
+        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        var target = new PublicBookingTarget(clinic, clinic);
+        booking
+            .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(pagePublished ? target : null);
+        if (pagePublished)
+            booking
+                .Setup(x => x.GetEnabledHomeAsync(clinic, Slug, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(
+                    new PublicHomeContent(
+                        ClinicName,
+                        "Europe/Lisbon",
+                        Intro,
+                        profile,
+                        [],
+                        team,
+                        [],
+                        BookingEnabled: bookingEnabled
+                    )
+                );
+
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(bookingEnabled ? target : null);
+        if (bookingEnabled)
+        {
+            var serviceId = Guid.NewGuid();
+            var settings = new OnlineBookingSettings(clinic, Slug);
+            settings.Update(true, Slug, 12, 30, [serviceId], Intro, "Aviso reservado à resposta da API");
+            booking
+                .Setup(x => x.GetSettingsAsync(clinic, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(settings);
+            booking
+                .Setup(x => x.GetClinicAsync(clinic, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ClinicName, "Europe/Lisbon"));
+            booking
+                .Setup(x => x.ListServicesAsync(clinic, settings.ServiceIds, It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            booking
+                .Setup(x => x.ListBookablePractitionersAsync(clinic, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(team);
+            booking
+                .Setup(x => x.ListPublishedEquipmentForBookingAsync(clinic, It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+        }
+
+        return booking;
+    }
+
+    private static WebApplicationFactory<Program> Public(
+        ControllerTests.ControllerFactory root,
+        Mock<IOnlineBookingRepository> booking,
+        bool licensed = true,
+        IPublicPageTemplate? template = null,
+        string? webRoot = null
+    )
+    {
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(licensed);
+        return root.WithWebHostBuilder(builder =>
+        {
+            if (webRoot is not null)
+                builder.UseWebRoot(webRoot);
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IOnlineBookingRepository>();
+                services.AddSingleton(booking.Object);
+                services.RemoveAll<IOrganizationModules>();
+                services.AddSingleton(modules.Object);
+                if (template is not null)
+                {
+                    services.RemoveAll<IPublicPageTemplate>();
+                    services.AddSingleton(template);
+                }
+            });
+        });
+    }
+
+    private static HttpClient Client(WebApplicationFactory<Program> factory) =>
+        factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+
+    private sealed class FixedTemplate : IPublicPageTemplate
+    {
+        public string Read() =>
+            """
+                <!doctype html><html lang="pt-PT"><head><meta charset="utf-8" />
+                <title>GabineteFlow</title>
+                <link rel="icon" href="favicon.svg">
+                <link href="manifest.webmanifest" rel="manifest">
+                <link rel='apple-touch-icon' href="icons/apple-touch-icon.png">
+                <meta name=apple-mobile-web-app-title content="GabineteFlow">
+                </head><body><gf-root></gf-root><script src="main.js"></script></body></html>
+                """;
+    }
+}

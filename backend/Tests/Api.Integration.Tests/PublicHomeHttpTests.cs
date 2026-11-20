@@ -239,7 +239,7 @@ public sealed class PublicHomeHttpTests
         using var root = new ControllerTests.ControllerFactory();
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
         booking
-            .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(known ? new PublicBookingTarget(root.ClinicId, root.ClinicId) : null);
         booking
             .Setup(x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()))
@@ -277,7 +277,7 @@ public sealed class PublicHomeHttpTests
         );
         var (booking, _) = HomeRepository(root.ClinicId, profile, slug: newSlug);
         booking
-            .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PublicBookingTarget(root.ClinicId, root.ClinicId));
         booking
             .Setup(x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()))
@@ -689,7 +689,7 @@ public sealed class PublicHomeHttpTests
         var ids = new HomeIds(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
         booking
-            .Setup(x => x.FindEnabledBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .Setup(x => x.FindPublicPageBySlugAsync(slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PublicBookingTarget(clinic, clinic));
         booking
             .Setup(x => x.GetEnabledHomeAsync(clinic, slug, It.IsAny<CancellationToken>()))

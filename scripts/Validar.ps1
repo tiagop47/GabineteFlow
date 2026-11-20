@@ -953,7 +953,8 @@ try {
             Write-Host '  [CORRER] Arranque de contentores descartaveis (postgres:18 e mariadb:10.11) em segundo plano apos auditoria'
             $npmCiPlan = if ($npmSkipInfo.IsJunction) { "FALHAR ($($npmSkipInfo.Reason))" } elseif ($npmSkipInfo.CanSkip) { "IGNORAR ($($npmSkipInfo.Reason))" } else { "CORRER ($($npmSkipInfo.Reason))" }
             Write-Host "  [PARALELO - Fase 1] Frontend: npm ci [$npmCiPlan] -> npm run build | Backend: dotnet tool restore -> csharpier check ."
-            Write-Host '  [PARALELO - Fase 2] Frontend: format:check, lint, lint:ui, lint:contrast, test | Backend: dotnet build (Release) -> aguardar Postgres/MariaDB -> dotnet test (Release)'
+            Write-Host '  [CORRER] frontend test (isolado, antes do build/test .NET; evita timeouts do Vitest sob carga)'
+            Write-Host '  [PARALELO - Fase 2] Frontend: format:check, lint, lint:ui, lint:contrast | Backend: dotnet build (Release) -> aguardar Postgres/MariaDB -> dotnet test (Release)'
             Write-Host '  [PARALELO - Fase 3] Testes VPS (instalar, atualizar, publicar, backup-agent, gf-clientes) [sempre obrigatorio no gate completo]'
             $exitCode = 0
         }
@@ -1118,14 +1119,17 @@ try {
 
     if ($RequireClean) { Assert-Clean }
 
-    # Parallel Phase 2: frontend lint/tests vs backend build -> wait DB readiness -> backend tests (disjoint file trees).
+    # Run Vitest alone: the .NET build/test lane saturates the CPU and makes Angular specs race or hit their 5s timeout.
+    Invoke-TimedCheck -Name 'frontend test' -Command $resolvedNpmCommand -Arguments @('run', 'test') -WorkingDirectory $frontendDir | Out-Null
+
+    # Parallel Phase 2: frontend lint vs backend build -> wait DB readiness -> backend tests (disjoint file trees).
     $artifacts = Join-Path (Join-Path $taskRoot '.local\tests') ([Guid]::NewGuid().ToString('N'))
     $solutionPath = Join-Path $taskRoot 'GabineteFlow.slnx'
     $dotnetProcCount = if ($env:DOTNET_PROCESSOR_COUNT) { $env:DOTNET_PROCESSOR_COUNT } else { '2' }
 
     $phase2Lanes = @(
         @{
-            Name        = 'Frontend (lint e testes)'
+            Name        = 'Frontend (formatacao e lint)'
             Parameters  = @{
                 FrontendDir = $frontendDir
                 NpmCmd      = $resolvedNpmCommand
@@ -1133,7 +1137,7 @@ try {
             ScriptBlock = {
                 param([string]$FrontendDir, [string]$NpmCmd)
                 $steps = New-Object System.Collections.Generic.List[object]
-                foreach ($target in @('format:check', 'lint', 'lint:ui', 'lint:contrast', 'test')) {
+                foreach ($target in @('format:check', 'lint', 'lint:ui', 'lint:contrast')) {
                     $sw = [Diagnostics.Stopwatch]::StartNew()
                     $res = Invoke-ExternalProcess -Command $NpmCmd -Arguments @('run', $target) -WorkingDirectory $FrontendDir
                     $sw.Stop()
@@ -1154,7 +1158,7 @@ try {
                         Status    = 'OK'
                         Seconds   = $secs
                         Note      = ''
-                        Output    = if ($target -eq 'test') { $res.Output } else { '' }
+                        Output    = ''
                         ErrorText = ''
                     })
                 }

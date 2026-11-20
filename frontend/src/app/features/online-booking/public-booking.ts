@@ -23,9 +23,11 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
+import { PublicCrashState } from '../../core/public-error-handler';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PublicAvailability } from './public-availability';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
+import { PublicState } from './public-state';
 import { BookingPrivacy } from './booking-privacy';
 import {
   COUNTRY_DIAL_CODES,
@@ -40,7 +42,8 @@ import {
   PublicSlot,
 } from './online-booking-api';
 
-/** Anonymous journey. Availability is advisory; submission uses the transactional booking API. */
+type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
+
 /** 9 digits, or + and 9–15 digits, ignoring spaces, brackets, dots and hyphens. */
 function phoneNumber(control: AbstractControl<string>): ValidationErrors | null {
   const value = (control.value ?? '').replace(/[\s().-]/g, '');
@@ -55,6 +58,7 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
     PublicAvailability,
     PublicAvatar,
     PublicHeader,
+    PublicState,
     BookingPrivacy,
     ...UI_PRIMITIVES,
   ],
@@ -70,6 +74,7 @@ export class PublicBooking implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly portalHttp = new HttpClient(inject(HttpBackend));
   private readonly destroy = inject(DestroyRef);
+  protected readonly crash = inject(PublicCrashState);
   private readonly cancelSlots = new Subject<void>();
   private revision = 0;
   private requestKey = crypto.randomUUID();
@@ -102,8 +107,8 @@ export class PublicBooking implements OnInit {
     const code = this.countryCode();
     return formatInternationalPhone(code, raw) || raw;
   });
+  protected readonly pageState = signal<BookingPageState>('loading');
   protected readonly page = signal<PublicBookingPage | null>(null);
-  protected readonly loadError = signal<string | null>(null);
   protected readonly serviceId = signal<string | null>(null);
   protected readonly service = computed(() =>
     this.page()?.services.find((s) => s.id === this.serviceId()),
@@ -133,6 +138,11 @@ export class PublicBooking implements OnInit {
         (person) => !this.practitionerId() || person.id === this.practitionerId(),
       ) ?? [],
   );
+  protected readonly serviceEquipment = computed(() => {
+    const id = this.service()?.equipmentId;
+    if (!id) return [];
+    return (this.page()?.equipment ?? []).filter((item) => item.id === id);
+  });
   protected readonly chosen = signal<PublicSlot | null>(null);
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -169,6 +179,19 @@ export class PublicBooking implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
+    this.crash.reset();
+    await this.loadPage();
+  }
+
+  protected async loadPage(): Promise<void> {
+    this.crash.reset();
+    this.pageState.set('loading');
+    this.page.set(null);
+    this.serviceId.set(null);
+    this.practitionerId.set(null);
+    this.chosen.set(null);
+    this.receipt.set(null);
+    this.step.set(0);
     try {
       const page = await firstValueFrom(
         this.api.page(this.slug()).pipe(takeUntilDestroyed(this.destroy)),
@@ -182,18 +205,27 @@ export class PublicBooking implements OnInit {
       ) {
         this.practitionerId.set(preselectedPractitioner);
       }
+      if (!page.practitioners.length) {
+        this.pageState.set('booking-unavailable');
+        return;
+      }
+      this.pageState.set('ready');
       const preselectedService = this.servico()?.trim();
-      if (
-        preselectedService &&
-        page.practitioners.length > 0 &&
-        page.services.some((s) => s.id === preselectedService)
-      ) {
+      if (preselectedService && page.services.some((s) => s.id === preselectedService)) {
         this.chooseService(preselectedService);
       }
-    } catch {
-      if (!this.destroy.destroyed)
-        this.loadError.set('Este endereço não existe ou está desativado. Contacte o gabinete.');
+    } catch (err) {
+      if (this.destroy.destroyed) return;
+      if (err instanceof HttpErrorResponse && err.status === 404) {
+        this.pageState.set('not-found');
+      } else {
+        this.pageState.set('server-error');
+      }
     }
+  }
+
+  protected reloadPage(): void {
+    void this.loadPage();
   }
   protected go(step: number): void {
     if (this.sending() || step > this.step()) return;
