@@ -35,11 +35,27 @@ dotnet test backend/Tests/Infrastructure.Integration.Tests --artifacts-path .loc
 
 A configuração comum também reconhece o PostgreSQL local a partir do `.env` da raiz; não usa connection strings de produção. Cada fixture cria e elimina apenas a sua base temporária. Sem configuração disponível, os casos `[PostgresFact]`/`[PostgresTheory]` ficam ignorados. O ensaio de volume tem ativação adicional própria.
 
-A validação integral fornece PostgreSQL e MariaDB descartáveis próprios, compila para artefactos separados e inclui todos os projetos. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
+A validação integral fornece PostgreSQL e MariaDB descartáveis próprios (arrancados em segundo plano logo no início), omite `npm ci` quando `frontend/package-lock.json` e o marcador em `frontend/node_modules/.validar-lock.sha256` coincidem, executa fases independentes em paralelo com logs agrupados e imprime tempos por passo no final. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
 
 ```powershell
+# Gate integral (predefinido; corre testes VPS quando deploy/ mudou)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
+
+# Gate integral forcando sempre os testes VPS (tambem ativado pelo hook pre-push com -RequireClean)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Completo
+
+# Pre-visualizar o plano sem executar comandos nem arrancar contentores
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -DryRun
 ```
+
+Para trabalho iterativo do dia a dia sem contentores, existe o modo `-Rapido`: deteta as áreas alteradas a partir de `git diff --name-only` face ao `merge-base` com `main` (ou `-BaseRef <ref>`), valida formatação/lint, compila apenas os projetos afetados e filtra os testes unitários. **Não substitui o gate obrigatório antes de entregar ou fazer push** (omite auditoria de dependências, contentores PostgreSQL/MariaDB, testes de integração/Admin e scripts VPS):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Rapido
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Rapido -BaseRef integ/lote1
+```
+
+As regressões offline do próprio `Validar.ps1` (com stubs PowerShell, sem rede nem contentores) correm em `scripts/tests/Validar.Tests.ps1`.
 
 ## Frontend: unitários, regressão visual e E2E
 
