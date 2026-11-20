@@ -1,12 +1,12 @@
 # Uma empresa por instalação
 
-Contrato de cada instalação (um cliente). Várias instalações podem partilhar uma VPS segundo a [plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md); cada uma tem domínio e base próprios, uma empresa e vários gabinetes. Sem seleção de empresa ou `Tenancy__Enabled`.
+Contrato de cada instalação (um cliente). Várias instalações podem partilhar uma VPS segundo a [plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md); cada uma tem domínio e base próprios, uma empresa e vários gabinetes. A infraestrutura de VPS partilhada está por implementar. A aplicação resolve a empresa sem seletor.
 
 ## Provisionamento e acesso
 
 O [instalador](../deploy/vps/README.md) prepara API, PostgreSQL, Caddy, Admin e backups. Configurar empresa e líder uma vez no Admin. O líder gere gabinetes e funcionários. A segunda empresa é recusada também em concorrência. API sem provisionamento ao arrancar e sem `--initialize`/`--bootstrap`.
 
-Subscrições não têm prazo nem limite de utilizadores. Datas comerciais antigas são preservadas sem bloquear a empresa. Suspensão, cancelamento, início futuro e estados inválidos continuam a impedir a operação.
+A regra de produto é operar sem prazo nem limite de utilizadores ativos (desvio pendente no Admin em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md#outras-pendências)). Datas comerciais antigas são preservadas. Suspensão, cancelamento, início futuro e estados inválidos impedem a operação.
 
 Admin em loopback por túnel SSH. API e Admin partilham chaves de integrações e certificado Data Protection. TLS do Admin usa certificado próprio. Conservar ambos os certificados e as chaves nos backups.
 
@@ -16,12 +16,12 @@ Admin em loopback por túnel SSH. API e Admin partilham chaves de integrações 
 - A seleção de gabinete continua necessária para contas com vários acessos. `X-Establishment-Id` seleciona o gabinete e o backend revalida atividade, acesso, papel e módulos em cada pedido.
 - **Filtrar cada consulta e escrita por empresa ou gabinete.** A instalação não usa filtro global nem RLS; a guarda `InstallationCompany` é permanente.
 - Cookies, CSRF, ETag/If-Match, idempotência, exclusões de sobreposição e deslocações entre gabinetes continuam obrigatórios. `StaffMemberId` identifica a mesma pessoa entre gabinetes; nomes iguais não provam identidade.
-- O runtime usa permissões explícitas por tabela, sem direitos de esquema; a ligação de entitlements é só de leitura. Após restauro com `--no-privileges`, reaplicar os grants conforme o manual.
+- O runtime usa permissões explícitas por tabela, sem direitos de esquema; a ligação de entitlements é só de leitura. Na VPS, `permissoes-runtime.sh` configura `statement_timeout` de 30 s e 10 s e `idle_in_transaction_session_timeout` de 60 s e 30 s para os papéis de API e entitlements, respetivamente. Após restauro com `--no-privileges`, reaplicar os grants conforme o manual.
 
 ## Integrações e bases antigas
 
-Configurar XD e uSendit no Admin, cifrados e sem fallback global. XD é opcional, com [escrita limitada a contactos](XD-VALIDACAO.md). Transporte remoto privado e validado. `SslMode=Preferred` não garante cifra.
+Configurar no Admin as ligações cifradas de [XD](XD-VALIDACAO.md) e [uSendit](USENDIT-SUBUTILIZADORES.md).
 
-Uma base antiga com várias empresas é recusada neste modelo e exige separação explícita por instalação. Preservar IDs, contas, histórico, chaves e certificados. Não selecionar a primeira empresa, fundir ou apagar automaticamente. Conservar também volumes/configuração com `CLINIC_ID` até migração explícita.
+Uma base antiga com várias empresas exige separação explícita por instalação. Preservar IDs, contas, histórico, volumes, configuração, chaves e certificados. Bases antigas com propriedade incerta, NIFs duplicados ou sobreposições incompatíveis exigem revisão explícita. A aplicação recusa a base até à separação e não escolhe, funde ou apaga empresas.
 
 Aceitação pendente da instalação e dos percursos reais: [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).

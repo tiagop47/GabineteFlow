@@ -12,7 +12,7 @@ A Área de cliente autentica por link de email. O mesmo formulário aceita pedid
 
 ### Perfil público e publicação
 
-Em **Marcação online → Página pública do gabinete**, o Admin edita o perfil e escolhe as secções visíveis. `GET/PUT /api/online-booking/profile` exigem gabinete autorizado e licença `OnlineBooking` e respondem com `Cache-Control: no-store`. O PUT exige CSRF e os campos `showServices`, `showTeam`, `showEquipment`, `showContacts` e `version`. A leitura inicial devolve versão 0, textos nulos, destaques vazios e as secções de serviços, equipa e contactos ligadas. O primeiro PUT usa versão 0. Versão obsoleta ou criação concorrente devolve 412. Campos obrigatórios em falta ou valores inválidos devolvem 400.
+Em **Marcação online → Página pública do gabinete**, o Admin edita o perfil e escolhe as secções visíveis. `GET/PUT /api/online-booking/profile` exigem política `Admin`, gabinete autorizado e licença `OnlineBooking` e respondem com `Cache-Control: no-store`. O PUT exige CSRF e os campos `showServices`, `showTeam`, `showEquipment`, `showContacts` e `version`. A leitura inicial devolve versão 0, textos nulos, destaques vazios e as secções de serviços, equipa e contactos ligadas. O primeiro PUT usa versão 0. Versão obsoleta ou criação concorrente devolve 412. Campos obrigatórios em falta ou valores inválidos devolvem 400.
 
 Os campos opcionais em texto simples são `tagline` (120 caracteres), `about` (2000), `addressLine` (200), `postalCode` (20), `city` (100), `phone` (30), `email` (200) e `openingHours` (500). O telefone exige pelo menos um algarismo e aceita espaços e os sinais `+ ( ) -`. O email é validado. `highlights` aceita até seis destaques de 1 a 80 caracteres. O perfil tem gravação e versão próprias.
 
@@ -33,15 +33,15 @@ O servidor devolve listas vazias para secções ocultas e `contacts: null` se os
 
 ## Experiência do cliente
 
-1. Serviço: nome e duração reais do catálogo autorizado; pesquisa por nome quando há mais de cinco serviços, ignorando acentos.
-2. Horário: preferência de profissional ou toda a equipa, seleção de dia, atalhos para os dias seguintes e horários agrupados em madrugada/manhã/tarde/noite no fuso do gabinete. Profissionais diferentes mantêm opções distintas à mesma hora.
-3. Dados: nome, telemóvel, email opcional e consentimento específico para gerir/contactar sobre o pedido. Sem criação de conta de utilizador.
-4. Revisão: serviço, profissional, data/horário e contactos antes do envio. É possível voltar e corrigir mantendo os dados. O telefone e o exemplo acompanham alterações ao número e indicativo. A revisão mostra os valores atuais a enviar.
-5. Comprovativo: referência devolvida pelo servidor, detalhes e estado explícito «Aguarda confirmação». Pode guardar um ficheiro de texto local, sem dados de contacto. Não equivale a consulta confirmada nem a recibo de pagamento.
+1. Serviço e duração do catálogo público, pesquisáveis por nome sem acentos quando há mais de cinco serviços.
+2. Profissional ou toda a equipa e seleção de dia e hora no fuso do gabinete. Pessoas diferentes podem ter vagas à mesma hora.
+3. Nome, telemóvel, email opcional e consentimento para gerir e contactar sobre o pedido. O percurso anónimo não cria conta.
+4. Revisão dos dados atuais de serviço, horário e contacto, com possibilidade de voltar e corrigir.
+5. Comprovativo «Aguarda confirmação» com referência, exportável como texto sem contactos.
 
 O resumo acompanha o percurso. Na fila existente, a receção aprova e confirma por telefone. Só a aprovação ocupa a vaga. Sem confirmação automática ou promessa de entrega de SMS/email.
 
-A barra de etapas indica a etapa atual e permite voltar às anteriores. Na Área de cliente, «Fazer um pedido» está junto ao título da lista, acima dos resultados; cada pedido mostra data, hora e estado por extenso. Ao mudar de página ou repetir a leitura, o foco volta à lista antes do carregamento. «Privacidade e cookies» abre e fecha no próprio ecrã, sem desviar o preenchimento do formulário.
+A barra de etapas permite voltar às anteriores. Na Área de cliente, o foco regressa à lista antes de paginar ou repetir a leitura. «Privacidade e cookies» abre no próprio ecrã.
 
 ### Aviso de privacidade e cookies
 
@@ -53,9 +53,9 @@ A informação sobre o navegador cobre o cookie de segurança dos formulários, 
 
 ### Cartões de disponibilidade e fotografias
 
-Depois de escolher o serviço, a etapa Horário apresenta cartões da equipa com a primeira vaga do **dia consultado**, nome e fotografia pública, quando configurada. A data e as horas usam o fuso do gabinete; a vaga é calculada para a duração do serviço. Os cartões e a lista de horas usam a mesma resposta agregada, sem chamadas de disponibilidade por pessoa. «Pedir este horário» conserva a pessoa e o instante ao entrar nos dados do pedido; não cria nem aprova uma consulta.
+Após escolher o serviço, os cartões mostram a primeira vaga do dia consultado, com profissional e fotografia ou iniciais. Usam a mesma leitura agregada da lista de horas, no fuso do gabinete e para toda a duração do serviço. «Pedir este horário» conserva profissional e instante para o formulário.
 
-Os cartões distinguem carregamento, erro e ausência de vagas. Durante carga/erro não apresentam horas antigas nem anunciam ausência de vagas. Uma leitura válida mostra a hora de consulta e «Atualizar horários», que repete apenas a leitura. Identificar informação desatualizada. Sem fotografia, ou se esta falhar, usam iniciais; não carregam imagens externas. A equipa publicável continua dependente dos perfis ativos e dos horários explicitamente disponibilizados: publicar uma fotografia não ativa um profissional ou um horário.
+Os cartões distinguem carga, erro e ausência de vagas. A leitura válida indica a hora da consulta e «Atualizar horários» repete só a leitura. Informação antiga fica identificada. Publicar uma fotografia não ativa profissional ou horário.
 
 Em Marcação online, «Fotografia pública» gere a imagem de um profissional apto. Preparação e pré-visualização locais. Publicação exige ativar «Mostrar fotografia na página pública». Substituição, retirada e remoção persistem ao guardar. Fechar com alterações pede confirmação. Falhas conservam a edição, sem repetição automática. Em 412, fechar/reabrir para obter a versão atual.
 
@@ -63,13 +63,13 @@ JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG 
 
 `GET/PUT /api/online-booking/practitioners/{id}/photo` exigem Admin, gabinete autorizado e licença OnlineBooking; PUT exige CSRF. A leitura devolve `{ practitionerId, pngBase64, published, version }`; a escrita recebe `{ pngBase64, published, remove, version }`. `pngBase64=null` conserva a imagem; `remove=true` elimina-a e exige `published=false`. Versão obsoleta ou criação concorrente: 412. Identificador fora do gabinete: 404. Imagem inválida/publicação sem imagem: 400. Imagem, versão e auditoria técnica são gravadas atomicamente, sem imagem/nome de ficheiro na auditoria.
 
-`PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base. Aplicar a migration `OnlineBookingPhotos` no procedimento de atualização.
+`PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base.
 
-**Cartões e fotografias de máquinas (lote 2).** Reutilizar o percurso de marcação e publicar só as máquinas e imagens escolhidas no gabinete, com gestão autorizada, opção sem imagem e armazenamento interno. Usar nomes internos, validar conteúdo real, tamanho e dimensões, remover metadados dispensáveis e manter o limite HTTP global. Não copiar fotografias de referência. Consultar em agregado, com limites por cartão e horizonte, só após escolher o serviço. Aplicar a interseção durante toda a duração da consulta segundo o [contrato de máquinas](SCHEDULING.md#máquinas). A seleção preserva recurso/horário e não reserva, aprova nem envia notificações novas.
-
-Antes de anunciar vagas de máquinas, provar ocupação atómica nos percursos manual, aprovação pública, reagendamento e cancelamento, incluindo conclusão antecipada. Verificar autorização/publicação, imagens inválidas, duração, ausências, fuso/DST, recursos inativos, respostas tardias e concorrência pelo mesmo equipamento. Demonstrar com dados sintéticos, teclado e 390/1024/1440 px. [Estado e aceitação](ESTADO-PRODUTO.md).
+Cartões e fotografias de máquinas (Lote 2) seguem as mesmas restrições de publicação e armazenamento interno; ver [critérios de aceitação](ESTADO-PRODUTO.md#épico-plataforma-multi-instância-e-presença-pública) e [Máquinas](SCHEDULING.md#máquinas).
 
 ## Contrato e limites
+
+`GET/PUT /api/online-booking/settings` exigem Admin no gabinete e licença `OnlineBooking`. GET devolve 204 sem configuração. PUT exige CSRF. Recebe `{ enabled, slug, minNoticeHours, maxDaysAhead, serviceIds, intro, version, privacyNotice? }`. Uma versão obsoleta numa configuração existente devolve 412. `minNoticeHours` aceita 0–168, `maxDaysAhead` 1–180, `serviceIds` até 100 serviços e `intro` até 300 caracteres. O slug tem 3–60 caracteres (`a–z`, `0–9` e hífen), começando e terminando com letra ou algarismo.
 
 `GET /api/online-booking/readiness` é autenticado, só Admin e licenciado, com `Cache-Control: no-store`. Lista profissionais aptos e profissionais ativos indisponíveis para publicação, apenas do gabinete autorizado. Um profissional apto está ativo, não está associado a colaborador inativo e tem disponibilidade semanal explicitamente ativada com intervalos. Ausências e ocupação são verificadas na pesquisa, não são uma garantia de vagas no diagnóstico.
 
@@ -85,14 +85,10 @@ Duplo clique é bloqueado durante o envio. Uma repetição manual do mesmo corpo
 
 As fronteiras do dia são calculadas no fuso do gabinete e convertidas para UTC antes de chegar às queries PostgreSQL, incluindo dias com horário de verão.
 
-## Validação
-
-Specs Angular para percurso/revisão, simultaneidade de profissionais, cancelamento de pesquisas antigas, limite e interrupção da procura, falha de ligação, duplo clique, conflito e validação dos contactos. E2E com API/PostgreSQL descartáveis cria um pedido anónimo real, verifica a fila da receção e o comprovativo, mede overflow móvel e acessibilidade. Teste PostgreSQL cobre explicitamente um dia de horário de verão.
-
 ## Aprovação, expiração e repetição
 
-O POST público devolve 201 como pedido por verificar. Só a aprovação da receção reserva o horário; se estiver ocupado, devolve 409. A receção confirma o contacto e revê possíveis duplicados, escolhendo ficha existente ou nova, sem associação automática por nome/telefone.
+O POST público devolve 201 como pedido por verificar. `POST /api/online-booking/requests/{id}/approve` exige CSRF e `If-Match` válido (428 se faltar ou for inválido). A aprovação está reservada a Admin ou Reception do gabinete. Devolve 200 com a consulta e o ETag atualizado. Aceita corpo opcional com `{ existingPatientId? }`. A receção confirma o contacto e revê duplicados. Só a aprovação reserva o horário (409 se ocupado).
 
 Pedidos expiram ao fim de 24 horas ou no início pedido, se anterior; aprovação expirada devolve 409. A expiração cancela e audita sem enviar comunicações para contactos não verificados. Há no máximo dois pedidos ativos por telefone e 200 por gabinete, além dos limites por IP; verificação e criação são serializadas por gabinete. O limite considera equivalentes os formatos portugueses nacional e `+351`, incluindo os formatos antigos guardados com `351`/`00351`; números estrangeiros não são associados apenas por partilharem os últimos nove dígitos. A API rejeita dígitos Unicode e indicativos iniciados por zero. A representação dos pedidos válidos já existentes e o seu hash de idempotência mantêm-se estáveis.
 
-Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclusive após aprovação; mesma chave com dados diferentes devolve 409. Conservação de comprovativos segue `Retention:IdempotencyDays` (30 por omissão). Página desativada ou sem licença responde 404. Não guardar contactos no localStorage.
+Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclusive após aprovação; mesma chave com dados diferentes devolve 409. Conservação de comprovativos segue `Retention:IdempotencyDays` (30 por omissão). Página desativada ou sem licença responde 404.

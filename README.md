@@ -1,6 +1,6 @@
 # GabineteFlow
 
-Plataforma operacional para clínicas: agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. As [instalações atuais](docs/INSTALACAO-EMPRESA-UNICA.md) têm uma empresa e vários gabinetes; vários clientes podem partilhar uma VPS ([multi-instância](docs/PLATAFORMA-MULTI-INSTANCIA.md)). ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 21. XD é opcional e continua responsável pela faturação; só se escrevem contactos de clientes ligados quando essa opção é explicitamente ativada.
+Plataforma para clínicas com agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. Cada [instalação](docs/INSTALACAO-EMPRESA-UNICA.md) tem uma empresa e vários gabinetes. A [VPS partilhada](docs/PLATAFORMA-MULTI-INSTANCIA.md) aguarda implementação. ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 21. A faturação continua no [XD](docs/XD-VALIDACAO.md), que é opcional.
 
 **[Documentação por área](docs/README.md)** · **[Estado e aceitação de produção](docs/ESTADO-PRODUTO.md)** · **[Regras do repositório](AGENTS.md)**
 
@@ -12,9 +12,9 @@ Numa VPS Ubuntu/Debian, com domínio já apontado e portas 80/443 livres, dispon
 sudo bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
 ```
 
-O instalador prepara a infraestrutura. A empresa e o líder são configurados uma vez no painel Admin; o líder cria gabinetes e funcionários na aplicação. Não há conta/password operacional fixa nem criação de utilizadores pela API ao arrancar. O Admin permanece em loopback, aberto por túnel SSH.
+Configurar a empresa e o líder no Admin por túnel SSH. O líder gere gabinetes e funcionários. Ver o [provisionamento](docs/INSTALACAO-EMPRESA-UNICA.md#provisionamento-e-acesso).
 
-Instalação, credenciais, HTTPS, atualização, backups e restauro: [manual da VPS](deploy/vps/README.md). Usar um ambiente real exige a aceitação descrita no estado do produto; testes locais não provam publicação nem entrega de SMS.
+Consultar o [manual da VPS](deploy/vps/README.md) para instalar, atualizar e recuperar a instalação. O [estado do produto](docs/ESTADO-PRODUTO.md) reúne a aceitação em falta.
 
 ## Desenvolvimento
 
@@ -40,7 +40,7 @@ API: `https://localhost:7240`; Admin: `https://localhost:7241`. Interface em des
 ## Windows e stack local
 
 - [Stack local de produção](deploy/local/README.md): configuração equivalente à VPS, com base isolada; o script inicia contentores, pelo que não o executar sem intenção de os arrancar.
-- Os auxiliares `Instalar.cmd`/`scripts/Windows.ps1` e `scripts/Publicar-Windows.ps1` destinam-se ao percurso local. Não substituem o provisionamento da empresa/líder nem a aceitação da instalação.
+- `Instalar.cmd`, `scripts/Windows.ps1` e `scripts/Publicar-Windows.ps1` destinam-se ao percurso local. Configurar empresa e líder pelo Admin conforme o [procedimento](docs/AUTENTICACAO-ADMIN.md). O LEIA-ME gerado ainda aponta para credenciais num ficheiro antigo. Ver a [pendência](docs/ESTADO-PRODUTO.md#outras-pendências).
 - `Publicar-Windows.ps1 -Runtime win-x64` gera o pacote para essa arquitetura; o runtime .NET acompanha a aplicação. Não incluir dados, `.env`, credenciais ou chaves no ZIP; conservar os originais e os volumes nas atualizações.
 
 ## Verificar alterações
@@ -50,6 +50,4 @@ dotnet build GabineteFlow.slnx --artifacts-path .local/build
 dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-tests
 ```
 
-Requisitos de todas as suites e validação integral: [TESTES.md](docs/TESTES.md). `scripts/Validar.ps1` cria contentores PostgreSQL/MariaDB próprios e corre os checks completos; uma execução parcial tem de ser identificada como tal quando a criação de contentores não estiver autorizada.
-
-Não há GitHub Actions nem publicação automática por push. O hook pre-push usa validação local e exige árvore limpa; ativar neste clone `git config core.hooksPath .githooks`. Commit/push só com pedido explícito. Coleção e contratos de testes: [Postman](postman/README.md).
+[Suites e gate local](docs/TESTES.md) · [Contentores e hook pre-push](AGENTS.md#comandos) · [Coleção Postman](postman/README.md).
