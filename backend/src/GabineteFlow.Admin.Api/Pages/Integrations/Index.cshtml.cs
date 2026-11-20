@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
@@ -114,7 +115,7 @@ public sealed class IndexModel(
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken ct)
     {
         ActiveTab = "xd";
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
         if (OrganizationId == Guid.Empty)
         {
@@ -149,9 +150,9 @@ public sealed class IndexModel(
                 $"Ligação XD '{Name}' guardada com sucesso e associada aos estabelecimentos selecionados!";
             return RedirectToPage(new { tab = "xd" });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            TempData["Error"] = "Erro ao guardar ligação XD: " + ex.Message;
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível guardar a ligação XD.");
             await LoadDataAsync(ct);
             return Page();
         }
@@ -183,7 +184,7 @@ public sealed class IndexModel(
     public async Task<IActionResult> OnPostSaveUSenditAsync(CancellationToken ct)
     {
         ActiveTab = "usendit";
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
         if (string.IsNullOrWhiteSpace(USenditUsername))
         {
@@ -227,9 +228,13 @@ public sealed class IndexModel(
                 $"Gateway SMS uSendit '{USenditName}' guardado com sucesso no modo {USenditMode}!";
             return RedirectToPage(new { tab = "usendit" });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            TempData["Error"] = "Erro ao guardar gateway uSendit: " + ex.Message;
+            TempData["Error"] = PageErrors.Report(
+                HttpContext,
+                ex,
+                "Não foi possível guardar o gateway uSendit."
+            );
             await LoadDataAsync(ct);
             return Page();
         }
@@ -270,15 +275,15 @@ public sealed class IndexModel(
 
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
     {
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
         try
         {
             await applicationService.DeleteIntegrationAsync(actorId, id, ct);
             TempData["Success"] = "Ligação arquivada. Os registos e as associações foram conservados.";
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            TempData["Error"] = "Erro ao arquivar ligação: " + ex.Message;
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível arquivar a ligação.");
         }
 
         return RedirectToPage(new { tab = ActiveTab });

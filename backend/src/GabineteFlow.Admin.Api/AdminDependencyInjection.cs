@@ -213,13 +213,13 @@ public static class AdminDependencyInjection
     {
         builder.ConfigureForwardedHeaders();
 
-        builder.Services.AddControllers();
+        builder.Services.AddControllers().AddHttpProblems();
+        builder.Services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         builder.Services.AddRazorPages(options =>
         {
             options.Conventions.AllowAnonymousToPage("/Login");
         });
         builder.Services.AddExceptionHandler<AdminExceptionHandler>();
-        builder.Services.AddProblemDetails();
     }
 
     public static async Task<bool> ExecuteAdminStartupAsync(this WebApplication app, string[] args)
@@ -293,7 +293,15 @@ public static class AdminDependencyInjection
 
     public static WebApplication UseAdminPipeline(this WebApplication app)
     {
+        app.UseRequestCorrelation();
         app.UseExceptionHandler();
+        app.UseWhen(
+            ctx => ctx.Request.Path.StartsWithSegments("/admin/api"),
+            branch =>
+                branch.UseStatusCodePages(status =>
+                    HttpProblems.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode)
+                )
+        );
         app.UseForwardedHeaders();
         if (!app.Environment.IsDevelopment())
             app.UseHsts();
@@ -358,6 +366,7 @@ public static class AdminDependencyInjection
         app.MapGet("/admin", () => Results.Redirect("/admin/metrics"));
         app.MapControllers();
         app.MapRazorPages();
+        MvcValidationWarmup.Run(app.Services);
 
         return app;
     }

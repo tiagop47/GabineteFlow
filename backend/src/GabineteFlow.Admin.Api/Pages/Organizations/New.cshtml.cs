@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
@@ -66,7 +67,7 @@ public sealed class NewModel(
             return Page();
         }
 
-        var actorId = User.Identity?.Name ?? "PlatformOwner";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
         try
         {
@@ -105,9 +106,12 @@ public sealed class NewModel(
             CreatedOrganizationName = org.TradeName ?? org.LegalName;
             return Page();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            ModelState.AddModelError(string.Empty, "Erro ao criar organização: " + ex.Message);
+            ModelState.AddModelError(
+                string.Empty,
+                PageErrors.Report(HttpContext, ex, "Não foi possível criar a organização.")
+            );
             return Page();
         }
     }

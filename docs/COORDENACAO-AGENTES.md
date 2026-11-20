@@ -13,10 +13,13 @@
 
 ## Reservas e pedidos
 
+### 2026-11-20 — Codex — Erros HTTP, Admin e reautenticação (concluído)
+
+`wt/err`: mensagens e diagnósticos sanitizados na API e no Admin, referência HTTP, reautenticação no ecrã e preparação MVC nos dois hosts. Build e CSharpier conformes. Sem contentores, passaram 815 testes .NET (247 ignorados e suites Admin dependentes de PostgreSQL excluídas) e 552 Angular. Edge com API simulada confirmou o rascunho. R14 reproduzido a frio e 300 arranques com preparação passaram. O integrador fica com o gate completo e a decisão sobre limpeza histórica. Reserva libertada. Workers e Communications ficam com o respetivo responsável.
+
 ### 2026-11-20 — Codex — Integração de concorrência (concluído)
 
 `integ/concorrencia`: SMS, agenda, caixa/XD/Admin, frontend e igualação dos modelos EF. Reserva libertada. Build e testes locais concluídos. PostgreSQL, gate integral e prova com fornecedores pendentes. Revisão conjunta a cargo do coordenador.
-
 
 ### 2026-11-19 — Ronda 2 — Polimento UI (em curso)
 

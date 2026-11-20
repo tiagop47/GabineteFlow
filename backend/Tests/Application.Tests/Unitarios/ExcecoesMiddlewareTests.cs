@@ -1,8 +1,13 @@
+using System.Text.Json;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Hosting;
+using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -35,13 +40,13 @@ public sealed class ExcecoesMiddlewareTests
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<string?>(),
-                    "/api/patients",
+                    "/api/patients/{id}",
                     "POST",
                     status,
                     null,
                     null,
                     null,
-                    "",
+                    null,
                     "synthetic-trace",
                     It.IsAny<CancellationToken>()
                 )
@@ -76,7 +81,17 @@ public sealed class ExcecoesMiddlewareTests
                 .BuildServiceProvider(),
             TraceIdentifier = "synthetic-trace",
         };
-        context.Request.Path = "/api/patients";
+        context.Request.Path = "/api/patients/patient@example.invalid";
+        context.Request.QueryString = new("?input=+351912345678");
+        context.SetEndpoint(
+            new RouteEndpoint(
+                _ => Task.CompletedTask,
+                RoutePatternFactory.Parse("/api/patients/{id}"),
+                0,
+                null,
+                null
+            )
+        );
         context.Request.Method = "POST";
         context.Response.Body = new MemoryStream();
         await new ExcecoesMiddleware(
@@ -114,9 +129,9 @@ public sealed class ExcecoesMiddlewareTests
             "email=patient@example.invalid phone=+351912345678 NIF=123456789 Password=private-secret";
         Exception failure = status switch
         {
-            400 => new DomainException(secret),
+            400 => new BadHttpRequestException(secret),
             403 => new UnauthorizedAccessException(secret),
-            409 => new ConflictException(secret),
+            409 => new DbUpdateException(secret, new PostgresException(secret, "ERROR", "ERROR", "23505")),
             503 => new PostgresException(secret, "ERROR", "ERROR", "40P01"),
             _ => new InvalidOperationException(secret, new Exception(secret)),
         };
@@ -133,6 +148,11 @@ public sealed class ExcecoesMiddlewareTests
             new PersistenceFailureClassifier()
         ).InvokeAsync(context);
         Assert.Equal(status, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.DoesNotContain(secret, body.RootElement.GetRawText());
+        Assert.Equal(context.TraceIdentifier, body.RootElement.GetProperty("traceId").GetString());
+        Assert.Equal(context.TraceIdentifier, context.Response.Headers["X-Correlation-Id"].ToString());
         Assert.NotEmpty(logger.Entries);
         Assert.All(
             logger.Entries,
@@ -187,6 +207,77 @@ public sealed class ExcecoesMiddlewareTests
     {
         var context = await Run(new PostgresException("deadlock detected", "ERROR", "ERROR", "40P01"));
         Assert.Equal(503, context.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("domain", 400, "Confirme o nome do paciente para anonimizar.")]
+    [InlineData("conflict", 409, "O paciente tem consultas futuras. Cancele-as antes de anonimizar.")]
+    [InlineData("admin-domain", 400, "Nome comercial inválido.")]
+    [InlineData("admin-not-found", 404, "Conta não encontrada nesta organização.")]
+    [InlineData("admin-conflict", 409, "Esta empresa já tem líder.")]
+    [InlineData("subscription-limit", 409, "O limite contratado de contas ativas foi atingido.")]
+    public async Task Domain_rule_messages_reach_the_client_in_portuguese_without_logging_text(
+        string kind,
+        int expectedStatus,
+        string ruleMessage
+    )
+    {
+        Exception failure = kind switch
+        {
+            "domain" => new DomainException(ruleMessage),
+            "conflict" => new ConflictException(ruleMessage),
+            "admin-domain" => new AdminDomainException(ruleMessage),
+            "admin-not-found" => new AdminNotFoundException(ruleMessage),
+            "admin-conflict" => new AdminConflictException(ruleMessage),
+            _ => new SubscriptionLimitExceededException(ruleMessage),
+        };
+        var logger = new CapturingLogger();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
+        context.Response.Body = new MemoryStream();
+        await new ExcecoesMiddleware(
+            _ => throw failure,
+            logger,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
+
+        Assert.Equal(expectedStatus, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal(ruleMessage, body.RootElement.GetProperty("title").GetString());
+        Assert.Equal("DomainRule", body.RootElement.GetProperty("code").GetString());
+        Assert.All(logger.Entries, entry => Assert.DoesNotContain(ruleMessage, entry.Message));
+    }
+
+    [Theory]
+    [InlineData("smart-scheduling-access", 403)]
+    [InlineData("unauthorized", 403)]
+    [InlineData("bad-request", 400)]
+    [InlineData("postgres-transient", 503)]
+    [InlineData("unexpected", 500)]
+    public async Task Infrastructure_and_access_errors_keep_their_status_and_never_expose_raw_messages(
+        string kind,
+        int expected
+    )
+    {
+        const string rawDetail = "SQL provider secret patient@example.invalid +351912345678";
+        Exception failure = kind switch
+        {
+            "smart-scheduling-access" => new SmartSchedulingAccessException(rawDetail),
+            "unauthorized" => new UnauthorizedAccessException(rawDetail),
+            "bad-request" => new BadHttpRequestException(rawDetail),
+            "postgres-transient" => new PostgresException(rawDetail, "ERROR", "ERROR", "40P01"),
+            _ => new InvalidOperationException(rawDetail),
+        };
+        var context = await Run(failure);
+        Assert.Equal(expected, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.DoesNotContain("patient@example.invalid", body.RootElement.GetRawText());
+        Assert.DoesNotContain("912345678", body.RootElement.GetRawText());
+        Assert.DoesNotContain("SQL provider secret", body.RootElement.GetRawText());
     }
 
     private static async Task<DefaultHttpContext> Run(Exception failure)

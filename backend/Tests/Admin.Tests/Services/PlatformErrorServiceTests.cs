@@ -2,10 +2,13 @@ using System.IO;
 using System.Text.Json;
 using GabineteFlow.Admin.Api.Middleware;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -88,15 +91,28 @@ public sealed class PlatformErrorServiceTests
     public async Task AdminExceptionHandler_records_500_to_PlatformErrorService()
     {
         var mockService = new Mock<IPlatformErrorService>();
-        var handler = new AdminExceptionHandler(NullLogger<AdminExceptionHandler>.Instance);
+        var handler = new AdminExceptionHandler(
+            NullLogger<AdminExceptionHandler>.Instance,
+            new PersistenceFailureClassifier()
+        );
 
         var context = new DefaultHttpContext();
         using var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+            .AddLogging()
             .AddSingleton(mockService.Object)
             .BuildServiceProvider();
         context.RequestServices = services;
         context.Response.Body = new MemoryStream();
-        context.Request.Path = "/admin/api/organizations";
+        context.Request.Path = "/admin/api/organizations/fictitious-user";
+        context.SetEndpoint(
+            new RouteEndpoint(
+                _ => Task.CompletedTask,
+                RoutePatternFactory.Parse("/admin/api/organizations/{id}"),
+                0,
+                null,
+                null
+            )
+        );
         context.Request.Method = "POST";
         context.TraceIdentifier = "test-trace-123";
 
@@ -110,10 +126,10 @@ public sealed class PlatformErrorServiceTests
         mockService.Verify(
             x =>
                 x.RecordErrorAsync(
-                    It.Is<string>(m => m.Contains("Erro inesperado de base de dados")),
+                    "InvalidOperationException",
                     It.Is<string>(t => t.Contains("InvalidOperationException")),
                     It.IsAny<string?>(),
-                    It.Is<string>(p => p == "/admin/api/organizations"),
+                    "/admin/api/organizations/{id}",
                     It.Is<string>(m => m == "POST"),
                     It.Is<int>(s => s == 500),
                     It.IsAny<Guid?>(),
