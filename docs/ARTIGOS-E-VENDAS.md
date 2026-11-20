@@ -6,6 +6,7 @@ Catálogo e POS funcionam com ou sem importação do XD.
 
 - **«Finalizar» regista a venda e imprime um talão.** O talão indica que não é fatura. A fatura é emitida à parte (XD ou Portal das Finanças), sem acompanhamento no POS. A GabineteFlow não é software de faturação certificado. A clínica deve confirmar o procedimento com o contabilista.
 - **XD:** artigos, famílias e vendas são só de leitura. O POS não lê nem escreve quantidades em stock.
+- **Dia fechado.** Um dia de caixa fechado nunca recebe movimentos. Um pagamento recebido após o fecho entra na caixa do dia seguinte no fuso do gabinete. Após gravar, indicar a data efetiva em PT-PT, por exemplo «A caixa de hoje está fechada. O pagamento foi registado na caixa de 21/11/2026.».
 
 ## Regras de negócio (no Domain)
 
@@ -18,7 +19,6 @@ Catálogo e POS funcionam com ou sem importação do XD.
 - A venda, o movimento de caixa e a auditoria gravam-se juntos. Repetir o pedido com a mesma `Idempotency-Key` devolve a venda original, sem novo movimento.
 - Anular exige Admin e motivo, uma só vez, e devolve o dinheiro com um movimento próprio. No resumo da caixa e no fecho, esse movimento reduz o recebido nesse método.
 - O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
-- Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
 - RGPD: a exportação inclui vendas associadas ao paciente. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
 
@@ -68,7 +68,9 @@ Mapeamento XD:
 
 ## Limite conhecido
 
-O fecho de caixa lê os valores esperados antes de bloquear o dia. Uma venda confirmada nesse instante não se perde, mas aparece como diferença nesse fecho.
+O encaminhamento de pagamentos após o fecho está por implementar. O POS rejeita vendas e anulações no dia fechado. O percurso genérico de movimentos ainda não partilha a proteção do fecho. O fecho calcula os valores esperados antes de obter o bloqueio do dia, pelo que uma venda confirmada nesse intervalo pode aparecer como diferença.
+
+A regressão deve fazer concorrer pagamento e fecho, verificar que um pagamento posterior gera um único movimento no dia seguinte e confirmar a data apresentada. O fecho anterior permanece intacto. A regra de proteção também se aplica se o dia seguinte já tiver fecho ativo. Falta definir o tratamento desse caso.
 
 ## Histórico e clientes
 

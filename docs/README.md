@@ -27,7 +27,10 @@
 | Equipa, permissões e gabinetes | [API de equipa e agenda](EQUIPA-E-AGENDA-API.md) |
 | Horários e marcações | [Scheduling](SCHEDULING.md) |
 | Homepage, marcação e imagens | [Marcação online](MARCACAO-ONLINE.md) |
+| Contrapropostas da receção e da Área de cliente | [Marcação online · Lote 4](MARCACAO-ONLINE.md#contrapropostas-de-horário-lote-4) |
 | Fichas e histórico | [Pacientes](PACIENTES-ORGANIZACAO-API.md) |
+| Seguimento, ativos e consentimento promocional | [CRM](CRM.md) |
+| Consentimentos e assinatura no tablet | [Assinaturas](ASSINATURAS.md) |
 | Recebimentos de consultas | [Pagamentos](PAGAMENTOS-CONSULTAS.md) |
 | POS, catálogo e fecho de caixa | [Artigos e vendas](ARTIGOS-E-VENDAS.md) |
 | Impressão | [Talões](IMPRESSAO-TALOES.md) |
