@@ -21,6 +21,10 @@
 
 `integ/concorrencia`: SMS, agenda, caixa/XD/Admin, frontend e igualação dos modelos EF. Reserva libertada. Build e testes locais concluídos. PostgreSQL, gate integral e prova com fornecedores pendentes. Revisão conjunta a cargo do coordenador.
 
+### 2026-11-20 — Codex — Contratos de CRM, contrapropostas, assinaturas e caixa (concluído)
+
+`wt/contratos`: [CRM](CRM.md), [Lote 4](MARCACAO-ONLINE.md#contrapropostas-de-horário-lote-4), [assinaturas](ASSINATURAS.md) e [caixa](ARTIGOS-E-VENDAS.md). Revisão estática no código, ligações/âncoras, limites de linhas e `git diff --check` verificados. Reserva libertada. Gate integral aguarda autorização para contentores. Validação conjunta a cargo da integração.
+
 ### 2026-11-20 — Codex — Revisão dos contratos (concluído)
 
 `wt/docs2`: contratos conferidos no código, divergências em [estado do produto](ESTADO-PRODUTO.md#outras-pendências) e reserva libertada. Verificação documental com links relativos, âncoras, UTF-8/LF e `git diff --check`. Gate integral aguarda autorização para contentores. Validação conjunta a cargo da integração.
