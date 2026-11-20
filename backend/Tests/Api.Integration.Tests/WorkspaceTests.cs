@@ -40,7 +40,7 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
             if (width == 58)
             {
                 using var stale = await Send(client, HttpMethod.Put, "/api/workspace", change);
-                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+                Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
             }
         }
         foreach (var width in new[] { 0, 39, 211 })
@@ -123,7 +123,7 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
             (await Send(client, HttpMethod.Put, "/api/workspace", change)).StatusCode
         );
         Assert.Equal(
-            HttpStatusCode.Conflict,
+            HttpStatusCode.PreconditionFailed,
             (await Send(client, HttpMethod.Put, "/api/workspace", change)).StatusCode
         );
         using var nextClient = await Login("admin");

@@ -23,26 +23,31 @@ public sealed class Organization
     public string? VatNumber { get; private set; }
     public OrganizationStatus Status { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public int Version { get; private set; } = 1;
 
     public void UpdateDetails(string legalName, string? tradeName, string? vatNumber)
     {
         LegalName = CommercialRules.Text(legalName, 150, "Denominação legal");
         TradeName = CommercialRules.Optional(tradeName, 150, "Nome comercial");
         VatNumber = CommercialRules.Optional(vatNumber, 30, "NIF");
+        Version++;
     }
 
     public void Suspend()
     {
         Status = OrganizationStatus.Suspended;
+        Version++;
     }
 
     public void Reactivate()
     {
         Status = OrganizationStatus.Active;
+        Version++;
     }
 
     public void Archive()
     {
         Status = OrganizationStatus.Archived;
+        Version++;
     }
 }

@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -78,8 +79,16 @@ public sealed class XdCustomerImportService(
         if ((await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
             return false;
         var application = new ClinicApplication(store, xd, clock);
-        await application.SyncAllXdCustomersAsync(context, ct);
-        return true;
+        try
+        {
+            await application.SyncAllXdCustomersAsync(context, ct);
+            return true;
+        }
+        catch (ConflictException)
+        {
+            // Another manual or automatic sync already holds the lease for this XD connection.
+            return false;
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

@@ -51,10 +51,11 @@ public sealed record XdContactIssueView(
     XdContactField Field,
     XdContactIssue Issue,
     string? AppValue,
-    string? XdValue
+    string? XdValue,
+    int Version = 1
 );
 
-public sealed record ResolveXdContactIssue(bool UseXd);
+public sealed record ResolveXdContactIssue(bool UseXd, int? Version = null);
 
 public enum XdContactWriteOutcome
 {

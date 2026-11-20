@@ -407,7 +407,7 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             };
 
         using (var stale = await Send(client, HttpMethod.Put, $"/api/articles/{article}", Body(9)))
-            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         using (var saved = await Send(client, HttpMethod.Put, $"/api/articles/{article}", Body(1)))
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
 

@@ -12,6 +12,7 @@ public sealed class EstablishmentConfiguration : IEntityTypeConfiguration<Establ
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Name).HasMaxLength(100).IsRequired();
         builder.Property(x => x.TimeZone).HasMaxLength(80).IsRequired();
+        builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(1);
         builder.HasIndex(x => x.OrganizationId);
         builder
             .HasOne<Organization>()
