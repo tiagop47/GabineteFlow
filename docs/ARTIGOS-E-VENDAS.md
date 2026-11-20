@@ -6,6 +6,7 @@ Catálogo e POS funcionam com ou sem importação do XD.
 
 - **«Finalizar» regista a venda e imprime um talão.** O talão indica que não é fatura. A fatura é emitida à parte (XD ou Portal das Finanças), sem acompanhamento no POS. A GabineteFlow não é software de faturação certificado. A clínica deve confirmar o procedimento com o contabilista.
 - **XD:** artigos, famílias e vendas são só de leitura. O POS não lê nem escreve quantidades em stock.
+- **Dia fechado.** Um dia de caixa fechado nunca recebe movimentos. Pagamentos de consultas e movimentos manuais recebidos após o fecho entram na caixa do dia seguinte no fuso do gabinete e o aviso indica a data efetiva em PT-PT (por exemplo «Caixa de hoje já fechada: pagamento registado na caixa de amanhã, 21/11.»). Vendas e anulações do POS recebem 409 até um Admin reabrir o dia.
 
 ## Regras de negócio (no Domain)
 

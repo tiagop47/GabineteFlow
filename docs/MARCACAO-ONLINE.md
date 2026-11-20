@@ -92,3 +92,54 @@ O POST público devolve 201 como pedido por verificar. `POST /api/online-booking
 Pedidos expiram ao fim de 24 horas ou no início pedido, se anterior; aprovação expirada devolve 409. A expiração cancela e audita sem enviar comunicações para contactos não verificados. Há no máximo dois pedidos ativos por telefone e 200 por gabinete, além dos limites por IP; verificação e criação são serializadas por gabinete. O limite considera equivalentes os formatos portugueses nacional e `+351`, incluindo os formatos antigos guardados com `351`/`00351`; números estrangeiros não são associados apenas por partilharem os últimos nove dígitos. A API rejeita dígitos Unicode e indicativos iniciados por zero. A representação dos pedidos válidos já existentes e o seu hash de idempotência mantêm-se estáveis.
 
 Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclusive após aprovação; mesma chave com dados diferentes devolve 409. Conservação de comprovativos segue `Retention:IdempotencyDays` (30 por omissão). Página desativada ou sem licença responde 404.
+
+## Contrapropostas de horário (Lote 4)
+
+Contrato por implementar. A receção pode propor outro horário num pedido associado a uma conta da Área de cliente. Só o titular autenticado desse pedido pode aceitar ou recusar a proposta. Pedidos anónimos seguem o percurso de aprovação ou recusa pela receção.
+
+### Estados e reserva
+
+A proposta pertence ao `Appointment` e tem `ProposalStatus` (`None`, `Proposed`, `Accepted`, `Declined`, `Expired`), `ProposalVersion`, intervalo proposto e instante da proposta. `None` é o valor inicial para pedidos existentes. O horário original mantém-se até à aceitação.
+
+| Ação | Resultado |
+| --- | --- |
+| Propor ou substituir | `Proposed` com nova versão. Validar disponibilidade ao propor. O pedido continua com `PendingApproval = true`. A vaga continua disponível até à aceitação. |
+| Titular aceita | `Accepted`. Aplicar o intervalo proposto, manter `Scheduled`, limpar `PendingApproval` e incrementar a versão da marcação. A aceitação nunca concede `ClinicalAccessAuthorized`. |
+| Titular recusa ou receção encerra | `Declined`, marcação `Cancelled`, sem aprovação pendente. A autoria distingue os dois casos para auditoria e repetição. |
+| Prazo termina | `Expired`, marcação `Cancelled`, sem aprovação pendente. As leituras mostram a expiração mesmo antes da limpeza persistida. |
+
+O prazo da proposta é distinto do início pedido. Fila interna, expiração e lista do portal usam o prazo vigente e o intervalo proposto quando há proposta ativa. O reagendamento comum fica reservado a marcações efetivas, fora deste fluxo. Proposta, substituição, recusa, encerramento e expiração prescindem de SMS e email. Uma aceitação confirmada pode acionar apenas as comunicações de marcação já previstas nas definições existentes.
+
+### API e atomicidade
+
+Percursos previstos com `Cache-Control: no-store`, licença `OnlineBooking` ativa e CSRF nas mutações. As ações do portal exigem página ativa, sessão válida com papel `Patient` no gabinete do slug e `PortalRequestOwnerId` da própria conta. Mutações do portal têm limite de frequência.
+
+| Operação | Autorização e resultado |
+| --- | --- |
+| `GET /api/online-booking/requests` | Líder ou receção com acesso ao gabinete. Acrescenta estado, versão, horário, prazo e `canProposeInPortal`. A identidade da conta fica apenas no servidor. |
+| `POST /api/online-booking/requests/{id}/propose` | Líder ou receção do gabinete. Recebe início ISO 8601 com offset e `If-Match`. 200 com pedido e ETag. 428 sem precondição válida, 412 para versão obsoleta, 409 para pedido anónimo, encerrado ou horário indisponível. |
+| `GET /api/patient-portal/session/{slug}/requests` | Titular. A lista paginada representa `Proposed` e `Expired`, com horário e prazo aplicáveis e versão da proposta. |
+| `POST /api/patient-portal/session/{slug}/requests/{id}/proposal/accept` ou `/decline` | Titular. Recebe `proposalVersion`. 200 com o estado confirmado. A mesma ação já concluída pelo titular na mesma versão devolve o resultado original. 409 para versão substituída, expirada, encerrada, transição incompatível ou vaga perdida. |
+
+Erros comuns: 400 para pedido inválido, 401 para sessão inválida, 403 para capacidade insuficiente, 404 para pedido inexistente, de outro titular, anonimizado ou fora do gabinete. A página pública indisponível devolve 404. O limite de frequência devolve 429. A proteção do percurso interno existente mantém o 404 quando a política oculta a fila a um papel sem acesso.
+
+A aceitação é uma transação. Volta a validar titularidade, estado, prazo e versão, licença, página ativa e ficha ativa, bem como serviço, duração, profissional, colaborador e máquina aplicáveis. Confirma horário publicado, ausências, deslocações e sobreposições com os bloqueios de profissional → máquina → colaborador → paciente e as exclusões PostgreSQL. Se a vaga tiver sido ocupada ou se o intervalo apresentado deixar de ser válido, devolve 409 sem gravar a aceitação. Uma corrida com expiração, recusa, encerramento ou substituição é resolvida pelo estado confirmado e pela versão, sem gravação parcial nem erro 500. [Regras de Scheduling](SCHEDULING.md).
+
+### RGPD e interface
+
+- O portal devolve apenas dados necessários do pedido. A anonimização retira a titularidade em todos os gabinetes da empresa e impede novas ações desse titular. A auditoria de propor, substituir, aceitar, recusar, encerrar e expirar usa IDs técnicos, ator e instante. A proposta não tem campo de mensagem livre nesta versão.
+- Na fila da receção, «Propor outro horário» e «Alterar proposta» apresentam horário, prazo e indicação de que a vaga só fica reservada quando o cliente aceitar. Na Área de cliente, em `/marcar/:slug/conta`, mostrar «Novo horário proposto», o pedido original, horário proposto e prazo. Permitir «Aceitar horário» e «Recusar». Usar o horário proposto para agrupar propostas ativas em «Próximas». Em 409, atualizar o estado e apresentar um caminho para pesquisar outra vaga.
+
+### Regressões obrigatórias
+
+- Isolamento de contas, pedidos anónimos, gabinetes, sessão e licença revogadas e ficha anonimizada. Verificar ausência de autorização clínica após aceitação.
+- Validar vaga livre ao propor e vaga ainda livre ao aceitar. Testar alterações de prazo, horário, duração, profissional e máquina, repetição da mesma versão e ações sobre versão substituída.
+- Em PostgreSQL, com duas ligações, fazer concorrer aceitação com outra marcação, dupla aceitação, expiração, recusa, encerramento e substituição. Provar reserva única, rejeição consistente em conflito e auditoria atómica. Verificar que propor, recusar, encerrar e expirar não criam mensagens na outbox e que a marcação confirmada conserva as comunicações existentes.
+- Na UI, verificar a fila e a Área de cliente quando o horário original já passou, com uma proposta válida, em conflito 409 e após expiração. Cobrir navegação por teclado e ativação repetida.
+
+### Questões em aberto
+
+- Confirmar a janela sugerida pelo estudo, até 24 h ou início proposto, e se cada substituição reinicia o prazo.
+- Confirmar se a primeira versão se limita a uma vaga de cada vez para o mesmo serviço e profissional.
+- Decidir quando confirmar e aplicar a escolha de ficha duplicada (`existingPatientId` ao propor ou na aceitação), a limpeza da ficha provisória e o percurso para a receção encerrar uma proposta.
+- Confirmar o limite de frequência, a proposta sem mensagem livre e se a pesquisa após recusa ou conflito deve pré-selecionar serviço e profissional.

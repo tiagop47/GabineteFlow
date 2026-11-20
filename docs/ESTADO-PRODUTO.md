@@ -14,7 +14,7 @@ Atualizado em 20/11/2026. [Contratos e procedimentos](README.md). O estado do re
 | Acesso por túnel SSH com seleção de cliente (`Painel-Admin-VPS*.ps1`) | por fazer | — | Loopback, chave SSH, sem segredos SMS locais |
 | Migração da VPS atual para o layout multi-instância | por fazer | — | Backup verificado, corte e reversão ensaiados; autorização do utilizador |
 | Lote 2 · Fotografias e cartões de máquinas em `/marcar/:slug` (armazenamento interno, sem Cloudinary) | por fazer | — | Publicação por gabinete, imagens opcionais em armazenamento interno com validação de conteúdo, tamanho e dimensões e remoção de metadados. Manter o limite HTTP global, reutilizar a página e usar apenas imagens autorizadas para publicação, sem copiar fotografias de referência. Provar pesquisa agregada e limitada por duração e horizonte após escolher serviço, seleção sem reserva/aprovação/envio, concorrência na criação, aprovação, reagendamento, cancelamento e conclusão, atividade, ausências, fuso/DST, respostas tardias, restauro e teclado a 390/1024/1440 px |
-| Lote 4 · Contrapropostas de horário na Área de cliente | por fazer | — | Revalidação e aceitação atómica da vaga, reenvio idempotente e acesso só aos pedidos próprios |
+| [Lote 4 · Contrapropostas de horário na Área de cliente](MARCACAO-ONLINE.md#contrapropostas-de-horário-lote-4) | por fazer | — | Aceitação atómica e idempotente, titularidade e regressões PostgreSQL |
 | Open Graph, título e descrição no HTML inicial e HTTP 404 real em `/g/:slug` | por fazer | — | Resposta HTTP e HTML inicial para endereços válidos e indisponíveis |
 | PWA fora das páginas públicas | por fazer | — | Manifesto e âmbito do service worker verificados no browser |
 | Arquitetura de integrações ERP (só documento) | por fazer | — | Revisão do contrato |
@@ -46,6 +46,9 @@ O ensaio concorrente de R14 reproduziu a falha na primeira validação MVC de `O
 - **Dependências.** Em 15/11, `scripts/Validar.ps1` executou `scripts/Auditar-Dependencias.ps1`, saída 0, NuGet direto/transitivo e npm frontend incluindo desenvolvimento. Nenhuma vulnerabilidade conhecida ou falha de consulta reportada nas fontes consultadas. Relatório `.local/dependency-audit/20261115-170625-8a0dc13f/`. Em 19/11, revisões focadas do portal reportaram falha de consulta NuGet. Repetir para a revisão a entregar.
 
 ## Outras pendências
+
+- **[CRM](CRM.md).** Épico por implementar em três fases. Ativação de `ClinicalRecords` nas instalações de saúde existentes por decidir.
+- **[Assinaturas no tablet](ASSINATURAS.md).** Épico por implementar. Validar a prova por tipo de documento, retenção e entrega da cópia.
 
 - **[CRÍTICO — Prioridade imediata] Retirada de lembretes SMS e planeamento de email perante falha na conta SMS.** Uma exceção a ler a conta SMS faz `AppointmentNotificationInterceptor` sair antes de `WithdrawPendingAsync` e do planeamento de email, mesmo quando a consulta é gravada — arriscando enviar lembretes antigos de consultas canceladas ou reagendadas. Corrigir antes de qualquer aceitação SMS para retirar mensagens pendentes e manter o planeamento de email perante essa falha.
 - **Aniversários e `QuietHours`.** `BirthdayDispatcher` grava aniversários com `Purpose = "promotional"` e expiração à meia-noite local; durante `QuietHours`, `OutboxProcessor` adia 30 minutos por tentativa, podendo expirar silenciosamente. Rever o comportamento para preservar a regra das 12:00.
