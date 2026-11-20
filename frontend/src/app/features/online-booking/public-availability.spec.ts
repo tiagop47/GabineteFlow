@@ -28,10 +28,24 @@ describe('Cartões públicos de disponibilidade', () => {
     ]);
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('09:30–10:00');
-    expect(fixture.nativeElement.textContent).toContain('15 de novembro');
+    expect(fixture.nativeElement.textContent).toContain('Domingo, 15 de novembro');
     expect(fixture.nativeElement.querySelector('button').getAttribute('aria-label')).toContain(
       'Ana Silva',
     );
+  });
+
+  it('omite próximas vagas e botões quando showNextSlots é falso', () => {
+    fixture.componentRef.setInput('showNextSlots', false);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#availability-title')?.textContent?.trim()).toBe(
+      'Profissional selecionado',
+    );
+    expect(root.textContent).toContain('Ana Silva');
+    expect(root.textContent).not.toContain('Próxima vaga neste dia');
+    expect(root.textContent).not.toContain('Sem vagas neste dia');
+    expect(root.textContent).not.toContain('15 de novembro');
+    expect(root.querySelector('button')).toBeNull();
   });
 
   it('só apresenta as pessoas publicadas, mesmo que a leitura contenha outras vagas', () => {

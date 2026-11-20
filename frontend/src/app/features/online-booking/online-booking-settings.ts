@@ -728,7 +728,7 @@ export class OnlineBookingSettingsPage implements OnInit {
         });
         this.selected.set(new Set(settings.serviceIds));
         this.saved.set({ slug: settings.slug, enabled: settings.enabled });
-        this.savedIntro.set(settings.intro ?? '');
+        this.savedIntro.set((settings.intro ?? '').trim());
         this.savedPrivacyNotice.set(!!settings.privacyNotice);
       }
     } catch (error) {
@@ -908,7 +908,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       );
       this.version = result.version;
       this.saved.set({ slug: result.slug, enabled: result.enabled });
-      this.savedIntro.set(result.intro ?? '');
+      this.savedIntro.set((result.intro ?? '').trim());
       this.savedPrivacyNotice.set(!!result.privacyNotice);
       this.notice.set(
         result.enabled

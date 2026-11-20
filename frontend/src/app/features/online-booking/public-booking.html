@@ -177,21 +177,26 @@
         <button gfButton variant="quiet" (click)="go(0)">Alterar serviço</button>
       </div>
       }
-      <label class="flex flex-col gap-1 text-sm font-medium"
-        >Com quem prefere marcar?
-        <select
-          gfField
-          [value]="practitionerId() ?? ''"
-          (change)="choosePractitioner($any($event.target).value)"
-        >
-          <option value="" [selected]="!practitionerId()">Toda a equipa</option>
-          @for (person of p.practitioners; track person.id) {
-          <option [value]="person.id" [selected]="person.id === practitionerId()">
-            {{ person.name }}
-          </option>
-          }
-        </select>
-      </label>
+      <div class="flex items-end gap-3">
+        @if (selectedPractitioner(); as preferred) {
+        <gf-public-avatar [name]="preferred.name" [imageUrl]="preferred.imageUrl" size="sm" />
+        }
+        <label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium"
+          >Com quem prefere marcar?
+          <select
+            gfField
+            [value]="practitionerId() ?? ''"
+            (change)="choosePractitioner($any($event.target).value)"
+          >
+            <option value="" [selected]="!practitionerId()">Toda a equipa</option>
+            @for (person of p.practitioners; track person.id) {
+            <option [value]="person.id" [selected]="person.id === practitionerId()">
+              {{ person.name }}
+            </option>
+            }
+          </select>
+        </label>
+      </div>
       <div class="flex flex-wrap items-end gap-2">
         <label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium"
           >Escolher dia
@@ -231,9 +236,9 @@
         @if (timeZoneNote(); as zone) { {{ zone }}. } O horário só fica reservado quando o gabinete
         aprovar o pedido.
       </p>
+      @if (!practitionerId()) {
       <gf-public-availability
         [people]="visiblePractitioners()"
-        [showNextSlots]="!practitionerId()"
         [slots]="slots()"
         [day]="date()"
         [timeZone]="p.timeZone"
@@ -241,7 +246,7 @@
         [failed]="!!slotError()"
         (selected)="selectSlot($event)"
       />
-      @if (slotsReadAt(); as readAt) {
+      } @if (slotsReadAt(); as readAt) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="m-0 text-sm text-muted">
           Consultado às {{ time(readAt) }}. As vagas podem mudar.
@@ -258,15 +263,21 @@
       } @else { @if (searchNotice()) {
       <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
       }
-      <h3 class="m-0 text-base font-semibold">{{ longDay(date()) }}</h3>
+      <h3 class="m-0 text-base font-semibold">{{ longDayHeading(date()) }}</h3>
       @for (period of periods(); track period.name) {
       <div class="flex flex-col gap-2">
         <h4 class="m-0 text-sm font-medium text-muted">{{ period.name }}</h4>
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           @for (slot of period.slots; track slot.practitionerId + slot.startsAt) {
-          <button gfButton layout="stack" (click)="selectSlot(slot)">
+          <button
+            gfButton
+            [layout]="practitionerId() ? 'inline' : 'stack'"
+            (click)="selectSlot(slot)"
+          >
             <span class="text-base">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }}</span>
-            <span class="text-sm font-normal wrap-anywhere">{{ slot.practitionerName }}</span>
+            <span class="text-sm font-normal wrap-anywhere" [class.sr-only]="!!practitionerId()"
+              >{{ slot.practitionerName }}</span
+            >
           </button>
           }
         </div>

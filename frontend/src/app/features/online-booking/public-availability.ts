@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { dateLabel, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PublicPractitioner, PublicSlot } from './online-booking-api';
-import { PublicAvatar } from './public-chrome';
+import { capitalizeLabel, PublicAvatar } from './public-chrome';
 
 /** One aggregate availability response feeds every card; viewing a card never reserves a slot. */
 @Component({
@@ -76,7 +76,7 @@ export class PublicAvailability {
   readonly loading = input(false);
   readonly failed = input(false);
   readonly selected = output<PublicSlot>();
-  protected readonly dayLabel = computed(() => dateLabel(this.day()));
+  protected readonly dayLabel = computed(() => capitalizeLabel(dateLabel(this.day())));
   protected readonly cards = computed(() => {
     const first = new Map<string, PublicSlot>();
     if (this.showNextSlots() && !this.loading() && !this.failed()) {

@@ -441,6 +441,7 @@ describe('Marcação online para o cliente', () => {
     // ?servico + ?profissional combined jumps to Step 1 filtered to rui.
     fixture.destroy();
     api.slots.mockClear();
+    api.slots.mockReturnValue(of([{ ...slot, practitionerId: 'rui', practitionerName: 'Rui' }]));
     fixture = TestBed.createComponent(PublicBooking);
     fixture.componentRef.setInput('slug', 'gabinete');
     fixture.componentRef.setInput('servico', 'service');
@@ -449,6 +450,13 @@ describe('Marcação online para o cliente', () => {
     await settle();
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
     expect((fixture.nativeElement.querySelector('select') as HTMLSelectElement).value).toBe('rui');
+    expect(fixture.nativeElement.querySelector('gf-public-availability')).toBeNull();
+    expect(fixture.nativeElement.querySelector('gf-public-avatar')).not.toBeNull();
+    const filteredSlot = buttons().find((b) => b.textContent?.includes('09:00'))!;
+    expect(filteredSlot.querySelector('.sr-only')?.textContent?.trim()).toBe('Rui');
+    expect(fixture.nativeElement.querySelector('section h3')?.textContent?.trim()).toMatch(
+      /^\p{Lu}/u,
+    );
     expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', expect.any(String), 'rui');
 
     // Unknown ?profissional is silently ignored.
