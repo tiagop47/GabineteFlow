@@ -2,7 +2,7 @@
 
 O utilizador abre apenas um endereco HTTPS no navegador, em Windows, macOS ou telemovel. O servidor executa a interface Angular e a API ASP.NET Core em modo Production, PostgreSQL, Caddy e o painel Admin, este so em loopback. Nao e necessario instalar .NET ou Node.js na VPS: a compilacao ocorre em Docker.
 
-Cada cliente tem a sua VPS, com uma única empresa e vários gabinetes. Não existe modo multiempresa; a empresa é configurada uma vez no painel Admin. Consulte [o modelo operacional](../../docs/INSTALACAO-EMPRESA-UNICA.md).
+Cada instalação tem uma única empresa e vários gabinetes; este manual descreve o instalador de instância única, e o modelo multi-instância numa VPS partilhada (uma instalação por cliente) está em [plataforma multi-instância](../../docs/PLATAFORMA-MULTI-INSTANCIA.md). Não existe modo multiempresa; a empresa é configurada uma vez no painel Admin. Consulte [o modelo operacional](../../docs/INSTALACAO-EMPRESA-UNICA.md).
 
 ## Instalar
 

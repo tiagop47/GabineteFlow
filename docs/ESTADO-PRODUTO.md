@@ -1,6 +1,6 @@
 # Estado e aceitação de produção
 
-Atualizado em 19/11/2026. [Contratos e procedimentos](README.md). O estado do repositório não prova atualização da instalação em uso.
+Atualizado em 20/11/2026. [Contratos e procedimentos](README.md). O estado do repositório não prova atualização da instalação em uso.
 
 ## Épico: plataforma multi-instância e presença pública
 
@@ -50,17 +50,18 @@ Se o HTTP 500 intermitente da primeira validação MVC voltar a ocorrer, recolhe
 
 - **Perfil e pedidos.** Decidir se a homepage pode continuar informativa com pedidos suspensos. Hoje partilha a ativação da marcação. Logótipo, capa e galeria estão adiados.
 - **Ficha na Área de cliente.** Completar dados próprios, ligação a ficha existente por convite individual ou validação da receção e histórico próprio. Provar que repetições/concorrência não duplicam fichas nem ligações e que duas contas, associação pendente/revogada e acesso à equipa respeitam a autorização. Excluir notas clínicas e administrativas. Provar o percurso completo em teclado e telemóvel.
-- **Comunicações.** Em `80eb3dd` já há classificação Mailgun 429, proteção/libertação de reservas e quotas, validação SMS e correlação de relatórios assinados para mensagens `Unknown`. Rever acertos em falhas antes do fornecedor e o uso do relógio injetado nas falhas, com prova PostgreSQL e fornecedor simulado. Migrar consultas legadas de `SmsCreditService`, `MailgunDeliveryReports`, `SendSafeguards` e `OutboxProcessor` para LINQ quando houver equivalente seguro, preservando atomicidade (articular com F1 T4).
+- **Comunicações.** Em `80eb3dd` já há classificação Mailgun 429, proteção/libertação de reservas e quotas, validação SMS e correlação de relatórios assinados para mensagens `Unknown`. Rever acertos em falhas antes do fornecedor e o uso do relógio injetado nas falhas, com prova PostgreSQL e fornecedor simulado. Migrar consultas legadas de `SmsCreditService`, `MailgunDeliveryReports`, `SendSafeguards` e `OutboxProcessor` para LINQ quando houver equivalente seguro, preservando atomicidade.
 - **Postman.** Em 19/11, `npm run test:api:check` validou JSON, 251 scripts e 220 pedidos com asserções, mas falhou com cobertura de 95/140 operações dos controllers (45 em falta).
 - **XD.** Disponibilizar `SslMode` por ligação no painel antes de o exigir no percurso remoto. Medir importação incremental e carga com muitos anos no primeiro XD real. A propagação de contactos para vários terminais/nuvem não está garantida e a escrita fica desligada por omissão. Rever antes de ativar em vários postos. [Contrato XD](XD-VALIDACAO.md#configuração-e-transporte).
 - **Publicação.** Falta aceitar a preparação do arquivo de revisão e checksum num comando.
-- **Escala operacional.** Monitorização e publicação em várias VPS ficam adiadas até haver necessidade real.
+- **Escala operacional.** Vários clientes por VPS seguem a [multi-instância](PLATAFORMA-MULTI-INSTANCIA.md); monitorização centralizada e várias VPS ficam adiadas até haver necessidade real.
+- **Mensagem do Admin.** `PlatformOwnerCredentials.cs` indica 5–512 caracteres; a política exige 15 (corrigir código e teste).
 
 ## Auditoria UI/UX de 07/11/2026
 
 - **UX-03:** confirmar isolamento de foco e scroll do fundo com a gaveta móvel aberta. Escape e restauro de foco já existem.
 - **UX-09:** confirmar recuperação transversal após erro nos estados de carga, vazio e erro, incluindo Comunicações e Módulos.
 - **Configuração → Máquinas/Serviços:** confirmar aceitação visual da gestão e do seletor, incluindo a regressão a 390/1024 px do lote 1.
-- **Consola Admin — propostas sem reserva:** avaliar no launcher confiança no certificado TLS, terminal SSH, estado da ligação e DPI e, na consola web, cópia de comandos com feedback, contraste, menu móvel (Escape e `aria-expanded`), prevenção de duplo envio e alvos táteis. Coordenar com F3.
+- **Consola Admin — propostas sem reserva:** avaliar no launcher confiança no certificado TLS, terminal SSH, estado da ligação e DPI e, na consola web, cópia de comandos com feedback, contraste, menu móvel (Escape e `aria-expanded`), prevenção de duplo envio e alvos táteis. Coordenar com a operação multi-instância.
 
 [Contrato visual](UI-GUIDELINES.md).

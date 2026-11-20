@@ -6,7 +6,7 @@ Seguir as [regras do produto](SMS-REGRAS-PRODUTO.md). Usar apenas uma instalaç�
 
 - Subutilizador uSendit do tipo Utilizador Básico, com username/password próprios e saldo atribuído no portal.
 - Remetente autorizado e custo por segmento para Portugal/estrangeiro confirmados para essa conta. Ver [contrato recebido](USENDIT-SUBUTILIZADORES.md).
-- Licenças Communications e Sms, definições e modelos ativos no gabinete.
+- Licença Communications, definições e modelos ativos no gabinete.
 - Destinatário próprio de teste, limites diários explícitos e chave estável `Communications__RecipientHashKey` já gerada pelo instalador. Não trocar essa chave.
 
 Na primeira configuração, **Admin → Integrações → uSendit** exige credenciais, remetente, preços, limites e modo. Escolher Sandbox, testar autenticação/saldo e guardar. Numa conta já configurada, substituir só username/password conserva o resto. O teste de credenciais não envia e não prova autorização do remetente nem entrega.

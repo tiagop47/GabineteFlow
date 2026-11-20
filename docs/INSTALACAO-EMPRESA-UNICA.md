@@ -14,7 +14,7 @@ Admin em loopback por túnel SSH. API e Admin partilham chaves de integrações 
 
 - `OrganizationId` identifica a empresa instalada; pacientes são partilhados pelos gabinetes. Consultas, caixa e registos clínicos conservam o gabinete de origem.
 - A seleção de gabinete continua necessária para contas com vários acessos. `X-Establishment-Id` seleciona o gabinete e o backend revalida atividade, acesso, papel e módulos em cada pedido.
-- **Filtrar cada consulta e escrita por empresa ou gabinete.** As instalações anteriores à implementação do isolamento não têm filtro global nem RLS em que o código se possa apoiar. A guarda `InstallationCompany` mantém-se até ao ensaio F5.
+- **Filtrar cada consulta e escrita por empresa ou gabinete.** A instalação não usa filtro global nem RLS; a guarda `InstallationCompany` é permanente.
 - Cookies, CSRF, ETag/If-Match, idempotência, exclusões de sobreposição e deslocações entre gabinetes continuam obrigatórios. `StaffMemberId` identifica a mesma pessoa entre gabinetes; nomes iguais não provam identidade.
 - O runtime usa permissões explícitas por tabela, sem direitos de esquema; a ligação de entitlements é só de leitura. Após restauro com `--no-privileges`, reaplicar os grants conforme o manual.
 

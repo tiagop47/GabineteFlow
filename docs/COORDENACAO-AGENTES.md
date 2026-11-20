@@ -15,7 +15,7 @@
 
 ### 2026-11-19 — Ronda 2 — Polimento UI (em curso)
 
-`wt/ui2`: `frontend/src/app/features/online-booking/` (homepage, formulário, disponibilidade e elementos comuns). Coordenar antes de editar nessa área. Provar regressões com dados sintéticos e validar a apresentação no browser.
+`wt/ui2`: `frontend/src/app/features/online-booking/` (homepage, formulário, disponibilidade e elementos comuns); o WIP interrompido toca também `frontend/src/app/features/settings/`, `frontend/src/app/core/clinic-api.ts` e `frontend/e2e/visual/` (por verificar; `settings/` mantém a reserva abaixo). Coordenar antes de editar nessa área. Provar regressões com dados sintéticos e validar a apresentação no browser.
 
 ### 2026-11-15 — Claude Code — Configuração de máquinas e serviços (em curso, aceitação pendente)
 
