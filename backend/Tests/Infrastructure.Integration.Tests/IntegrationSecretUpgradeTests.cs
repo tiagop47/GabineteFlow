@@ -93,28 +93,30 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
     public async Task Upgrade_encrypts_legacy_once_and_preserves_verification_error_and_archive_metadata()
     {
         await using var database = Database();
-        var organization = Organization();
+        // One active uSendit account per company is enforced in the database, so each state gets its own company.
         var createdAt = new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero);
         var verifiedAt = createdAt.AddDays(1);
         var plaintext = Configuration();
-        var configured = Connection(organization.Id, plaintext, createdAt);
-        var verified = Connection(organization.Id, plaintext, createdAt);
+        var organizations = Enumerable.Range(0, 4).Select(_ => Organization()).ToArray();
+        var configured = Connection(organizations[0].Id, plaintext, createdAt);
+        var verified = Connection(organizations[1].Id, plaintext, createdAt);
         verified.MarkVerified(verifiedAt);
-        var failed = Connection(organization.Id, plaintext, createdAt);
+        var failed = Connection(organizations[2].Id, plaintext, createdAt);
         failed.MarkFailed("Ligação recusada", verifiedAt);
-        var archived = Connection(organization.Id, plaintext, createdAt);
+        var archived = Connection(organizations[3].Id, plaintext, createdAt);
         archived.MarkVerified(verifiedAt);
         archived.Archive();
-        database.Organizations.Add(organization);
+        database.Organizations.AddRange(organizations);
         database.IntegrationConnections.AddRange(configured, verified, failed, archived);
         await database.SaveChangesAsync();
         var protection = Protection();
         var upgrade = new IntegrationSecretUpgradeService(database, protection);
+        var ids = new[] { configured.Id, verified.Id, failed.Id, archived.Id };
 
         Assert.Equal(4, await upgrade.ProtectLegacyAsync(default));
         var ciphertext = await database
             .IntegrationConnections.AsNoTracking()
-            .Where(x => x.OrganizationId == organization.Id)
+            .Where(x => ids.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id);
         Assert.Equal(0, await upgrade.ProtectLegacyAsync(default));
         foreach (var original in new[] { configured, verified, failed, archived })
@@ -123,7 +125,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             Assert.StartsWith(IntegrationSecretProtection.Prefix, stored.EncryptedConfiguration);
             Assert.DoesNotContain("sensitive-test-password", stored.EncryptedConfiguration);
             Assert.DoesNotContain("test-subuser", stored.EncryptedConfiguration);
-            Assert.Equal(plaintext, protection.Read(organization.Id, stored.EncryptedConfiguration));
+            Assert.Equal(plaintext, protection.Read(original.OrganizationId, stored.EncryptedConfiguration));
             Assert.Equal(original.Status, stored.Status);
             Assert.Equal(original.CreatedAt, stored.CreatedAt);
             Assert.Equal(original.LastVerifiedAt, stored.LastVerifiedAt);
@@ -133,7 +135,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         }
         var afterSecondRun = await database
             .IntegrationConnections.AsNoTracking()
-            .Where(x => x.OrganizationId == organization.Id)
+            .Where(x => ids.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id);
         Assert.All(
             ciphertext.Values,
@@ -179,9 +181,10 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
     {
         await using var database = Database();
         var organization = Organization();
+        var unreadableOrganization = Organization();
         var invalidLegacy = Connection(organization.Id, "{not-json", DateTimeOffset.UtcNow);
         var unreadable = Connection(
-            organization.Id,
+            unreadableOrganization.Id,
             IntegrationSecretProtection.Prefix + "corrupted-payload",
             DateTimeOffset.UtcNow
         );
@@ -193,7 +196,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             "{}",
             DateTimeOffset.UtcNow
         );
-        database.Organizations.Add(organization);
+        database.Organizations.AddRange(organization, unreadableOrganization);
         database.IntegrationConnections.AddRange(invalidLegacy, unreadable, otherProvider);
         await database.SaveChangesAsync();
 
@@ -204,7 +207,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
 
         var rows = await database
             .IntegrationConnections.AsNoTracking()
-            .Where(x => x.OrganizationId == organization.Id)
+            .Where(x => x.OrganizationId == organization.Id || x.OrganizationId == unreadableOrganization.Id)
             .ToDictionaryAsync(x => x.Id);
         Assert.Equal(invalidLegacy.EncryptedConfiguration, rows[invalidLegacy.Id].EncryptedConfiguration);
         Assert.Equal(unreadable.EncryptedConfiguration, rows[unreadable.Id].EncryptedConfiguration);

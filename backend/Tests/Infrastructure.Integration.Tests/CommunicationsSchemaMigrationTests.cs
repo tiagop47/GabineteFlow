@@ -44,20 +44,18 @@ public sealed class CommunicationsSchemaMigrationTests
             await clinic.GetService<IMigrator>().MigrateAsync(Before(clinic, "_CommunicationsSchema"));
             await admin.GetService<IMigrator>().MigrateAsync(Before(admin, "_CommunicationsLeaveAdmin"));
 
-            var organization = new Organization(
-                Guid.NewGuid(),
-                "Migração",
-                null,
-                null,
-                DateTimeOffset.UtcNow
-            );
-            admin.Organizations.Add(organization);
-            await admin.SaveChangesAsync();
             var (org, consenting, silent, message) = (
-                organization.Id,
+                Guid.NewGuid(),
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 Guid.NewGuid()
+            );
+            // Raw SQL: the current Organization model has columns the pre-migration admin schema lacks.
+            await admin.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO admin.organizations ("Id", "LegalName", "Status", "CreatedAt")
+                VALUES ({org}, 'Migração', 'Active', now());
+                """
             );
             await clinic.Database.ExecuteSqlInterpolatedAsync(
                 $"""

@@ -662,12 +662,14 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
             });
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
         Assert.Empty(scenario.Sms.Sent);
-        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+        var message = Assert.Single(await MessagesAsync(scenario));
+        Assert.Equal(OutboxMessageStatus.Failed, message.Status);
+        // The clock jump also makes messages left by other tests of the shared company due: only this one counts.
         scenario.Credits.Verify(
             x =>
                 x.RefundAsync(
                     scenario.Organization,
-                    It.IsAny<Guid>(),
+                    message.Id,
                     It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 ),
