@@ -58,29 +58,33 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         var replay = await store.ReplayAsync(context, key, hash, ct);
         if (replay is not null)
             return replay;
-        var patient =
-            await store.GetPatientAsync(context.ClinicId, request.PatientId, ct)
-            ?? throw new NotFoundException();
-        var service =
-            await store.GetServiceAsync(context.ClinicId, request.ServiceId, ct)
-            ?? throw new NotFoundException();
-        var practitioner =
-            await store.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
-            ?? throw new NotFoundException();
-        var appointment = Appointment.Schedule(
-            context.ClinicId,
-            patient,
-            service,
-            practitioner,
-            start,
-            request.DurationMinutes,
-            request.ExpectedPrice,
-            request.AdministrativeNotes
+        // Participants are read, validated and snapshotted inside the repository's locked transaction.
+        return await store.AddAppointmentAsync(
+            context,
+            request.PatientId,
+            request.ServiceId,
+            request.PractitionerId,
+            key,
+            hash,
+            (patient, service, practitioner) =>
+            {
+                var appointment = Appointment.Schedule(
+                    context.ClinicId,
+                    patient,
+                    service,
+                    practitioner,
+                    start,
+                    request.DurationMinutes,
+                    request.ExpectedPrice,
+                    request.AdministrativeNotes
+                );
+                // Unverified online requests do not reserve capacity. Approval acquires the same booking locks and constraints.
+                if (onlineRequest)
+                    appointment.MarkOnlineRequest(clock.GetUtcNow(), portalOwnerId);
+                return appointment;
+            },
+            ct
         );
-        // Unverified online requests do not reserve capacity. Approval acquires the same booking locks and constraints.
-        if (onlineRequest)
-            appointment.MarkOnlineRequest(clock.GetUtcNow(), portalOwnerId);
-        return await store.AddAppointmentAsync(appointment, context, key, hash, ct);
     }
 
     public Task<AppointmentView> TransitionAsync(
@@ -109,23 +113,11 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         Guid id,
         int version,
         CancellationToken ct,
-        Patient? existingPatient = null
+        Guid? existingPatientId = null
     )
     {
         ValidateVersion(id, version);
-        return store.UpdateAppointmentAsync(
-            context,
-            id,
-            version,
-            a =>
-            {
-                if (existingPatient is not null)
-                    a.UseExistingPatient(existingPatient);
-                a.ApproveOnlineRequest();
-            },
-            "Appointment.OnlineApproved",
-            ct
-        );
+        return store.ApproveOnlineAppointmentAsync(context, id, version, existingPatientId, ct);
     }
 
     public Task<AppointmentView> SettleFreeAsync(

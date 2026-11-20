@@ -5,6 +5,8 @@ namespace GabineteFlow.Domain.Entities;
 
 public sealed class CashMovement : ClinicEntity
 {
+    public const int MaxIdempotencyKeyLength = 64;
+
     private CashMovement() { }
 
     private CashMovement(Guid clinicId)
@@ -18,7 +20,9 @@ public sealed class CashMovement : ClinicEntity
     public decimal Amount { get; private set; }
     public string Description { get; private set; } = "";
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateOnly? CashDate { get; private set; }
     public string CreatedBy { get; private set; } = "";
+    public string? IdempotencyKey { get; private set; }
 
     public static CashMovement Create(
         Guid clinicId,
@@ -30,7 +34,9 @@ public sealed class CashMovement : ClinicEntity
         DateTimeOffset createdAt,
         Guid? appointmentId = null,
         Guid? patientId = null,
-        Guid? saleId = null
+        Guid? saleId = null,
+        string? idempotencyKey = null,
+        DateOnly? cashDate = null
     )
     {
         Rules.Identifier(clinicId, "Gabinete");
@@ -42,6 +48,9 @@ public sealed class CashMovement : ClinicEntity
             );
         var desc = Rules.Text(description, 250, "Descrição");
         var user = Rules.Text(createdBy, 100, "Utilizador");
+        var key = idempotencyKey is null
+            ? null
+            : Rules.Text(idempotencyKey, MaxIdempotencyKeyLength, "Idempotency-Key");
 
         return new CashMovement(clinicId)
         {
@@ -51,9 +60,13 @@ public sealed class CashMovement : ClinicEntity
             Description = desc,
             CreatedBy = user,
             CreatedAt = createdAt.ToUniversalTime(),
+            CashDate = cashDate,
             AppointmentId = appointmentId,
             PatientId = patientId,
             SaleId = saleId,
+            IdempotencyKey = key,
         };
     }
+
+    public void AssignCashDate(DateOnly date) => CashDate = date;
 }

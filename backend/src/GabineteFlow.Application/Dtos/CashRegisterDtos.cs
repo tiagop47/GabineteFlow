@@ -22,8 +22,12 @@ public sealed record CashMovementView(
     string Description,
     DateTimeOffset CreatedAt,
     string CreatedBy,
-    Guid? SaleId = null
+    Guid? SaleId = null,
+    DateOnly? CashDate = null,
+    string? Notice = null
 );
+
+public sealed record CreatedCashMovement(CashMovementView Movement, bool Replayed);
 
 public sealed record CashRegisterSummary(
     string Date,

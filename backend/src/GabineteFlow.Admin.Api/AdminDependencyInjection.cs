@@ -266,6 +266,7 @@ public static class AdminDependencyInjection
         {
             await using var scope = app.Services.CreateAsyncScope();
             var adminDb = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+            await AdminSchemaGuard.EnsureOperationalSchemaReadyAsync(adminDb);
             await adminDb.Database.MigrateAsync();
             if (args.Contains("--migrate"))
                 return true;

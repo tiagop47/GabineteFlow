@@ -200,7 +200,15 @@ export class Settings {
       .catalogTypes()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (types) => this.types.set(types),
+        next: (types) => {
+          this.types.set(types);
+          const current = this.editingType();
+          if (current) {
+            const refreshed = types.find((t) => t.id === current.id);
+            if (!refreshed) this.cancelType();
+            else if (refreshed.version > current.version) this.editType(refreshed);
+          }
+        },
         error: (e) => this.typesError.set(errorMessage(e)),
       });
   }
@@ -245,7 +253,15 @@ export class Settings {
       .equipment()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (items) => this.equipment.set(items),
+        next: (items) => {
+          this.equipment.set(items);
+          const current = this.editingEquipment();
+          if (current) {
+            const refreshed = items.find((item) => item.id === current.id);
+            if (!refreshed) this.cancelEquipment();
+            else if (refreshed.version > current.version) this.editEquipment(refreshed);
+          }
+        },
         error: (e) => this.equipmentError.set(errorMessage(e)),
       });
   }

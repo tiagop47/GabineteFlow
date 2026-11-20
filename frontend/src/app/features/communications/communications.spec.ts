@@ -306,3 +306,75 @@ describe('Comunicações: trabalho por guardar', () => {
     http.verify();
   });
 });
+
+describe('Comunicações: proteção contra submissão dupla e recuperação de 412', () => {
+  it('ignora chamadas síncronas duplicadas em save() e saveSettings() enquanto aguarda resposta', async () => {
+    const { fixture, http } = setup();
+    await load(http, [], null);
+    const component = fixture.componentInstance;
+
+    component['form'].patchValue({ name: 'Novo', channel: 'sms', body: 'Olá' });
+    const firstSave = component['save']();
+    const secondSave = component['save']();
+    const post = http.expectOne('/api/communications/templates');
+    post.flush({ ...template, id: 't-new', name: 'Novo', body: 'Olá', version: 1 });
+    await Promise.all([firstSave, secondSave]);
+
+    component['settingsForm'].patchValue({ smsEnabled: true, smsSender: 'ClinicaSol' });
+    const firstSettings = component['saveSettings']();
+    const secondSettings = component['saveSettings']();
+    const put = http.expectOne('/api/communications/settings');
+    put.flush({ ...settings, saved: true, smsEnabled: true, smsSender: 'ClinicaSol', version: 1 });
+    await Promise.all([firstSettings, secondSettings]);
+    http.verify();
+  });
+
+  it('oferece Atualizar dados após 412 em modelos e definições e carrega a nova versão', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], null);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
+
+    component['form'].controls.body.setValue('Alterado localmente');
+    const savePromise = component['save']();
+    http
+      .expectOne('/api/communications/templates/t1')
+      .flush({}, { status: 412, statusText: 'Precondition Failed' });
+    await savePromise;
+    fixture.detectChanges();
+
+    expect(page.textContent).toContain('substitui as alterações por guardar');
+    const reloadBtn = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Atualizar dados'),
+    )!;
+    expect(reloadBtn).toBeDefined();
+    reloadBtn.click();
+    http
+      .expectOne('/api/communications/templates')
+      .flush([{ ...template, body: 'Versão recente', version: 5 }]);
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    expect(component['editing']()?.version).toBe(5);
+
+    component['activeTab'].set('automatic');
+    fixture.detectChanges();
+    const settingsPromise = component['saveSettings']();
+    http
+      .expectOne('/api/communications/settings')
+      .flush({}, { status: 412, statusText: 'Precondition Failed' });
+    await settingsPromise;
+    fixture.detectChanges();
+
+    const reloadSettingsBtn = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Atualizar dados'),
+    )!;
+    expect(reloadSettingsBtn).toBeDefined();
+    reloadSettingsBtn.click();
+    http.expectOne('/api/communications/settings').flush({ ...settings, version: 4 });
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    expect(component['settings']()?.version).toBe(4);
+    http.verify();
+  });
+});

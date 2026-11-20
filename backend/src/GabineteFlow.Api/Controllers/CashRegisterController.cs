@@ -15,11 +15,16 @@ public sealed class CashRegisterController(IClinicApplicationService service, Cl
     [HttpPost("movements")]
     public async Task<ActionResult<CashMovementView>> AddMovement(
         [FromBody] CreateCashMovement request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        var result = await service.AddCashMovementAsync(context, request, ct);
-        return Created($"/api/cash-register/movements/{result.Id}", result);
+        var result = await service.AddCashMovementAsync(context, request, key, ct);
+        if (key is not null)
+            Response.Headers["Idempotency-Replayed"] = result.Replayed.ToString().ToLowerInvariant();
+        return result.Replayed
+            ? Ok(result.Movement)
+            : Created($"/api/cash-register/movements/{result.Movement.Id}", result.Movement);
     }
 
     [HttpGet("summary")]

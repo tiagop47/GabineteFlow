@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { ToastService } from '../../shared/ui/toast';
 import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
 import { OnlineRequests } from './online-requests';
@@ -123,5 +123,69 @@ describe('Online requests', () => {
     expect(TestBed.inject(ToastService).toasts()).toEqual([
       expect.objectContaining({ message: 'Pedido recusado.', tone: 'success' }),
     ]);
+  });
+
+  it('ignora duplo clique em Aceitar, mantém cada linha bloqueada em paralelo e descarta leituras antigas', async () => {
+    const requestB: PendingOnlineRequest = {
+      ...request,
+      id: 'r2',
+      patientName: 'João Costa',
+    };
+    const approveA = new Subject<unknown>();
+    const approveB = new Subject<unknown>();
+    const pendingAfterA = new Subject<PendingOnlineRequest[]>();
+    const pendingAfterB = new Subject<PendingOnlineRequest[]>();
+
+    api.pending
+      .mockReturnValueOnce(of([request, requestB]))
+      .mockReturnValueOnce(pendingAfterA)
+      .mockReturnValueOnce(pendingAfterB);
+    api.approve.mockReturnValueOnce(approveA).mockReturnValueOnce(approveB);
+
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance as unknown as {
+      approve(item: PendingOnlineRequest): Promise<void>;
+      isBusy(id: string): boolean;
+      requests(): PendingOnlineRequest[];
+    };
+
+    const callA1 = component.approve(request);
+    const callA2 = component.approve(request);
+    expect(api.approve).toHaveBeenCalledTimes(1);
+
+    // Approving B while A is still in flight keeps BOTH A and B busy.
+    const callB = component.approve(requestB);
+    expect(api.approve).toHaveBeenCalledTimes(2);
+    expect(component.isBusy('r1')).toBe(true);
+    expect(component.isBusy('r2')).toBe(true);
+
+    // A second click on A while B is also running must still be ignored.
+    await component.approve(request);
+    expect(api.approve).toHaveBeenCalledTimes(2);
+
+    approveA.next({});
+    approveA.complete();
+    await Promise.resolve();
+    expect(component.isBusy('r1')).toBe(false);
+    expect(component.isBusy('r2')).toBe(true);
+
+    approveB.next({});
+    approveB.complete();
+    await Promise.resolve();
+
+    // Newer load resolves first; older load resolves later and must be discarded.
+    pendingAfterB.next([]);
+    pendingAfterB.complete();
+    await callB;
+    pendingAfterA.next([requestB]);
+    pendingAfterA.complete();
+    await Promise.all([callA1, callA2]);
+
+    expect(component.requests()).toEqual([]);
   });
 });

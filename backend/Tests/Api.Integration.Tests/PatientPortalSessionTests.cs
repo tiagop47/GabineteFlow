@@ -123,7 +123,8 @@ public sealed class PatientPortalSessionTests
                     "portal-test",
                     It.IsAny<string>(),
                     It.IsAny<DateTimeOffset>(),
-                    It.IsAny<Func<Task<OnlineBookingReceipt>>>(),
+                    It.IsAny<Func<Task<It.IsAnyType>>>(),
+                    It.IsAny<Func<It.IsAnyType, Task<OnlineBookingReceipt>>>(),
                     It.IsAny<CancellationToken>()
                 )
             )

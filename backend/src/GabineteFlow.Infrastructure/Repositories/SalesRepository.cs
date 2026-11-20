@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -84,7 +85,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var family = await FamilyAsync(context.ClinicId, id, ct);
         if (family.Version != request.Version)
-            throw new ConflictException(StaleRecord);
+            throw new StaleVersionException();
         family.Update(request.Name, request.SortOrder);
         family.MoveTo(request.ParentId, await FamilyParentsAsync(context.ClinicId, ct));
         Audit(context, "ArticleFamily.Updated", id);
@@ -121,6 +122,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         await EnsureFamilyAsync(context.ClinicId, request.FamilyId, ct);
         var article = new Article(
             context.ClinicId,
@@ -134,6 +137,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         db.Articles.Add(article);
         Audit(context, "Article.Created", article.Id);
         await Save(ct);
+        await transaction.CommitAsync(ct);
         return View(article);
     }
 
@@ -144,6 +148,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var article = await ArticleAsync(context.ClinicId, id, request.Version, ct);
         await EnsureFamilyAsync(context.ClinicId, request.FamilyId, ct);
         article.Update(
@@ -156,6 +162,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         );
         Audit(context, "Article.Updated", id);
         await Save(ct);
+        await transaction.CommitAsync(ct);
         return View(article);
     }
 
@@ -166,10 +173,24 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var article = await ArticleAsync(context.ClinicId, id, request.Version, ct);
+        if (
+            request.Active
+            && article.FamilyId is Guid familyId
+            && !await db.ArticleFamilies.AnyAsync(
+                x => x.ClinicId == context.ClinicId && x.Id == familyId && x.Active,
+                ct
+            )
+        )
+            throw new ConflictException(
+                "A família deste artigo está desativada. Reative a família ou altere a família do artigo antes de o ativar."
+            );
         article.SetActive(request.Active);
         Audit(context, request.Active ? "Article.Activated" : "Article.Deactivated", id);
         await Save(ct);
+        await transaction.CommitAsync(ct);
         return View(article);
     }
 
@@ -215,7 +236,9 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await EnsureDayOpenAsync(context.ClinicId, day, ct);
+        var movementDay = await ClinicDayAsync(context.ClinicId, movement.CreatedAt, day, ct);
+        await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
+        movement.AssignCashDate(movementDay);
         // The sale, its money and its audit entry commit together or not at all.
         db.Sales.Add(sale);
         db.CashMovements.Add(movement);
@@ -268,7 +291,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await EnsureDayOpenAsync(context.ClinicId, day, ct);
+        var movementDay = await ClinicDayAsync(context.ClinicId, at, day, ct);
+        await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
         var sale =
             await db.Sales.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
@@ -283,7 +307,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
                 context.ActorId,
                 at,
                 patientId: sale.PatientId,
-                saleId: sale.Id
+                saleId: sale.Id,
+                cashDate: movementDay
             )
         );
         Audit(context, "Sale.Voided", id);
@@ -351,6 +376,23 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
             .ToList();
     }
 
+    private async Task<DateOnly> ClinicDayAsync(
+        Guid clinic,
+        DateTimeOffset instant,
+        DateOnly fallback,
+        CancellationToken ct
+    )
+    {
+        var timeZoneId = await db
+            .Clinics.AsNoTracking()
+            .Where(x => x.Id == clinic)
+            .Select(x => x.TimeZone)
+            .SingleOrDefaultAsync(ct);
+        return timeZoneId is null
+            ? fallback
+            : CashRegisterCalculator.LocalDate(instant, TimeZoneInfo.FindSystemTimeZoneById(timeZoneId));
+    }
+
     // Serialised with the close of the same day, so no sale can land after the day was closed.
     private async Task EnsureDayOpenAsync(Guid clinic, DateOnly day, CancellationToken ct)
     {
@@ -381,7 +423,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         var article =
             await db.Articles.SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct)
             ?? throw new NotFoundException();
-        return article.Version == version ? article : throw new ConflictException(StaleRecord);
+        return article.Version == version ? article : throw new StaleVersionException();
     }
 
     private async Task EnsureFamilyAsync(Guid clinic, Guid? family, CancellationToken ct)
@@ -411,7 +453,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ConflictException(StaleRecord);
+            throw new StaleVersionException();
         }
     }
 

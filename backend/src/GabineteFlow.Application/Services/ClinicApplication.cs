@@ -279,38 +279,67 @@ public sealed class ClinicApplication(
         if (!xd.Capabilities.CustomerRead)
             return new XdSyncResult(0, 0, 0);
 
-        var allXd = await xd.GetAllCustomersAsync(ct);
-        var existingKeys = (
-            await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
-        ).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var plan = await PlanXdImportAsync(context.ClinicId, allXd, existingKeys, ct);
+        var organizationId = await store.GetOrganizationIdAsync(context.ClinicId, ct);
+        var leaseOwner = $"{context.ActorId}:{Guid.NewGuid():N}";
+        if (leaseOwner.Length > 100)
+            leaseOwner = leaseOwner[..100];
+        if (
+            !await store.TryAcquireXdSyncLeaseAsync(
+                organizationId,
+                xd.ConnectionId,
+                leaseOwner,
+                TimeSpan.FromMinutes(10),
+                ct
+            )
+        )
+            throw new ConflictException(
+                "Já existe uma sincronização XD em curso para esta ligação. Aguarde a conclusão e tente novamente."
+            );
 
-        var now = clock.GetUtcNow();
-        var toAdd = BuildPatientReferencesFromXd(
-            context.ClinicId,
-            await store.GetOrganizationIdAsync(context.ClinicId, ct),
-            plan.ToCreate,
-            existingKeys,
-            now
-        );
-        await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
-        await store.LinkCustomersAsync(
-            plan.ToLink.Select(x => Reference(context.ClinicId, x.Patient, x.Customer)).ToList(),
-            context.ActorId,
-            ct
-        );
-        var contacts = await SyncXdContactsAsync(context, allXd, ct);
-        return new XdSyncResult(
-            toAdd.Count,
-            plan.AlreadyLinked,
-            allXd.Count,
-            plan.ToLink.Count,
-            plan.NeedsReview,
-            allXd.Count(x => x.Phone is null),
-            contacts.Updated,
-            contacts.Written,
-            contacts.Issues
-        );
+        try
+        {
+            var allXd = await xd.GetAllCustomersAsync(ct);
+            var existingKeys = (
+                await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
+            ).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var plan = await PlanXdImportAsync(context.ClinicId, allXd, existingKeys, ct);
+
+            var now = clock.GetUtcNow();
+            var toAdd = BuildPatientReferencesFromXd(
+                context.ClinicId,
+                organizationId,
+                plan.ToCreate,
+                existingKeys,
+                now
+            );
+            await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
+            await store.LinkCustomersAsync(
+                plan.ToLink.Select(x => Reference(context.ClinicId, x.Patient, x.Customer)).ToList(),
+                context.ActorId,
+                ct
+            );
+            var contacts = await SyncXdContactsAsync(context, allXd, ct);
+            return new XdSyncResult(
+                toAdd.Count,
+                plan.AlreadyLinked,
+                allXd.Count,
+                plan.ToLink.Count,
+                plan.NeedsReview,
+                allXd.Count(x => x.Phone is null),
+                contacts.Updated,
+                contacts.Written,
+                contacts.Issues
+            );
+        }
+        finally
+        {
+            await store.ReleaseXdSyncLeaseAsync(
+                organizationId,
+                xd.ConnectionId,
+                leaseOwner,
+                CancellationToken.None
+            );
+        }
     }
 
     public async Task<XdSyncPreview> PreviewXdSyncAsync(ClinicContext context, CancellationToken ct)
@@ -356,7 +385,15 @@ public sealed class ClinicApplication(
         Guid id,
         bool useXd,
         CancellationToken ct
-    ) => store.ResolveXdContactIssueAsync(context, id, useXd, ct);
+    ) => store.ResolveXdContactIssueAsync(context, id, useXd, null, ct);
+
+    public Task ResolveXdContactIssueAsync(
+        ClinicContext context,
+        Guid id,
+        bool useXd,
+        int? version,
+        CancellationToken ct
+    ) => store.ResolveXdContactIssueAsync(context, id, useXd, version, ct);
 
     private sealed record XdImportPlan(
         List<XdCustomer> ToCreate,
@@ -810,6 +847,13 @@ public sealed class ClinicApplication(
         ClinicContext context,
         CreateCashMovement request,
         CancellationToken ct
+    ) => (await AddCashMovementAsync(context, request, null, ct)).Movement;
+
+    public async Task<CreatedCashMovement> AddCashMovementAsync(
+        ClinicContext context,
+        CreateCashMovement request,
+        string? idempotencyKey,
+        CancellationToken ct
     )
     {
         var movement = CashMovement.Create(
@@ -821,27 +865,14 @@ public sealed class ClinicApplication(
             context.ActorId,
             clock.GetUtcNow(),
             request.AppointmentId,
-            request.PatientId
+            request.PatientId,
+            idempotencyKey: idempotencyKey
         );
-        return await store.AddCashMovementAsync(context, movement, ct);
+        return await store.AddCashMovementWithIdempotencyAsync(context, movement, ct);
     }
 
-    private DateOnly CashDate(string? value, TimeZoneInfo zone)
-    {
-        if (value is null)
-            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
-        if (
-            !DateOnly.TryParseExact(
-                value,
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var date
-            )
-        )
-            throw new DomainException("Indique a data no formato AAAA-MM-DD.");
-        return date;
-    }
+    private DateOnly CashDate(string? value, TimeZoneInfo zone) =>
+        CashRegisterCalculator.ParseOrToday(value, clock.GetUtcNow(), zone);
 
     public async Task<CashRegisterSummary> GetDailyCashRegisterAsync(
         Guid clinic,
@@ -852,62 +883,9 @@ public sealed class ClinicApplication(
         var ws = await store.GetWorkspaceAsync(clinic, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
         var date = CashDate(dateString, tz);
-
-        var dayStartLocal = date.ToDateTime(TimeOnly.MinValue);
-        var dayEndLocal = date.ToDateTime(TimeOnly.MaxValue);
-
-        var fromUtc = new DateTimeOffset(dayStartLocal, tz.GetUtcOffset(dayStartLocal)).ToUniversalTime();
-        var toUtc = new DateTimeOffset(dayEndLocal, tz.GetUtcOffset(dayEndLocal)).ToUniversalTime();
-
-        var movements = await store.ListCashMovementsAsync(clinic, fromUtc, toUtc, ct);
-
-        // A voided sale gives the money back by method, so card and MB Way totals must drop too,
-        // not only the cash drawer: the blind close compares against these figures.
-        decimal Received(PaymentMethod method) =>
-            movements.Where(m => m.Type == CashMovementType.Income && m.Method == method).Sum(m => m.Amount)
-            - movements.Where(m => IsSaleVoid(m) && m.Method == method).Sum(m => m.Amount);
-        static bool IsSaleVoid(CashMovementView m) => m.Type == CashMovementType.Expense && m.SaleId != null;
-
-        var cashIncome = Received(PaymentMethod.Cash);
-        var cardIncome = Received(PaymentMethod.Card);
-        var mbWayIncome = Received(PaymentMethod.MbWay);
-        var transferIncome = Received(PaymentMethod.BankTransfer);
-        var otherIncome = Received(PaymentMethod.Other);
-        var totalIncome = cashIncome + cardIncome + mbWayIncome + transferIncome + otherIncome;
-
-        var totalFloat = movements.Where(m => m.Type == CashMovementType.Float).Sum(m => m.Amount);
-        var totalExpense = movements
-            .Where(m => m.Type == CashMovementType.Expense && !IsSaleVoid(m))
-            .Sum(m => m.Amount);
-        var totalWithdrawal = movements.Where(m => m.Type == CashMovementType.Withdrawal).Sum(m => m.Amount);
-
-        var cashFloat = movements
-            .Where(m => m.Type == CashMovementType.Float && m.Method == PaymentMethod.Cash)
-            .Sum(m => m.Amount);
-        var cashExpense = movements
-            .Where(m =>
-                m.Type == CashMovementType.Expense && !IsSaleVoid(m) && m.Method == PaymentMethod.Cash
-            )
-            .Sum(m => m.Amount);
-        var cashWithdrawal = movements
-            .Where(m => m.Type == CashMovementType.Withdrawal && m.Method == PaymentMethod.Cash)
-            .Sum(m => m.Amount);
-        var expectedCashDrawer = cashFloat + cashIncome - cashExpense - cashWithdrawal;
-
-        return new CashRegisterSummary(
-            date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            cashIncome,
-            cardIncome,
-            mbWayIncome,
-            transferIncome,
-            otherIncome,
-            totalIncome,
-            totalFloat,
-            totalExpense,
-            totalWithdrawal,
-            expectedCashDrawer,
-            movements
-        );
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, tz);
+        var movements = await store.ListCashMovementsAsync(clinic, date, fromUtc, toUtc, ct);
+        return CashRegisterCalculator.Summarize(date, movements);
     }
 
     public async Task<CashReconciliationReport> GetCashReconciliationAsync(
@@ -917,6 +895,14 @@ public sealed class ClinicApplication(
     )
     {
         var summary = await GetDailyCashRegisterAsync(clinic, dateString, ct);
+        return await ReconcileWithXdAsync(summary, ct);
+    }
+
+    private async Task<CashReconciliationReport> ReconcileWithXdAsync(
+        CashRegisterSummary summary,
+        CancellationToken ct
+    )
+    {
         var date = DateOnly.ParseExact(summary.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         IReadOnlyList<XdMethodTotal> xdTotals = [];
@@ -974,67 +960,17 @@ public sealed class ClinicApplication(
         CancellationToken ct
     )
     {
-        if (
-            request.CountedCash < 0
-            || request.CountedCard < -999999999.99m
-            || request.CountedMbWay < -999999999.99m
-            || request.CountedCash > 999999999.99m
-            || request.CountedCard > 999999999.99m
-            || request.CountedMbWay > 999999999.99m
-            || request.Notes?.Length > 1000
-        )
-            throw new DomainException(
-                "Indique numerário não negativo, totais eletrónicos entre -999 999 999,99 e 999 999 999,99 e observações até 1000 caracteres."
-            );
-        var recon = await GetCashReconciliationAsync(context.ClinicId, request.Date, ct);
-        var sum = recon.GabineteSummary;
-        var closureDate = DateOnly.ParseExact(sum.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (await store.GetOpenCashClosureAsync(context.ClinicId, closureDate, ct) is not null)
-            throw new ConflictException(CashClosureAlreadyClosed);
-
-        var countedCash = decimal.Round(request.CountedCash, 2);
-        var countedCard = decimal.Round(request.CountedCard, 2);
-        var countedMbWay = decimal.Round(request.CountedMbWay, 2);
-        var totalCounted = countedCash + countedCard + countedMbWay;
-
-        var expectedCash = sum.ExpectedCashDrawer;
-        var expectedCard = sum.TotalCardIncome;
-        var expectedMbWay = sum.TotalMbWayIncome;
-        var expectedTotal = expectedCash + expectedCard + expectedMbWay;
-
-        var cashDiff = countedCash - expectedCash;
-        var totalDiff = totalCounted - expectedTotal;
-
-        string status;
-        var differences = new[] { cashDiff, countedCard - expectedCard, countedMbWay - expectedMbWay };
-        if (differences.All(d => d == 0))
-            status = "Exato";
-        else if (differences.Any(d => d < 0) && differences.Any(d => d > 0))
-            status = "Divergente";
-        else if (differences.Any(d => d < 0))
-            status = "Quebra";
-        else
-            status = "Sobra";
-
-        var closedAt = clock.GetUtcNow();
-        var closedBy = string.IsNullOrWhiteSpace(context.ActorId) ? "Receção" : context.ActorId;
-
-        // Saved before the expected values are returned: a count cannot be redone to match them.
-        var closure = new CashClosure(
-            context.ClinicId,
-            closureDate,
-            closedBy,
-            closedAt,
-            countedCash,
-            countedCard,
-            countedMbWay,
-            expectedCash,
-            expectedCard,
-            expectedMbWay,
-            status,
-            string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
+        CashRegisterCalculator.ValidateBlindCloseRequest(request);
+        // Totals are read and the closure is saved inside one CashDayLock transaction;
+        // external XD reconciliation runs only after commit so no lock/transaction spans MySQL I/O.
+        var (closure, summary) = await store.CloseCashDayAsync(
+            context,
+            request,
+            clock.GetUtcNow(),
+            CashClosureAlreadyClosed,
+            ct
         );
-        await store.AddCashClosureAsync(closure, context.ActorId, CashClosureAlreadyClosed, ct);
+        var recon = await ReconcileWithXdAsync(summary, ct);
         return ClosureResult(closure, recon);
     }
 

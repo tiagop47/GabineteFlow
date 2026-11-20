@@ -40,7 +40,7 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
             if (width == 58)
             {
                 using var stale = await Send(client, HttpMethod.Put, "/api/workspace", change);
-                Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+                Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
             }
         }
         foreach (var width in new[] { 0, 39, 211 })
@@ -69,6 +69,23 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
         );
         Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
         Assert.Equal(76, (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!.TicketWidthMm);
+        // A legacy update setting TicketWidthMm without Version or OriginalTicketWidthMm must not 412 when name/time zone match.
+        using var legacyWidth = await Send(
+            client,
+            HttpMethod.Put,
+            "/api/workspace",
+            new UpdateWorkspace(
+                current.Name,
+                current.TimeZone,
+                current.Name,
+                current.TimeZone,
+                TicketWidthMm: 58,
+                OriginalTicketWidthMm: null,
+                Version: null
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, legacyWidth.StatusCode);
+        Assert.Equal(58, (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!.TicketWidthMm);
         await using var verification = fixture.Factory.Services.CreateAsyncScope();
         var verifyDb = verification.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(
@@ -123,7 +140,7 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
             (await Send(client, HttpMethod.Put, "/api/workspace", change)).StatusCode
         );
         Assert.Equal(
-            HttpStatusCode.Conflict,
+            HttpStatusCode.PreconditionFailed,
             (await Send(client, HttpMethod.Put, "/api/workspace", change)).StatusCode
         );
         using var nextClient = await Login("admin");

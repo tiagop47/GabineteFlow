@@ -171,6 +171,14 @@ public interface IClinicApplicationService
 
     Task ResolveXdContactIssueAsync(ClinicContext context, Guid id, bool useXd, CancellationToken ct);
 
+    Task ResolveXdContactIssueAsync(
+        ClinicContext context,
+        Guid id,
+        bool useXd,
+        int? version,
+        CancellationToken ct
+    );
+
     // =========================================================================
     // Catálogo de Serviços e Tratamentos
     // =========================================================================
@@ -409,6 +417,13 @@ public interface IClinicApplicationService
     Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CreateCashMovement request,
+        CancellationToken ct
+    );
+
+    Task<CreatedCashMovement> AddCashMovementAsync(
+        ClinicContext context,
+        CreateCashMovement request,
+        string? idempotencyKey,
         CancellationToken ct
     );
 

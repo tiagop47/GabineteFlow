@@ -275,7 +275,6 @@ public sealed class SmartSchedulingService(
         await LicensedOrganizationAsync(context.ClinicId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var entry = await LockedEntry(context.ClinicId, id, request.Version, ct);
-        await LicensedOrganizationAsync(context.ClinicId, ct);
         var vacancy = await VacancyAsync(context.ClinicId, request.VacancyId, ct);
         var suggestion =
             (await MatchAsync(vacancy, ct)).SingleOrDefault(s => s.EntryId == id)

@@ -1,5 +1,14 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -25,6 +34,18 @@ import {
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import { CashMovementAttempt, CashMovementRecoveryStore } from './cash-movement-recovery';
+
+/** A 4xx answer (other than 408/429) means the server wrote nothing; anything else may have committed. */
+function definitelyRejectedMovement(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429
+  );
+}
 
 @Component({
   selector: 'gf-cash-register',
@@ -49,12 +70,15 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
 })
 export class CashRegister {
   private readonly api = inject(ClinicApi);
+  private readonly recoveryStore = inject(CashMovementRecoveryStore);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
 
   // State
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
   private loadVersion = 0;
+  private destroyed = false;
   protected readonly skeletons = [1, 2, 3, 4];
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
@@ -63,6 +87,9 @@ export class CashRegister {
   protected readonly movementError = signal('');
   protected readonly notice = signal('');
   protected readonly activeTab = signal<'movements' | 'reconciliation'>('movements');
+  protected readonly pendingMovement = signal<CashMovementAttempt | null>(null);
+  protected readonly movementRecoveryUnreadable = signal(false);
+  private movementKey = crypto.randomUUID();
 
   // Data
   protected readonly summary = signal<CashRegisterSummary | null>(null);
@@ -104,6 +131,13 @@ export class CashRegister {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+    });
+    this.restorePendingMovement();
+    this.manualForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (!this.pendingMovement()) this.movementKey = crypto.randomUUID();
+    });
     effect(() => {
       const date = this.selectedDate();
       this.loadData(date);
@@ -199,58 +233,150 @@ export class CashRegister {
   }
 
   openManualModal(): void {
+    if (this.movementRecoveryUnreadable()) return;
     this.movementError.set('');
-    this.manualForm.reset({
-      type: 'Income',
-      amount: 0,
-      paymentMethod: 'Cash',
-      notes: '',
-    });
+    const pending = this.pendingMovement();
+    if (pending) {
+      this.manualForm.reset({
+        type: pending.body.type,
+        amount: pending.body.amount,
+        paymentMethod: pending.body.method,
+        notes: pending.body.description,
+      });
+    } else {
+      this.manualForm.reset({
+        type: 'Income',
+        amount: 0,
+        paymentMethod: 'Cash',
+        notes: '',
+      });
+      this.movementKey = crypto.randomUUID();
+    }
     this.showManualModal.set(true);
   }
 
   closeManualModal(): void {
+    if (this.busy()) return;
     this.showManualModal.set(false);
   }
 
   async submitManualMovement(): Promise<void> {
-    this.manualForm.markAllAsTouched();
-    if (this.manualForm.invalid || this.busy()) return;
+    if (this.busy() || this.movementRecoveryUnreadable()) return;
 
-    this.busy.set(true);
-    this.movementError.set('');
-    try {
+    let attempt = this.pendingMovement();
+    if (!attempt) {
+      this.manualForm.markAllAsTouched();
+      if (this.manualForm.invalid) return;
       const val = this.manualForm.getRawValue();
-      const movement = await firstValueFrom(
-        this.api.addCashMovement({
+      attempt = {
+        key: this.movementKey,
+        body: {
           type: val.type,
           amount: val.amount,
           method: val.paymentMethod,
           description: val.notes,
-        }),
-      );
+        },
+      };
+      const context = this.recoveryContext();
+      if (context) {
+        try {
+          // Persist the intention before sending so a lost response reuses the exact key and body.
+          this.recoveryStore.save(context.userId, context.clinicId, attempt);
+        } catch {
+          this.movementError.set(
+            'Não foi possível guardar o movimento para recuperação; nada foi enviado.',
+          );
+          return;
+        }
+      }
+      this.pendingMovement.set(attempt);
+    }
 
-      this.closeManualModal();
-      this.notice.set('Movimento de caixa registado com sucesso.');
+    this.busy.set(true);
+    this.movementError.set('');
+    try {
+      const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
+      this.clearPendingMovement(attempt.key);
+      if (this.destroyed) return;
+      this.showManualModal.set(false);
+      this.notice.set(movement.notice || 'Movimento de caixa registado com sucesso.');
 
       // If it's an Income movement, offer to print receipt
-      if (val.type === 'Income') {
+      if (attempt.body.type === 'Income') {
         this.activeTicket.set({
           patientName: 'Venda a Balcão / Diversos',
-          serviceName: val.notes,
-          amount: val.amount,
-          paymentMethod: val.paymentMethod,
-          notes: val.notes,
+          serviceName: attempt.body.description,
+          amount: attempt.body.amount,
+          paymentMethod: attempt.body.method,
+          notes: attempt.body.description,
           date: new Date(movement.createdAt).toLocaleString('pt-PT'),
         });
       }
 
+      this.movementKey = crypto.randomUUID();
       await this.loadData();
     } catch (err) {
-      this.movementError.set(errorMessage(err));
+      if (definitelyRejectedMovement(err)) {
+        this.clearPendingMovement(attempt.key);
+        if (!this.destroyed) this.movementError.set(errorMessage(err));
+      } else if (!this.destroyed) {
+        this.movementError.set(
+          'O resultado do movimento ficou por confirmar. Confirme se já aparece na caixa antes de repetir com a mesma chave ou descartar.',
+        );
+      }
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed) this.busy.set(false);
     }
+  }
+
+  protected async retryPendingMovement(): Promise<void> {
+    if (!this.pendingMovement()) return;
+    await this.submitManualMovement();
+  }
+
+  protected discardPendingMovement(): void {
+    if (this.busy()) return;
+    const context = this.recoveryContext();
+    if (context) {
+      try {
+        this.recoveryStore.discard(context.userId, context.clinicId);
+      } catch {
+        /* Storage is unavailable; local state still resets cleanly. */
+      }
+    }
+    this.pendingMovement.set(null);
+    this.movementRecoveryUnreadable.set(false);
+    this.movementError.set('');
+    this.movementKey = crypto.randomUUID();
+  }
+
+  private recoveryContext(): { userId: string; clinicId: string } | null {
+    const user = this.session.user();
+    const clinicId = this.session.establishmentId() ?? user?.clinicId ?? null;
+    return user?.id && clinicId ? { userId: user.id, clinicId } : null;
+  }
+
+  private restorePendingMovement(): void {
+    const context = this.recoveryContext();
+    if (!context) return;
+    try {
+      const attempt = this.recoveryStore.read(context.userId, context.clinicId);
+      if (attempt) this.pendingMovement.set(attempt);
+    } catch {
+      this.movementRecoveryUnreadable.set(true);
+    }
+  }
+
+  private clearPendingMovement(key: string): void {
+    const context = this.recoveryContext();
+    if (context && key) {
+      try {
+        this.recoveryStore.clear(context.userId, context.clinicId, key);
+      } catch {
+        /* Keep local clear even if browser storage fails. */
+      }
+    }
+    if (this.pendingMovement()?.key === key) this.pendingMovement.set(null);
   }
 
   printMovementReceipt(m: CashMovementView): void {

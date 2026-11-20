@@ -30,7 +30,7 @@ internal sealed class OutboxProcessor(
         int.TryParse(configuration["Communications:PollIntervalSeconds"], out var sec) && sec > 0 ? sec : 5
     );
 
-    private sealed record Claimed(Guid Id, Guid OrganizationId);
+    private sealed record Claimed(Guid Id, Guid OrganizationId, DateTimeOffset NextAttemptAt);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -88,25 +88,32 @@ internal sealed class OutboxProcessor(
             ct
         );
 
-        // Claim atomically: concurrent instances skip each other's rows (FOR UPDATE SKIP LOCKED).
-        var claimed = await db
-            .Database.SqlQuery<Claimed>(
-                $"""
-                UPDATE communications.outbox_messages SET "Status" = {(int)
-                    OutboxMessageStatus.Processing}, "NextAttemptAt" = {now}
-                WHERE "Id" IN (
-                    SELECT "Id" FROM communications.outbox_messages
-                    WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {now}
-                    ORDER BY "NextAttemptAt" LIMIT {BatchSize}
-                    FOR UPDATE SKIP LOCKED)
-                RETURNING "Id", "OrganizationId"
-                """
-            )
-            .ToListAsync(ct);
-
-        foreach (var item in claimed)
-            await DispatchAsync(services, item, ct);
-        return claimed.Count;
+        // Claim one row at a time so slow items (e.g. external XD birthday reads) or shutdowns never strand
+        // unclaimed batch neighbours in Processing until StaleProcessing expires.
+        var processed = 0;
+        for (var i = 0; i < BatchSize && !ct.IsCancellationRequested; i++)
+        {
+            var claimNow = clock.GetUtcNow();
+            var claimed = await db
+                .Database.SqlQuery<Claimed>(
+                    $"""
+                    UPDATE communications.outbox_messages SET "Status" = {(int)
+                        OutboxMessageStatus.Processing}, "NextAttemptAt" = {claimNow}
+                    WHERE "Id" IN (
+                        SELECT "Id" FROM communications.outbox_messages
+                        WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {claimNow}
+                        ORDER BY "NextAttemptAt" LIMIT 1
+                        FOR UPDATE SKIP LOCKED)
+                    RETURNING "Id", "OrganizationId", "NextAttemptAt"
+                    """
+                )
+                .ToListAsync(ct);
+            if (claimed.Count == 0)
+                break;
+            await DispatchAsync(services, claimed[0], ct);
+            processed++;
+        }
+        return processed;
     }
 
     public async Task<int> ReconcileAsync(CancellationToken ct)
@@ -117,16 +124,22 @@ internal sealed class OutboxProcessor(
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
-        var due = await db.Set<OutboxMessage>()
-            .AsNoTracking()
-            .Where(x =>
-                x.Status == OutboxMessageStatus.Unknown
-                && x.Channel == "sms"
-                && x.NextAttemptAt <= now - ReconcileEvery
+        // Claim atomically: bump NextAttemptAt under FOR UPDATE SKIP LOCKED so concurrent instances do not
+        // query GetPartnerEvents or race Refund/Accepted on the same Unknown message.
+        var due = await db
+            .Database.SqlQuery<Claimed>(
+                $"""
+                UPDATE communications.outbox_messages SET "NextAttemptAt" = {now}
+                WHERE "Id" IN (
+                    SELECT "Id" FROM communications.outbox_messages
+                    WHERE "Status" = {(int)OutboxMessageStatus.Unknown}
+                      AND "Channel" = 'sms'
+                      AND "NextAttemptAt" <= {now - ReconcileEvery}
+                    ORDER BY "NextAttemptAt" LIMIT {BatchSize}
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING "Id", "OrganizationId", "NextAttemptAt"
+                """
             )
-            .OrderBy(x => x.NextAttemptAt)
-            .Take(BatchSize)
-            .Select(x => new Claimed(x.Id, x.OrganizationId))
             .ToListAsync(ct);
         var handled = 0;
         foreach (var item in due)
@@ -168,30 +181,57 @@ internal sealed class OutboxProcessor(
         if (!gate.ChannelReady("sms"))
         {
             message.AwaitReconciliation(clock.GetUtcNow());
-            await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
+            await PersistAsync(
+                db,
+                message,
+                OutboxMessageStatus.Unknown,
+                CancellationToken.None,
+                item.NextAttemptAt
+            );
             return;
         }
         var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
         var credits = services.GetRequiredService<ISmsCredits>();
+        var now = clock.GetUtcNow();
         switch (result.Outcome)
         {
             case DeliveryOutcome.Accepted:
-                message.MarkAccepted(result.MessageId, clock.GetUtcNow());
+                message.MarkAccepted(result.MessageId, now);
                 break;
             case DeliveryOutcome.Rejected:
-                message.MarkRejected("O fornecedor não tem registo do envio.");
-                await credits.RefundAsync(
-                    message.OrganizationId,
-                    message.Id,
-                    "SMS não agendado pelo fornecedor",
-                    ct
-                );
+                message.MarkRejected("O fornecedor não tem registo do envio.", now);
                 break;
             default:
-                message.AwaitReconciliation(clock.GetUtcNow());
+                message.AwaitReconciliation(now);
                 break;
         }
-        await PersistAsync(db, message, OutboxMessageStatus.Unknown, ct);
+        // Persist first with fencing check: credits must never move for a row this worker no longer owns.
+        var affected = await PersistAsync(
+            db,
+            message,
+            OutboxMessageStatus.Unknown,
+            CancellationToken.None,
+            item.NextAttemptAt
+        );
+        if (affected != 1)
+            return;
+        if (
+            result.Outcome == DeliveryOutcome.Accepted
+            && configuration is not SmsAccountConfiguration { ProviderBalance: true }
+        )
+            await credits.SettleAsync(
+                message.OrganizationId,
+                message.Id,
+                result.CreditsSpent,
+                CancellationToken.None
+            );
+        else if (result.Outcome == DeliveryOutcome.Rejected)
+            await credits.RefundAsync(
+                message.OrganizationId,
+                message.Id,
+                "SMS não agendado pelo fornecedor",
+                CancellationToken.None
+            );
     }
 
     private async Task RequeueReconciliationAsync(DbContext db, Guid messageId, CancellationToken ct)
@@ -218,8 +258,13 @@ internal sealed class OutboxProcessor(
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         db.ChangeTracker.Clear();
+        // Load with CancellationToken.None so a cancellation right after claim still enters the try/finally
+        // block and postpones back to Pending instead of stranding the row in Processing.
         var message = await db.Set<OutboxMessage>()
-            .SingleAsync(x => x.Id == item.Id && x.OrganizationId == item.OrganizationId, ct);
+            .SingleAsync(
+                x => x.Id == item.Id && x.OrganizationId == item.OrganizationId,
+                CancellationToken.None
+            );
         var credits = services.GetRequiredService<ISmsCredits>();
         var cooldown = services.GetRequiredService<IRecipientCooldown>();
         var safeguards = services.GetRequiredService<ISendSafeguards>();
@@ -233,13 +278,14 @@ internal sealed class OutboxProcessor(
         var quotaUnits = 0;
         try
         {
+            ct.ThrowIfCancellationRequested();
             var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
                 ? await accountSource.LoadAsync(item.OrganizationId, ct)
                 : null;
             using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
             if (message.ExpiresAt is { } expires && expires <= clock.GetUtcNow())
             {
-                message.MarkRejected("Não enviado: o dia do aniversário terminou.");
+                message.MarkRejected("Não enviado: o dia do aniversário terminou.", clock.GetUtcNow());
                 await TryRefundAsync(credits, message, "SMS de aniversário expirado");
                 return;
             }
@@ -259,7 +305,7 @@ internal sealed class OutboxProcessor(
             }
             if (context.Denied is { } denied)
             {
-                message.MarkRejected("Não enviado: " + denied);
+                message.MarkRejected("Não enviado: " + denied, clock.GetUtcNow());
                 // A retry may hold the reservation of an earlier attempt that never reached the provider.
                 if (message.Channel == "sms")
                     await TryRefundAsync(credits, message, "SMS não enviado: " + denied);
@@ -273,7 +319,10 @@ internal sealed class OutboxProcessor(
             if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
             {
                 // Sandbox / first launch: only listed recipients receive anything. Nothing was reserved yet.
-                message.MarkRejected("Não enviado: destinatário fora da lista de destinatários permitidos.");
+                message.MarkRejected(
+                    "Não enviado: destinatário fora da lista de destinatários permitidos.",
+                    clock.GetUtcNow()
+                );
                 return;
             }
             if (await safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
@@ -289,7 +338,8 @@ internal sealed class OutboxProcessor(
                 // The credits per segment in the spec are examples; without the account's confirmed price the
                 // budget cannot be checked, so nothing leaves.
                 message.MarkRejected(
-                    "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…)."
+                    "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).",
+                    clock.GetUtcNow()
                 );
                 return;
             }
@@ -322,7 +372,10 @@ internal sealed class OutboxProcessor(
                 if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
                 {
                     // D3: an exhausted balance is terminal; reception sees the failed message.
-                    message.MarkRejected("Créditos SMS insuficientes; avisar o paciente à mão.");
+                    message.MarkRejected(
+                        "Créditos SMS insuficientes; avisar o paciente à mão.",
+                        clock.GetUtcNow()
+                    );
                     return;
                 }
             }
@@ -364,7 +417,8 @@ internal sealed class OutboxProcessor(
             if (message.ExpiresAt is { } deadline && deadline <= clock.GetUtcNow())
             {
                 message.MarkRejected(
-                    "Não enviado: o dia do aniversário terminou antes do pedido ao fornecedor."
+                    "Não enviado: o dia do aniversário terminou antes do pedido ao fornecedor.",
+                    clock.GetUtcNow()
                 );
                 await cooldown.ReleaseAsync(message.OrganizationId, message.Channel, message.EventKey, ct);
                 if (sms)
@@ -372,29 +426,36 @@ internal sealed class OutboxProcessor(
                 return;
             }
             // Persist the actual destination before HTTP, so erasure can retain only its callback fingerprint.
-            // If erasure already won the row, no identifying payload may leave this worker's stale snapshot.
+            // If erasure or stale recovery already won the row, no identifying payload may leave this worker's snapshot.
             var ready = await db.Set<OutboxMessage>()
                 .Where(x =>
                     x.Id == message.Id
                     && x.Status == OutboxMessageStatus.Processing
+                    && x.NextAttemptAt == item.NextAttemptAt
                     && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
                 )
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
             if (ready == 0)
             {
-                message.MarkRejected("Não enviado: mensagem retirada antes do pedido ao fornecedor.");
+                message.MarkRejected(
+                    "Não enviado: mensagem retirada antes do pedido ao fornecedor.",
+                    clock.GetUtcNow()
+                );
                 await TryReleaseCooldownAsync(cooldown, message);
                 if (sms)
                     await TryRefundAsync(credits, message, "Mensagem retirada antes do pedido");
                 return;
             }
+            ct.ThrowIfCancellationRequested();
             attempted = true;
+            // Beyond this point do not cancel on host shutdown: the provider HTTP client has a 30 s timeout and
+            // finishing settlement/persistence avoids stranding the row in Processing for 15 minutes.
             var result = sms
                 ? await services
                     .GetRequiredService<ISmsGateway>()
                     .SendAsync(
                         new SmsSubmission(message.Id, message.Recipient, message.Content, context.SmsSender!),
-                        ct
+                        CancellationToken.None
                     )
                 : await services
                     .GetRequiredService<IEmailGateway>()
@@ -407,9 +468,9 @@ internal sealed class OutboxProcessor(
                             message.Content,
                             context.ClinicName
                         ),
-                        ct
+                        CancellationToken.None
                     );
-            await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, ct);
+            await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
 
             switch (result.Outcome)
             {
@@ -420,7 +481,7 @@ internal sealed class OutboxProcessor(
                             message.OrganizationId,
                             message.Id,
                             result.CreditsSpent ?? reserved,
-                            ct
+                            CancellationToken.None
                         );
                     break;
                 case DeliveryOutcome.Unknown:
@@ -436,7 +497,7 @@ internal sealed class OutboxProcessor(
                         message.OrganizationId,
                         message.Channel,
                         message.EventKey,
-                        ct
+                        CancellationToken.None
                     );
                     message.MarkFailed(
                         "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
@@ -447,17 +508,17 @@ internal sealed class OutboxProcessor(
                             message.OrganizationId,
                             message.Id,
                             "SMS não enviado: " + result.ErrorCode,
-                            ct
+                            CancellationToken.None
                         );
                     break;
                 default:
-                    message.MarkRejected("Não enviado (" + result.ErrorCode + ").");
+                    message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
                     if (sms)
                         await credits.RefundAsync(
                             message.OrganizationId,
                             message.Id,
                             "SMS não enviado: " + result.ErrorCode,
-                            ct
+                            CancellationToken.None
                         );
                     break;
             }
@@ -493,9 +554,10 @@ internal sealed class OutboxProcessor(
             if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
                 await TryRefundAsync(credits, message, "SMS não enviado: erro interno");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             // After the provider call the request may have arrived: never repeated, reconciled instead.
+            // Catch OperationCanceledException too so an aborted call transitions to Unknown immediately.
             var (errorType, errorCode) = DescribeFailure(ex);
             logger.LogError(
                 "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}). stack={StackTrace}",
@@ -509,7 +571,13 @@ internal sealed class OutboxProcessor(
         }
         finally
         {
-            await PersistAsync(db, message, OutboxMessageStatus.Processing, CancellationToken.None);
+            await PersistAsync(
+                db,
+                message,
+                OutboxMessageStatus.Processing,
+                CancellationToken.None,
+                item.NextAttemptAt
+            );
             // The unit only stays counted while the message may still be sent: a terminal message that never
             // reached the provider gives it back, so the clinic is not blocked by a send it does not have.
             if (
@@ -621,37 +689,38 @@ internal sealed class OutboxProcessor(
     }
 
     // A delivery callback can arrive before the send HTTP call returns. Never overwrite its terminal result.
-    internal static async Task PersistAsync(
+    internal static async Task<int> PersistAsync(
         DbContext db,
         OutboxMessage message,
         OutboxMessageStatus expected,
-        CancellationToken ct
+        CancellationToken ct,
+        DateTimeOffset? expectedNextAttemptAt = null
     )
     {
-        await db.Set<OutboxMessage>()
-            .Where(x => x.Id == message.Id && x.Status == expected)
-            .ExecuteUpdateAsync(
-                set =>
-                    set.SetProperty(x => x.Status, message.Status)
-                        .SetProperty(
-                            x => x.Recipient,
-                            x =>
-                                x.Recipient.StartsWith(ErasedRecipient.Prefix)
-                                    ? x.Recipient
-                                    : message.Recipient
-                        )
-                        .SetProperty(x => x.AttemptCount, message.AttemptCount)
-                        .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
-                        .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
-                        .SetProperty(x => x.DeliveredAt, message.DeliveredAt)
-                        .SetProperty(x => x.ExternalMessageId, message.ExternalMessageId)
-                        .SetProperty(
-                            x => x.LastError,
-                            x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? null : message.LastError
-                        ),
-                ct
-            );
+        var query = db.Set<OutboxMessage>().Where(x => x.Id == message.Id && x.Status == expected);
+        if (expectedNextAttemptAt is { } claimedAt)
+            query = query.Where(x => x.NextAttemptAt == claimedAt);
+        var affected = await query.ExecuteUpdateAsync(
+            set =>
+                set.SetProperty(x => x.Status, message.Status)
+                    .SetProperty(
+                        x => x.Recipient,
+                        x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? x.Recipient : message.Recipient
+                    )
+                    .SetProperty(x => x.AttemptCount, message.AttemptCount)
+                    .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
+                    .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
+                    .SetProperty(x => x.DeliveredAt, message.DeliveredAt)
+                    .SetProperty(x => x.FailedAt, message.FailedAt)
+                    .SetProperty(x => x.ExternalMessageId, message.ExternalMessageId)
+                    .SetProperty(
+                        x => x.LastError,
+                        x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? null : message.LastError
+                    ),
+            ct
+        );
         db.Entry(message).State = EntityState.Detached;
+        return affected;
     }
 
     /// <summary>The account's price, confirmed in configuration; null when either value is missing.</summary>

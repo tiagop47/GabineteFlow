@@ -1,7 +1,9 @@
+using System.Globalization;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
@@ -178,7 +180,7 @@ public sealed class ClinicRepository(
         await db
             .Clinics.AsNoTracking()
             .Where(c => c.Id == clinic)
-            .Select(c => new WorkspaceView(c.Id, c.Name, c.TimeZone, c.TicketWidthMm))
+            .Select(c => new WorkspaceView(c.Id, c.Name, c.TimeZone, c.TicketWidthMm, c.Version))
             .SingleOrDefaultAsync(ct)
         ?? throw new NotFoundException();
 
@@ -189,25 +191,33 @@ public sealed class ClinicRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var updated = await db
-            .Clinics.Where(c =>
-                c.Id == context.ClinicId
-                && c.Name == request.OriginalName
+        var query = db.Clinics.Where(c => c.Id == context.ClinicId);
+        if (request.Version.HasValue)
+        {
+            var expectedVersion = request.Version.Value;
+            query = query.Where(c => c.Version == expectedVersion);
+        }
+        else
+        {
+            query = query.Where(c =>
+                c.Name == request.OriginalName
                 && c.TimeZone == request.OriginalTimeZone
                 && (
                     !request.OriginalTicketWidthMm.HasValue
                     || c.TicketWidthMm == request.OriginalTicketWidthMm.Value
                 )
-            )
-            .ExecuteUpdateAsync(
-                set =>
-                    set.SetProperty(c => c.Name, request.Name)
-                        .SetProperty(c => c.TimeZone, request.TimeZone)
-                        .SetProperty(c => c.TicketWidthMm, c => request.TicketWidthMm ?? c.TicketWidthMm),
-                ct
             );
+        }
+        var updated = await query.ExecuteUpdateAsync(
+            set =>
+                set.SetProperty(c => c.Name, request.Name)
+                    .SetProperty(c => c.TimeZone, request.TimeZone)
+                    .SetProperty(c => c.TicketWidthMm, c => request.TicketWidthMm ?? c.TicketWidthMm)
+                    .SetProperty(c => c.Version, c => c.Version + 1),
+            ct
+        );
         if (updated != 1)
-            throw new ConflictException("O espaço de trabalho foi alterado. Atualize antes de guardar.");
+            throw new StaleVersionException();
         Audit(context.ClinicId, context.ActorId, "Workspace.Updated", context.ClinicId);
         await Save(ct);
         await transaction.CommitAsync(ct);
@@ -268,6 +278,9 @@ public sealed class ClinicRepository(
                 ct
             );
 
+    private const string ErasedXdCustomerMessage =
+        "Os dados deste cliente XD foram anonimizados a pedido do titular e não podem ser importados.";
+
     public async Task AddPatientAsync(
         Patient patient,
         ExternalCustomerReference? reference,
@@ -275,8 +288,27 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
-        if (patient.OrganizationId != await GetOrganizationIdAsync(context.ClinicId, ct))
+        var orgId = await GetOrganizationIdAsync(context.ClinicId, ct);
+        if (patient.OrganizationId != orgId)
             throw new NotFoundException();
+        await using var transaction =
+            reference is not null && db.Database.CurrentTransaction is null
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
+        if (reference is not null)
+        {
+            await XdErasureLock.AcquireAsync(db, orgId, reference.ConnectionId, ct);
+            if (
+                await db.ErasedXdCustomers.AnyAsync(
+                    x =>
+                        x.OrganizationId == orgId
+                        && x.ConnectionId == reference.ConnectionId
+                        && x.CustomerId == reference.CustomerId,
+                    ct
+                )
+            )
+                throw new ConflictException(ErasedXdCustomerMessage);
+        }
         db.Patients.Add(patient);
         if (reference is not null)
             db.CustomerReferences.Add(reference);
@@ -287,6 +319,8 @@ public sealed class ClinicRepository(
             patient.Id
         );
         await Save(ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
     }
 
     public async Task<IReadOnlySet<int>> GetLinkedCustomerIdsAsync(
@@ -326,6 +360,51 @@ public sealed class ClinicRepository(
             ))
             .ToListAsync(ct);
 
+    public async Task<bool> TryAcquireXdSyncLeaseAsync(
+        Guid organizationId,
+        Guid connectionId,
+        string ownerId,
+        TimeSpan duration,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.AdvisoryLockAsync($"xd-sync-lease:{organizationId:N}:{connectionId:N}", ct);
+        var now = clock.GetUtcNow();
+        var existing = await db.XdSyncLeases.SingleOrDefaultAsync(
+            x => x.OrganizationId == organizationId && x.ConnectionId == connectionId,
+            ct
+        );
+        if (existing is not null && existing.ExpiresAt > now)
+        {
+            await transaction.CommitAsync(ct);
+            db.ChangeTracker.Clear();
+            return false;
+        }
+        if (existing is not null)
+            existing.Claim(ownerId, now, now + duration);
+        else
+            db.XdSyncLeases.Add(new XdSyncLease(organizationId, connectionId, ownerId, now, now + duration));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        db.ChangeTracker.Clear();
+        return true;
+    }
+
+    public async Task ReleaseXdSyncLeaseAsync(
+        Guid organizationId,
+        Guid connectionId,
+        string ownerId,
+        CancellationToken ct
+    )
+    {
+        await db
+            .XdSyncLeases.Where(x =>
+                x.OrganizationId == organizationId && x.ConnectionId == connectionId && x.OwnerId == ownerId
+            )
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.ExpiresAt, clock.GetUtcNow()), ct);
+    }
+
     public async Task SaveXdContactStatesAsync(
         IReadOnlyCollection<XdContactState> states,
         CancellationToken ct
@@ -337,6 +416,12 @@ public sealed class ClinicRepository(
         {
             await TrackXdContactStates(states, ct);
             await db.SaveChangesAsync(ct);
+            foreach (var state in states)
+                state.AcceptVersion();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new StaleVersionException();
         }
         finally
         {
@@ -365,6 +450,7 @@ public sealed class ClinicRepository(
             await TrackXdContactStates([state], ct);
             Audit(context.ClinicId, context.ActorId, "Patient.ContactFromXd", patientId);
             await db.SaveChangesAsync(ct);
+            state.AcceptVersion();
             return true;
         }
         catch (DbUpdateConcurrencyException)
@@ -393,10 +479,20 @@ public sealed class ClinicRepository(
     private async Task TrackXdContactStates(IReadOnlyCollection<XdContactState> states, CancellationToken ct)
     {
         var ids = states.Select(x => x.Id).ToArray();
-        var known = await db.XdContactStates.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
+        var known = (
+            await db
+                .XdContactStates.AsNoTracking()
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => x.Id)
+                .ToListAsync(ct)
+        ).ToHashSet();
         foreach (var state in states)
             if (known.Contains(state.Id))
-                db.XdContactStates.Update(state);
+            {
+                var entry = db.XdContactStates.Attach(state);
+                entry.State = EntityState.Modified;
+                entry.Property(x => x.Version).OriginalValue = state.ExpectedVersion;
+            }
             else
                 db.XdContactStates.Add(state);
     }
@@ -417,14 +513,23 @@ public sealed class ClinicRepository(
                 x.Field,
                 x.Issue,
                 x.Field == XdContactField.Phone ? x.Reference.Patient.Phone : x.Reference.Patient.Email,
-                x.IssueXdValue
+                x.IssueXdValue,
+                x.Version
             ))
             .ToListAsync(ct);
+
+    public Task ResolveXdContactIssueAsync(
+        ClinicContext context,
+        Guid id,
+        bool useXd,
+        CancellationToken ct
+    ) => ResolveXdContactIssueAsync(context, id, useXd, null, ct);
 
     public async Task ResolveXdContactIssueAsync(
         ClinicContext context,
         Guid id,
         bool useXd,
+        int? version,
         CancellationToken ct
     )
     {
@@ -434,6 +539,8 @@ public sealed class ClinicRepository(
                 .Select(x => new { State = x, x.Reference.Patient })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
+        if (version.HasValue && found.State.Version != version.Value)
+            throw new StaleVersionException();
         var value = found.State.IssueXdValue;
         found.State.Resolve(useXd);
         if (useXd)
@@ -518,15 +625,38 @@ public sealed class ClinicRepository(
                 orgId = await GetOrganizationIdAsync(reference.ClinicId, ct);
                 clinicOrgs[reference.ClinicId] = orgId;
             }
-
             if (patient.OrganizationId != orgId)
                 throw new NotFoundException();
+        }
+        var lockScopes = items
+            .Select(x => (OrgId: clinicOrgs[x.reference.ClinicId], x.reference.ConnectionId))
+            .Distinct()
+            .OrderBy(x => x.OrgId)
+            .ThenBy(x => x.ConnectionId)
+            .ToArray();
+        foreach (var scope in lockScopes)
+            await XdErasureLock.AcquireAsync(db, scope.OrgId, scope.ConnectionId, ct);
 
+        var erased = await LoadErasedCustomerSetAsync(
+            items.Select(x =>
+                (clinicOrgs[x.reference.ClinicId], x.reference.ConnectionId, x.reference.CustomerId)
+            ),
+            ct
+        );
+
+        var added = 0;
+        foreach (var (patient, reference) in items)
+        {
+            var orgId = clinicOrgs[reference.ClinicId];
+            if (erased.Contains((orgId, reference.ConnectionId, reference.CustomerId)))
+                continue;
             db.Patients.Add(patient);
             db.CustomerReferences.Add(reference);
             Audit(reference.ClinicId, actor, "Patient.ImportedFromXd", patient.Id);
+            added++;
         }
-        await Save(ct);
+        if (added > 0)
+            await Save(ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -553,12 +683,39 @@ public sealed class ClinicRepository(
     {
         if (references.Count == 0)
             return;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var clinicOrgs = new Dictionary<Guid, Guid>();
+        foreach (var reference in references)
+            if (!clinicOrgs.ContainsKey(reference.ClinicId))
+                clinicOrgs[reference.ClinicId] = await GetOrganizationIdAsync(reference.ClinicId, ct);
+
+        var lockScopes = references
+            .Select(x => (OrgId: clinicOrgs[x.ClinicId], x.ConnectionId))
+            .Distinct()
+            .OrderBy(x => x.OrgId)
+            .ThenBy(x => x.ConnectionId)
+            .ToArray();
+        foreach (var scope in lockScopes)
+            await XdErasureLock.AcquireAsync(db, scope.OrgId, scope.ConnectionId, ct);
+
+        var erased = await LoadErasedCustomerSetAsync(
+            references.Select(x => (clinicOrgs[x.ClinicId], x.ConnectionId, x.CustomerId)),
+            ct
+        );
+
+        var added = 0;
         foreach (var reference in references)
         {
+            var orgId = clinicOrgs[reference.ClinicId];
+            if (erased.Contains((orgId, reference.ConnectionId, reference.CustomerId)))
+                continue;
             db.CustomerReferences.Add(reference);
             Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
+            added++;
         }
-        await Save(ct);
+        if (added > 0)
+            await Save(ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task LinkCustomerAsync(
@@ -567,6 +724,19 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var orgId = await GetOrganizationIdAsync(reference.ClinicId, ct);
+        await XdErasureLock.AcquireAsync(db, orgId, reference.ConnectionId, ct);
+        if (
+            await db.ErasedXdCustomers.AnyAsync(
+                x =>
+                    x.OrganizationId == orgId
+                    && x.ConnectionId == reference.ConnectionId
+                    && x.CustomerId == reference.CustomerId,
+                ct
+            )
+        )
+            throw new ConflictException(ErasedXdCustomerMessage);
         var current = await GetReferenceAsync(reference.ClinicId, reference.PatientId, ct);
         if (current is not null)
         {
@@ -575,12 +745,42 @@ public sealed class ClinicRepository(
                 && current.CustomerId == reference.CustomerId
                 && current.CustomerKey == reference.CustomerKey
             )
+            {
+                await transaction.CommitAsync(ct);
                 return;
+            }
             throw new ConflictException("O paciente já tem uma ligação XD. A substituição exige revisão.");
         }
         db.CustomerReferences.Add(reference);
         Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
         await Save(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task<HashSet<(Guid OrgId, Guid ConnectionId, int CustomerId)>> LoadErasedCustomerSetAsync(
+        IEnumerable<(Guid OrgId, Guid ConnectionId, int CustomerId)> candidates,
+        CancellationToken ct
+    )
+    {
+        var list = candidates.ToList();
+        var orgIds = list.Select(x => x.OrgId).Distinct().ToArray();
+        var connIds = list.Select(x => x.ConnectionId).Distinct().ToArray();
+        var customerIds = list.Select(x => x.CustomerId).Distinct().ToArray();
+        var rows = await db
+            .ErasedXdCustomers.AsNoTracking()
+            .Where(x =>
+                orgIds.Contains(x.OrganizationId)
+                && connIds.Contains(x.ConnectionId)
+                && customerIds.Contains(x.CustomerId)
+            )
+            .Select(x => new
+            {
+                x.OrganizationId,
+                x.ConnectionId,
+                x.CustomerId,
+            })
+            .ToListAsync(ct);
+        return rows.Select(x => (x.OrganizationId, x.ConnectionId, x.CustomerId)).ToHashSet();
     }
 
     public Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct) =>
@@ -613,10 +813,12 @@ public sealed class ClinicRepository(
 
     public async Task AddServiceAsync(Service service, string actor, CancellationToken ct)
     {
-        await using var transaction = service.TypeId is not null
-            ? await db.Database.BeginTransactionAsync(ct)
-            : null;
+        await using var transaction =
+            service.TypeId is not null || service.EquipmentId is not null
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
         await ValidateCatalogTypeAsync(service.ClinicId, service.TypeId, "Service", null, ct);
+        await AvailabilityRepository.LockEquipmentAsync(db, service.ClinicId, service.EquipmentId, ct);
         await EnsureActiveEquipmentAsync(service.ClinicId, service.EquipmentId, ct);
         db.Services.Add(service);
         Audit(service.ClinicId, actor, "Service.Created", service.Id);
@@ -663,14 +865,17 @@ public sealed class ClinicRepository(
     }
 
     public async Task<CreatedAppointment> AddAppointmentAsync(
-        Appointment appointment,
         ClinicContext context,
+        Guid patientId,
+        Guid serviceId,
+        Guid practitionerId,
         string key,
         string hash,
+        Func<Patient, Service, Practitioner, Appointment> build,
         CancellationToken ct
     )
     {
-        if (access?.OwnAgendaOnly == true && appointment.PractitionerId != access.PractitionerId)
+        if (access?.OwnAgendaOnly == true && practitionerId != access.PractitionerId)
             throw new NotFoundException();
         // An outer use case may atomically consume a waitlist entry with this booking.
         await using var transaction = db.Database.CurrentTransaction is null
@@ -686,12 +891,34 @@ public sealed class ClinicRepository(
                 await transaction.CommitAsync(ct);
             return existing;
         }
-        await AvailabilityRepository.LockAsync(db, context.ClinicId, appointment.PractitionerId, ct);
-        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, appointment.EquipmentId, ct);
-        var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
-        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, appointment.PatientId, ct);
+        // Global lock order: practitioner → service → equipment → staff → patient (→ message-privacy on save).
+        await AvailabilityRepository.LockAsync(db, context.ClinicId, practitionerId, ct);
+        await AvailabilityRepository.LockServiceAsync(db, context.ClinicId, serviceId, ct);
+        var service =
+            await db
+                .Services.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == serviceId, ct)
+            ?? throw new NotFoundException();
+        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, service.EquipmentId, ct);
+        var staff = await StaffConcurrency.ResolveAndLockAsync(db, context.ClinicId, practitionerId, ct);
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
+
+        var patient =
+            await OrganizationPatients(context.ClinicId)
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == patientId, ct)
+            ?? throw new NotFoundException();
+        var practitioner =
+            await db
+                .Practitioners.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == practitionerId, ct)
+            ?? throw new NotFoundException();
+
+        var appointment = build(patient, service, practitioner);
+        if (staff is not null)
+            appointment.AssignStaff(staff.OrganizationId, staff.Id);
         await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
-        // Recheck after the staff lock: the catalogue may have changed since the initial read.
+        // Recheck under locks: team links, practitioner or staff status may have changed concurrently.
         if (
             SessionOrganization.HasValue
             && !await TeamPractitioners
@@ -699,8 +926,20 @@ public sealed class ClinicRepository(
                 .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
         )
             throw new NotFoundException();
-        if (staff is not null && !appointment.PendingApproval)
-            await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+        if (
+            appointment.PendingApproval
+            && !await TeamPractitioners
+                .Active(db, context.ClinicId)
+                .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
+        )
+            throw new ConflictException("O profissional já não está disponível para marcação online.");
+        if (staff is not null)
+        {
+            if (!staff.Active)
+                throw new ConflictException("O colaborador está inativo.");
+            if (!appointment.PendingApproval)
+                await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+        }
         if (
             !await AvailabilityRepository.IsWithinUsualHoursAsync(
                 db,
@@ -849,6 +1088,18 @@ public sealed class ClinicRepository(
             throw new StaleVersionException();
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, resources.PatientId, ct);
+        if (
+            action is "Appointment.OnlineApproved" or "Appointment.Rescheduled"
+            && !await db.Patients.AnyAsync(
+                x =>
+                    x.OrganizationId == appointment.OrganizationId
+                    && x.Id == appointment.PatientId
+                    && x.Active
+                    && !x.IsAnonymized,
+                ct
+            )
+        )
+            throw new ConflictException("O paciente encontra-se inativo ou anonimizado.");
 
         if (
             action == "Appointment.OnlineApproved"
@@ -903,7 +1154,139 @@ public sealed class ClinicRepository(
         return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
     }
 
+    public async Task<AppointmentView> ApproveOnlineAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        Guid? existingPatientId,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var resources =
+            await db
+                .Appointments.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
+                )
+                .Select(x => new { x.PractitionerId, x.EquipmentId })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        await AvailabilityRepository.LockAsync(db, context.ClinicId, resources.PractitionerId, ct);
+        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, resources.EquipmentId, ct);
+        var appointment =
+            await db.Appointments.SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
+                ct
+            ) ?? throw new NotFoundException();
+        if (
+            (
+                appointment.PendingApproval
+                || appointment.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
+            )
+            && appointment.OnlineRequestExpiresAt <= clock.GetUtcNow()
+        )
+            throw new ConflictException(
+                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+            );
+        if (appointment.Version != version)
+            throw new StaleVersionException();
+        if (
+            !appointment.PendingApproval
+            || appointment.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
+        )
+            throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+
+        var originalPatientId = appointment.PatientId;
+        var switchingPatient = existingPatientId is Guid chosen && chosen != originalPatientId;
+        var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
+        await AvailabilityRepository.LockPatientsAsync(
+            db,
+            context.ClinicId,
+            originalPatientId,
+            switchingPatient ? existingPatientId : null,
+            ct
+        );
+
+        // Re-read the target patient inside the transaction under patient lock to prevent approving for an
+        // inactive or concurrently anonymized record.
+        var targetPatientId = switchingPatient ? existingPatientId!.Value : originalPatientId;
+        var targetPatient =
+            await OrganizationPatients(context.ClinicId)
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == targetPatientId, ct)
+            ?? throw new NotFoundException();
+        if (switchingPatient)
+            appointment.UseExistingPatient(targetPatient);
+        else if (!targetPatient.Active || targetPatient.IsAnonymized)
+            throw new ConflictException("Essa ficha está inativa. Escolha outra.");
+
+        if (
+            !await AvailabilityRepository.IsWithinUsualHoursAsync(
+                db,
+                context.ClinicId,
+                appointment.PractitionerId,
+                appointment.StartsAt,
+                appointment.EndsAt,
+                ct
+            )
+        )
+            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
+        await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
+        appointment.ApproveOnlineRequest();
+        if (CanAuthorizeClinicalAccess)
+        {
+            appointment.AuthorizeClinicalAccess(initial: true);
+            Audit(context.ClinicId, context.ActorId, "Appointment.ClinicalAccessAuthorized", appointment.Id);
+        }
+        if (staff is not null)
+            await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+        Audit(context.ClinicId, context.ActorId, "Appointment.OnlineApproved", appointment.Id);
+        // Flush approval and enforce GiST overlap constraints on the chosen patient before retiring the duplicate.
+        await Save(ct);
+
+        if (switchingPatient)
+        {
+            var duplicate = await db.Patients.SingleOrDefaultAsync(
+                x => x.OrganizationId == appointment.OrganizationId && x.Id == originalPatientId,
+                ct
+            );
+            if (
+                duplicate is not null
+                && duplicate.Active
+                && !duplicate.IsAnonymized
+                && !await db.Appointments.AnyAsync(
+                    x =>
+                        x.OrganizationId == appointment.OrganizationId
+                        && x.PatientId == originalPatientId
+                        && x.Id != appointment.Id
+                        && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled,
+                    ct
+                )
+            )
+            {
+                duplicate.Deactivate();
+                Audit(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", originalPatientId);
+                await Save(ct);
+            }
+        }
+
+        await transaction.CommitAsync(ct);
+        return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
+    }
+
     public async Task<CashMovementView> AddCashMovementAsync(
+        ClinicContext context,
+        CashMovement movement,
+        CancellationToken ct
+    ) => (await AddCashMovementWithIdempotencyAsync(context, movement, ct)).Movement;
+
+    public async Task<CreatedCashMovement> AddCashMovementWithIdempotencyAsync(
         ClinicContext context,
         CashMovement movement,
         CancellationToken ct
@@ -911,6 +1294,77 @@ public sealed class ClinicRepository(
     {
         await GetOrganizationIdAsync(context.ClinicId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var timeZoneId =
+            await db
+                .Clinics.AsNoTracking()
+                .Where(c => c.Id == context.ClinicId)
+                .Select(c => c.TimeZone)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        var today = CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
+        await CashDayLock.AcquireAsync(db, context.ClinicId, today, ct);
+
+        if (movement.IdempotencyKey is not null)
+        {
+            var replay = await TryReplayCashMovementAsync(context.ClinicId, movement, tz, ct);
+            if (replay is not null)
+            {
+                await transaction.CommitAsync(ct);
+                return new(replay, true);
+            }
+        }
+
+        var targetDay = today;
+        if (
+            await db.CashClosures.AnyAsync(
+                x => x.ClinicId == context.ClinicId && x.Date == today && x.ReopenedAt == null,
+                ct
+            )
+        )
+        {
+            // Today's cash was already counted and closed: record in tomorrow's cash in ascending CashDayLock order.
+            targetDay = today.AddDays(1);
+            await CashDayLock.AcquireAsync(db, context.ClinicId, targetDay, ct);
+            if (
+                await db.CashClosures.AnyAsync(
+                    x => x.ClinicId == context.ClinicId && x.Date == targetDay && x.ReopenedAt == null,
+                    ct
+                )
+            )
+                throw new ConflictException(
+                    $"O fecho de caixa de {targetDay.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} já foi feito. Peça a um administrador para o reabrir antes de continuar."
+                );
+        }
+        movement.AssignCashDate(targetDay);
+
+        if (
+            movement.Type == GabineteFlow.Domain.Enums.CashMovementType.Float
+            && movement.Method == GabineteFlow.Domain.Enums.PaymentMethod.Cash
+        )
+        {
+            var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(targetDay, tz);
+            if (
+                await db.CashOpenings.AnyAsync(x => x.ClinicId == context.ClinicId && x.Date == targetDay, ct)
+                || await db.CashMovements.AnyAsync(
+                    x =>
+                        x.ClinicId == context.ClinicId
+                        && x.Type == GabineteFlow.Domain.Enums.CashMovementType.Float
+                        && x.Method == GabineteFlow.Domain.Enums.PaymentMethod.Cash
+                        && (
+                            x.CashDate == targetDay
+                            || (x.CashDate == null && x.CreatedAt >= fromUtc && x.CreatedAt < toUtc)
+                        ),
+                    ct
+                )
+            )
+                throw new ConflictException(
+                    targetDay == today
+                        ? "A caixa de hoje já tem um fundo de maneio registado. Atualize para ver o valor."
+                        : $"A caixa de amanhã ({targetDay.ToString("dd/MM", CultureInfo.InvariantCulture)}) já tem um fundo de maneio registado."
+                );
+        }
+
         if (movement.AppointmentId is Guid appointmentId)
         {
             var appointment =
@@ -948,20 +1402,79 @@ public sealed class ClinicRepository(
         }
         db.CashMovements.Add(movement);
         Audit(context.ClinicId, context.ActorId, "CashMovement.Created", movement.Id);
-        await Save(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException
+                    is PostgresException { ConstraintName: "IX_CashMovements_ClinicId_IdempotencyKey" }
+            )
+        {
+            await transaction.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            var winner =
+                await TryReplayCashMovementAsync(context.ClinicId, movement, tz, ct)
+                ?? throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
+            return new(winner, true);
+        }
 
-        await transaction.CommitAsync(ct);
+        return new(await ToCashMovementViewAsync(context.ClinicId, movement, tz, ct), false);
+    }
 
+    private async Task<CashMovementView?> TryReplayCashMovementAsync(
+        Guid clinic,
+        CashMovement requested,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        if (requested.IdempotencyKey is null)
+            return null;
+        var existing = await db
+            .CashMovements.AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.ClinicId == clinic && x.IdempotencyKey == requested.IdempotencyKey,
+                ct
+            );
+        if (existing is null)
+            return null;
+        var same =
+            existing.Type == requested.Type
+            && existing.Method == requested.Method
+            && existing.Amount == requested.Amount
+            && existing.Description == requested.Description
+            && existing.AppointmentId == requested.AppointmentId
+            && existing.PatientId == requested.PatientId;
+        if (!same)
+            throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
+        return await ToCashMovementViewAsync(clinic, existing, tz, ct);
+    }
+
+    private async Task<CashMovementView> ToCashMovementViewAsync(
+        Guid clinic,
+        CashMovement movement,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
         string? patientName = null;
         if (movement.PatientId.HasValue)
         {
-            patientName = await OrganizationPatients(context.ClinicId)
+            patientName = await OrganizationPatients(clinic)
                 .AsNoTracking()
                 .Where(x => x.Id == movement.PatientId.Value)
                 .Select(x => x.Name)
                 .SingleOrDefaultAsync(ct);
         }
-
+        var cashDate = movement.CashDate ?? CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
+        var notice = CashRegisterCalculator.NextCashDayNotice(
+            cashDate,
+            movement.CreatedAt,
+            tz,
+            movement.AppointmentId.HasValue
+        );
         return new(
             movement.Id,
             movement.AppointmentId,
@@ -972,7 +1485,10 @@ public sealed class ClinicRepository(
             movement.Amount,
             movement.Description,
             movement.CreatedAt,
-            movement.CreatedBy
+            movement.CreatedBy,
+            movement.SaleId,
+            cashDate,
+            notice
         );
     }
 
@@ -994,6 +1510,19 @@ public sealed class ClinicRepository(
             .FirstOrDefaultAsync(ct);
         if (movement is null)
             return null;
+        var timeZoneId = await db
+            .Clinics.AsNoTracking()
+            .Where(c => c.Id == clinic)
+            .Select(c => c.TimeZone)
+            .SingleOrDefaultAsync(ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId ?? "Europe/Lisbon");
+        var cashDate = movement.CashDate ?? CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
+        var notice = CashRegisterCalculator.NextCashDayNotice(
+            cashDate,
+            movement.CreatedAt,
+            tz,
+            isAppointmentPayment: true
+        );
         var patientName = await (
             from booking in db.Appointments.AsNoTracking()
             where booking.ClinicId == clinic && booking.Id == appointment
@@ -1015,22 +1544,32 @@ public sealed class ClinicRepository(
             movement.Amount,
             movement.Description,
             movement.CreatedAt,
-            movement.CreatedBy
+            movement.CreatedBy,
+            movement.SaleId,
+            cashDate,
+            notice
         );
     }
 
     public async Task<IReadOnlyList<CashMovementView>> ListCashMovementsAsync(
         Guid clinic,
+        DateOnly date,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        var timeZoneId = await db
+            .Clinics.AsNoTracking()
+            .Where(c => c.Id == clinic)
+            .Select(c => c.TimeZone)
+            .SingleOrDefaultAsync(ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId ?? "Europe/Lisbon");
+        var rows = await (
             from m in db.CashMovements.AsNoTracking()
             where
                 m.ClinicId == clinic
-                && m.CreatedAt >= @from
-                && m.CreatedAt <= to
+                && (m.CashDate == date || (m.CashDate == null && m.CreatedAt >= @from && m.CreatedAt < to))
                 && (
                     SessionOrganization == null
                     || EF.Property<Guid>(m, "OrganizationId") == SessionOrganization
@@ -1044,20 +1583,49 @@ public sealed class ClinicRepository(
                 } equals new { p.OrganizationId, Id = (Guid?)p.Id }
                 into pGroup
             from patient in pGroup.DefaultIfEmpty()
-            select new CashMovementView(
+            select new
+            {
                 m.Id,
                 m.AppointmentId,
                 m.PatientId,
-                patient != null ? patient.Name : null,
+                PatientName = patient != null ? patient.Name : null,
                 m.Type,
                 m.Method,
                 m.Amount,
                 m.Description,
                 m.CreatedAt,
                 m.CreatedBy,
-                m.SaleId
-            )
+                m.SaleId,
+                m.CashDate,
+            }
         ).ToListAsync(ct);
+        return rows.Select(m =>
+            {
+                var cashDate = m.CashDate ?? date;
+                var notice = CashRegisterCalculator.NextCashDayNotice(
+                    cashDate,
+                    m.CreatedAt,
+                    tz,
+                    m.AppointmentId.HasValue
+                );
+                return new CashMovementView(
+                    m.Id,
+                    m.AppointmentId,
+                    m.PatientId,
+                    m.PatientName,
+                    m.Type,
+                    m.Method,
+                    m.Amount,
+                    m.Description,
+                    m.CreatedAt,
+                    m.CreatedBy,
+                    m.SaleId,
+                    cashDate,
+                    notice
+                );
+            })
+            .ToList();
+    }
 
     public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct) =>
         db
@@ -1132,7 +1700,7 @@ public sealed class ClinicRepository(
             await OrganizationPatients(context.ClinicId).SingleOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
-            throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+            throw new StaleVersionException();
         if (request.BirthDateSpecified)
         {
             if (await HasXdReferenceAsync(entity.OrganizationId, entity.Id, ct))
@@ -1154,19 +1722,30 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
-        await using var transaction = request.TypeId is not null
-            ? await db.Database.BeginTransactionAsync(ct)
-            : null;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.TypeId is Guid typeId)
+            await LockCatalogTypeAsync(context.ClinicId, typeId, ct);
+        await AvailabilityRepository.LockServiceAsync(db, context.ClinicId, id, ct);
         var entity =
             await db.Services.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
-            throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
-        await ValidateCatalogTypeAsync(context.ClinicId, request.TypeId, "Service", entity.TypeId, ct);
+            throw new StaleVersionException();
+        await ValidateCatalogTypeAsync(
+            context.ClinicId,
+            request.TypeId,
+            "Service",
+            entity.TypeId,
+            ct,
+            alreadyLocked: true
+        );
         var equipment = request.EquipmentIdSpecified ? request.EquipmentId : entity.EquipmentId;
         // Keeping a machine that was later deactivated is allowed; choosing a new one requires it active.
         if (equipment != entity.EquipmentId)
+        {
+            await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, equipment, ct);
             await EnsureActiveEquipmentAsync(context.ClinicId, equipment, ct);
+        }
         var description = request.DescriptionSpecified ? request.Description : entity.Description;
         entity.Update(
             request.Name,
@@ -1178,8 +1757,7 @@ public sealed class ClinicRepository(
         );
         Audit(context.ClinicId, context.ActorId, "Service.Updated", id);
         await Save(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(ct);
         return entity;
     }
 
@@ -1190,7 +1768,8 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
-        await using var transaction = request.Active ? await db.Database.BeginTransactionAsync(ct) : null;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await AvailabilityRepository.LockServiceAsync(db, context.ClinicId, id, ct);
         var entity =
             await db.Services.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
@@ -1212,8 +1791,7 @@ public sealed class ClinicRepository(
             id
         );
         await Save(ct);
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
+        await transaction.CommitAsync(ct);
         return entity;
     }
 
@@ -1231,7 +1809,7 @@ public sealed class ClinicRepository(
             await db.Practitioners.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
-            throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+            throw new StaleVersionException();
         await ValidateCatalogTypeAsync(context.ClinicId, request.TypeId, "Practitioner", entity.TypeId, ct);
         var teamName = await (
             from link in db.PractitionerStaffLinks
@@ -1267,7 +1845,7 @@ public sealed class ClinicRepository(
             await db.CatalogTypes.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
-            throw new ConflictException("O registo foi alterado. Atualize antes de guardar.");
+            throw new StaleVersionException();
         entity.Update(request.Name, request.DescriptionSpecified ? request.Description : entity.Description);
         Audit(context.ClinicId, context.ActorId, "CatalogType.Updated", id);
         await Save(ct);
@@ -1320,12 +1898,14 @@ public sealed class ClinicRepository(
         Guid? typeId,
         string kind,
         Guid? currentTypeId,
-        CancellationToken ct
+        CancellationToken ct,
+        bool alreadyLocked = false
     )
     {
         if (typeId is not Guid id)
             return;
-        await LockCatalogTypeAsync(clinic, id, ct);
+        if (!alreadyLocked)
+            await LockCatalogTypeAsync(clinic, id, ct);
         var type = await db
             .CatalogTypes.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id && x.Kind == kind, ct);
@@ -1492,6 +2072,60 @@ public sealed class ClinicRepository(
         }
     }
 
+    public async Task<(CashClosure Closure, CashRegisterSummary Summary)> CloseCashDayAsync(
+        ClinicContext context,
+        BlindCashCloseRequest request,
+        DateTimeOffset closedAt,
+        string alreadyClosed,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var timeZoneId =
+            await db
+                .Clinics.AsNoTracking()
+                .Where(c => c.Id == context.ClinicId)
+                .Select(c => c.TimeZone)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        var closureDate = CashRegisterCalculator.ParseOrToday(request.Date, closedAt, tz);
+        await CashDayLock.AcquireAsync(db, context.ClinicId, closureDate, ct);
+        if (
+            await db.CashClosures.AnyAsync(
+                x => x.ClinicId == context.ClinicId && x.Date == closureDate && x.ReopenedAt == null,
+                ct
+            )
+        )
+            throw new ConflictException(alreadyClosed);
+
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(closureDate, tz);
+        var movements = await ListCashMovementsAsync(context.ClinicId, closureDate, fromUtc, toUtc, ct);
+        var summary = CashRegisterCalculator.Summarize(closureDate, movements);
+        var closedBy = string.IsNullOrWhiteSpace(context.ActorId) ? "Receção" : context.ActorId;
+        var closure = CashRegisterCalculator.BuildClosure(
+            context.ClinicId,
+            closureDate,
+            closedBy,
+            closedAt,
+            request,
+            summary
+        );
+        db.CashClosures.Add(closure);
+        Audit(context.ClinicId, context.ActorId, "CashClosure.Created", closure.Id);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { ConstraintName: "IX_CashClosures_OpenPerDay" })
+        {
+            throw new ConflictException(alreadyClosed);
+        }
+        return (closure, summary);
+    }
+
     public async Task ReopenCashClosureAsync(
         ClinicContext context,
         DateOnly date,
@@ -1500,6 +2134,8 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await CashDayLock.AcquireAsync(db, context.ClinicId, date, ct);
         var closure =
             await db.CashClosures.SingleOrDefaultAsync(
                 x => x.ClinicId == context.ClinicId && x.Date == date && x.ReopenedAt == null,
@@ -1507,7 +2143,15 @@ public sealed class ClinicRepository(
             ) ?? throw new NotFoundException();
         closure.Reopen(context.ActorId, reason, at);
         Audit(context.ClinicId, context.ActorId, "CashClosure.Reopened", closure.Id);
-        await Save(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Este fecho de caixa já foi reaberto.");
+        }
     }
 
     private void Audit(Guid clinic, string actor, string action, Guid resource) =>
@@ -1543,6 +2187,17 @@ public sealed class ClinicRepository(
         catch (DbUpdateConcurrencyException)
         {
             throw new StaleVersionException();
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException
+                    is PostgresException
+                    {
+                        SqlState: "23514",
+                        ConstraintName: "customer_reference_not_erased"
+                    }
+            )
+        {
+            throw new ConflictException(ErasedXdCustomerMessage);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
         {

@@ -17,6 +17,8 @@ public sealed class XdContactStateConfiguration : IEntityTypeConfiguration<XdCon
         builder.Property(x => x.PreviousXdValue).HasMaxLength(255);
         builder.Property(x => x.StampBefore).HasMaxLength(40);
         builder.Property(x => x.WrittenStamp).HasMaxLength(40);
+        builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(1);
+        builder.Ignore(x => x.ExpectedVersion);
         // Anonymization deletes the link: these values must go with it.
         builder
             .HasOne(x => x.Reference)

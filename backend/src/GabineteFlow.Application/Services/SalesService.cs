@@ -67,12 +67,13 @@ public sealed class SalesService(ISalesRepository store, IClinicRepository clini
         if (earlier is not null)
             return new(Replay(earlier, request), true);
 
-        var day = await TodayAsync(context.ClinicId, ct);
+        var zone = await ClinicZoneAsync(context.ClinicId, ct);
         if (request.PatientId is Guid patient)
             await store.EnsurePatientAsync(context.ClinicId, patient, ct);
 
-        var now = clock.GetUtcNow();
         var items = await store.LoadSaleItemsAsync(context.ClinicId, request.Items, ct);
+        var now = clock.GetUtcNow();
+        var day = CashRegisterCalculator.LocalDate(now, zone);
         var sale = Sale.Create(
             context.ClinicId,
             items,
@@ -145,8 +146,10 @@ public sealed class SalesService(ISalesRepository store, IClinicRepository clini
         CancellationToken ct
     )
     {
-        var day = await TodayAsync(context.ClinicId, ct);
-        await store.VoidSaleAsync(context, id, request.Reason, clock.GetUtcNow(), day, ct);
+        var zone = await ClinicZoneAsync(context.ClinicId, ct);
+        var now = clock.GetUtcNow();
+        var day = CashRegisterCalculator.LocalDate(now, zone);
+        await store.VoidSaleAsync(context, id, request.Reason, now, day, ct);
         return await GetSaleAsync(context.ClinicId, id, ct);
     }
 
@@ -164,12 +167,6 @@ public sealed class SalesService(ISalesRepository store, IClinicRepository clini
         return same
             ? sale
             : throw new ConflictException("Esta chave já foi usada noutra venda. Atualize antes de repetir.");
-    }
-
-    private async Task<DateOnly> TodayAsync(Guid clinic, CancellationToken ct)
-    {
-        var zone = await ClinicZoneAsync(clinic, ct);
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
     }
 
     private async Task<TimeZoneInfo> ClinicZoneAsync(Guid clinic, CancellationToken ct)

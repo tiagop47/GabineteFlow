@@ -435,4 +435,35 @@ describe('Sales', () => {
     expect(page.error()).toBe('Aviso anterior da página');
     expect(fixture.nativeElement.querySelector('dialog select').value).toBe('Card');
   });
+
+  it.each([408, 429])(
+    'mantém a intenção congelada e consulta /api/sales/by-key em HTTP %s',
+    async (status) => {
+      api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      const { page } = await start();
+      page.add(page.tiles().articles[0]);
+      await page.finish();
+      const key = api.sell.mock.calls[0][1];
+      expect(page.pending()).not.toBeNull();
+      expect(api.saleByKey).toHaveBeenCalledWith(key);
+    },
+  );
+
+  it('impede descartar a recuperação enquanto finish() está em voo', async () => {
+    const response = new Subject<Sale>();
+    api.sell.mockReturnValue(response);
+    const { page } = await start();
+    page.add(page.tiles().articles[0]);
+    const inFlight = page.finish();
+    const pendingBefore = page.pending();
+    expect(pendingBefore).not.toBeNull();
+
+    (page as unknown as { discardRecovery(): void }).discardRecovery();
+    expect(page.pending()).toEqual(pendingBefore);
+
+    response.next(sold);
+    response.complete();
+    await inFlight;
+    expect(page.pending()).toBeNull();
+  });
 });

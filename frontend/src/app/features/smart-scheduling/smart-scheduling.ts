@@ -98,6 +98,7 @@ export class SmartScheduling {
   protected earliest = '';
   protected latest = '';
   private generation = 0;
+  private reloadGeneration = 0;
   protected intervalLabel(start: string, end: string): string {
     const from = new Date(start);
     const to = new Date(end);
@@ -185,6 +186,7 @@ export class SmartScheduling {
     await this.reload();
   }
   protected async reload(page = this.page()): Promise<boolean> {
+    const generation = ++this.reloadGeneration;
     this.loading.set(true);
     this.loadError.set('');
     try {
@@ -192,16 +194,17 @@ export class SmartScheduling {
         firstValueFrom(this.api.list(page)),
         firstValueFrom(this.api.vacancies()),
       ]);
+      if (generation !== this.reloadGeneration) return false;
       this.entries.set(entries.items);
       this.page.set(entries.page);
       this.totalPages.set(entries.totalPages);
       this.vacancies.set(vacancies);
       return true;
     } catch (e) {
-      this.loadError.set(errorMessage(e));
+      if (generation === this.reloadGeneration) this.loadError.set(errorMessage(e));
       return false;
     } finally {
-      this.loading.set(false);
+      if (generation === this.reloadGeneration) this.loading.set(false);
     }
   }
   protected async add(): Promise<void> {

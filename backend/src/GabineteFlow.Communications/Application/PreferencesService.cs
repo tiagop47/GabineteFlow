@@ -1,3 +1,4 @@
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
@@ -102,6 +103,40 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         CancellationToken ct
     )
     {
+        var at = clock.GetUtcNow().ToUniversalTime();
+        if (Db.Database.CurrentTransaction is not null)
+        {
+            var org = Rules.Identifier(organizationId, "Organização");
+            var patient = Rules.Identifier(patientId, "Paciente");
+            var actor = Rules.Text(actorId, 450, "Utilizador");
+            // Atomic upsert inside the caller's transaction avoids stale-version or 23505 races with concurrent updates.
+            await Db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO communications.recipient_preferences
+                    ("OrganizationId", "PatientId", "TransactionalSmsAllowed", "TransactionalEmailAllowed",
+                     "PromotionalSmsConsent", "PromotionalEmailConsent", "BirthdaySmsAllowed", "UpdatedAt", "UpdatedBy", "Version")
+                VALUES ({org}, {patient}, false, false, false, false, false, {at}, {actor}, 2)
+                ON CONFLICT ("OrganizationId", "PatientId") DO UPDATE SET
+                    "TransactionalSmsAllowed" = false,
+                    "TransactionalEmailAllowed" = false,
+                    "PromotionalSmsConsent" = false,
+                    "PromotionalEmailConsent" = false,
+                    "BirthdaySmsAllowed" = false,
+                    "UpdatedAt" = EXCLUDED."UpdatedAt",
+                    "UpdatedBy" = EXCLUDED."UpdatedBy",
+                    "Version" = communications.recipient_preferences."Version" + 1
+                """,
+                ct
+            );
+            foreach (
+                var entry in Db
+                    .ChangeTracker.Entries<CommunicationPreferences>()
+                    .Where(x => x.Entity.OrganizationId == org && x.Entity.PatientId == patient)
+                    .ToList()
+            )
+                entry.State = EntityState.Detached;
+            return;
+        }
         var row = await Db.Set<CommunicationPreferences>()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
         // Without a row, appointment notices would still be allowed: the withdrawal has to be recorded.
@@ -110,7 +145,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             row = new CommunicationPreferences(organizationId, patientId);
             Db.Set<CommunicationPreferences>().Add(row);
         }
-        row.WithdrawAll(clock.GetUtcNow(), actorId);
+        row.WithdrawAll(at, actorId);
     }
 
     private async Task<bool> EnsurePatientAsync(Guid organizationId, Guid patientId, CancellationToken ct)

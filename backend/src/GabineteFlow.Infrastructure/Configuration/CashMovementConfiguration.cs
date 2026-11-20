@@ -15,7 +15,14 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
         builder.Property(x => x.Amount).HasPrecision(8, 2);
         builder.Property(x => x.Description).HasMaxLength(250);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
+        builder.Property(x => x.IdempotencyKey).HasMaxLength(CashMovement.MaxIdempotencyKeyLength);
         builder.HasIndex(x => new { x.ClinicId, x.CreatedAt });
+        builder.HasIndex(x => new { x.ClinicId, x.CashDate });
+        builder
+            .HasIndex(x => new { x.ClinicId, x.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("\"IdempotencyKey\" IS NOT NULL")
+            .HasDatabaseName("IX_CashMovements_ClinicId_IdempotencyKey");
         builder
             .HasOne<Sale>()
             .WithMany()

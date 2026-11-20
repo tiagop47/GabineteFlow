@@ -10,8 +10,8 @@ internal interface ISmsCredits
     /// <summary>Returns the reservation of a message that certainly did not leave (rejected or never attempted).</summary>
     Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct);
 
-    /// <summary>Aligns the reservation with what the provider reports it charged.</summary>
-    Task SettleAsync(Guid organizationId, Guid messageId, int creditsSpent, CancellationToken ct);
+    /// <summary>Aligns the reservation with what the provider reports it charged (null settles the reserved amount).</summary>
+    Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct);
 
     /// <summary>null when the organization has no wallet yet.</summary>
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);

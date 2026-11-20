@@ -301,6 +301,23 @@ public sealed class ControllerTests
         Assert.DoesNotContain("private internal detail", json.ToString());
     }
 
+    [Theory]
+    [InlineData("actor")]
+    [InlineData("other-actor")]
+    [InlineData(null)]
+    public async Task Csrf_returns_the_identity_used_to_issue_the_token(string? userId)
+    {
+        using var factory = new ControllerFactory();
+        using var client = factory.Client();
+        client.DefaultRequestHeaders.Add("X-Test-Identity", userId ?? "anonymous");
+        using var response = await client.GetAsync("/api/auth/csrf");
+        response.EnsureSuccessStatusCode();
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("token").GetString()));
+        Assert.Equal(userId, body.GetProperty("userId").GetString());
+    }
+
     [Fact]
     public async Task Appointment_replay_preserves_etag_and_string_status()
     {
@@ -491,10 +508,15 @@ public sealed class ControllerTests
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
+            var userId = Request.Headers.TryGetValue("X-Test-Identity", out var identityHeader)
+                ? identityHeader.ToString()
+                : "actor";
+            if (userId == "anonymous")
+                return Task.FromResult(AuthenticateResult.NoResult());
             var identity = new ClaimsIdentity(
                 new[]
                 {
-                    new Claim(ClaimTypes.NameIdentifier, "actor"),
+                    new Claim(ClaimTypes.NameIdentifier, userId),
                     new Claim(ClaimTypes.Name, "Test"),
                     new Claim(ClaimTypes.Role, Request.Headers["X-Test-Role"].ToString()),
                     new Claim("clinic_id", clinic.Id.ToString()),

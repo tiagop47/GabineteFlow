@@ -82,7 +82,8 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
                     amount,
                     "Abertura de caixa",
                     context.ActorId,
-                    at
+                    at,
+                    cashDate: today
                 )
             );
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, "CashOpening.Created", opening.Id, at));
@@ -120,8 +121,7 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
                 x.ClinicId == clinic
                 && x.Type == CashMovementType.Float
                 && x.Method == PaymentMethod.Cash
-                && x.CreatedAt >= from
-                && x.CreatedAt < to,
+                && (x.CashDate == today || (x.CashDate == null && x.CreatedAt >= from && x.CreatedAt < to)),
             ct
         );
     }
@@ -139,8 +139,10 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
             x =>
                 x.ClinicId == clinic
                 && x.Method == PaymentMethod.Cash
-                && x.CreatedAt >= from
-                && x.CreatedAt < to,
+                && (
+                    (x.CashDate != null && x.CashDate > closed && x.CashDate < today)
+                    || (x.CashDate == null && x.CreatedAt >= from && x.CreatedAt < to)
+                ),
             ct
         );
     }

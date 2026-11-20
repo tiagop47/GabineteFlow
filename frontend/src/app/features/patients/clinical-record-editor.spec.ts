@@ -118,15 +118,19 @@ describe('ClinicalRecordEditor', () => {
     submit();
     await settle();
 
-    expect(api.addClinicalRecord).toHaveBeenCalledWith('patient-1', {
-      practitionerId: 'practitioner-1',
-      type: 'Consultation',
-      title: 'Primeira Avaliação',
-      notes: 'Paciente refere dor na lombar.',
-      diagnosis: 'Lombalgia',
-      prescription: 'Repouso relativo',
-      isConfidential: false,
-    });
+    expect(api.addClinicalRecord).toHaveBeenCalledWith(
+      'patient-1',
+      {
+        practitionerId: 'practitioner-1',
+        type: 'Consultation',
+        title: 'Primeira Avaliação',
+        notes: 'Paciente refere dor na lombar.',
+        diagnosis: 'Lombalgia',
+        prescription: 'Repouso relativo',
+        isConfidential: false,
+      },
+      expect.any(String),
+    );
     expect(savedSpy).toHaveBeenCalledWith(mockRecord);
   });
 
@@ -326,5 +330,34 @@ describe('ClinicalRecordEditor', () => {
     await settle();
     expect(api.addClinicalRecord).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  it('envia e reutiliza a mesma Idempotency-Key após resultado incerto (408/503) e gera nova chave após rejeição 400', async () => {
+    api.addClinicalRecord
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 408 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 400 })))
+      .mockReturnValueOnce(of(mockRecord));
+    mount();
+    await settle();
+
+    fill('title', 'Evolução clínica');
+    fill('notes', 'Sem dor após sessão.');
+
+    submit();
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('pode ter sido guardado');
+    const firstKey = api.addClinicalRecord.mock.calls[0][2];
+    expect(typeof firstKey).toBe('string');
+
+    // Retry with the same payload reuses the exact same key.
+    submit();
+    await settle();
+    expect(api.addClinicalRecord.mock.calls[1][2]).toBe(firstKey);
+
+    // After a definite 400 rejection, the next submit gets a fresh key.
+    submit();
+    await settle();
+    const thirdKey = api.addClinicalRecord.mock.calls[2][2];
+    expect(thirdKey).not.toBe(firstKey);
   });
 });

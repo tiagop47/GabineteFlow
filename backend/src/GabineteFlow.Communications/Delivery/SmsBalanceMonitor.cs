@@ -98,18 +98,42 @@ internal sealed class SmsBalanceMonitor(
 
         var (credits, error) = await reader.ReadBalanceAsync(ct);
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        var reading = await db.Set<SmsBalanceReading>().FindAsync([organization], ct);
-        if (reading is null)
-        {
-            reading = new SmsBalanceReading(organization);
-            db.Add(reading);
-        }
         var now = clock.GetUtcNow();
+        // Conditional upsert prevents 23505 on first reading across instances and never overwrites a newer reading.
         if (credits is int value)
-            reading.Record(value, now);
-        else
-            reading.RecordFailure(error ?? "unknown", now);
-        await db.SaveChangesAsync(ct);
-        return credits is not null;
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO communications.sms_balance_readings
+                    ("OrganizationId", "Credits", "ReadAt", "CheckedAt", "LastError")
+                VALUES ({organization}, {value}, {now}, {now}, NULL)
+                ON CONFLICT ("OrganizationId") DO UPDATE SET
+                    "Credits" = EXCLUDED."Credits",
+                    "ReadAt" = EXCLUDED."ReadAt",
+                    "CheckedAt" = EXCLUDED."CheckedAt",
+                    "LastError" = NULL
+                WHERE communications.sms_balance_readings."CheckedAt" < EXCLUDED."CheckedAt"
+                """,
+                ct
+            );
+            return true;
+        }
+
+        var failure = error ?? "unknown";
+        if (failure.Length > 200)
+            failure = failure[..200];
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO communications.sms_balance_readings
+                ("OrganizationId", "Credits", "ReadAt", "CheckedAt", "LastError")
+            VALUES ({organization}, NULL, NULL, {now}, {failure})
+            ON CONFLICT ("OrganizationId") DO UPDATE SET
+                "CheckedAt" = EXCLUDED."CheckedAt",
+                "LastError" = EXCLUDED."LastError"
+            WHERE communications.sms_balance_readings."CheckedAt" < EXCLUDED."CheckedAt"
+            """,
+            ct
+        );
+        return false;
     }
 }

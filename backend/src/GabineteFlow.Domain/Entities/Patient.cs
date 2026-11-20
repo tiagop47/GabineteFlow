@@ -70,7 +70,13 @@ public sealed class Patient
         Version++;
     }
 
-    public void Deactivate() => Active = false;
+    public void Deactivate()
+    {
+        if (!Active)
+            return;
+        Active = false;
+        Version++;
+    }
 
     public void ChangeBirthDate(DateOnly? birthDate, DateOnly today)
     {

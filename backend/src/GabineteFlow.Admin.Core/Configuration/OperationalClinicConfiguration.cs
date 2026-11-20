@@ -12,5 +12,6 @@ public sealed class OperationalClinicConfiguration : IEntityTypeConfiguration<Op
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Name).HasMaxLength(100).IsRequired();
         builder.Property(x => x.TimeZone).HasMaxLength(80).IsRequired();
+        builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(1);
     }
 }
