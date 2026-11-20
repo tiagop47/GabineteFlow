@@ -224,7 +224,7 @@ A instalação em VPS, a emissão de certificados e o restauro completo exigem v
 
 ## Plataforma partilhada
 
-Use uma VPS Ubuntu ou Debian, com Docker Engine 28+, Compose, Python 3, OpenSSL, age, curl e util-linux. Reserve 80/443 para o Caddy, configure o DNS de cada cliente e confirme que a rede `172.30.74.0/24` está livre. Use disco cifrado e desative a swap. As operações usam `/dev/shm` para material temporário em claro e requerem espaço para o dump e as chaves. Reserve também no PostgreSQL espaço para as bases de verificação e reversão.
+Use uma VPS Ubuntu ou Debian, com Docker Engine 28+, Compose, Python 3, OpenSSL, age, curl e util-linux. Reserve 80/443 para o Caddy, configure o DNS de cada cliente e confirme que as sub-redes `172.30.74.0/24` e `172.30.76.0/22` estão livres. Use disco cifrado e desative a swap. As operações usam `/dev/shm` para material temporário em claro e requerem espaço para o dump e as chaves. Reserve também no PostgreSQL espaço para as bases de verificação e reversão.
 
 Gere a identidade age numa máquina de recuperação. Conserve aí a chave privada e passe apenas o destinatário público ao instalador. Num checkout limpo em `/opt/gabineteflow`:
 
@@ -257,11 +257,11 @@ Use autenticação por chave e registe previamente a chave do servidor em `known
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Painel-Admin-VPS.ps1 -Servidor operador@vps.exemplo.pt -Cliente clinica -ConfiarCertificado
 ```
 
-`-ConfiarCertificado` é opcional e obtém apenas o certificado público através do SSH verificado. A consola mantém o túnel durante a sessão. Feche-a ou prima Ctrl+C ao terminar. A sessão Admin tem um limite de quatro horas. Para parar manualmente o serviço, use `gf-clientes admin-fechar clinica`. Sem `-Cliente`, o script usa o painel da instalação única.
+`-ConfiarCertificado` é opcional e obtém através do SSH verificado apenas o certificado público da CA Admin da plataforma (`admin-ca.crt`, restringido por `nameConstraints` a `localhost`/`127.0.0.1`/`::1`). Cada cliente tem um certificado servidor próprio (`CA:FALSE`, em `clientes/<cliente>/admin-tls.pfx`); a chave privada da CA permanece no host (`0600` root) e nunca é montada em contentores. Com `-Cliente`, o script abre `/admin/metrics` (na plataforma partilhada não existe contentor `backup` nem agente em `/admin/backups`, pelo que as cópias correm via `gf-clientes backup`; a retenção automática de erros `Retention__PlatformErrorDays` do Admin só executa enquanto o contentor efémero estiver aberto). A janela `scripts/Painel-Admin-VPS.cmd` (`Painel-Admin-VPS-App.ps1`) também aceita o campo opcional **Cliente** para abrir o painel na plataforma partilhada. A consola mantém o túnel durante a sessão. Feche-a ou prima Ctrl+C ao terminar. A sessão Admin tem um limite de quatro horas. Para parar manualmente o serviço, use `gf-clientes admin-fechar clinica`. Sem `-Cliente`, o script usa o painel da instalação única.
 
 ### Cópias e restauro
 
-Agende na VPS `/opt/gabineteflow/deploy/vps/gf-clientes backup <cliente>` por cliente, com horários desencontrados e alerta para falhas ou ausência de cópias. Feche sessões Admin antes da janela de cópia. A plataforma escreve em `backups/<cliente>`. Copie os arquivos cifrados para outro sistema e ensaie o restauro com a chave privada separada. A retenção local é manual. Controle o espaço e elimine cópias antigas apenas depois de verificar uma cópia recuperável mais recente.
+Agende na VPS `/opt/gabineteflow/deploy/vps/gf-clientes backup <cliente>` por cliente, com horários desencontrados e alerta para falhas ou ausência de cópias (`backup --todos` continua para os restantes clientes se um estiver bloqueado ou falhar, devolvendo código de erro no final). Feche sessões Admin antes da janela de cópia. A plataforma escreve em `backups/<cliente>`. Copie os arquivos cifrados para outro sistema e ensaie o restauro com a chave privada separada. A retenção local é manual. Controle o espaço e elimine cópias antigas apenas depois de verificar uma cópia recuperável mais recente.
 
 Para restaurar a mesma instância, decifre uma cópia própria numa área privada em RAM na máquina de recuperação. Envie o arquivo apenas depois de age devolver sucesso:
 
@@ -274,7 +274,7 @@ age --decrypt -i /caminho/identidade-age copia.tar.gz.age > "$plain" &&
         'sudo -n /opt/gabineteflow/deploy/vps/gf-clientes restaurar clinica --confirmar clinica' < "$plain"
 ```
 
-O restauro testa o dump e conserva uma cópia verificada do estado atual antes da troca. Valide a aplicação e os dados. Reconcilie os envios e resultados incertos com o fornecedor antes de usar `gf-clientes retomar clinica --confirmar-envios`. O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx`, a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.
+O restauro testa o dump, verifica a compatibilidade de migrations (`--check-migrations`) e conserva uma cópia verificada do estado atual antes da troca. Valide a aplicação e os dados. Reconcilie os envios e resultados incertos com o fornecedor antes de usar `gf-clientes retomar clinica --confirmar-envios`. O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx` (com dono `0:1654` e modo `640`, também reaplicados por `gf-clientes restaurar`), a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL e o `admin-tls.pfx` do destino. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.
 
 ### Migração manual da VPS de produção
 

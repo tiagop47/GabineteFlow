@@ -9,9 +9,9 @@ Atualizado em 20/11/2026. [Contratos e procedimentos](README.md). O estado do re
 | Lote 1 · Homepage `/g/:slug`, perfil público, serviços flexíveis e máquinas publicáveis | integrado | `integ/lote1` · `eb995d7` | PostgreSQL (persistência e publicação), regressão visual da Configuração a 390/1024 px, gate e aceitação humana |
 | Lote 3 · Agenda Inteligente reativada | integrado | `integ/lote1` · `3b83c51` (origem `e0262c3`) | PostgreSQL, incluindo aprovação concorrente |
 | Ronda 2 · Polimento UI | em curso | `wt/ui2` | Regressões e aceitação em browser/telemóvel |
-| Operação multi-cliente · `compose.plataforma.yaml` + `compose.cliente.yaml`, base+papel por cliente, Caddy por host | por fazer | — | Dois clientes sintéticos isolados na mesma VPS de teste, papéis sem acesso cruzado |
-| Operação multi-cliente · scripts `gf-clientes` (novo, atualizar em massa, suspender, remover, backup/restauro por base) | por fazer | — | Regressões dos scripts, atualização com falha a meio e reversão, restauro de um cliente |
-| Acesso por túnel SSH com seleção de cliente (`Painel-Admin-VPS*.ps1`) | por fazer | — | Loopback, chave SSH, sem segredos SMS locais |
+| Operação multi-cliente · `compose.plataforma.yaml` + `compose.cliente.yaml`, base+papel e rede por cliente, Caddy por host | em curso | `wt/ops` | Dois clientes sintéticos isolados na mesma VPS de teste, papéis sem acesso cruzado, isolamento de rede entre `app` e `admin` |
+| Operação multi-cliente · scripts `gf-clientes` (novo, atualizar em massa, suspender, remover, backup/restauro por base) | em curso | `wt/ops` | Prova real em `postgres:18.6` (`swap_databases` com `ALTER DATABASE ... RENAME TO`, `pg_restore --single-transaction --role` com dump real e isolamento de papéis), VPS Ubuntu 24.04/Debian 12–13 (`sudo` com `Defaults use_pty`, ACME, túnel SSH e queda de ligação) e gate completo `Validar.ps1` |
+| Acesso por túnel SSH com seleção de cliente (`Painel-Admin-VPS*.ps1`) | em curso | `wt/ops` | Ensaio real em VPS Linux (loopback, chave SSH, fecho limpo por EOF com `sudo`, sem segredos SMS locais) |
 | Migração da VPS atual para o layout multi-instância | por fazer | — | Backup verificado, corte e reversão ensaiados; autorização do utilizador |
 | F1 multi-empresa partilhada (RLS) | arquivado | `wt/f1a`, `wt/f1b` | — (substituído pela multi-instância) |
 | Lote 2 · Fotografias e cartões de máquinas em `/marcar/:slug` (armazenamento interno, sem Cloudinary) | por fazer | — | Publicação, imagens inválidas, disponibilidade por serviço, conflitos, restauro e browser |
