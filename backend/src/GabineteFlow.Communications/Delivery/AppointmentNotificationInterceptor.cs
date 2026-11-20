@@ -98,13 +98,17 @@ internal sealed class AppointmentNotificationInterceptor(
         if (db.Database.CurrentTransaction is not null)
             await db.LockAppointmentNotificationsAsync(appointment.Id, ct);
 
-        // Always withdraw stale pending messages before touching external account settings: an SMS config
-        // outage must never leave old reminders pending or prevent email notifications from being planned.
+        // Withdrawals must roll back if the appointment save fails.
         if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
+        {
+            if (db.Database.CurrentTransaction is null)
+                throw new InvalidOperationException(
+                    "A retirada de notificações exige a transação da consulta."
+                );
             await WithdrawPendingAsync(db, appointment.Id, ct);
+        }
 
         IReadOnlyDictionary<string, string?>? accountSettings = null;
-        var smsAccountUnavailable = false;
         try
         {
             if (services.GetService<ISmsAccountSource>() is { } accountSource)
@@ -112,8 +116,9 @@ internal sealed class AppointmentNotificationInterceptor(
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            smsAccountUnavailable = true;
-            logger.LogWarning("Configuração SMS indisponível ao planear notificações; canal SMS ignorado.");
+            // Leave the reminder eligible for recovery once account settings can be read again.
+            logger.LogWarning("Configuração SMS indisponível ao planear notificações; planeamento adiado.");
+            return;
         }
         using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
 
@@ -201,7 +206,7 @@ internal sealed class AppointmentNotificationInterceptor(
                 now,
                 gate.SendingEnabled,
                 await LicensedAsync(appointment.OrganizationId, ct),
-                !smsAccountUnavailable && await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
+                await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
             )
         );
@@ -212,22 +217,14 @@ internal sealed class AppointmentNotificationInterceptor(
                 appointment.Id,
                 reason
             );
-        foreach (
-            var message in plan.Messages.Where(m =>
-                (smsAccountUnavailable && m.Channel == "sms") || !gate.ChannelReady(m.Channel)
-            )
-        )
+        foreach (var message in plan.Messages.Where(m => !gate.ChannelReady(m.Channel)))
             logger.LogInformation(
                 "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
                 appointment.Id,
                 message.Channel
             );
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
-        foreach (
-            var message in plan.Messages.Where(m =>
-                !(smsAccountUnavailable && m.Channel == "sms") && gate.ChannelReady(m.Channel)
-            )
-        )
+        foreach (var message in plan.Messages.Where(m => gate.ChannelReady(m.Channel)))
             db.Set<OutboxMessage>()
                 .Add(
                     OutboxMessage.Create(

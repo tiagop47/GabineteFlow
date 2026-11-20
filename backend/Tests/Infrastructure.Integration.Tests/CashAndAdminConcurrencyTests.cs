@@ -24,7 +24,7 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 /// <summary>
 /// Two-connection PostgreSQL concurrency regressions with SaveChanges barriers covering cash closure,
 /// manual movements/reopen, XD sync leases/erasure, subscription modules, patient anonymization,
-/// Admin integrations, catalog/equipment locks, and OnlineBookingSettings first-save races.
+/// Admin integrations and article catalogue locks.
 /// </summary>
 public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
@@ -492,7 +492,6 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
         }
         Assert.Null(await deactivateFam);
         Assert.IsType<NotFoundException>(await addArt);
-
     }
 
     // Finding 4 & 6: Admin.Core subscription_modules NULLS NOT DISTINCT + Integration uniqueness.

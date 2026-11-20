@@ -35,6 +35,7 @@ export interface Workspace {
   name: string;
   timeZone: string;
   ticketWidthMm?: number;
+  version?: number;
 }
 export interface Patient {
   version?: number;
@@ -399,6 +400,7 @@ export interface XdContactIssue {
   issue: 'Conflict' | 'WriteLost' | 'NotWritable';
   appValue: string | null;
   xdValue: string | null;
+  version?: number;
 }
 
 export interface BlindCashCloseRequest {

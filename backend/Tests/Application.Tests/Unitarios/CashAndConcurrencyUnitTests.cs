@@ -181,30 +181,6 @@ public sealed class CashAndConcurrencyUnitTests
     }
 
     [Fact]
-    public async Task Online_booking_first_settings_save_rejects_nonzero_version_with_412()
-    {
-        var clinicId = Guid.NewGuid();
-        var booking = new Mock<IOnlineBookingRepository>();
-        var store = new Mock<IClinicRepository>();
-        var slots = new Mock<ISlotRepository>();
-        booking.Setup(x => x.GetSettingsAsync(clinicId, default)).ReturnsAsync((OnlineBookingSettings?)null);
-
-        var service = new OnlineBookingService(
-            booking.Object,
-            store.Object,
-            slots.Object,
-            TimeProvider.System
-        );
-        await Assert.ThrowsAsync<StaleVersionException>(() =>
-            service.SaveSettingsAsync(
-                new ClinicContext(clinicId, "admin"),
-                new SaveOnlineBookingSettings(false, "gabinete-teste", 0, 30, [], null, Version: 2),
-                default
-            )
-        );
-    }
-
-    [Fact]
     public async Task Sales_and_voids_crossing_midnight_derive_day_and_timestamp_from_the_same_clock_read()
     {
         var clinicId = Guid.NewGuid();

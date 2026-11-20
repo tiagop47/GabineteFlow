@@ -1,6 +1,6 @@
 namespace GabineteFlow.Application.Dtos;
 
-public sealed record CsrfTokenView(string? Token);
+public sealed record CsrfTokenView(string? Token, string? UserId = null);
 
 public sealed record TemporaryPasswordView(string TemporaryPassword);
 
