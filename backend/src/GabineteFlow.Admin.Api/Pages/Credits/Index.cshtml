@@ -61,6 +61,7 @@
             <h2 class="text-lg font-semibold text-zinc-900">@selected.OrganizationName — @selected.Balance.ToString("N0") crédito(s)</h2>
             <form method="post" asp-page-handler="Adjust" class="grid gap-3 sm:grid-cols-3 items-end">
                 <input type="hidden" name="Org" value="@selected.OrganizationId" />
+                <input type="hidden" asp-for="RequestId" />
                 <label class="text-sm text-zinc-700">
                     <span class="block font-medium mb-1">Quantidade</span>
                     <input name="Amount" type="number" min="-1000000" max="1000000" step="1" required class="@input" />

@@ -65,7 +65,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
     {
         var organization = await OrganizationAsync(Guid.NewGuid());
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        await credits.AdjustAsync("operador", organization, 10, "Pacote de teste", default);
+        await credits.AdjustAsync("operador", organization, 10, "Pacote de teste", Guid.NewGuid(), default);
 
         var reservations = await Task.WhenAll(
             Enumerable
@@ -75,7 +75,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         Assert.Equal(10, reservations.Count(x => x));
         Assert.Equal(0, await credits.BalanceAsync(organization, default));
 
-        await credits.AdjustAsync("operador", organization, 5, "Reforço", default);
+        await credits.AdjustAsync("operador", organization, 5, "Reforço", Guid.NewGuid(), default);
         var message = Guid.NewGuid();
         var same = await Task.WhenAll(
             Enumerable.Range(0, 8).Select(_ => credits.TryReserveAsync(organization, message, 2, default))
@@ -99,7 +99,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         Assert.Equal(4, await credits.BalanceAsync(organization, default));
 
         await Assert.ThrowsAsync<GabineteFlow.Domain.Exceptions.DomainException>(() =>
-            credits.AdjustAsync("operador", organization, -5, "Retirar demais", default)
+            credits.AdjustAsync("operador", organization, -5, "Retirar demais", Guid.NewGuid(), default)
         );
         var ledger = await credits.LedgerAsync(organization, 500, default);
         Assert.Equal(await credits.BalanceAsync(organization, default), ledger.Sum(x => x.Amount));
@@ -222,7 +222,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
             Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync());
 
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        await credits.AdjustAsync("operador", organization, 20, "Créditos do teste", default);
+        await credits.AdjustAsync("operador", organization, 20, "Créditos do teste", Guid.NewGuid(), default);
         var balance = await credits.BalanceAsync(organization, default);
 
         using var booked = await SendAsync(
@@ -480,6 +480,10 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         Assert.Equal(5, sms.Sent.Count);
         Assert.Contains("appointment.confirmation:Failed", await MessagesAsync(appointment));
         Assert.Equal(before, await credits.BalanceAsync(organization, default));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var messageId = sms.Sent[0].MessageId;
+        Assert.False(await db.Set<SendQuotaUsage>().AnyAsync(x => x.MessageId == messageId));
     }
 
     [PostgresFact]
@@ -579,6 +583,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
             organization,
             -balance,
             "Carteira interna não usada nesta conta",
+            Guid.NewGuid(),
             default
         );
         Assert.Equal(0, await credits.BalanceAsync(organization, default));
@@ -666,7 +671,14 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         // The organization of a single clinic has no wallet in the Admin: an empty one never blocks sending.
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
         var balance = (await credits.BalanceAsync(organization, default)) ?? 0;
-        await credits.AdjustAsync("operador", organization, -balance, "Sem carteira interna", default);
+        await credits.AdjustAsync(
+            "operador",
+            organization,
+            -balance,
+            "Sem carteira interna",
+            Guid.NewGuid(),
+            default
+        );
 
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
 
@@ -1258,6 +1270,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
             organization,
             20,
             "Créditos do teste",
+            Guid.NewGuid(),
             default
         );
         // A distinct far-future slot per scenario: the shared practitioner-free clinic never conflicts.

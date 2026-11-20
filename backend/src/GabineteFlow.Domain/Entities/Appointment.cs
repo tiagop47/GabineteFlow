@@ -143,6 +143,10 @@ public sealed class Appointment : ClinicEntity
     {
         if (clinic == Guid.Empty || service.ClinicId != clinic || practitioner.ClinicId != clinic)
             throw new DomainException("Os dados não pertencem ao gabinete.");
+        if (patient.IsArchived)
+            throw new ConflictException(
+                "O paciente encontra-se arquivado. Reative a ficha antes de criar novas marcações."
+            );
         if (!patient.Active || patient.IsAnonymized || !service.Active || !practitioner.Active)
             throw new DomainException("Paciente, serviço e profissional devem estar ativos.");
         var minutes = duration ?? service.DurationMinutes;

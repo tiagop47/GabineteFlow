@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
@@ -27,9 +28,7 @@ internal interface ISendSafeguards
         CancellationToken ct
     );
 
-    /// <summary>Returns the units of one message to both limits, when it will never reach the provider.
-    /// Idempotent: without a usage row nothing changes.</summary>
-    Task ReleaseAsync(Guid organizationId, Guid messageId, string channel, int units, CancellationToken ct);
+    Task ReleaseAsync(Guid organizationId, Guid messageId, string channel, CancellationToken ct);
 
     Task RecordOutcomeAsync(string channel, DeliveryOutcome outcome, CancellationToken ct);
 }
@@ -124,7 +123,7 @@ internal sealed class SendSafeguards(
 
         await using (
             var counted = new NpgsqlCommand(
-                $"""INSERT INTO {Usage} ("MessageId", "Day") VALUES ($1, $2) ON CONFLICT DO NOTHING""",
+                $"""INSERT INTO {Usage} ("MessageId", "Day", "Units") VALUES ($1, $2, $3) ON CONFLICT DO NOTHING""",
                 connection,
                 transaction
             )
@@ -132,6 +131,7 @@ internal sealed class SendSafeguards(
         {
             counted.Parameters.Add(new() { Value = messageId });
             counted.Parameters.Add(new() { Value = day });
+            counted.Parameters.Add(new() { Value = units });
             if (await counted.ExecuteNonQueryAsync(ct) == 0)
                 return true; // already counted by an earlier attempt of this message
         }
@@ -157,33 +157,43 @@ internal sealed class SendSafeguards(
         return true;
     }
 
-    public async Task ReleaseAsync(
-        Guid organizationId,
-        Guid messageId,
-        string channel,
-        int units,
-        CancellationToken ct
-    )
+    // Keep the organization-to-platform lock order used by TryConsumeQuotaAsync.
+    private const string ReleaseQuotaSql = """
+        WITH removed AS (
+            DELETE FROM communications.send_quota_usage
+            WHERE "MessageId" = @messageId AND "Units" IS NOT NULL
+            RETURNING "Day", "Units"
+        ), organization AS (
+            UPDATE communications.send_quotas AS q SET "Used" = q."Used" - removed."Units"
+            FROM removed
+            WHERE q."Day" = removed."Day" AND q."Channel" = @channel AND q."Scope" = @organizationId
+            RETURNING q."Day"
+        )
+        UPDATE communications.send_quotas AS q SET "Used" = q."Used" - removed."Units"
+        FROM removed JOIN organization ON organization."Day" = removed."Day"
+        WHERE q."Day" = removed."Day"
+          AND q."Channel" = @channel
+          AND q."Scope" = '00000000-0000-0000-0000-000000000000'
+        """;
+
+    private static NpgsqlParameter[] ReleaseParameters(Guid organizationId, Guid messageId, string channel) =>
+        [new("organizationId", organizationId), new("messageId", messageId), new("channel", channel)];
+
+    public async Task ReleaseAsync(Guid organizationId, Guid messageId, string channel, CancellationToken ct)
     {
-        // Delete first and only then give the units back, in one statement: a retry of the same terminal
-        // message finds no row and cannot inflate the remaining budget.
-        await using var command = dataSource.CreateCommand(
-            $"""
-            WITH removed AS (
-                DELETE FROM {Usage} WHERE "MessageId" = $1 RETURNING "Day"
-            )
-            UPDATE {Quotas} SET "Used" = GREATEST(0, "Used" - $4::int)
-            WHERE "Day" = (SELECT "Day" FROM removed)
-              AND "Channel" = $2
-              AND ("Scope" = $3 OR "Scope" = '00000000-0000-0000-0000-000000000000')
-            """
-        );
-        command.Parameters.Add(new() { Value = messageId });
-        command.Parameters.Add(new() { Value = channel });
-        command.Parameters.Add(new() { Value = organizationId });
-        command.Parameters.Add(new() { Value = units });
+        await using var command = dataSource.CreateCommand(ReleaseQuotaSql);
+        command.Parameters.AddRange(ReleaseParameters(organizationId, messageId, channel));
         await command.ExecuteNonQueryAsync(ct);
     }
+
+    // Dispatch calls this in the transaction that relinquishes Processing. Pending cannot be claimed
+    // again until its previous quota is released. Legacy rows have no trustworthy amount.
+    internal static Task<int> ReleaseQuotaAsync(DbContext db, OutboxMessage message, CancellationToken ct) =>
+        db.Database.ExecuteSqlRawAsync(
+            ReleaseQuotaSql,
+            ReleaseParameters(message.OrganizationId, message.Id, message.Channel),
+            ct
+        );
 
     public async Task RecordOutcomeAsync(string channel, DeliveryOutcome outcome, CancellationToken ct)
     {

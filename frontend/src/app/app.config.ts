@@ -1,5 +1,6 @@
 import {
   ApplicationConfig,
+  ErrorHandler,
   LOCALE_ID,
   inject,
   provideBrowserGlobalErrorListeners,
@@ -18,6 +19,7 @@ import localePt from '@angular/common/locales/pt-PT';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
 import { routes } from './app.routes';
 import { Auth, apiInterceptor } from './core/auth';
+import { PublicErrorHandler } from './core/public-error-handler';
 
 // Numbers, currency and dates in Portuguese format everywhere (1 234,50 €, 89,7 %).
 registerLocaleData(localePt);
@@ -25,6 +27,7 @@ registerLocaleData(localePt);
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
+    { provide: ErrorHandler, useClass: PublicErrorHandler },
     { provide: LOCALE_ID, useValue: 'pt-PT' },
     provideZonelessChangeDetection(),
     provideRouter(

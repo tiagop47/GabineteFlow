@@ -18,6 +18,7 @@ import {
   throwError,
 } from 'rxjs';
 import { User } from './models';
+import { isPublicPageRoute } from './public-route';
 import { SessionSync, SessionSyncEvent } from './session-sync';
 
 const QUIET_AUTH = new HttpContextToken(() => false);
@@ -25,10 +26,6 @@ export const PUBLIC_ANONYMOUS = new HttpContextToken(() => false);
 const selectionStorageKey = 'gabineteflow.establishment';
 const defaultStorageKey = 'gabineteflow.default_establishment';
 const screenLockStorageKey = 'gabineteflow.screen-lock';
-
-function isPublicRoute(url: string): boolean {
-  return url.startsWith('/g/') || url.startsWith('/marcar/');
-}
 
 export interface CsrfTokenResponse {
   token: string;
@@ -197,14 +194,18 @@ export class Auth {
           /* Locking still hides the workspace when storage is unavailable. */
         }
         this.clearContext();
-        if (!url.startsWith('/bloqueado') && !isPublicRoute(url)) {
+        if (!url.startsWith('/bloqueado') && !isPublicPageRoute(url)) {
           void this.router.navigate(['/bloqueado'], { replaceUrl: true });
         }
         return;
       }
       if (this.session.establishmentId()) {
         this.clearContext();
-        if (!url.startsWith('/bloqueado') && !url.startsWith('/entrar') && !isPublicRoute(url)) {
+        if (
+          !url.startsWith('/bloqueado') &&
+          !url.startsWith('/entrar') &&
+          !isPublicPageRoute(url)
+        ) {
           void this.router.navigate(['/bloqueado'], { replaceUrl: true });
         }
       }
@@ -218,7 +219,7 @@ export class Auth {
       }
       const hadSession = !!this.session.user() || !!this.session.establishmentId();
       this.clearContext();
-      if (hadSession && !url.startsWith('/entrar') && !isPublicRoute(url)) {
+      if (hadSession && !url.startsWith('/entrar') && !isPublicPageRoute(url)) {
         void this.router.navigate(['/entrar'], { replaceUrl: true });
       }
       return;
@@ -232,7 +233,7 @@ export class Auth {
           /* Ignore storage errors. */
         }
         this.clearContext();
-        if (!url.startsWith('/entrar') && !isPublicRoute(url)) {
+        if (!url.startsWith('/entrar') && !isPublicPageRoute(url)) {
           void this.router.navigate(['/entrar'], { replaceUrl: true });
         }
       }

@@ -11,6 +11,7 @@ describe('Preparar a marcação online', () => {
   const saveSettings = vi.fn();
   const profile = vi.fn();
   const saveProfile = vi.fn();
+  const news = vi.fn();
   const defaultProfile: PublicProfile = {
     tagline: null,
     about: null,
@@ -30,6 +31,7 @@ describe('Preparar a marcação online', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     profile.mockReturnValue(of(defaultProfile));
+    news.mockReturnValue(of([]));
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
@@ -41,6 +43,7 @@ describe('Preparar a marcação online', () => {
             saveSettings,
             profile,
             saveProfile,
+            news,
             settings: () =>
               of({
                 enabled: true,
@@ -490,6 +493,89 @@ describe('Preparar a marcação online', () => {
     settingsForm.dispatchEvent(new Event('submit', { cancelable: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ version: 4 }));
+    fixture.destroy();
+  });
+
+  it('omite pagePublished em modo automático, envia true/false explícito e atualiza o link da página pública', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi.fn().mockReturnValue(
+      of({
+        enabled: false,
+        slug: 'teste',
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        serviceIds: [],
+        intro: null,
+        version: 1,
+      }),
+    );
+    profile.mockReturnValue(
+      of({ ...defaultProfile, highlights: ['Estacionamento'], pagePublished: null, version: 2 }),
+    );
+    saveProfile
+      .mockReturnValueOnce(
+        of({ ...defaultProfile, highlights: ['Estacionamento'], pagePublished: null, version: 3 }),
+      )
+      .mockReturnValueOnce(
+        of({ ...defaultProfile, highlights: ['Estacionamento'], pagePublished: true, version: 4 }),
+      )
+      .mockReturnValueOnce(
+        of({ ...defaultProfile, highlights: ['Estacionamento'], pagePublished: false, version: 5 }),
+      );
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    // Bookings disabled + legacy null pagePublished -> no public home link.
+    expect(root.querySelector('a[href="/g/teste"]')).toBeNull();
+
+    // Save without changing publication mode -> omits pagePublished and preserves highlights.
+    const profileForm = root.querySelectorAll('form')[1];
+    profileForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const firstPayload = saveProfile.mock.calls[0][0] as Record<string, unknown>;
+    expect('pagePublished' in firstPayload).toBe(false);
+    expect(firstPayload['highlights']).toEqual(['Estacionamento']);
+
+    // Explicitly publish page even while bookings are paused.
+    const publishedRadio = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="pagePublishedMode"][value="published"]',
+    )!;
+    publishedRadio.click();
+    fixture.detectChanges();
+    profileForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(saveProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pagePublished: true, highlights: ['Estacionamento'], version: 3 }),
+    );
+    expect(root.querySelector('a[href="/g/teste"]')).not.toBeNull();
+
+    // Explicitly hide page.
+    const hiddenRadio = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="pagePublishedMode"][value="hidden"]',
+    )!;
+    hiddenRadio.click();
+    fixture.detectChanges();
+    profileForm.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(saveProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pagePublished: false, version: 4 }),
+    );
+    expect(root.querySelector('a[href="/g/teste"]')).toBeNull();
     fixture.destroy();
   });
 });

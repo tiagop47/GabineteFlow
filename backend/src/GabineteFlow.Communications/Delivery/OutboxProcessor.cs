@@ -26,14 +26,21 @@ internal sealed class OutboxProcessor(
     private static readonly TimeSpan StaleProcessing = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ReconcileEvery = TimeSpan.FromMinutes(5);
 
-    private readonly TimeSpan pollInterval = TimeSpan.FromSeconds(
-        int.TryParse(configuration["Communications:PollIntervalSeconds"], out var sec) && sec > 0 ? sec : 5
-    );
-
     private sealed record Claimed(Guid Id, Guid OrganizationId, DateTimeOffset NextAttemptAt);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var configuredSeconds = configuration["Communications:PollIntervalSeconds"];
+        if (!int.TryParse(configuredSeconds, out var seconds) || seconds is < 1 or > 4294967)
+        {
+            seconds = 5;
+            if (configuredSeconds is not null)
+                logger.LogWarning(
+                    "Communications:PollIntervalSeconds invalid; using {Seconds} seconds.",
+                    seconds
+                );
+        }
+        var pollInterval = TimeSpan.FromSeconds(seconds);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -51,17 +58,16 @@ internal sealed class OutboxProcessor(
                 // The loop survives a database outage; the error is logged, never hidden.
                 var (errorType, errorCode) = DescribeFailure(ex);
                 logger.LogError(
-                    "Outbox: ciclo de envio falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                    "Outbox: ciclo de envio falhou ({ErrorType}, {ErrorCode}).",
                     errorType,
-                    errorCode,
-                    ex.StackTrace
+                    errorCode
                 );
             }
             try
             {
-                await Task.Delay(pollInterval, stoppingToken);
+                await Task.Delay(pollInterval, clock, stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -149,7 +155,7 @@ internal sealed class OutboxProcessor(
                 await ReconcileOneAsync(services, db, item, ct);
                 handled++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 // One failing message never holds back the others. It stays Unknown (never resent) and goes to
                 // the back of the queue. The type only: provider and database errors may quote the message.
@@ -244,7 +250,7 @@ internal sealed class OutboxProcessor(
                 .Where(x => x.Id == messageId && x.Status == OutboxMessageStatus.Unknown)
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.NextAttemptAt, next), ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(
                 "Outbox: mensagem {Id} sem nova data de reconciliação ({ErrorType}).",
@@ -273,9 +279,8 @@ internal sealed class OutboxProcessor(
         // Kept for the cleanup: a message that never reaches the provider must not hold a reservation,
         // a credit or a unit of the daily limit.
         var cooldownReserved = false;
-        var quotaCounted = false;
+        var providerNotReached = false;
         var reserved = 0;
-        var quotaUnits = 0;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -349,7 +354,7 @@ internal sealed class OutboxProcessor(
                     SmsSegmentEstimator.Estimate(message.Content).Segments
                 )
                 : 0;
-            quotaUnits = sms ? reserved : 1;
+            var quotaUnits = sms ? reserved : 1;
             if (
                 !await safeguards.TryConsumeQuotaAsync(
                     message.OrganizationId,
@@ -366,7 +371,6 @@ internal sealed class OutboxProcessor(
                 message.Note("Limite diário de envios atingido; adiada para amanhã.");
                 return;
             }
-            quotaCounted = true;
             if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
             {
                 if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
@@ -470,7 +474,6 @@ internal sealed class OutboxProcessor(
                         ),
                         CancellationToken.None
                     );
-            await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
 
             switch (result.Outcome)
             {
@@ -503,6 +506,7 @@ internal sealed class OutboxProcessor(
                         "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
                         clock.GetUtcNow()
                     );
+                    providerNotReached = true;
                     if (sms && message.Status == OutboxMessageStatus.Failed)
                         await credits.RefundAsync(
                             message.OrganizationId,
@@ -511,7 +515,7 @@ internal sealed class OutboxProcessor(
                             CancellationToken.None
                         );
                     break;
-                default:
+                case DeliveryOutcome.Rejected:
                     message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
                     if (sms)
                         await credits.RefundAsync(
@@ -521,21 +525,23 @@ internal sealed class OutboxProcessor(
                             CancellationToken.None
                         );
                     break;
+                default:
+                    throw new InvalidOperationException("Unexpected provider outcome.");
             }
+            await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
         }
         catch (Exception ex) when (!attempted)
         {
             // Failed before any provider call (database error, shutdown): nothing left. One message never stops
             // the batch nor stays stuck in Processing. A shutdown postpones without counting an attempt.
-            if (ex is not OperationCanceledException)
+            if (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 var (errorType, errorCode) = DescribeFailure(ex);
                 logger.LogError(
-                    "Outbox: mensagem {Id} falhou antes do envio ({ErrorType}, {ErrorCode}); nova tentativa. stack={StackTrace}",
+                    "Outbox: mensagem {Id} falhou antes do envio ({ErrorType}, {ErrorCode}); nova tentativa.",
                     message.Id,
                     errorType,
-                    errorCode,
-                    ex.StackTrace
+                    errorCode
                 );
             }
             if (message.Status == OutboxMessageStatus.Processing)
@@ -557,35 +563,62 @@ internal sealed class OutboxProcessor(
         catch (Exception ex)
         {
             // After the provider call the request may have arrived: never repeated, reconciled instead.
-            // Catch OperationCanceledException too so an aborted call transitions to Unknown immediately.
-            var (errorType, errorCode) = DescribeFailure(ex);
-            logger.LogError(
-                "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}). stack={StackTrace}",
-                message.Id,
-                errorType,
-                errorCode,
-                ex.StackTrace
-            );
             if (message.Status == OutboxMessageStatus.Processing)
                 message.MarkUnknown("Erro depois do pedido ao fornecedor; resultado por confirmar.");
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}).",
+                message.Id,
+                errorType,
+                errorCode
+            );
         }
         finally
         {
-            await PersistAsync(
-                db,
-                message,
-                OutboxMessageStatus.Processing,
-                CancellationToken.None,
-                item.NextAttemptAt
-            );
-            // The unit only stays counted while the message may still be sent: a terminal message that never
-            // reached the provider gives it back, so the clinic is not blocked by a send it does not have.
-            if (
-                quotaCounted
-                && !attempted
-                && message.Status is OutboxMessageStatus.Failed or OutboxMessageStatus.Cancelled
-            )
-                await TryReleaseQuotaAsync(safeguards, message, quotaUnits);
+            // The durable claim is fenced by its timestamp. If persistence fails, stale recovery can
+            // only move Processing to Unknown. It must never turn that claim into a retry.
+            if ((!attempted || providerNotReached) && message.Status != OutboxMessageStatus.Processing)
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+                if (
+                    await PersistAsync(
+                        db,
+                        message,
+                        OutboxMessageStatus.Processing,
+                        CancellationToken.None,
+                        item.NextAttemptAt
+                    ) == 1
+                )
+                {
+                    await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
+                    if (
+                        message.Status == OutboxMessageStatus.Failed
+                        && await db.Set<SendQuotaUsage>()
+                            .AnyAsync(
+                                x => x.MessageId == message.Id && x.Units == null,
+                                CancellationToken.None
+                            )
+                    )
+                    {
+                        logger.LogWarning(
+                            "Outbox: quota legada da mensagem {MessageId}, empresa {OrganizationId}, requer reconciliação.",
+                            message.Id,
+                            message.OrganizationId
+                        );
+                    }
+                }
+                await transaction.CommitAsync(CancellationToken.None);
+            }
+            else
+            {
+                await PersistAsync(
+                    db,
+                    message,
+                    OutboxMessageStatus.Processing,
+                    CancellationToken.None,
+                    item.NextAttemptAt
+                );
+            }
             logger.LogInformation(
                 "Outbox: mensagem {Id} ({Channel}) → {Status}.",
                 message.Id,
@@ -606,11 +639,10 @@ internal sealed class OutboxProcessor(
         {
             var (errorType, errorCode) = DescribeFailure(ex);
             logger.LogError(
-                "Outbox: devolução de créditos da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                "Outbox: devolução de créditos da mensagem {Id} falhou ({ErrorType}, {ErrorCode}).",
                 message.Id,
                 errorType,
-                errorCode,
-                ex.StackTrace
+                errorCode
             );
         }
     }
@@ -631,42 +663,16 @@ internal sealed class OutboxProcessor(
             // The row keeps a reservation that ends with the retention window; the message state is not hidden.
             var (errorType, errorCode) = DescribeFailure(ex);
             logger.LogError(
-                "Outbox: libertação da reserva da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
+                "Outbox: libertação da reserva da mensagem {Id} falhou ({ErrorType}, {ErrorCode}).",
                 message.Id,
                 errorType,
-                errorCode,
-                ex.StackTrace
-            );
-        }
-    }
-
-    private async Task TryReleaseQuotaAsync(ISendSafeguards safeguards, OutboxMessage message, int units)
-    {
-        try
-        {
-            await safeguards.ReleaseAsync(
-                message.OrganizationId,
-                message.Id,
-                message.Channel,
-                units,
-                CancellationToken.None
-            );
-        }
-        catch (Exception ex)
-        {
-            var (errorType, errorCode) = DescribeFailure(ex);
-            logger.LogError(
-                "Outbox: devolução da quota da mensagem {Id} falhou ({ErrorType}, {ErrorCode}). stack={StackTrace}",
-                message.Id,
-                errorType,
-                errorCode,
-                ex.StackTrace
+                errorCode
             );
         }
     }
 
     /// <summary>Type chain and SQLSTATE of a failure, for logs of the delivery workers. Never the message: provider
-    /// and database errors may quote recipients, message text or credentials. Stack frames carry no message.</summary>
+    /// and database errors may quote recipients, message text or credentials.</summary>
     internal static (string Types, string? Code) DescribeFailure(Exception exception)
     {
         var types = new List<string>(4);

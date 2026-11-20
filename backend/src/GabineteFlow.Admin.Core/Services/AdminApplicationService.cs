@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
+using GabineteFlow.Domain.Commercial;
 
 namespace GabineteFlow.Admin.Core.Services;
 
@@ -85,15 +86,7 @@ public sealed class AdminApplicationService(
 
                 // Provision default subscription (Active with Core module)
                 var subId = Guid.NewGuid();
-                var maxUsers = request.MaxActiveUsers ?? 3;
-                var sub = new Subscription(
-                    subId,
-                    org.Id,
-                    SubscriptionStatus.Active,
-                    now,
-                    now.AddMonths(1),
-                    maxUsers
-                );
+                var sub = new Subscription(subId, org.Id, SubscriptionStatus.Active, now, now.AddMonths(1));
                 await repository.AddSubscriptionAsync(sub, ct);
 
                 var coreModule = new SubscriptionModule(
@@ -113,7 +106,7 @@ public sealed class AdminApplicationService(
                         "Subscription.Created",
                         "Subscription",
                         sub.Id,
-                        $"Status={sub.Status},MaxUsers={sub.MaxActiveUsers}",
+                        $"Status={sub.Status}",
                         now
                     ),
                     ct
@@ -232,29 +225,9 @@ public sealed class AdminApplicationService(
                 if (est.OrganizationId != organizationId)
                     throw new AdminConflictException("O estabelecimento não pertence à organização.");
 
-                var sub =
+                _ =
                     await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Subscrição não encontrada.");
-
-                var existingAccesses = await repository.ListUserAccessesByOrganizationAsync(
-                    organizationId,
-                    ct
-                );
-                var isUserAlreadyActiveInOrg = existingAccesses.Any(a =>
-                    a.Active && a.UserId.Equals(request.UserId, StringComparison.OrdinalIgnoreCase)
-                );
-
-                if (!isUserAlreadyActiveInOrg)
-                {
-                    var activeDistinctUsers = await repository.CountDistinctActiveUsersInOrganizationAsync(
-                        organizationId,
-                        ct
-                    );
-                    if (activeDistinctUsers >= sub.MaxActiveUsers)
-                        throw new SubscriptionLimitExceededException(
-                            $"A organização atingiu o limite de {sub.MaxActiveUsers} contas ativas contratadas."
-                        );
-                }
 
                 var current = await repository.GetUserAccessAsync(establishmentId, request.UserId, ct);
                 var now = clock.GetUtcNow();
@@ -409,7 +382,6 @@ public sealed class AdminApplicationService(
         var activeSubscriptions = 0;
         var totalEstablishments = 0;
         var atRiskCount = 0;
-        var upsellCount = 0;
         var powerUsersCount = 0;
         var regularUsersCount = 0;
         var dormantUsersCount = 0;
@@ -428,7 +400,7 @@ public sealed class AdminApplicationService(
 
             var modules = sub is not null ? await repository.ListModulesAsync(sub.Id, ct) : [];
             var hasComms = modules.Any(m => m.ModuleCode == "Communications" && m.Active);
-            var hasXd = modules.Any(m => m.ModuleCode == "Xd" && m.Active);
+            var hasXd = modules.Any(m => m.ModuleCode == ModuleCatalog.XdSync && m.Active);
 
             var usage =
                 activity.GetValueOrDefault(org.Id) ?? new OrganizationActivityView(0, 0, 0, 0, 0, null);
@@ -453,12 +425,6 @@ public sealed class AdminApplicationService(
             else
             {
                 health = "Active";
-            }
-
-            var maxUsers = sub?.MaxActiveUsers ?? 5;
-            if (activeUsers >= maxUsers)
-            {
-                upsellCount++;
             }
 
             var operational = sub?.IsOperational(now) == true;
@@ -498,7 +464,6 @@ public sealed class AdminApplicationService(
                     org.TradeName,
                     org.Status.ToString(),
                     activeUsers,
-                    maxUsers,
                     establishments.Count,
                     hasComms,
                     hasXd,
@@ -542,7 +507,6 @@ public sealed class AdminApplicationService(
             totalSms,
             totalEmails,
             atRiskCount,
-            upsellCount,
             powerUsersCount,
             regularUsersCount,
             dormantUsersCount,

@@ -26,13 +26,13 @@ describe('Direitos RGPD do paciente', () => {
       .find((b) => b.textContent?.includes('Anonimizar'))!
       .click();
     fixture.detectChanges();
-    let changed = false;
-    fixture.componentInstance.changed.subscribe(() => (changed = true));
+    const anonymized = vi.fn();
+    fixture.componentInstance.anonymized.subscribe(anonymized);
     const done = fixture.componentInstance['anonymize']('Ana');
     const request = TestBed.inject(HttpTestingController).expectOne('/api/patients/p1/anonymize');
     expect(request.request.body).toEqual({ confirmName: 'Ana', version: 4 });
     request.flush(null);
     await done;
-    expect(changed).toBe(true);
+    expect(anonymized).toHaveBeenCalledWith('p1');
   });
 });

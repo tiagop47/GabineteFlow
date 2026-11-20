@@ -35,6 +35,11 @@ internal sealed class MessageTemplateConfiguration : IEntityTypeConfiguration<Me
         builder.Property(x => x.Body).HasMaxLength(5000);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.HasIndex(x => new { x.ClinicId, x.Name });
+        builder
+            .HasIndex(x => new { x.ClinicId, x.CreateRequestId })
+            .IsUnique()
+            .HasDatabaseName(TemplatesService.CreateRequestIndex)
+            .HasFilter(""" "CreateRequestId" IS NOT NULL """);
     }
 }
 
@@ -150,6 +155,10 @@ internal sealed class SmsLedgerEntryConfiguration : IEntityTypeConfiguration<Sms
         builder.Property(x => x.Reason).HasMaxLength(200).IsRequired();
         builder.Property(x => x.ActorId).HasMaxLength(450).IsRequired();
         builder.HasIndex(x => new { x.OrganizationId, x.At });
+        builder
+            .HasIndex(x => new { x.OrganizationId, x.RequestId })
+            .IsUnique()
+            .HasFilter(""" "RequestId" IS NOT NULL """);
         builder.HasIndex(x => new { x.MessageId, x.Kind }).IsUnique().HasFilter("\"MessageId\" IS NOT NULL");
     }
 }

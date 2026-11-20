@@ -24,7 +24,6 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
             sub.Status,
             sub.StartsAt,
             sub.CurrentPeriodEnd,
-            sub.MaxActiveUsers,
             sub.GracePeriodDays,
             sub.IsOperational(now),
             sub.SuspendedAt,

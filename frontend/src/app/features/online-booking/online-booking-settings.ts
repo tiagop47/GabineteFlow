@@ -16,8 +16,16 @@ import { Practitioner, Service } from '../../core/models';
 import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { OnlineBookingApi, OnlineBookingReadiness, PublicProfile } from './online-booking-api';
+import {
+  OnlineBookingApi,
+  OnlineBookingReadiness,
+  PublicProfile,
+  SavePublicProfile,
+} from './online-booking-api';
+import { OnlineBookingNewsEditor } from './online-booking-news-editor';
 import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
+
+type PagePublishedMode = 'auto' | 'published' | 'hidden';
 
 /** Clinic configuration of the public booking page (/marcacao-online, Admin). */
 @Component({
@@ -26,6 +34,7 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
     ReactiveFormsModule,
     PageHeader,
     AvailabilityEditor,
+    OnlineBookingNewsEditor,
     OnlineBookingPhotoEditor,
     ...UI_PRIMITIVES,
   ],
@@ -609,6 +618,67 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
                 </p>
               </fieldset>
 
+              <!-- Publicação da página pública -->
+              <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
+                <legend class="mb-1 text-sm font-semibold text-ink">
+                  Publicação da página pública
+                </legend>
+                <div class="grid gap-3">
+                  @if (savedPagePublished() === null) {
+                    <label
+                      class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                    >
+                      <input
+                        type="radio"
+                        formControlName="pagePublishedMode"
+                        value="auto"
+                        class="mt-0.5 size-5 shrink-0 accent-brand-700"
+                      />
+                      <span class="flex flex-col">
+                        <span class="text-sm font-medium text-ink">Automática (predefinição)</span>
+                        <span class="text-xs font-normal text-muted">
+                          A página pública fica visível apenas enquanto a marcação online estiver
+                          ativa.
+                        </span>
+                      </span>
+                    </label>
+                  }
+                  <label
+                    class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                  >
+                    <input
+                      type="radio"
+                      formControlName="pagePublishedMode"
+                      value="published"
+                      class="mt-0.5 size-5 shrink-0 accent-brand-700"
+                    />
+                    <span class="flex flex-col">
+                      <span class="text-sm font-medium text-ink">Publicada</span>
+                      <span class="text-xs font-normal text-muted">
+                        Mantém a página pública e as novidades visíveis mesmo quando a marcação
+                        online está em pausa.
+                      </span>
+                    </span>
+                  </label>
+                  <label
+                    class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+                  >
+                    <input
+                      type="radio"
+                      formControlName="pagePublishedMode"
+                      value="hidden"
+                      class="mt-0.5 size-5 shrink-0 accent-brand-700"
+                    />
+                    <span class="flex flex-col">
+                      <span class="text-sm font-medium text-ink">Oculta</span>
+                      <span class="text-xs font-normal text-muted">
+                        Retira a página pública, mesmo que a marcação online esteja configurada.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+
               @if (profileError()) {
                 <gf-alert tone="danger">
                   {{ profileError() }}
@@ -642,6 +712,8 @@ import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
             </form>
           }
         </section>
+
+        <gf-online-booking-news-editor />
       }
     </div>
   `,
@@ -680,7 +752,9 @@ export class OnlineBookingSettingsPage implements OnInit {
     showTeam: [true],
     showEquipment: [false],
     showContacts: [true],
+    pagePublishedMode: ['auto' as PagePublishedMode],
   });
+  protected readonly savedPagePublished = signal<boolean | null>(null);
   protected readonly highlights = signal<string[]>([]);
   protected readonly newHighlight = signal('');
   protected readonly highlightError = signal<string | null>(null);
@@ -712,7 +786,10 @@ export class OnlineBookingSettingsPage implements OnInit {
   });
   protected readonly publicHomeUrl = computed(() => {
     const value = this.saved();
-    return value?.enabled ? `/g/${encodeURIComponent(value.slug)}` : null;
+    if (!value?.slug) return null;
+    const override = this.savedPagePublished();
+    const visible = override === null ? value.enabled : override;
+    return visible ? `/g/${encodeURIComponent(value.slug)}` : null;
   });
   protected readonly publicHomePath = computed(() => {
     const slug = this.saved()?.slug || this.form.controls.slug.value || 'endereco-do-gabinete';
@@ -780,6 +857,10 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   private applyProfile(profile: PublicProfile): void {
     this.profileVersion = profile.version;
+    const published = profile.pagePublished ?? null;
+    this.savedPagePublished.set(published);
+    const pagePublishedMode: PagePublishedMode =
+      published === true ? 'published' : published === false ? 'hidden' : 'auto';
     this.profileForm.reset({
       tagline: profile.tagline ?? '',
       about: profile.about ?? '',
@@ -793,6 +874,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       showTeam: profile.showTeam,
       showEquipment: profile.showEquipment,
       showContacts: profile.showContacts,
+      pagePublishedMode,
     });
     this.highlights.set([...(profile.highlights ?? [])]);
     this.newHighlight.set('');
@@ -849,25 +931,26 @@ export class OnlineBookingSettingsPage implements OnInit {
     this.profileNotice.set(null);
     this.profileStale.set(false);
     const v = this.profileForm.getRawValue();
+    const payload: SavePublicProfile = {
+      tagline: v.tagline.trim() || null,
+      about: v.about.trim() || null,
+      addressLine: v.addressLine.trim() || null,
+      postalCode: v.postalCode.trim() || null,
+      city: v.city.trim() || null,
+      phone: v.phone.trim() || null,
+      email: v.email.trim() || null,
+      openingHours: v.openingHours.trim() || null,
+      highlights: this.highlights(),
+      showServices: v.showServices,
+      showTeam: v.showTeam,
+      showEquipment: v.showEquipment,
+      showContacts: v.showContacts,
+      version: this.profileVersion,
+    };
+    if (v.pagePublishedMode === 'published') payload.pagePublished = true;
+    else if (v.pagePublishedMode === 'hidden') payload.pagePublished = false;
     try {
-      const saved = await firstValueFrom(
-        this.api.saveProfile({
-          tagline: v.tagline.trim() || null,
-          about: v.about.trim() || null,
-          addressLine: v.addressLine.trim() || null,
-          postalCode: v.postalCode.trim() || null,
-          city: v.city.trim() || null,
-          phone: v.phone.trim() || null,
-          email: v.email.trim() || null,
-          openingHours: v.openingHours.trim() || null,
-          highlights: this.highlights(),
-          showServices: v.showServices,
-          showTeam: v.showTeam,
-          showEquipment: v.showEquipment,
-          showContacts: v.showContacts,
-          version: this.profileVersion,
-        }),
-      );
+      const saved = await firstValueFrom(this.api.saveProfile(payload));
       this.applyProfile(saved);
       this.profileNotice.set('Página pública guardada.');
     } catch (error) {

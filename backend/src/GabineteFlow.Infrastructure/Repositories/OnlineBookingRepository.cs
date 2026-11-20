@@ -130,6 +130,38 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
             select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
         ).SingleOrDefaultAsync(ct);
 
+    public async Task<PublicBookingTarget?> FindPublicPageBySlugAsync(string slug, CancellationToken ct) =>
+        await (
+            from settings in db.OnlineBookingSettings.AsNoTracking()
+            join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
+            join profile in db.PublicProfiles.AsNoTracking()
+                on settings.ClinicId equals profile.ClinicId
+                into profiles
+            from profile in profiles.DefaultIfEmpty()
+            where
+                settings.Slug == slug
+                && (
+                    profile != null && profile.PagePublished != null
+                        ? profile.PagePublished.Value
+                        : settings.Enabled
+                )
+            select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
+        ).SingleOrDefaultAsync(ct);
+
+    public async Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct) =>
+        await (
+            from settings in db.OnlineBookingSettings.AsNoTracking()
+            join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
+            join profile in db.PublicProfiles.AsNoTracking()
+                on settings.ClinicId equals profile.ClinicId
+                into profiles
+            from profile in profiles.DefaultIfEmpty()
+            where
+                settings.Slug == slug
+                && (settings.Enabled || (profile != null && profile.PagePublished == true))
+            select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
+        ).SingleOrDefaultAsync(ct);
+
     public Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>
         db.OnlineBookingSettings.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
 
@@ -144,12 +176,20 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
                 on settings.ClinicId equals profile.ClinicId
                 into profiles
             from profile in profiles.DefaultIfEmpty()
-            where settings.ClinicId == clinic && settings.Slug == slug && settings.Enabled
+            where
+                settings.ClinicId == clinic
+                && settings.Slug == slug
+                && (
+                    profile != null && profile.PagePublished != null
+                        ? profile.PagePublished.Value
+                        : settings.Enabled
+                )
             select new
             {
                 establishment.Name,
                 establishment.TimeZone,
                 settings.Intro,
+                settings.Enabled,
                 settings.ServiceIds,
                 Profile = profile,
             }
@@ -160,9 +200,34 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         var team = await ListBookablePractitionersAsync(clinic, ct);
         var equipment =
             home.Profile?.ShowEquipment == true ? await ListPublishedEquipmentAsync(clinic, ct) : [];
+        var news = await ListPublishedNewsAsync(clinic, ct);
         await snapshot.CommitAsync(ct);
-        return new(home.Name, home.TimeZone, home.Intro, home.Profile, services, team, equipment);
+        return new(
+            home.Name,
+            home.TimeZone,
+            home.Intro,
+            home.Profile,
+            services,
+            team,
+            equipment,
+            home.Enabled,
+            news
+        );
     }
+
+    private async Task<IReadOnlyList<PublicNewsItem>> ListPublishedNewsAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        await db
+            .PublicNews.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinic && x.Status == PublicNewsStatus.Published && x.PublishedAt != null
+            )
+            .OrderByDescending(x => x.PublishedAt)
+            .ThenByDescending(x => x.Id)
+            .Select(x => new PublicNewsItem(x.Id, x.Title, x.Body, x.PublishedAt!.Value))
+            .ToListAsync(ct);
 
     public async Task SaveSettingsAsync(
         OnlineBookingSettings settings,
@@ -242,7 +307,7 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
         CancellationToken ct
     ) =>
         await PublishedServices(clinic, ids)
-            .Select(x => new PublicService(x.Id, x.Name, x.DurationMinutes))
+            .Select(x => new PublicService(x.Id, x.Name, x.DurationMinutes, x.EquipmentId))
             .ToListAsync(ct);
 
     private async Task<IReadOnlyList<PublicHomeService>> ListHomeServicesAsync(
@@ -365,6 +430,35 @@ public sealed class OnlineBookingRepository(ApplicationDbContext db) : IOnlineBo
                     : null
             )
         ).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<PublicPractitioner>> ListPublishedEquipmentForBookingAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        await db
+            .Equipment.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Active && x.Published)
+            .OrderBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Select(x => new PublicPractitioner(
+                x.Id,
+                x.Name,
+                db.Set<OnlineBookingPhoto>()
+                    .Any(photo =>
+                        photo.ClinicId == clinic
+                        && photo.PractitionerId == x.Id
+                        && photo.Published
+                        && photo.Png != null
+                    )
+                    ? "/api/public/booking/"
+                        + db.OnlineBookingSettings.Where(s => s.ClinicId == clinic)
+                            .Select(s => s.Slug)
+                            .FirstOrDefault()
+                        + "/images/"
+                        + x.Id.ToString()
+                    : null
+            ))
+            .ToListAsync(ct);
 
     public async Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,

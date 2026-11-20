@@ -65,6 +65,8 @@ export interface MockApiOptions {
   loadingPaths?: (string | RegExp)[];
   /** Override specific paths to return HTTP 500 in 'error' state (defaults to all data endpoints). */
   errorPaths?: (string | RegExp)[];
+  /** Return malformed public data to trigger the unexpected-error fallback on public pages. */
+  crashPublic?: boolean;
 }
 
 export interface MockApiController {
@@ -508,6 +510,10 @@ export async function installMockApi(
       await route.fulfill({ json: ONLINE_BOOKING_READINESS_FIXTURE });
       return;
     }
+    if (method === 'GET' && path === '/api/online-booking/news') {
+      await route.fulfill({ json: [] });
+      return;
+    }
     if (method === 'GET' && /^\/api\/online-booking\/practitioners\/[^/]+\/photo$/.test(path)) {
       const practitionerId = decodeURIComponent(path.split('/')[4]);
       await route.fulfill({
@@ -538,6 +544,19 @@ export async function installMockApi(
         await route.fulfill({ status: 404, json: { code: 'NotFound' } });
         return;
       }
+      if (options.crashPublic) {
+        await route.fulfill({
+          json: {
+            ...PUBLIC_HOME_FIXTURE,
+            services: null,
+            team: null,
+            equipment: null,
+            highlights: null,
+            contacts: null,
+          },
+        });
+        return;
+      }
       await route.fulfill({
         json: state === 'empty' ? PUBLIC_HOME_SPARSE_FIXTURE : PUBLIC_HOME_FIXTURE,
       });
@@ -550,6 +569,21 @@ export async function installMockApi(
       return;
     }
     if (method === 'GET' && /^\/api\/public\/booking\/[^/]+$/.test(path)) {
+      const slug = decodeURIComponent(path.split('/')[4]);
+      if (slug === 'inexistente') {
+        await route.fulfill({ status: 404, json: { code: 'NotFound' } });
+        return;
+      }
+      if (options.crashPublic) {
+        await route.fulfill({
+          json: {
+            ...PUBLIC_BOOKING_PAGE_FIXTURE,
+            services: null,
+            practitioners: null,
+          },
+        });
+        return;
+      }
       await route.fulfill({
         json:
           state === 'empty'
@@ -579,6 +613,10 @@ export async function installMockApi(
         await route.fulfill({ json: PORTAL_REQUESTS_FIXTURE });
         return;
       }
+    }
+    if (method === 'GET' && /^\/api\/patient-portal\/session\/[^/]+\/requests$/.test(path)) {
+      await route.fulfill({ status: 401, json: { code: 'Unauthorized' } });
+      return;
     }
 
     // Unmocked API request -> record and fail!

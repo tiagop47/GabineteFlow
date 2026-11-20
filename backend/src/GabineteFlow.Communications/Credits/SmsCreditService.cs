@@ -202,12 +202,15 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         Guid organizationId,
         int amount,
         string reason,
+        Guid requestId,
         CancellationToken ct
     )
     {
         if (organizationId == Guid.Empty)
             throw new DomainException("Organização inválida.");
-        if (amount == 0 || Math.Abs(amount) > 1_000_000)
+        if (requestId == Guid.Empty)
+            throw new DomainException("Identificador de pedido inválido.");
+        if (amount == 0 || amount is < -1_000_000 or > 1_000_000)
             throw new DomainException(
                 "Indique uma quantidade de créditos diferente de zero (máx. 1 000 000)."
             );
@@ -232,6 +235,34 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     create.Parameters.Add(new() { Value = clock.GetUtcNow() });
                     await create.ExecuteNonQueryAsync(ct);
                 }
+                // Serialize replays with this wallet's adjustments, including its first movement.
+                await LockWalletAsync(connection, tx, organizationId, ct);
+                await using (
+                    var replay = new NpgsqlCommand(
+                        $"""
+                        SELECT "Amount", "Reason", "ActorId", "BalanceAfter" FROM {Ledger}
+                        WHERE "OrganizationId" = $1 AND "RequestId" = $2
+                        """,
+                        connection,
+                        tx
+                    )
+                )
+                {
+                    replay.Parameters.Add(new() { Value = organizationId });
+                    replay.Parameters.Add(new() { Value = requestId });
+                    await using var row = await replay.ExecuteReaderAsync(ct);
+                    if (await row.ReadAsync(ct))
+                    {
+                        if (
+                            row.GetInt32(0) != amount
+                            || row.GetString(1) != why
+                            || row.GetString(2) != actorId
+                        )
+                            throw new ConflictException("Este pedido já foi usado para outro ajuste.");
+                        balance = row.GetInt32(3);
+                        return (true, false);
+                    }
+                }
                 balance =
                     amount > 0
                         ? await CreditAsync(connection, tx, organizationId, amount, ct)
@@ -250,7 +281,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                             ?? throw new DomainException(
                                 "Não é possível retirar mais créditos do que o saldo disponível."
                             );
-                await InsertEntryAsync(
+                var inserted = await InsertEntryAsync(
                     connection,
                     tx,
                     organizationId,
@@ -260,8 +291,11 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     null,
                     actorId,
                     balance,
-                    ct
+                    ct,
+                    requestId
                 );
+                if (!inserted)
+                    throw new ConflictException("Este pedido já foi usado para outro ajuste.");
                 return (true, true);
             },
             ct
@@ -396,13 +430,14 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         Guid? messageId,
         string actorId,
         int balanceAfter,
-        CancellationToken ct
+        CancellationToken ct,
+        Guid? requestId = null
     )
     {
         await using var command = new NpgsqlCommand(
             $"""
-            INSERT INTO {Ledger} ("Id", "OrganizationId", "Amount", "Kind", "Reason", "MessageId", "ActorId", "BalanceAfter", "At")
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING
+            INSERT INTO {Ledger} ("Id", "OrganizationId", "Amount", "Kind", "Reason", "MessageId", "ActorId", "BalanceAfter", "At", "RequestId")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING
             """,
             connection,
             tx
@@ -422,6 +457,9 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             }
         )
             command.Parameters.Add(new() { Value = value ?? DBNull.Value });
+        command.Parameters.Add(
+            new() { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid, Value = (object?)requestId ?? DBNull.Value }
+        );
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 

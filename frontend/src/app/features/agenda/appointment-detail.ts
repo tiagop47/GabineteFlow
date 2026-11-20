@@ -28,11 +28,29 @@ import {
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
 import { ThermalTicket } from '../../shared/thermal-ticket';
-import { CashMovement, PaymentMethod, PAYMENT_METHOD_OPTIONS } from '../../core/models';
+import {
+  CashMovement,
+  CreateCashMovement,
+  PaymentMethod,
+  PAYMENT_METHOD_OPTIONS,
+} from '../../core/models';
 import { OwnClinicalRecords } from './own-clinical-records';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
+
+/**
+ * A 4xx reply (except 408/429 and the 409/412 replay cases) means the server wrote nothing:
+ * the next attempt is a new payment and gets a new key.
+ */
+function definitivePaymentRejection(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    ![408, 409, 412, 429].includes(error.status)
+  );
+}
 
 @Component({
   selector: 'gf-appointment-detail',
@@ -65,6 +83,8 @@ export class AppointmentDetail {
   protected readonly rescheduling = signal(false);
   protected readonly confirming = signal<Action | null>(null);
   protected readonly paying = signal(false);
+  /** The payment attempt in flight: one idempotency key per attempt, kept for retries. */
+  private paymentAttempt: { key: string; body: CreateCashMovement } | null = null;
   protected readonly paymentTicket = signal<{
     patientName: string;
     serviceName: string;
@@ -270,21 +290,27 @@ export class AppointmentDetail {
       !this.data()
     )
       return;
+    const val = this.paymentForm.getRawValue();
+    const appt = this.data()!.appointment;
+    const body: CreateCashMovement = {
+      type: 'Income',
+      amount: val.amount,
+      method: val.method,
+      patientId: appt.patientId,
+      appointmentId: appt.id,
+      description: val.notes || `Consulta: ${appt.serviceName}`,
+    };
+    if (!this.paymentAttempt || JSON.stringify(this.paymentAttempt.body) !== JSON.stringify(body)) {
+      // One key per attempt: editing the payment data or a confirmed rejection starts a new one.
+      this.paymentAttempt = { key: crypto.randomUUID(), body };
+    }
     this.error.set('');
     this.busy.set(true);
     try {
-      const val = this.paymentForm.getRawValue();
-      const appt = this.data()!.appointment;
       const payment = await firstValueFrom(
-        this.api.addCashMovement({
-          type: 'Income',
-          amount: val.amount,
-          method: val.method,
-          patientId: appt.patientId,
-          appointmentId: appt.id,
-          description: val.notes || `Consulta: ${appt.serviceName}`,
-        }),
+        this.api.addCashMovement(body, this.paymentAttempt!.key),
       );
+      this.paymentAttempt = null;
       this.data.update((data) =>
         data
           ? {
@@ -298,12 +324,23 @@ export class AppointmentDetail {
       this.paying.set(false);
       this.changed.emit();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (definitivePaymentRejection(error)) {
+        // The write was not committed: the next attempt is a new payment.
+        this.paymentAttempt = null;
+        this.error.set(errorMessage(error));
+      } else {
+        // Uncertain outcome: keep the dialog open and let the retry reuse the same key.
+        this.error.set('O resultado do pagamento ficou por confirmar. Repita a operação.');
+      }
       // A lost response or a competing operator may already have committed the receipt.
       try {
         const data = await firstValueFrom(this.api.appointment(this.id()));
         this.data.set(data);
-        if (data.payment) this.paying.set(false);
+        if (data.payment) {
+          // The replay was confirmed by the reconciliation read: handled as success.
+          this.error.set('');
+          this.paying.set(false);
+        }
       } catch {
         /* Keep the original payment error when reconciliation is unavailable. */
       }

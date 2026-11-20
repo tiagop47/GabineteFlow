@@ -23,21 +23,24 @@ internal sealed class ReminderRecovery(
 {
     private const int Batch = 200;
 
-    private TimeSpan Interval =>
-        TimeSpan.FromMinutes(
-            int.TryParse(configuration["Communications:ReminderRecoveryMinutes"], out var minutes)
-            && minutes > 0
-                ? minutes
-                : 15
-        );
-
     private sealed record Candidate(Guid Id, Guid OrganizationId, DateTimeOffset StartsAt);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var configuredMinutes = configuration["Communications:ReminderRecoveryMinutes"];
+        if (!int.TryParse(configuredMinutes, out var minutes) || minutes is < 1 or > 71582)
+        {
+            minutes = 15;
+            if (configuredMinutes is not null)
+                logger.LogWarning(
+                    "Communications:ReminderRecoveryMinutes invalid; using {Minutes} minutes.",
+                    minutes
+                );
+        }
+        var interval = TimeSpan.FromMinutes(minutes);
         try
         {
-            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            await Task.Delay(TimeSpan.FromMinutes(1), clock, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -46,18 +49,18 @@ internal sealed class ReminderRecovery(
                     if (planned > 0)
                         logger.LogInformation("Lembretes recuperados: {Count}.", planned);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
+                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    // Type, code and frames only: planner and database errors may quote patient contacts.
+                    // Type and code only: planner and database errors may quote patient contacts.
                     var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
                     logger.LogError(
-                        "Recuperação de lembretes falhou ({ErrorType}, {ErrorCode}); nova tentativa no próximo ciclo. stack={StackTrace}",
+                        "Recuperação de lembretes falhou ({ErrorType}, {ErrorCode}); nova tentativa no próximo ciclo.",
                         errorType,
-                        errorCode,
-                        ex.StackTrace
+                        errorCode
                     );
                 }
-                await Task.Delay(Interval, stoppingToken);
+                await Task.Delay(interval, clock, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

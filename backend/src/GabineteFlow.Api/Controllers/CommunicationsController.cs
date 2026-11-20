@@ -40,8 +40,13 @@ public sealed class CommunicationsController(
     [Authorize(Policy = "Admin")]
     public async Task<ActionResult<MessageTemplateView>> CreateTemplate(
         [FromBody] SaveMessageTemplate request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? requestId,
         CancellationToken ct
-    ) => StatusCode(201, await templates.CreateAsync(context.ClinicId, context.ActorId, request, ct));
+    ) =>
+        StatusCode(
+            201,
+            await templates.CreateAsync(context.ClinicId, context.ActorId, request, requestId, ct)
+        );
 
     [HttpPut("templates/{id:guid}")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]

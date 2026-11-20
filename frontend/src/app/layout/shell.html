@@ -30,81 +30,51 @@
         <gf-icon name="close" />
       </button>
     </div>
-    <nav #navigation aria-label="Navegação principal">
-      @if (session.canReadAgenda()) {
-      <span class="nav-heading">O seu dia a dia</span>
-      <a routerLink="/hoje" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="sun" />Hoje</a
-      >
-      <a routerLink="/agenda" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="calendar" />{{ session.ownAgendaOnly() ? 'A minha agenda' : 'Agenda' }}</a
-      >
-      } @if (session.can('Patients.Manage') && session.hasModule('SmartScheduling')) {
-      <a routerLink="/agenda-inteligente" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon name="calendar" />Agenda Inteligente
+    <nav #navigation aria-label="Navegação principal" class="main-nav">
+      @for (item of topNavItems(); track item.path) {
+      <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
+        <gf-icon [name]="item.icon" />{{ item.label }}
       </a>
-      } @if (session.can('Finance.Read')) {
-      <a routerLink="/vendas" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="bag" />POS</a
-      >
-      }
-      <a routerLink="/meu-gabinete" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon name="settings" />O meu gabinete
-      </a>
-      @if (session.can('Patients.Manage')) {
-      <a routerLink="/pacientes" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="people" />Pacientes</a
-      >
-      } @if (session.can('Finance.Read')) {
-      <a routerLink="/caixa" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="wallet" />Caixa</a
-      >
-      <a routerLink="/relatorios" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon name="chart" /><span>Relatórios</span>
-        @if (!session.hasModule('Reports')) {
-        <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
+      } @for (group of navGroups(); track group.id) { @let visible = visibleItems(group); @if
+      (visible.length === 1) {
+      <a routerLink="{{ visible[0].path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
+        <gf-icon [name]="visible[0].icon" /><span>{{ visible[0].label }}</span>
+        @if (visible[0].moduleBadge) {
+        <span class="nav-module-badge" title="Módulo opcional não subscrito"
+          >{{ visible[0].moduleBadge }}</span
+        >
         }
       </a>
-      @if (session.isAdmin()) {
-      <a routerLink="/artigos" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="tag" />Artigos</a
-      >
-      } } @if (session.can('Communications.Manage')) {
-      <a routerLink="/comunicacoes" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon name="message" /><span>Comunicações</span>
-        @if (!session.hasModule('Communications')) {
-        <span class="nav-module-badge" title="Módulo opcional não subscrito">PRO</span>
-        }
-      </a>
-      } @else {
-      <a routerLink="/minhas-comunicacoes" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon name="message" />Os meus avisos
-      </a>
-      } @if (session.canManageTeam() || session.can('Availability.Manage')) {
-      <span class="nav-heading settings-heading">Gestão</span>
-      @if (session.canManageTeam()) {
-      <a routerLink="/funcionarios" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="people" />Funcionários</a
-      >
-      <a routerLink="/gabinetes" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="settings" />Gabinetes</a
-      >
-      } @if (session.can('Availability.Manage')) {
-      <a routerLink="/horarios" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="calendar" />Horários</a
-      >
-      } } @if (session.isAdmin()) { <span class="nav-heading settings-heading">O seu gabinete</span
-      ><a routerLink="/configuracao" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="settings" />Configuração</a
-      >
-      @if (session.hasModule('OnlineBooking')) {
-      <a routerLink="/marcacao-online" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="link" />Marcação online</a
-      >
+      } @else if (visible.length > 1) {
+      <div class="nav-group" [class.expanded]="isGroupExpanded(group)">
+        <button
+          type="button"
+          class="nav-group-toggle"
+          [attr.aria-expanded]="isGroupExpanded(group)"
+          [attr.aria-controls]="'nav-group-' + group.id"
+          (click)="toggleGroup(group)"
+        >
+          <span class="nav-group-label">{{ group.label }}</span>
+          <gf-icon name="chevronDown" class="nav-group-chevron" />
+        </button>
+        <div
+          class="nav-group-items"
+          [id]="'nav-group-' + group.id"
+          [hidden]="!isGroupExpanded(group)"
+        >
+          @for (item of visible; track item.path) {
+          <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
+            <gf-icon [name]="item.icon" /><span>{{ item.label }}</span>
+            @if (item.moduleBadge) {
+            <span class="nav-module-badge" title="Módulo opcional não subscrito"
+              >{{ item.moduleBadge }}</span
+            >
+            }
+          </a>
+          }
+        </div>
+      </div>
       } }
-      <a routerLink="/modulos" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><gf-icon name="settings" />Módulos</a
-      >
     </nav>
     <div class="sidebar-bottom">
       <gf-install-app />

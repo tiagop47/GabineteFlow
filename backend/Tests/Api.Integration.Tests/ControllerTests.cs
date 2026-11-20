@@ -136,6 +136,88 @@ public sealed class ControllerTests
         factory.Repository.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData("Reception")]
+    [InlineData("Practitioner")]
+    public async Task Only_admins_can_manage_patient_archives(string role)
+    {
+        using var factory = new ControllerFactory();
+        using var client = factory.Client();
+        client.DefaultRequestHeaders.Remove("X-Test-Role");
+        client.DefaultRequestHeaders.Add("X-Test-Role", role);
+        using var page = await client.GetAsync("/api/patients/page?archived=true");
+        Assert.Equal(HttpStatusCode.Forbidden, page.StatusCode);
+        using var archive = await SendRaw(
+            client,
+            HttpMethod.Put,
+            $"/api/patients/{Guid.NewGuid()}/active",
+            """{"active":false,"version":1}"""
+        );
+        Assert.Equal(HttpStatusCode.Forbidden, archive.StatusCode);
+        factory.Repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Patient_archive_validates_csrf_and_returns_current_state_and_version()
+    {
+        using var factory = new ControllerFactory();
+        var patient = new Patient(factory.ClinicId, "Paciente de teste", DateTimeOffset.UnixEpoch);
+        patient.Archive(DateTimeOffset.UnixEpoch);
+        var route = $"/api/patients/{patient.Id}/active";
+        using var client = factory.Client();
+        using var missingToken = await client.PutAsJsonAsync(route, new ChangeActive(false, 1));
+        Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+        factory.Repository.VerifyNoOtherCalls();
+
+        factory
+            .Repository.Setup(r =>
+                r.SetPatientActiveAsync(
+                    new ClinicContext(factory.ClinicId, "actor"),
+                    patient.Id,
+                    new ChangeActive(false, 1),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(patient);
+        using var response = await SendRaw(client, HttpMethod.Put, route, """{"active":false,"version":1}""");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var archived = Assert.IsType<PatientView>(await response.Content.ReadFromJsonAsync<PatientView>());
+        Assert.True(archived.IsArchived);
+        Assert.False(archived.Active);
+        Assert.Equal(2, archived.Version);
+        factory.Repository.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.PreconditionFailed)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Patient_archive_maps_version_and_scope_failures(HttpStatusCode expected)
+    {
+        using var factory = new ControllerFactory();
+        var id = Guid.NewGuid();
+        factory
+            .Repository.Setup(r =>
+                r.SetPatientActiveAsync(
+                    new ClinicContext(factory.ClinicId, "actor"),
+                    id,
+                    new ChangeActive(true, 1),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ThrowsAsync(
+                expected == HttpStatusCode.NotFound ? new NotFoundException() : new StaleVersionException()
+            );
+        using var client = factory.Client();
+        using var response = await SendRaw(
+            client,
+            HttpMethod.Put,
+            $"/api/patients/{id}/active",
+            """{"active":true,"version":1}"""
+        );
+        Assert.Equal(expected, response.StatusCode);
+        factory.Repository.VerifyAll();
+    }
+
     private static async Task<HttpResponseMessage> SendRaw(
         HttpClient client,
         HttpMethod method,

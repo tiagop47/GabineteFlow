@@ -1,4 +1,5 @@
 import { whatsappContactUrl } from '../../core/contact-links';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -10,7 +11,9 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Temporal } from '@js-temporal/polyfill';
+import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
+import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { PatientPrivacy } from './patient-privacy';
@@ -45,6 +48,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
     AppointmentDetail,
     ClinicalRecordEditor,
     PatientEditor,
+    Dialog,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './patient-detail.html',
@@ -87,6 +91,23 @@ export class PatientDetail {
 
   protected readonly refresh = signal(0);
   protected readonly recordsRefresh = signal(0);
+  protected readonly patientRefresh = signal(0);
+  private lastPatientId: string | null = null;
+
+  protected readonly archiveDialog = signal<'archive' | 'reactivate' | null>(null);
+  protected readonly archiveBusy = signal(false);
+  protected readonly archiveError = signal('');
+  protected readonly archiveStale = signal(false);
+  protected readonly archiveNotice = signal('');
+
+  protected readonly canArchive = computed(() => {
+    const p = this.patient();
+    return this.session.isAdmin() && !!p && p.active && !p.isAnonymized;
+  });
+  protected readonly canReactivate = computed(() => {
+    const p = this.patient();
+    return this.session.isAdmin() && !!p && !p.active && p.isArchived === true && !p.isAnonymized;
+  });
 
   protected readonly month = signal(today(this.session.timeZone()).slice(0, 7));
   protected readonly monthLabel = computed(() =>
@@ -116,10 +137,20 @@ export class PatientDetail {
 
   constructor() {
     effect((onCleanup) => {
-      this.patient.set(null);
+      const patientId = this.id();
+      this.patientRefresh();
+      const idChanged = this.lastPatientId !== patientId;
+      this.lastPatientId = patientId;
+      if (idChanged) {
+        this.patient.set(null);
+        this.historyPage.set(1);
+        this.archiveDialog.set(null);
+        this.archiveError.set('');
+        this.archiveStale.set(false);
+        this.archiveNotice.set('');
+      }
       this.patientError.set('');
-      this.historyPage.set(1);
-      const sub = this.api.patient(this.id()).subscribe({
+      const sub = this.api.patient(patientId).subscribe({
         next: (p) => this.patient.set(p),
         error: (e) => this.patientError.set(errorMessage(e)),
       });
@@ -219,6 +250,66 @@ export class PatientDetail {
 
   protected reload(): void {
     this.refresh.update((v) => v + 1);
+  }
+
+  protected reloadPatient(): void {
+    this.patientRefresh.update((v) => v + 1);
+  }
+
+  protected patientAnonymized(patientId: string): void {
+    if (patientId !== this.id()) return;
+    this.patient.set(null);
+    this.archiveDialog.set(null);
+    this.archiveNotice.set('');
+    this.reloadPatient();
+    this.reload();
+  }
+
+  protected openArchiveDialog(mode: 'archive' | 'reactivate'): void {
+    this.archiveError.set('');
+    this.archiveStale.set(false);
+    this.archiveDialog.set(mode);
+  }
+
+  protected closeArchiveDialog(): void {
+    if (this.archiveBusy()) return;
+    this.archiveDialog.set(null);
+    this.archiveError.set('');
+    this.archiveStale.set(false);
+  }
+
+  protected refreshAfterArchiveConflict(): void {
+    this.archiveDialog.set(null);
+    this.archiveError.set('');
+    this.archiveStale.set(false);
+    this.reloadPatient();
+  }
+
+  protected async confirmArchiveChange(): Promise<void> {
+    const mode = this.archiveDialog();
+    const current = this.patient();
+    if (!mode || !current || this.archiveBusy()) return;
+    const nextActive = mode === 'reactivate';
+    this.archiveBusy.set(true);
+    this.archiveError.set('');
+    this.archiveStale.set(false);
+    try {
+      const updated = await firstValueFrom(this.api.setPatientActive(current, nextActive));
+      this.patient.set(updated);
+      this.archiveDialog.set(null);
+      this.archiveNotice.set(
+        nextActive
+          ? 'Cliente reativado. Pode voltar a registar marcações.'
+          : 'Cliente arquivado. O histórico e as marcações existentes mantêm-se.',
+      );
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 412) {
+        this.archiveStale.set(true);
+      }
+      this.archiveError.set(errorMessage(error));
+    } finally {
+      this.archiveBusy.set(false);
+    }
   }
 
   protected readonly euros = euros;

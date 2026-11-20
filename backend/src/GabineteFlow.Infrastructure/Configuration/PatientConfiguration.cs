@@ -12,6 +12,7 @@ public sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
         builder.HasAlternateKey(x => new { x.OrganizationId, x.Id });
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.Property(x => x.IsAnonymized).HasDefaultValue(false);
+        builder.Property(x => x.ArchivedUtc);
         builder.Property(x => x.Name).HasMaxLength(100);
         builder.Property(x => x.Email).HasMaxLength(254);
         builder.Property(x => x.Phone).HasMaxLength(30);
@@ -43,6 +44,10 @@ public sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
             t.HasCheckConstraint(
                 "patient_anonymized",
                 "NOT \"IsAnonymized\" OR (NOT \"Active\" AND \"Email\" IS NULL AND \"Phone\" IS NULL AND \"TaxNumber\" IS NULL AND \"BirthDate\" IS NULL)"
+            );
+            t.HasCheckConstraint(
+                "patient_archived",
+                "\"ArchivedUtc\" IS NULL OR (NOT \"Active\" AND NOT \"IsAnonymized\")"
             );
             t.HasCheckConstraint(
                 "patient_tax_normalized",

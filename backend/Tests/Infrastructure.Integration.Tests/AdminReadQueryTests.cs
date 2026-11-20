@@ -6,6 +6,47 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
+public sealed class UnlimitedLeaderProvisioningTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+{
+    [PostgresFact]
+    public async Task ProvisionLeader_succeeds_when_the_legacy_user_limit_is_already_reached()
+    {
+        await using var db = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        var repository = new AdminRepository(db);
+        var application = new AdminApplicationService(repository, TimeProvider.System);
+        var organization = await application.CreateOrganizationAsync(
+            "actor",
+            new("Organização de teste", null, null, "Sede", "Europe/Lisbon"),
+            default
+        );
+        var subscription = await db.Subscriptions.SingleAsync(x => x.OrganizationId == organization.Id);
+        subscription.UpdateLimits(1, subscription.GracePeriodDays);
+        await db.SaveChangesAsync();
+
+        var establishment = Assert.Single(await repository.ListEstablishmentsAsync(organization.Id, default));
+        await application.AssociateUserAsync(
+            "actor",
+            organization.Id,
+            establishment.Id,
+            new("existing-user", EstablishmentRole.Reception),
+            default
+        );
+
+        var accounts = new ClinicAccountService(db, TimeProvider.System);
+        await accounts.ProvisionLeaderAsync("actor", organization.Id, "new-leader", default);
+
+        var leader = Assert.Single(await accounts.ListAsync(organization.Id, default));
+        Assert.True(leader.IsLeader);
+        Assert.Equal("new-leader", leader.UserName);
+        Assert.Equal(
+            2,
+            await repository.CountDistinctActiveUsersInOrganizationAsync(organization.Id, default)
+        );
+    }
+}
+
 public sealed class AdminReadQueryTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [PostgresFact]

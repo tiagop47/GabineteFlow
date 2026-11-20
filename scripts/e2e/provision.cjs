@@ -62,7 +62,6 @@ const { request } = require(
         TradeName: "Gabinete E2E",
         VatNumber: "509999990",
         LeaderUserName: leaderUser,
-        MaxActiveUsers: "25",
         EnableCommunicationsModule: "true",
         __RequestVerificationToken: tokenMatch[1],
       },

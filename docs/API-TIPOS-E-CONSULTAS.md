@@ -44,6 +44,8 @@ Mutações exigem sessão/autorização e CSRF; não repetir automaticamente. Us
 
 Registos clínicos devolvem `version` desde a criação; o PUT exige a versão lida. Versão ausente/inválida/obsoleta devolve 412. Limites: título 150, notas 4000, diagnóstico 250 e prescrição 1000 caracteres. O cliente conserva a nova versão após guardar.
 
+O POST de registos clínicos aceita o cabeçalho opcional `Idempotency-Key` (até 100 caracteres). A chave é específica do gabinete e do utilizador. Após validar novamente o acesso, a repetição com os mesmos dados devolve 201 com o mesmo ID e o estado atual do registo. A mesma chave com dados diferentes, incluindo outro paciente, devolve 409. O registo, a auditoria de criação e a referência idempotente são gravados na mesma transação. A referência é conservada com o registo e guarda apenas os identificadores e as impressões digitais da chave e do pedido.
+
 ## Primitivas PostgreSQL
 
 Consultas e alterações de conjuntos usam LINQ, navegações, `ExecuteUpdate`/`ExecuteDelete`, sem SQL manual quando EF tem equivalente. Não remover atomicidade para obter LINQ. `pg_advisory_xact_lock`, read-only transacional, lock timeout, `FOR UPDATE`/`SKIP LOCKED` e reclamações `UPDATE … RETURNING` podem exigir SQL, concentrado em auxiliares que expliquem o propósito. `PostgresLocks` fornece as primitivas e operadores `ForUpdate()`/`ForUpdateSkipLocked()`. O adaptador XD por MySqlConnector é a exceção técnica.

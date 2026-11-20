@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { PatientPortal } from './patient-portal';
+import { PatientPortalSessionSync } from './patient-portal-session-sync';
 
 describe('Área de cliente', () => {
   const endpoint = '/api/patient-portal/session/gabinete';
@@ -15,6 +16,31 @@ describe('Área de cliente', () => {
   async function settle() {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
+  }
+
+  function syncSession(event: { type: 'logout' } | { type: 'changed'; slug?: string }) {
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({ id: crypto.randomUUID(), senderId: 'other-tab', ...event }),
+      }),
+    );
+  }
+
+  function requestList(serviceName: string) {
+    return {
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'pedido-sintetico',
+          startsAt: '2099-05-10T10:00:00Z',
+          serviceName,
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+      ],
+    };
   }
 
   beforeEach(() => {
@@ -88,6 +114,23 @@ describe('Área de cliente', () => {
     await settle();
     expect(fixture.nativeElement.textContent).toContain('Peça um novo link de acesso');
     expect(fixture.nativeElement.querySelector('input[type=email]')).not.toBeNull();
+  });
+
+  it('difunde a troca de conta logo após o link iniciar a sessão', async () => {
+    const broadcast = vi.spyOn(TestBed.inject(PatientPortalSessionSync), 'broadcastSessionChanged');
+    history.replaceState(null, '', '/marcar/gabinete/conta#link=token-de-teste');
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+    http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+    await settle();
+    http.expectOne(endpoint + '/redeem').flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+
+    const pendingRestore = http.expectOne(endpoint);
+    expect(broadcast).toHaveBeenCalledWith('gabinete');
+    pendingRestore.flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
   });
 
   it('mostra estado e hora no fuso do gabinete, pagina e permite repetir uma falha', async () => {
@@ -256,5 +299,229 @@ describe('Área de cliente', () => {
     expect(fixture.nativeElement.querySelector('gf-public-header a').textContent).toContain(
       'Página inicial',
     );
+    expect(fixture.nativeElement.querySelector('main a[href^="/marcar/gabinete"]')).toBeNull();
+  });
+
+  it('oculta a CTA de marcação quando os pedidos estão pausados (404) e mantém acesso, histórico e aviso de privacidade', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush(null, { status: 404, statusText: 'Not Found' });
+    http.expectOne(privacy).flush({
+      privacyNotice: 'Responsável: Gabinete em pausa (aviso sintético)',
+    });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'pedido-pausado',
+          startsAt: '2026-07-10T13:00:00Z',
+          serviceName: 'Avaliação em pausa',
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Avaliação em pausa');
+    expect(root.querySelector('main a[href^="/marcar/gabinete"]')).toBeNull();
+    expect(root.textContent).not.toContain('Fazer um pedido');
+    expect(root.querySelector('gf-public-header a[href="/g/gabinete"]')?.textContent).toContain(
+      'Página inicial',
+    );
+    (root.querySelector('summary') as HTMLElement).click();
+    expect(root.textContent).toContain('Responsável: Gabinete em pausa (aviso sintético)');
+  });
+
+  it('oculta a ligação Marcação online sem sessão em pausa (404) e aplica fallback seguro se a privacidade falhar', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush(null, { status: 404, statusText: 'Not Found' });
+    http.expectOne(privacy).flush(null, { status: 503, statusText: 'Unavailable' });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('a[href="/marcar/gabinete"]')).toBeNull();
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+    (root.querySelector('summary') as HTMLElement).click();
+    expect(root.textContent).toContain('O aviso de privacidade do gabinete está indisponível.');
+  });
+
+  it('só mostra a CTA quando a marcação pública responde 200 (incluindo deep link com página oculta)', async () => {
+    fixture.detectChanges();
+    const pendingBooking = http.expectOne(bookingPage);
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('main a[href^="/marcar/gabinete"]')).toBeNull();
+
+    pendingBooking.flush({ clinicName: 'Gabinete direto', privacyNotice: null });
+    await settle();
+
+    const bookingLink = root.querySelector('main a[href^="/marcar/gabinete"]');
+    expect(bookingLink?.getAttribute('href')).toBe('/marcar/gabinete?conta=1');
+    expect(bookingLink?.textContent).toContain('Fazer um pedido');
+    http.expectNone('/api/public/booking/gabinete/home');
+  });
+
+  it('retira os pedidos visíveis quando a sessão muda noutro gabinete', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta anterior'));
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Consulta anterior');
+
+    syncSession({ type: 'changed', slug: 'outro-gabinete' });
+    await settle();
+
+    expect(root.textContent).not.toContain('Consulta anterior');
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+    http.expectNone(endpoint);
+  });
+
+  it('ignora um restauro que responde depois de terminar a sessão noutro separador', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    const oldSession = http.expectOne(endpoint);
+
+    syncSession({ type: 'logout' });
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+
+    oldSession.flush({ token: 'sessao-anterior' });
+    await settle();
+    http.expectNone(endpoint + '/requests?page=1');
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+  });
+
+  it('carrega a lista da nova sessão com uma leitura anterior ainda pendente', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    const oldRequests = http.expectOne(endpoint + '/requests?page=1');
+
+    syncSession({ type: 'changed', slug: 'gabinete' });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    const newRequests = http.expectOne(endpoint + '/requests?page=1');
+    oldRequests.flush(requestList('Consulta anterior'));
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('A carregar os pedidos');
+    expect(root.textContent).not.toContain('Consulta anterior');
+
+    newRequests.flush(requestList('Consulta atual'));
+    await settle();
+    expect(root.textContent).toContain('Consulta atual');
+  });
+
+  it('ignora uma resposta não autorizada da lista anterior com a nova sessão ativa', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    const oldRequests = http.expectOne(endpoint + '/requests?page=1');
+
+    syncSession({ type: 'changed' });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta atual'));
+    await settle();
+
+    oldRequests.flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Consulta atual');
+    expect(root.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('ignora uma falha de restauro do gabinete anterior enquanto verifica o novo endereço', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    const oldSession = http.expectOne(endpoint);
+
+    fixture.componentRef.setInput('slug', 'outro-gabinete');
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/outro-gabinete').flush({ clinicName: 'Outro gabinete' });
+    const newSession = http.expectOne('/api/patient-portal/session/outro-gabinete');
+    oldSession.flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('A verificar o acesso');
+    expect(root.querySelector('[role=alert]')).toBeNull();
+
+    newSession.flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+  });
+
+  it('difunde logout do portal em canal separado e limpa a sessão quando outro separador termina sessão', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+
+    const inFlightRequests = http.expectOne(endpoint + '/requests?page=1');
+
+    // Cross-tab portal logout arrives before /requests responds with 200 -> session cleared, delayed 200 ignored.
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({ id: 'evt-portal-1', senderId: 'other-tab', type: 'logout' }),
+      }),
+    );
+    await settle();
+    inFlightRequests.flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-late',
+          startsAt: '2099-05-10T10:00:00Z',
+          serviceName: 'Consulta atrasada',
+          practitionerName: 'Ana Silva',
+          status: 'Accepted',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).not.toContain('Consulta atrasada');
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+
+    // Restore session and click "Terminar sessão" -> broadcasts portal logout only (never staff session key).
+    fixture.componentInstance['session'].set('portal-csrf-2');
+    fixture.detectChanges();
+    const logoutBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Terminar sessão'),
+    )!;
+    logoutBtn.click();
+    http
+      .expectOne('/api/patient-portal/session/logout')
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+
+    expect(
+      setItem.mock.calls.some(([key]) => key === 'gabineteflow.patient-portal-session-event'),
+    ).toBe(true);
+    expect(setItem.mock.calls.some(([key]) => key === 'gabineteflow.session-event')).toBe(false);
+    setItem.mockRestore();
   });
 });

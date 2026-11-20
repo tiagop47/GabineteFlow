@@ -37,9 +37,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleLine> SaleLines => Set<SaleLine>();
     public DbSet<ClinicalRecord> ClinicalRecords => Set<ClinicalRecord>();
+    internal DbSet<ClinicalRecordSubmission> ClinicalRecordSubmissions => Set<ClinicalRecordSubmission>();
     public DbSet<PublicBookingSubmission> PublicBookingSubmissions => Set<PublicBookingSubmission>();
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
     public DbSet<PublicProfile> PublicProfiles => Set<PublicProfile>();
+    public DbSet<PublicNews> PublicNews => Set<PublicNews>();
     internal DbSet<PatientPortalLink> PatientPortalLinks => Set<PatientPortalLink>();
     public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries =>
         Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
@@ -146,6 +148,26 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new CatalogTypeConfiguration());
         model.ApplyConfiguration(new EquipmentConfiguration());
         model.ApplyConfiguration(new ClinicalRecordConfiguration());
+        model.Entity<ClinicalRecordSubmission>(builder =>
+        {
+            builder.HasKey(x => new
+            {
+                x.ClinicId,
+                x.ActorId,
+                x.KeyHash,
+            });
+            builder.Property(x => x.ActorId).HasMaxLength(450);
+            builder.Property(x => x.KeyHash).HasMaxLength(64);
+            builder.Property(x => x.RequestHash).HasMaxLength(64);
+            builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            builder.HasIndex(x => x.CreatedAt);
+            builder
+                .HasOne<ClinicalRecord>()
+                .WithMany()
+                .HasForeignKey(x => new { x.ClinicId, x.ClinicalRecordId })
+                .HasPrincipalKey(x => new { x.ClinicId, x.Id })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
         model.ApplyConfiguration(new CashMovementConfiguration());
         model.ApplyConfiguration(new CashClosureConfiguration());
         model.ApplyConfiguration(new CashOpeningConfiguration());
@@ -161,6 +183,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());
         model.ApplyConfiguration(new PublicProfileConfiguration());
+        model.ApplyConfiguration(new PublicNewsConfiguration());
         model.ApplyConfiguration(new OnlineBookingPhotoConfiguration());
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());

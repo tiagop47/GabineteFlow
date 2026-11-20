@@ -122,7 +122,8 @@ public sealed partial class OnlineBookingService(
             request.ShowServices,
             request.ShowTeam,
             request.ShowEquipment,
-            request.ShowContacts
+            request.ShowContacts,
+            request.PagePublished
         );
         await booking.SaveProfileAsync(profile, isNew, context, ct);
         return ProfileView(profile);
@@ -143,7 +144,8 @@ public sealed partial class OnlineBookingService(
             p.ShowTeam,
             p.ShowEquipment,
             p.ShowContacts,
-            p.Version
+            p.Version,
+            p.PagePublished
         );
 
     public Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(Guid clinic, CancellationToken ct) =>
@@ -185,6 +187,7 @@ public sealed partial class OnlineBookingService(
             settings.MaxDaysAhead,
             await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct),
             await booking.ListBookablePractitionersAsync(target.ClinicId, ct),
+            await booking.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct),
             settings.PrivacyNotice
         );
     }
@@ -209,6 +212,7 @@ public sealed partial class OnlineBookingService(
             profile.OpeningHours
         );
         var hasContacts = contacts != new PublicHomeContacts(null, null, null, null, null, null);
+        var bookingPaused = !home.BookingEnabled;
         return new(
             home.ClinicName,
             slug,
@@ -221,14 +225,40 @@ public sealed partial class OnlineBookingService(
             profile.ShowServices ? home.Services : [],
             profile.ShowTeam ? home.Team : [],
             profile.ShowEquipment ? home.Equipment : [],
-            home.Services.Count > 0 && home.Team.Count > 0
+            home.BookingEnabled && home.Services.Count > 0 && home.Team.Count > 0,
+            home.News ?? [],
+            bookingPaused
         );
     }
 
     public async Task<PublicBookingPrivacy> GetPrivacyAsync(PublicBookingTarget target, CancellationToken ct)
     {
-        var settings = await Settings(target, ct);
+        var settings = await PublicAccessSettings(target, ct);
         return new(settings.PrivacyNotice);
+    }
+
+    public async Task<bool> IsPublicPractitionerPhotoVisibleAsync(
+        PublicBookingTarget target,
+        Guid practitionerId,
+        CancellationToken ct
+    )
+    {
+        await PublicAccessSettings(target, ct);
+        var practitioners = await booking.ListBookablePractitionersAsync(target.ClinicId, ct);
+        return practitioners.Any(p => p.Id == practitionerId && p.ImageUrl is not null);
+    }
+
+    public async Task<bool> IsPublicEquipmentPhotoVisibleAsync(
+        PublicBookingTarget target,
+        Guid equipmentId,
+        CancellationToken ct
+    )
+    {
+        var settings = await PublicAccessSettings(target, ct);
+        if (!settings.Enabled)
+            return false;
+        var equipment = await booking.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct);
+        return equipment.Any(item => item.Id == equipmentId && item.ImageUrl is not null);
     }
 
     /// <summary>Free slots on one local day, within the notice window and the practitioners' working hours.</summary>
@@ -265,6 +295,8 @@ public sealed partial class OnlineBookingService(
             .ToList();
         if (practitionerId is not null && practitioners.Count == 0)
             throw new NotFoundException();
+        var services = await booking.ListServicesAsync(target.ClinicId, [serviceId], ct);
+        var equipmentId = services.FirstOrDefault()?.EquipmentId;
         var found = await slots.SearchManyAsync(
             target.ClinicId,
             practitioners.Select(p => p.Id).ToArray(),
@@ -276,7 +308,14 @@ public sealed partial class OnlineBookingService(
         );
         return practitioners
             .SelectMany(p =>
-                found[p.Id].Items.Select(slot => new PublicSlot(p.Id, p.Name, slot.StartsAt, slot.EndsAt))
+                found[p.Id]
+                    .Items.Select(slot => new PublicSlot(
+                        p.Id,
+                        p.Name,
+                        slot.StartsAt,
+                        slot.EndsAt,
+                        equipmentId
+                    ))
             )
             .OrderBy(slot => slot.StartsAt)
             .ThenBy(slot => slot.PractitionerName)
@@ -430,6 +469,23 @@ public sealed partial class OnlineBookingService(
         await booking.GetSettingsAsync(target.ClinicId, ct) is { Enabled: true } settings
             ? settings
             : throw new NotFoundException();
+
+    private async Task<OnlineBookingSettings> PublicAccessSettings(
+        PublicBookingTarget target,
+        CancellationToken ct
+    )
+    {
+        var settings = await booking.GetSettingsAsync(target.ClinicId, ct);
+        if (settings is null)
+            throw new NotFoundException();
+        if (!settings.Enabled)
+        {
+            var profile = await booking.GetProfileAsync(target.ClinicId, ct);
+            if (profile?.PagePublished != true)
+                throw new NotFoundException();
+        }
+        return settings;
+    }
 
     private (DateTimeOffset Earliest, DateTimeOffset Latest) Window(OnlineBookingSettings settings)
     {

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import {
   auditResponsiveLayout,
   EDGE_VIEWPORTS,
+  VISUAL_VIEWPORTS,
   expectNoHorizontalOverflow,
   type ResponsiveFinding,
   runAxeAudit,
@@ -14,9 +15,12 @@ interface StateScreenCase {
   id: string;
   route: string;
   options: MockApiOptions;
+  viewports?: readonly { width: number; height: number }[];
   prepare?: (page: Page) => Promise<void>;
   ready: (page: Page) => Promise<void>;
 }
+
+const PUBLIC_STATE_VIEWPORTS = VISUAL_VIEWPORTS;
 
 const STATE_CASES: StateScreenCase[] = [
   // 1. Hoje (/hoje)
@@ -249,6 +253,7 @@ const STATE_CASES: StateScreenCase[] = [
       await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
       await expect(page.getByText('Ainda não há máquinas')).toBeVisible();
       await expect(page.getByText('Ainda não existem serviços')).toBeVisible();
+      await expect(page.getByText('Ainda não tem tipos de serviço criados.')).toBeVisible();
     },
   },
   {
@@ -392,23 +397,27 @@ const STATE_CASES: StateScreenCase[] = [
     },
   },
   {
-    id: 'pagina-publica-404',
+    id: 'pagina-publica-nao-encontrado',
     route: '/g/inexistente',
     options: { role: 'anonymous', state: 'loaded' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     ready: async (page) => {
       await expect(
         page.getByRole('heading', { level: 1, name: 'Página não encontrada' }),
       ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Voltar ao início' })).toBeVisible();
     },
   },
   {
-    id: 'pagina-publica-erro',
+    id: 'pagina-publica-erro-servidor',
     route: '/g/clinica-tejo',
     options: { role: 'anonymous', state: 'error' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     ready: async (page) => {
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Não foi possível abrir a página' }),
+        page.getByRole('heading', { level: 1, name: 'Não foi possível carregar a página' }),
       ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
     },
   },
   {
@@ -420,19 +429,61 @@ const STATE_CASES: StateScreenCase[] = [
     },
   },
   {
-    id: 'marcar-publico-vazio',
-    route: '/marcar/clinica-tejo',
-    options: { role: 'anonymous', state: 'empty' },
+    id: 'pagina-publica-erro-inesperado',
+    route: '/g/clinica-tejo',
+    options: { role: 'anonymous', state: 'loaded' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    prepare: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
+      ).toBeVisible();
+      await page.evaluate(() => {
+        window.dispatchEvent(
+          new ErrorEvent('error', { message: 'teste', error: new Error('teste') }),
+        );
+      });
+    },
     ready: async (page) => {
-      await expect(page.getByText('Marcações online temporariamente indisponíveis')).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Ocorreu um erro inesperado' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
     },
   },
   {
-    id: 'marcar-publico-erro',
+    id: 'marcar-publico-indisponivel',
+    route: '/marcar/clinica-tejo',
+    options: { role: 'anonymous', state: 'empty' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Marcação online indisponível' }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Ver página do gabinete' })).toBeVisible();
+    },
+  },
+  {
+    id: 'marcar-publico-nao-encontrado',
+    route: '/marcar/inexistente',
+    options: { role: 'anonymous', state: 'loaded' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Página não encontrada' }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Voltar ao início' })).toBeVisible();
+    },
+  },
+  {
+    id: 'marcar-publico-erro-servidor',
     route: '/marcar/clinica-tejo',
     options: { role: 'anonymous', state: 'error' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     ready: async (page) => {
-      await expect(page.getByText('Página de marcação indisponível')).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Não foi possível carregar a página' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
     },
   },
   {
@@ -448,6 +499,26 @@ const STATE_CASES: StateScreenCase[] = [
     },
     ready: async (page) => {
       await expect(page.getByText('A procurar horários livres…')).toBeVisible();
+    },
+  },
+  {
+    id: 'marcar-publico-erro-inesperado',
+    route: '/marcar/clinica-tejo',
+    options: { role: 'anonymous', state: 'loaded' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    prepare: async (page) => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Marcação online' })).toBeVisible();
+      await page.evaluate(() => {
+        window.dispatchEvent(
+          new ErrorEvent('error', { message: 'teste', error: new Error('teste') }),
+        );
+      });
+    },
+    ready: async (page) => {
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Ocorreu um erro inesperado' }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
     },
   },
 
@@ -516,9 +587,14 @@ test.afterAll(() => {
 });
 
 for (const screen of STATE_CASES) {
-  test(`${screen.id} (1440, 390)`, async ({ page }) => {
+  const viewports = screen.viewports ?? EDGE_VIEWPORTS;
+  const titleWidths = [...viewports]
+    .map((v) => v.width)
+    .sort((a, b) => b - a)
+    .join(', ');
+  test(`${screen.id} (${titleWidths})`, async ({ page }) => {
     const api = await installMockApi(page, screen.options);
-    const orderedViewports = [...EDGE_VIEWPORTS].sort((a, b) => b.width - a.width);
+    const orderedViewports = [...viewports].sort((a, b) => b.width - a.width);
 
     await page.setViewportSize(orderedViewports[0]);
     await page.goto(screen.route);
@@ -539,7 +615,8 @@ for (const screen of STATE_CASES) {
 
       await expectNoHorizontalOverflow(page, label);
 
-      const responsive = viewport.width === 390 ? await auditResponsiveLayout(page) : [];
+      const responsive =
+        viewport.width === 390 || viewport.width === 1024 ? await auditResponsiveLayout(page) : [];
       const axe = await runAxeAudit(page);
       if (responsive.length > 0 || axe.length > 0) {
         auditReport[label] = { responsive, axe };

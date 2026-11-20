@@ -329,6 +329,36 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     http.verify();
   });
 
+  it('reutiliza a chave de criação após falha e gera outra para um novo modelo', async () => {
+    const { fixture, http } = setup();
+    await load(http, [], null);
+    const component = fixture.componentInstance;
+    const url = '/api/communications/templates';
+    component['form'].patchValue({ name: 'Novo', body: 'Olá' });
+
+    const first = component['save']();
+    const original = http.expectOne(url);
+    const key = original.request.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    original.error(new ProgressEvent('network error'));
+    await first;
+
+    const retry = component['save']();
+    const repeated = http.expectOne(url);
+    expect(repeated.request.headers.get('Idempotency-Key')).toBe(key);
+    repeated.flush({ ...template, id: 'novo', name: 'Novo', body: 'Olá' });
+    await retry;
+
+    component['edit'](null);
+    component['form'].patchValue({ name: 'Outro', body: 'Olá' });
+    const next = component['save']();
+    const nextRequest = http.expectOne(url);
+    expect(nextRequest.request.headers.get('Idempotency-Key')).not.toBe(key);
+    nextRequest.flush({ ...template, id: 'outro', name: 'Outro' });
+    await next;
+    http.verify();
+  });
+
   it('oferece Atualizar dados após 412 em modelos e definições e carrega a nova versão', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);

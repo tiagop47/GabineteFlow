@@ -33,10 +33,6 @@ public sealed class NewModel(
     private const string TimeZone = "Europe/Lisbon";
 
     [BindProperty]
-    [Range(1, 100)]
-    public int MaxActiveUsers { get; set; } = 3;
-
-    [BindProperty]
     public bool EnableCommunicationsModule { get; set; } = true;
 
     [BindProperty]
@@ -80,8 +76,7 @@ public sealed class NewModel(
                     TradeName,
                     VatNumber,
                     InitialEstablishmentName,
-                    TimeZone,
-                    MaxActiveUsers
+                    TimeZone
                 ),
                 ct
             );

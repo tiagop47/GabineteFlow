@@ -42,7 +42,7 @@ public sealed class PatientPortalSessionController(
         )
             return BadRequest();
 
-        var target = await booking.ResolveAsync(slug, ct);
+        var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (
             !delivery.IsReady
             || !Uri.TryCreate(configuration["PatientPortal:PublicOrigin"], UriKind.Absolute, out var origin)
@@ -76,7 +76,7 @@ public sealed class PatientPortalSessionController(
             || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
         )
             return Unauthorized();
-        var target = await booking.ResolveAsync(slug, ct);
+        var target = await booking.ResolvePublicAccessAsync(slug, ct);
         var credential = await identity.RedeemLinkAsync(target.ClinicId, token, ct);
         if (credential is null)
             return Unauthorized();
@@ -101,7 +101,7 @@ public sealed class PatientPortalSessionController(
         CancellationToken ct
     )
     {
-        var target = await booking.ResolveAsync(slug, ct);
+        var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (User.FindFirstValue(PatientPortalSession.Clinic) != target.ClinicId.ToString())
             return Unauthorized();
         return Ok(new CsrfTokenView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken));
@@ -126,7 +126,7 @@ public sealed class PatientPortalSessionController(
     {
         if (page is < 1 or > 1_000_000)
             return BadRequest();
-        var target = await booking.ResolveAsync(slug, ct);
+        var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
             return Unauthorized();
         return Ok(await booking.ListPortalRequestsAsync(target, ownerId, page, ct));

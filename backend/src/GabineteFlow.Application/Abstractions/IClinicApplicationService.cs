@@ -37,6 +37,12 @@ public interface IClinicApplicationService
         UpdatePatient request,
         CancellationToken ct
     );
+    Task<PatientView> SetPatientActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    );
     Task<ServiceView> UpdateServiceAsync(
         ClinicContext context,
         Guid id,
@@ -93,7 +99,8 @@ public interface IClinicApplicationService
         string? query,
         int page,
         int pageSize,
-        CancellationToken ct
+        CancellationToken ct,
+        bool archived = false
     );
 
     /// <summary>
@@ -503,7 +510,8 @@ public interface IClinicApplicationService
         ClinicContext context,
         Guid patientId,
         CreateClinicalRecord request,
-        CancellationToken ct
+        CancellationToken ct,
+        string? idempotencyKey = null
     );
 
     /// <summary>

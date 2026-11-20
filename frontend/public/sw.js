@@ -1,12 +1,13 @@
 // Static-only service worker. Patient data never enters the cache: API, webhooks and health
-// pass straight to the network, and pages always come from the network so an update on the
-// server is picked up on the next load. Only content-hashed build files are cached.
+// pass straight to the network, as do public navigations. Staff navigations can show the
+// offline page when the network fails. Only content-hashed build files are cached at runtime.
 const CACHE = 'gabineteflow-static-v1';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [OFFLINE_URL, '/favicon.svg', '/icons/icon-192.png'];
 const MAX_ENTRIES = 200;
 const HASHED_ASSET = /-[A-Z0-9]{8}\.(?:js|css|woff2?)$/;
 const NETWORK_ONLY = /^\/(?:api|webhooks|health)(?:\/|$)/;
+const PUBLIC_PAGE = /^\/(?:g|marcar)(?:\/|$)/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -35,6 +36,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || NETWORK_ONLY.test(url.pathname)) return;
 
   if (request.mode === 'navigate') {
+    if (PUBLIC_PAGE.test(url.pathname)) return;
     event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_URL)));
     return;
   }

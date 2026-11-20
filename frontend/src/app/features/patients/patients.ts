@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, XdSyncResult } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
@@ -34,8 +35,10 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 export class Patients {
   private readonly api = inject(ClinicApi);
   private readonly router = inject(Router);
+  protected readonly session = inject(Session);
+  protected readonly archivedOnly = signal(false);
   protected readonly list = new PagedList((query, page, size) =>
-    this.api.patientsPage(query, page, size),
+    this.api.patientsPage(query, page, size, this.session.isAdmin() && this.archivedOnly()),
   );
   protected readonly editor = signal(false);
   protected readonly importing = signal(false);
@@ -72,6 +75,12 @@ export class Patients {
     this.syncMessage.set(parts.join(' '));
     this.issuesRefresh.update((value) => value + 1);
     this.list.reload();
+  }
+
+  protected toggleArchived(): void {
+    if (!this.session.isAdmin()) return;
+    this.archivedOnly.update((value) => !value);
+    this.list.reload(true);
   }
 
   protected created(patient: Patient): void {

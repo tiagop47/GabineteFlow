@@ -33,6 +33,14 @@ internal sealed class MessageTemplate : ClinicEntity
     public bool Active { get; private set; } = true;
     public DateTimeOffset UpdatedAt { get; private set; }
     public int Version { get; private set; } = 1;
+    public Guid? CreateRequestId { get; private set; }
+    public byte[]? CreateRequestHash { get; private set; }
+
+    public void RecordCreateRequest(Guid id, byte[] hash)
+    {
+        CreateRequestId = id;
+        CreateRequestHash = hash;
+    }
 
     public void Change(string name, string channel, string? subject, string body, DateTimeOffset now)
     {

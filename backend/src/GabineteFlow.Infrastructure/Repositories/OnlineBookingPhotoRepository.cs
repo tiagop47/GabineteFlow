@@ -13,6 +13,9 @@ public sealed class OnlineBookingPhotoRepository(ApplicationDbContext db, TimePr
     public Task<bool> PractitionerExistsAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>
         db.Practitioners.AnyAsync(p => p.ClinicId == clinic && p.Id == practitioner, ct);
 
+    public Task<bool> EquipmentExistsAsync(Guid clinic, Guid equipment, CancellationToken ct) =>
+        db.Equipment.AnyAsync(e => e.ClinicId == clinic && e.Id == equipment, ct);
+
     public Task<OnlineBookingPhoto?> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>
         db.Set<OnlineBookingPhoto>()
             .SingleOrDefaultAsync(p => p.ClinicId == clinic && p.PractitionerId == practitioner, ct);

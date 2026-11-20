@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 using GabineteFlow.Admin.Api.Controllers;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Admin.Tests.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Admin.Tests.Http;
@@ -91,6 +93,33 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         using var css = await client.GetAsync("/css/admin.css");
         Assert.Equal(HttpStatusCode.OK, css.StatusCode);
         Assert.Contains(".flex", await css.Content.ReadAsStringAsync());
+    }
+
+    [AdminPostgresFact]
+    public async Task Admin_pages_show_unlimited_users()
+    {
+        using var client = await LoginAsync();
+        var newOrgHtml = await Html(client, "/admin/organizations/new");
+        Assert.Contains("Ilimitado", newOrgHtml);
+        Assert.DoesNotContain("Ilimitados", newOrgHtml);
+        Assert.DoesNotContain("MAX:", newOrgHtml);
+        Assert.DoesNotContain("MaxActiveUsers", newOrgHtml);
+
+        var now = DateTimeOffset.UtcNow;
+        var org = new Organization(Guid.NewGuid(), "Clínica de teste", null, null, now);
+        factory.Repository.Organizations.Add(org);
+        factory.Repository.Subscriptions.Add(
+            new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, now, now.AddDays(30), 1)
+        );
+
+        foreach (var path in new[] { "/admin/organizations", "/admin/subscriptions" })
+        {
+            var html = await Html(client, path);
+            Assert.Contains("Ilimitado", html);
+            Assert.DoesNotContain("Ilimitados", html);
+            Assert.DoesNotContain("MAX:", html);
+            Assert.DoesNotContain("MaxActiveUsers", html);
+        }
     }
 
     private static async Task<string> Html(HttpClient client, string url)

@@ -18,6 +18,7 @@ internal sealed class SendQuotaUsage
 {
     public Guid MessageId { get; private set; }
     public DateOnly Day { get; private set; }
+    public int? Units { get; private set; }
 }
 
 /// <summary>Consecutive failures of a provider and, when they pile up, until when nothing is sent to it.</summary>

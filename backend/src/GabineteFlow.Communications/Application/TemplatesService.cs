@@ -1,6 +1,9 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace GabineteFlow.Communications;
 
@@ -8,6 +11,8 @@ namespace GabineteFlow.Communications;
 internal sealed class TemplatesService(ICommunicationsDatabase database, TimeProvider clock)
     : IMessageTemplateService
 {
+    internal const string CreateRequestIndex = "IX_MessageTemplates_ClinicId_CreateRequestId";
+
     private DbContext Db => database.Context;
 
     public async Task<IReadOnlyList<MessageTemplateView>> ListAsync(Guid clinicId, CancellationToken ct) =>
@@ -32,9 +37,12 @@ internal sealed class TemplatesService(ICommunicationsDatabase database, TimePro
         Guid clinicId,
         string actorId,
         SaveMessageTemplate request,
+        Guid? requestId,
         CancellationToken ct
     )
     {
+        if (requestId == Guid.Empty)
+            throw new DomainException("Identificador de pedido inválido.");
         Validate(request);
         var template = new MessageTemplate(
             clinicId,
@@ -46,10 +54,57 @@ internal sealed class TemplatesService(ICommunicationsDatabase database, TimePro
         );
         if (!request.Active)
             template.SetActive(false);
+        if (requestId is { } key)
+        {
+            var hash = SHA256.HashData(
+                JsonSerializer.SerializeToUtf8Bytes(
+                    new
+                    {
+                        template.Name,
+                        template.Channel,
+                        template.Subject,
+                        template.Body,
+                        template.Active,
+                    }
+                )
+            );
+            var existing = await FindCreateRequestAsync(clinicId, key, ct);
+            if (existing is not null)
+                return Replay(existing, hash);
+            template.RecordCreateRequest(key, hash);
+        }
+
         Db.Set<MessageTemplate>().Add(template);
-        Db.Set<AuditEntry>()
-            .Add(new(clinicId, actorId, "MessageTemplate.Created", template.Id, clock.GetUtcNow()));
-        await Db.SaveChangesAsync(ct);
+        var audit = new AuditEntry(
+            clinicId,
+            actorId,
+            "MessageTemplate.Created",
+            template.Id,
+            clock.GetUtcNow()
+        );
+        Db.Set<AuditEntry>().Add(audit);
+        try
+        {
+            await Db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (requestId is not null
+                && ex.InnerException
+                    is PostgresException
+                    {
+                        SqlState: PostgresErrorCodes.UniqueViolation,
+                        ConstraintName: CreateRequestIndex,
+                    }
+            )
+        {
+            // The losing insert and its audit were rolled back together by SaveChanges.
+            Db.Entry(template).State = EntityState.Detached;
+            Db.Entry(audit).State = EntityState.Detached;
+            var existing = await FindCreateRequestAsync(clinicId, requestId.Value, ct);
+            if (existing is null)
+                throw;
+            return Replay(existing, template.CreateRequestHash!);
+        }
         return View(template);
     }
 
@@ -82,6 +137,18 @@ internal sealed class TemplatesService(ICommunicationsDatabase database, TimePro
             throw new StaleVersionException();
         }
         return View(template);
+    }
+
+    private Task<MessageTemplate?> FindCreateRequestAsync(Guid clinicId, Guid key, CancellationToken ct) =>
+        Db.Set<MessageTemplate>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinicId && x.CreateRequestId == key, ct);
+
+    private static MessageTemplateView Replay(MessageTemplate existing, byte[] hash)
+    {
+        if (existing.CreateRequestHash is not { } original || !original.AsSpan().SequenceEqual(hash))
+            throw new ConflictException("Este pedido já foi usado para criar outro modelo.");
+        return View(existing);
     }
 
     private static void Validate(SaveMessageTemplate request)

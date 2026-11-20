@@ -41,9 +41,17 @@ public sealed class PlatformErrorRetentionService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Retention:Enabled", true))
+        if (bool.TryParse(configuration["Retention:Enabled"], out var enabled) && !enabled)
             return;
-        var interval = TimeSpan.FromHours(Positive("Retention:IntervalHours", 6));
+        var configuredHours = configuration["Retention:IntervalHours"];
+        // Timer durations are limited to just under 50 days.
+        if (!int.TryParse(configuredHours, out var hours) || hours is < 1 or > 1193)
+        {
+            hours = 6;
+            if (configuredHours is not null)
+                logger.LogWarning("Retention:IntervalHours invalid; using {Hours} hours.", hours);
+        }
+        var interval = TimeSpan.FromHours(hours);
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(1), clock, stoppingToken);
@@ -58,7 +66,8 @@ public sealed class PlatformErrorRetentionService(
                             removed
                         );
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
+                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     logger.LogWarning(
                         "Retenção de erros falhou ({ErrorType}); nova tentativa no próximo ciclo.",

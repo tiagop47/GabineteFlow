@@ -10,6 +10,7 @@ using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Api.Middleware;
+using GabineteFlow.Api.Public;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
@@ -24,6 +25,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Caching.Memory;
 using Serilog;
 using Serilog.Events;
 
@@ -284,7 +286,15 @@ public static class DependencyInjection
         builder.Services.AddScoped<EquipmentService>();
         builder.Services.AddScoped<OnlineBookingService>();
         builder.Services.AddScoped<OnlineBookingPhotoService>();
+        builder.Services.AddScoped<PublicNewsService>();
         builder.Services.AddScoped<PublicBookingApplicationService>();
+        builder.Services.AddScoped<PublicPageMetadata>();
+        builder.Services.AddSingleton<IPublicPageTemplate, WwwrootPublicPageTemplate>();
+        builder.Services.AddMemoryCache(o =>
+        {
+            o.SizeLimit = 512;
+            o.CompactionPercentage = 0.25;
+        });
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
         builder.Services.AddHostedService(sp =>
             sp.GetRequiredService<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>()
@@ -451,6 +461,25 @@ public static class DependencyInjection
         app.MapControllers();
         MvcValidationWarmup.Run(app.Services);
         app.Map("/api/{**path}", () => Results.NotFound()).RequireAuthorization("Clinic");
+        // Crawlers do not execute Angular: the two public routes need server-rendered tags and a real 404.
+        string[] publicPageMethods = [HttpMethods.Get, HttpMethods.Head];
+        app.MapMethods(
+            "/g/{slug}",
+            publicPageMethods,
+            async (HttpContext ctx, string slug, PublicPageMetadata pages, CancellationToken ct) =>
+                await pages.RenderAsync(ctx, slug, bookingPage: false, ct)
+        );
+        app.MapMethods(
+            "/marcar/{slug}",
+            publicPageMethods,
+            async (HttpContext ctx, string slug, PublicPageMetadata pages, CancellationToken ct) =>
+                await pages.RenderAsync(ctx, slug, bookingPage: true, ct)
+        );
+        app.MapMethods(
+            "/marcar/{slug}/conta",
+            publicPageMethods,
+            (HttpContext ctx, PublicPageMetadata pages) => pages.RenderAccountShell(ctx)
+        );
         app.MapFallbackToFile("index.html");
 
         return app;

@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,8 +21,14 @@ public sealed class PatientsController(
         [FromQuery] string? query,
         CancellationToken ct,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 10
-    ) => Ok(await service.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct));
+        [FromQuery] int pageSize = 10,
+        [FromQuery] bool archived = false
+    )
+    {
+        if (archived && !User.IsInRole("Admin"))
+            return Forbid();
+        return Ok(await service.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct, archived));
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<PatientView>>> Search(
@@ -48,6 +55,14 @@ public sealed class PatientsController(
         UpdatePatient request,
         CancellationToken ct
     ) => Ok(await service.UpdatePatientAsync(context, id, request, ct));
+
+    [HttpPut("{id:guid}/active")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<PatientView>> SetActive(
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    ) => Ok(await service.SetPatientActiveAsync(context, id, request, ct));
 
     [HttpPost]
     [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.CreatePatient)]
@@ -88,7 +103,21 @@ public sealed class PatientsController(
         CancellationToken ct
     )
     {
-        var record = await privacy.AddClinicalRecordAsync(context, id, request, User.IsInRole("Admin"), ct);
+        string? key = null;
+        if (Request.Headers.TryGetValue("Idempotency-Key", out var value))
+        {
+            if (value.Count > 1)
+                throw new DomainException("Idempotency-Key: envie apenas um cabeçalho.");
+            key = value.Count == 1 ? value[0] ?? string.Empty : string.Empty;
+        }
+        var record = await privacy.AddClinicalRecordAsync(
+            context,
+            id,
+            request,
+            User.IsInRole("Admin"),
+            key,
+            ct
+        );
         return Created($"/api/patients/{id}/clinical-records/{record.Id}", record);
     }
 

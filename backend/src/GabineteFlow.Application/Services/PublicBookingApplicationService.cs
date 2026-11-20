@@ -21,22 +21,23 @@ public sealed class PublicBookingApplicationService(
     public async Task<PublicHomePage> GetHomeAsync(string slug, CancellationToken ct)
     {
         var valid = NormalizeSlug(slug);
-        var target = await ResolveEnabledAsync(valid, ct);
+        var target = await ResolvePublicPageAsync(valid, ct);
         return await booking.GetHomeAsync(target, valid, ct);
     }
 
-    public async Task<byte[]> GetPhotoAsync(string slug, Guid practitionerId, CancellationToken ct)
+    public async Task<byte[]> GetPhotoAsync(string slug, Guid subjectId, CancellationToken ct)
     {
-        var target = await ResolveAsync(slug, ct);
-        var page = await booking.GetPageAsync(target, ct);
-        if (!page.Practitioners.Any(p => p.Id == practitionerId && p.ImageUrl is not null))
-            throw new NotFoundException();
-        return await photos.GetPublishedAsync(target.ClinicId, practitionerId, ct);
+        var target = await ResolvePublicAccessAsync(slug, ct);
+        if (await booking.IsPublicPractitionerPhotoVisibleAsync(target, subjectId, ct))
+            return await photos.GetPublishedAsync(target.ClinicId, subjectId, ct);
+        if (await booking.IsPublicEquipmentPhotoVisibleAsync(target, subjectId, ct))
+            return await photos.GetPublishedEquipmentAsync(target.ClinicId, subjectId, ct);
+        throw new NotFoundException();
     }
 
     public async Task<PublicBookingPrivacy> GetPrivacyAsync(string slug, CancellationToken ct)
     {
-        var target = await ResolveAsync(slug, ct);
+        var target = await ResolvePublicAccessAsync(slug, ct);
         return await booking.GetPrivacyAsync(target, ct);
     }
 
@@ -81,6 +82,9 @@ public sealed class PublicBookingApplicationService(
     public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct) =>
         await ResolveEnabledAsync(NormalizeSlug(slug), ct);
 
+    public async Task<PublicBookingTarget> ResolvePublicAccessAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await repository.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
+
     private static string NormalizeSlug(string slug)
     {
         try
@@ -93,9 +97,17 @@ public sealed class PublicBookingApplicationService(
         }
     }
 
-    private async Task<PublicBookingTarget> ResolveEnabledAsync(string slug, CancellationToken ct)
+    private async Task<PublicBookingTarget> ResolveEnabledAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await repository.FindEnabledBySlugAsync(slug, ct), ct);
+
+    private async Task<PublicBookingTarget> ResolvePublicPageAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await repository.FindPublicPageBySlugAsync(slug, ct), ct);
+
+    private async Task<PublicBookingTarget> RequireLicensedAsync(
+        PublicBookingTarget? target,
+        CancellationToken ct
+    )
     {
-        var target = await repository.FindEnabledBySlugAsync(slug, ct);
         if (
             target is null
             || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct)

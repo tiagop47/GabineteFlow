@@ -293,7 +293,8 @@ exit 0
 
     # 3. Full gate (no flags, NO deploy/ change, NO scripts/ change):
     #    - Runs ALL 4 VPS tests (Finding 1 regression)
-    #    - Runs ALL 5 frontend Phase 2 targets (Finding 4 coverage)
+    #    - Runs the 4 frontend lint targets in Phase 2, plus the isolated frontend test (Finding 4 coverage)
+    #    - Runs the isolated frontend test BEFORE dotnet build (Vitest must not compete with MSBuild)
     #    - Runs dependency audit BEFORE starting Docker containers (Finding 3 regression)
     #    - Skips Validar.Tests.ps1 when scripts/ did not change (Finding 3 regression)
     #    - Exits 0 even when docker rm -fv returns exit code 1 (anomaly regression)
@@ -314,6 +315,11 @@ exit 0
             $idxDocker = $calls.IndexOf('docker run -d')
             if ($idxAudit -lt 0 -or $idxDocker -lt 0 -or $idxAudit -gt $idxDocker) {
                 return "audit-deps ($idxAudit) deve correr ANTES de docker run -d ($idxDocker)"
+            }
+            $idxFrontendTest = $calls.IndexOf('npm run test')
+            $idxBackendBuild = $calls.IndexOf('dotnet build')
+            if ($idxFrontendTest -lt 0 -or $idxBackendBuild -lt 0 -or $idxFrontendTest -gt $idxBackendBuild) {
+                return "npm run test ($idxFrontendTest) deve correr isolado ANTES de dotnet build ($idxBackendBuild)"
             }
             $p = Join-Path $r '.local\validar\last-completo.json'
             if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return 'falta .local/validar/last-completo.json' }
@@ -453,13 +459,18 @@ exit 0
         -OutputContains @("escolhido 'completo'", 'cash-register.ts', 'SMS/cash/scheduling', 'Plano (-DryRun / Gate completo)') `
         -CallsMustNotContain @('docker ', 'dotnet ', 'npm ')
 
-    # 17. -DryRun never runs docker, dotnet or npm and does not write receipt!
+    # 17. -DryRun never runs docker, dotnet or npm, shows the isolated frontend test before Phase 2, and does not write receipt!
     Invoke-Scenario 'dryrun-sem-efeitos' @('-DryRun') -ExpectedExit 0 `
         -StateFiles @{ 'changed.txt' = "docs/TESTES.md`n" } `
-        -OutputContains @('Plano (-DryRun / Gate completo)', 'sempre obrigatorio no gate completo') `
+        -OutputContains @('Plano (-DryRun / Gate completo)', 'sempre obrigatorio no gate completo', 'frontend test (isolado', 'Frontend: format:check, lint, lint:ui, lint:contrast | Backend: dotnet build') `
         -CallsMustNotContain @('docker ', 'dotnet ', 'npm ') `
         -ExtraAssert {
             param($out, $calls, $r)
+            $idxTest = $out.IndexOf('frontend test (isolado')
+            $idxPhase2 = $out.IndexOf('Fase 2] Frontend: format:check')
+            if ($idxTest -lt 0 -or $idxPhase2 -lt 0 -or $idxTest -gt $idxPhase2) {
+                return 'o plano deve mostrar o frontend test antes da fase paralela do backend'
+            }
             if (Test-Path -LiteralPath (Join-Path $r '.local\validar\last-completo.json')) { return 'DryRun nao deve gravar recibo' }
         }
 }

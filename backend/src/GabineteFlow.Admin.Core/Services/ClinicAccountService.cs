@@ -72,7 +72,7 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
         await using var ownTransaction = db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(ct)
             : null;
-        var subscription =
+        _ =
             await db
                 .Subscriptions.Where(x => x.OrganizationId == organizationId)
                 .ForUpdate()
@@ -80,11 +80,6 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
             ?? throw new AdminNotFoundException("Organização não encontrada.");
         if (await db.OrganizationLeaders.AnyAsync(x => x.OrganizationId == organizationId && x.Active, ct))
             throw new AdminConflictException("Esta empresa já tem líder.");
-        if (
-            await OrganizationSeats.ActiveUserIds(db, organizationId).CountAsync(ct)
-            >= subscription.MaxActiveUsers
-        )
-            throw new AdminConflictException("Foi atingido o limite de utilizadores ativos da organização.");
         // Identity requires a home establishment; the oldest active one is the organization's first.
         var home =
             await db

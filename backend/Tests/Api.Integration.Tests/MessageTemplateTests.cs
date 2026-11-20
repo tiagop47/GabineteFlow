@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -69,6 +72,51 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
     }
 
     [PostgresFact]
+    public async Task Concurrent_template_create_replays_one_template_and_audit_entry()
+    {
+        const string url = "/api/communications/templates";
+        using var staff = await Login();
+        var key = Guid.NewGuid();
+        var input = new SaveMessageTemplate($"Modelo {key:N}", "sms", null, "Teste");
+        var replies = await Task.WhenAll(
+            Enumerable.Range(0, 4).Select(_ => Send(staff, HttpMethod.Post, url, input, key))
+        );
+        try
+        {
+            Assert.All(replies, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+            var saved = await Task.WhenAll(
+                replies.Select(x => x.Content.ReadFromJsonAsync<MessageTemplateView>())
+            );
+            var id = Assert.Single(saved.Select(x => x!.Id).Distinct());
+
+            using var conflict = await Send(
+                staff,
+                HttpMethod.Post,
+                url,
+                input with
+                {
+                    Body = "Diferente",
+                },
+                key
+            );
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Single(
+                await db
+                    .AuditEntries.Where(x => x.ResourceId == id && x.Action == "MessageTemplate.Created")
+                    .ToListAsync()
+            );
+        }
+        finally
+        {
+            foreach (var reply in replies)
+                reply.Dispose();
+        }
+    }
+
+    [PostgresFact]
     public async Task Summary_preview_comes_from_real_records_and_logs_do_not_hide_errors()
     {
         var staff = await Login();
@@ -115,7 +163,8 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         HttpClient client,
         HttpMethod method,
         string url,
-        object? body
+        object? body,
+        Guid? idempotencyKey = null
     )
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
@@ -124,6 +173,8 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
             Content = body is null ? null : JsonContent.Create(body),
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        if (idempotencyKey is { } key)
+            request.Headers.Add("Idempotency-Key", key.ToString());
         return await client.SendAsync(request);
     }
 }

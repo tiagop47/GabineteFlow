@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { isPublicPageRoute } from './public-route';
 import {
   BeforeInstallPromptEvent,
   InstallEnvironment,
@@ -50,6 +51,17 @@ describe('registerServiceWorker', () => {
     expect(() => load()).not.toThrow();
     await Promise.resolve();
   });
+
+  it.each(['/g/gabinete', '/marcar/gabinete'])(
+    'does not register the worker on the public page %s',
+    (path) => {
+      const { register, target, load, host } = setup();
+      registerServiceWorker(host, target as never, false, path);
+      load();
+      expect(target.addEventListener).not.toHaveBeenCalled();
+      expect(register).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('InstallPrompt', () => {
@@ -69,7 +81,7 @@ describe('InstallPrompt', () => {
       ...overrides,
     };
     const fire = (type: string, event: Event = new Event(type)) => listeners.get(type)?.(event);
-    return { env, fire, stored };
+    return { env, fire, stored, listeners };
   }
 
   function installEvent(outcome: 'accepted' | 'dismissed') {
@@ -139,6 +151,22 @@ describe('InstallPrompt', () => {
     new InstallPrompt(env).dismiss();
     expect(stored.get('gf.installApp.dismissed')).toBe('1');
     expect(new InstallPrompt(env).visible()).toBe(false);
+  });
+
+  it('never listens for install events or shows the offer on public pages', () => {
+    for (const path of ['/g/gabinete', '/marcar/gabinete']) {
+      const { env, fire, listeners } = environment({
+        publicPage: isPublicPageRoute(path),
+        ios: true,
+      });
+      const prompt = new InstallPrompt(env);
+      expect(listeners.size).toBe(0);
+      expect(prompt.visible()).toBe(false);
+      expect(prompt.canPrompt()).toBe(false);
+      fire('beforeinstallprompt', installEvent('accepted'));
+      fire('appinstalled');
+      expect(prompt.visible()).toBe(false);
+    }
   });
 
   it('still works when storage is blocked', () => {

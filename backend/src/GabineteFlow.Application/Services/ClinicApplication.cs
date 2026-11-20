@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
@@ -57,6 +60,19 @@ public sealed class ClinicApplication(
         UpdatePatient request,
         CancellationToken ct
     ) => (await store.UpdatePatientAsync(context, id, request, ct)).ToDto();
+
+    public async Task<PatientView> SetPatientActiveAsync(
+        ClinicContext context,
+        Guid id,
+        ChangeActive request,
+        CancellationToken ct
+    )
+    {
+        Rules.Identifier(id, "Paciente");
+        if (request.Version < 1)
+            throw new DomainException("Versão inválida.");
+        return (await store.SetPatientActiveAsync(context, id, request, ct)).ToDto();
+    }
 
     public async Task<ServiceView> UpdateServiceAsync(
         ClinicContext context,
@@ -128,11 +144,12 @@ public sealed class ClinicApplication(
         string? query,
         int page,
         int pageSize,
-        CancellationToken ct
+        CancellationToken ct,
+        bool archived = false
     )
     {
         var cleanQuery = PageQuery(query, page, pageSize);
-        return await store.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct);
+        return await store.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct, archived);
     }
 
     public async Task<PagedResult<ServiceView>> ServicesPageAsync(
@@ -1053,6 +1070,48 @@ public sealed class ClinicApplication(
         ClinicContext context,
         Guid patientId,
         CreateClinicalRecord request,
+        CancellationToken ct,
+        string? idempotencyKey = null
+    )
+    {
+        if (idempotencyKey is null)
+        {
+            var created = await BuildClinicalRecordAsync(context, patientId, request, ct);
+            return (await store.AddClinicalRecordAsync(created, context.ActorId, ct)).ToDto();
+        }
+
+        var key = Rules.Text(idempotencyKey, 100, "Idempotency-Key");
+        var keyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+        var normalizedRequest = new
+        {
+            patientId,
+            request.AppointmentId,
+            request.PractitionerId,
+            request.Type,
+            Title = Rules.Text(request.Title, 150, "Título"),
+            Notes = Rules.Text(request.Notes, 4000, "Notas clínicas"),
+            Diagnosis = Rules.Optional(request.Diagnosis, 250, "Diagnóstico"),
+            Prescription = Rules.Optional(request.Prescription, 1000, "Prescrição / Recomendações"),
+            request.IsConfidential,
+            RecordedAt = request.RecordedAt?.ToUniversalTime(),
+        };
+        var requestHash = Convert.ToHexString(
+            SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(normalizedRequest))
+        );
+        var record = await store.AddIdempotentClinicalRecordAsync(
+            context,
+            keyHash,
+            requestHash,
+            () => BuildClinicalRecordAsync(context, patientId, request, ct),
+            ct
+        );
+        return record.ToDto();
+    }
+
+    private async Task<ClinicalRecord> BuildClinicalRecordAsync(
+        ClinicContext context,
+        Guid patientId,
+        CreateClinicalRecord request,
         CancellationToken ct
     )
     {
@@ -1080,7 +1139,7 @@ public sealed class ClinicApplication(
         }
 
         var now = clock.GetUtcNow();
-        var record = ClinicalRecord.Create(
+        return ClinicalRecord.Create(
             context.ClinicId,
             patientId,
             practitioner.Id,
@@ -1096,9 +1155,6 @@ public sealed class ClinicApplication(
             context.ActorId,
             request.AppointmentId
         );
-
-        await store.AddClinicalRecordAsync(record, context.ActorId, ct);
-        return record.ToDto();
     }
 
     public async Task<ClinicalRecordView> UpdateClinicalRecordAsync(

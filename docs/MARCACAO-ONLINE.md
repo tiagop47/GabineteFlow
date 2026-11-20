@@ -6,9 +6,11 @@ A Área de cliente autentica por link de email. O mesmo formulário aceita pedid
 
 ## Página pública do gabinete
 
-`/g/:slug` usa o mesmo endereço, estado de ativação e licença da marcação online. Mostra nome, apresentação, destaques, serviços por categoria, equipa com fotografia publicada ou iniciais, máquinas, contactos e horário. As secções dependem dos dados e da configuração. Os contactos oferecem ligações de telefone, email e pesquisa de morada no OpenStreetMap. O rodapé inclui «Privacidade e cookies». A página distingue carregamento, indisponibilidade do endereço, erro de leitura e conteúdo em falta.
+`/g/:slug` usa o mesmo endereço e licença da marcação online. Por omissão, segue a ativação da marcação. O líder pode escolher publicar ou ocultar a página explicitamente. Mostra nome, apresentação, destaques, novidades, serviços por categoria, equipa com fotografia publicada ou iniciais, máquinas, contactos e horário. As secções dependem dos dados e da configuração. Os contactos oferecem ligações de telefone, email e pesquisa de morada no OpenStreetMap. O rodapé inclui «Privacidade e cookies». A página distingue carregamento, indisponibilidade do endereço, erro de leitura e conteúdo em falta.
 
 «Marcar consulta» abre `/marcar/:slug` e fica fixa na parte inferior em telemóvel quando a marcação está disponível. «Área de cliente» abre `/marcar/:slug/conta`. O formulário pré-seleciona `?servico=<id>` e/ou `?profissional=<id>` quando os identificadores estão nas listas públicas carregadas. Só consulta vagas depois de haver um serviço selecionado. O formulário e a Área de cliente têm ligação de regresso à página do gabinete.
+
+Os endereços `/g/:slug` e `/marcar/:slug` são servidos pela API com o `index.html` da SPA; os crawlers não executam JavaScript, por isso a API injeta no HTML, no servidor, `<title>` com o nome público do gabinete, `meta description` com a introdução pública e as etiquetas Open Graph/Twitter (`og:image` e `twitter:image` apenas se houver fotografia pública publicada). Todos os valores são codificados em HTML e o HTML resultante fica em cache por 30 segundos, por origem. Só entram dados do contrato público; um endereço desconhecido, desativado ou sem licença devolve HTTP 404 com uma página amigável em PT-PT e sem dados do gabinete. O HTML da página pública, da marcação e da Área de cliente é servido sem o manifesto de instalação. As páginas públicas não registam o service worker nem oferecem instalar a aplicação. Se o navegador já tiver o worker da aplicação interna, as navegações públicas seguem diretamente para a rede.
 
 ### Perfil público e publicação
 
@@ -18,18 +20,29 @@ Os campos opcionais em texto simples são `tagline` (120 caracteres), `about` (2
 
 Em **Configuração → Máquinas**, «Mostrar na página pública» controla `published` (desligado por omissão) e `publicDescription` aceita até 300 caracteres. A homepage só inclui máquinas ativas e publicadas do próprio gabinete quando a secção está ligada. Os cartões apresentam nome e descrição, sem fotografia ou pesquisa de vagas por máquina.
 
+### Entrada do cliente e novidades
+
+`/g/:slug` é a entrada habitual no ambiente de cliente do estabelecimento. Na mesma experiência, um visitante vê as novidades publicadas, informação do espaço e as ações de marcação e entrada na conta. Com uma sessão válida para o estabelecimento, a entrada apresenta também as ações da Área de cliente e os pedidos do próprio cliente. As ligações existentes de marcação e conta continuam válidas.
+
+O líder do gabinete gere **Novidades** no editor da página inicial. A primeira versão permite criar e editar rascunhos de texto, pré-visualizar, publicar e retirar publicações. A página mostra as novidades publicadas do próprio estabelecimento, ordenadas da mais recente para a mais antiga. A gestão exige autorização no servidor para o gabinete. Rascunhos e publicações retiradas ficam fora das respostas públicas. O editor do perfil e os destaques existentes continuam disponíveis.
+
+Suspender novos pedidos retira a ação de marcação e mantém a página de um estabelecimento que escolheu continuar publicado. Despublicar a própria página retira-a. Os indicadores de utilização de máquinas seguem o [contrato Fitness](#utilização-de-máquinas-na-área-de-cliente-fitness). A leitura dos pedidos autentica e valida a sessão no servidor separadamente da página pública. Terminar sessão ou substituí-la noutro separador limpa o resumo e invalida as leituras anteriores.
+
+Provar no navegador os percursos de visitante, sessão expirada e cliente autenticado, a 390/1024/1440 px. Nos testes HTTP, provar publicação e retirada, exclusão de rascunhos, isolamento de gabinetes e ausência de dados privados nas respostas anónimas. Distinguir disponibilidade futura para marcação de utilização atual de máquinas.
+
 ### Resposta pública
 
-`GET /api/public/booking/{slug}/home` é anónimo, usa o limite `public-booking` e responde com `Cache-Control: no-store`. Um endereço inválido, desconhecido, desativado ou sem licença devolve 404. A resposta inclui `clinicName`, `slug`, `timeZone`, `tagline`, `about`, `intro` (da configuração de marcação), `highlights` e `bookingAvailable`, mais as seguintes secções.
+`GET /api/public/booking/{slug}/home` é anónimo, usa o limite `public-booking` e responde com `Cache-Control: no-store`. Um endereço inválido, desconhecido, despublicado ou sem licença devolve 404. A resposta inclui `clinicName`, `slug`, `timeZone`, `tagline`, `about`, `intro` (da configuração de marcação), `highlights`, `bookingAvailable` e `bookingPaused`, mais as seguintes secções.
 
 | Campo | Conteúdo publicado |
 | --- | --- |
+| `news` | Novidades publicadas, da mais recente para a mais antiga, com `id`, `title`, `body` e `publishedAt`. |
 | `services` | Serviços ativos da seleção pública, com `id`, `name`, `durationMinutes`, `description` e `category`. |
 | `team` | Profissionais aptos para marcação, com `id`, `name` e `imageUrl` opcional. |
 | `equipment` | Máquinas ativas e publicadas, com `id`, `name` e `description`. |
 | `contacts` | `addressLine`, `postalCode`, `city`, `phone`, `email` e `openingHours` do perfil do gabinete. |
 
-O servidor devolve listas vazias para secções ocultas e `contacts: null` se os contactos estiverem ocultos ou vazios. `bookingAvailable` indica que existe pelo menos um serviço público ativo e um profissional apto, mesmo com as respetivas secções ocultas. A resposta exclui preços, pacientes, consultas, notas e contactos de funcionários. Os endpoints anónimos em `/api/public` estão isentos da exigência de alterar a palavra-passe da sessão operacional (`PasswordChangeRequired`) e mantêm as suas regras de acesso e limites.
+O servidor devolve listas vazias para secções ocultas e `contacts: null` se os contactos estiverem ocultos ou vazios. `bookingAvailable` exige marcação ativa, pelo menos um serviço público ativo e um profissional apto, mesmo com as respetivas secções ocultas. `bookingPaused` indica que a página continua publicada com a marcação desativada. A resposta exclui preços, pacientes, consultas, notas, contactos de funcionários e dados da sessão do portal. Os endpoints anónimos em `/api/public` estão isentos da exigência de alterar a palavra-passe da sessão operacional (`PasswordChangeRequired`) e mantêm as suas regras de acesso e limites.
 
 ## Experiência do cliente
 
@@ -51,6 +64,18 @@ O serviço publica o texto pela página pública e por `GET /api/public/booking/
 
 A informação sobre o navegador cobre o cookie de segurança dos formulários, o cookie da Área de cliente e os ficheiros estáticos e página de indisponibilidade que o service worker pode guardar. Antes da abertura ao público, verificar a instalação no navegador, incluindo quaisquer integrações adicionadas pelo operador. Tecnologias não essenciais exigem avaliação e, quando aplicável, consentimento prévio. O aviso apoia a informação ao titular prevista no [artigo 13.º do RGPD](https://eur-lex.europa.eu/eli/reg/2016/679/oj?locale=pt); as bases legais e os contratos são definidos pela clínica e pelos prestadores conforme as responsabilidades de cada um. Ver a [nota da CNPD sobre cookies](https://www.cnpd.pt/media/x2zdus50/nota-informativa-cnpd_cookies_20210625.pdf).
 
+### Utilização de máquinas na Área de cliente (Fitness)
+
+Contrato por implementar. Os indicadores de utilização de máquinas do módulo Fitness só estão disponíveis na Área de cliente, após autenticação e confirmação do endereço de email. O servidor exige sessão válida, email confirmado e acesso autorizado ao gabinete com o módulo ativo, incluindo nas leituras diretas da API. As respostas usam `Cache-Control: no-store`.
+
+O cliente vê apenas indicadores agregados do seu ginásio, sem identificação de outros utilizadores ou registos individuais. Suprimir contagens baixas e indicar quando os dados não estão disponíveis ou estão desatualizados. Antes de disponibilizar o módulo, provar a negação a pedidos anónimos, contas sem email confirmado e contas de outro ginásio, e confirmar que a página pública não inclui os indicadores no HTML ou nos dados devolvidos.
+
+Antes de iniciar a recolha, o aviso de privacidade da instalação deve descrever a finalidade de análise interna dos padrões de utilização do sistema. Se houver tratamento de dados pessoais, identificar as categorias recolhidas, a base legal aplicável, a conservação, os destinatários com acesso e os direitos dos titulares. Limitar a recolha ao necessário e privilegiar métricas agregadas. A confirmação do email serve para verificar o acesso à conta. A base legal da análise interna é definida separadamente pelo responsável pelo tratamento.
+
+Texto-base para adaptar ao aviso da instalação quando este tratamento estiver ativo:
+
+> Utilizamos dados de utilização do sistema para analisar internamente como são usadas as suas funcionalidades, identificar padrões de utilização e orientar melhorias. Privilegiamos indicadores agregados e limitamos a recolha aos dados necessários para esta finalidade.
+
 ### Cartões de disponibilidade e fotografias
 
 Após escolher o serviço, os cartões mostram a primeira vaga do dia consultado, com profissional e fotografia ou iniciais. Usam a mesma leitura agregada da lista de horas, no fuso do gabinete e para toda a duração do serviço. «Pedir este horário» conserva profissional e instante para o formulário.
@@ -66,6 +91,8 @@ JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG 
 `PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base.
 
 Cartões e fotografias de máquinas (Lote 2) seguem as mesmas restrições de publicação e armazenamento interno; ver [critérios de aceitação](ESTADO-PRODUTO.md#épico-plataforma-multi-instância-e-presença-pública) e [Máquinas](SCHEDULING.md#máquinas).
+
+O ensaio com PostgreSQL 18.6 e fotos sintéticas confirmou que a reversão direta da migration de fotografias de máquinas pode ser recusada pela chave estrangeira antiga. O ensaio confirmou também que a recusa preserva o esquema, as fotografias e o histórico de migrations, e que uma cópia pós-migração repõe esses dados noutra base. Depois de gravar fotografias de máquinas, usar a revisão correspondente ao restauro ou corrigir para a frente. Seguir o [procedimento de recuperação da VPS](../deploy/vps/README.md).
 
 ## Contrato e limites
 

@@ -29,7 +29,7 @@
         <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
           <th class="py-3 px-4">EMPRESA / RAZÃO SOCIAL</th>
           <th class="py-3 px-4">NIF</th>
-          <th class="py-3 px-4">ESTADO & LIMITE</th>
+          <th class="py-3 px-4">SUBSCRIÇÃO</th>
           <th class="py-3 px-4">MÓDULOS ATIVOS</th>
           <th class="py-3 px-4 text-right">AÇÕES</th>
         </tr>
@@ -65,7 +65,7 @@
                     @item.Subscription.Status
                   </span>
                   <span class="text-[10px] text-zinc-500 font-mono">
-                    MAX: <strong>@item.Subscription.MaxActiveUsers</strong> USERS
+                    Utilizadores: <strong>Ilimitado</strong>
                   </span>
                 </div>
                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended && !string.IsNullOrWhiteSpace(item.Subscription.SuspensionReason))

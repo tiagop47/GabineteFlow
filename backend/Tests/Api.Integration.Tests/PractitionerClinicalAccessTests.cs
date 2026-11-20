@@ -347,6 +347,179 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         Assert.Equal(3, all!.Length);
     }
 
+    [PostgresFact]
+    public async Task Clinical_creation_replays_one_record_and_rechecks_patient_access()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var member = await Employee(world, leader);
+        var treated = await Resources(world.Clinic);
+        using var booked = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(treated, member.Practitioner),
+            "clinical-booking"
+        );
+        Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+        var appointment = await booked.Content.ReadFromJsonAsync<JsonElement>();
+
+        using var employee = await Login(world, member.Username);
+        var endpoint = $"/api/patients/{treated.Patient}/clinical-records";
+        var body = new
+        {
+            practitionerId = member.Practitioner,
+            type = "Evolution",
+            title = "Evolução de teste",
+            notes = "Notas sintéticas",
+            isConfidential = true,
+        };
+        const string key = "clinical-replay";
+
+        using var first = await Send(employee, HttpMethod.Post, endpoint, body, key);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var created = await first.Content.ReadFromJsonAsync<JsonElement>();
+
+        using var replay = await Send(employee, HttpMethod.Post, endpoint, body, key);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.Equal(first.Headers.Location, replay.Headers.Location);
+        Assert.True(JsonElement.DeepEquals(created, await replay.Content.ReadFromJsonAsync<JsonElement>()));
+
+        using var conflict = await Send(
+            employee,
+            HttpMethod.Post,
+            endpoint,
+            body with
+            {
+                notes = "Outras notas",
+            },
+            key
+        );
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        var otherPatient = await Resources(world.Clinic);
+        using var otherBooked = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(otherPatient, member.Practitioner, "2030-01-07T10:00:00Z"),
+            "clinical-booking-other-patient"
+        );
+        Assert.Equal(HttpStatusCode.Created, otherBooked.StatusCode);
+        using var otherPatientConflict = await Send(
+            employee,
+            HttpMethod.Post,
+            $"/api/patients/{otherPatient.Patient}/clinical-records",
+            body,
+            key
+        );
+        Assert.Equal(HttpStatusCode.Conflict, otherPatientConflict.StatusCode);
+
+        using var emptyKey = await Send(employee, HttpMethod.Post, endpoint, body, "   ");
+        Assert.Equal(HttpStatusCode.BadRequest, emptyKey.StatusCode);
+
+        using var duplicateHeaderRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = JsonContent.Create(body),
+        };
+        duplicateHeaderRequest.Headers.TryAddWithoutValidation("Idempotency-Key", new[] { "dup-1", "dup-2" });
+        using var duplicateHeader = await employee.SendAsync(duplicateHeaderRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, duplicateHeader.StatusCode);
+
+        using var differentActor = await Send(leader, HttpMethod.Post, endpoint, body, key);
+        Assert.Equal(HttpStatusCode.Created, differentActor.StatusCode);
+        var leaderCreated = await differentActor.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(created.GetProperty("id").GetGuid(), leaderCreated.GetProperty("id").GetGuid());
+
+        var appointmentId = appointment.GetProperty("id").GetGuid();
+        using var cancelled = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/appointments/{appointmentId}/cancel",
+            version: appointment.GetProperty("version").GetInt32()
+        );
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        using var denied = await Send(employee, HttpMethod.Post, endpoint, body, key);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.DoesNotContain(body.notes, await denied.Content.ReadAsStringAsync());
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var submissions = await db
+            .ClinicalRecordSubmissions.Where(x => x.ClinicId == world.Clinic)
+            .ToListAsync();
+        Assert.Equal(2, submissions.Count);
+        Assert.All(
+            submissions,
+            s =>
+            {
+                Assert.NotEqual(default, s.CreatedAt);
+                Assert.DoesNotContain(key, s.KeyHash, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(body.title, s.RequestHash, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(body.notes, s.RequestHash, StringComparison.OrdinalIgnoreCase);
+            }
+        );
+        Assert.Equal(
+            2,
+            await db.ClinicalRecords.CountAsync(x =>
+                x.ClinicId == world.Clinic && x.PatientId == treated.Patient
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_clinical_duplicates_create_one_record_and_one_audit()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var member = await Employee(world, leader);
+        var patient = (await Resources(world.Clinic)).Patient;
+        var endpoint = $"/api/patients/{patient}/clinical-records";
+        var body = new
+        {
+            practitionerId = member.Practitioner,
+            type = "Evolution",
+            title = "Evolução de teste",
+            notes = "Notas sintéticas",
+        };
+
+        var requests = Enumerable
+            .Range(0, 4)
+            .Select(async _ =>
+            {
+                using var response = await Send(
+                    leader,
+                    HttpMethod.Post,
+                    endpoint,
+                    body,
+                    "clinical-concurrent"
+                );
+                Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+                var record = await response.Content.ReadFromJsonAsync<JsonElement>();
+                return record.GetProperty("id").GetGuid();
+            });
+        var recordId = Assert.Single((await Task.WhenAll(requests)).Distinct());
+        await AssertSingleClinicalCreation(world.Clinic, patient, recordId);
+    }
+
+    private async Task AssertSingleClinicalCreation(Guid clinicId, Guid patientId, Guid recordId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var records = await db
+            .ClinicalRecords.Where(x => x.ClinicId == clinicId && x.PatientId == patientId)
+            .Select(x => x.Id)
+            .ToListAsync();
+        Assert.Equal(recordId, Assert.Single(records));
+        Assert.Equal(
+            1,
+            await db.AuditEntries.CountAsync(x =>
+                x.ClinicId == clinicId && x.ResourceId == recordId && x.Action == "ClinicalRecord.Created"
+            )
+        );
+    }
+
     private static async Task<Guid> Record(
         HttpClient client,
         Guid patient,

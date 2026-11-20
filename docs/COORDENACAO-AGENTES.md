@@ -13,9 +13,21 @@
 
 ## Reservas e pedidos
 
+### 2026-11-20 — OpenCode — Isolar o teste do frontend no gate (em curso)
+
+`wt/validar-flaky`: `scripts/Validar.ps1` passa a correr `npm run test` isolado entre as fases paralelas 1 e 2, antes do build/test .NET; a fase 2 mantém format:check/lint/lint:ui/lint:contrast em paralelo com o backend. Ordem coberta em `scripts/tests/Validar.Tests.ps1` e documentada em [testes](TESTES.md). Sem gate completo nem contentores.
+
 ### 2026-11-20 — Codex — Erros HTTP, Admin e reautenticação (concluído)
 
 `wt/err`: mensagens e diagnósticos sanitizados na API e no Admin, referência HTTP, reautenticação no ecrã e preparação MVC nos dois hosts. Build e CSharpier conformes. Sem contentores, passaram 815 testes .NET (247 ignorados e suites Admin dependentes de PostgreSQL excluídas) e 552 Angular. Edge com API simulada confirmou o rascunho. R14 reproduzido a frio e 300 arranques com preparação passaram. O integrador fica com o gate completo e a decisão sobre limpeza histórica. Reserva libertada. Workers e Communications ficam com o respetivo responsável.
+
+### 2026-11-20 — Codex — Utilizadores ilimitados e idempotência clínica (concluído)
+
+`wt/admin-limite`: fluxos Admin de contas e subscrições e POST clínico, incluindo migration e snapshot. Build, CSharpier e 826 testes locais passaram. Modelo EF alinhado com a migration. Testes PostgreSQL e das páginas Admin compilados, com execução e gate integral pendentes. Reserva libertada. Revisão conjunta a cargo do coordenador.
+
+### 2026-11-20 — Codex — Workers e créditos SMS (concluído)
+
+`wt/sms-workers`: ciclos dos workers, processamento pós-envio, quotas antigas, idempotência dos ajustes e criação de modelos. Inclui testes e contrato de comunicações. Exclui caixa, alterações à agenda e limites Admin. Prova local sem contentores: build, Application/Domain/Infrastructure/Admin tests, frontend 565, CSharpier, EF sem alterações pendentes; integração PostgreSQL a cargo do coordenador.
 
 ### 2026-11-20 — Codex — Integração de concorrência (concluído)
 

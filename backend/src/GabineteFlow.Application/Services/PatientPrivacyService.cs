@@ -69,13 +69,14 @@ public sealed class PatientPrivacyService(
         Guid patientId,
         CreateClinicalRecord request,
         bool admin,
+        string? idempotencyKey,
         CancellationToken ct
     )
     {
         var own = await OwnPractitionerAsync(context, patientId, admin, ct);
         if (own is not null && request.PractitionerId != own)
             throw new UnauthorizedAccessException();
-        return await clinic.AddClinicalRecordAsync(context, patientId, request, ct);
+        return await clinic.AddClinicalRecordAsync(context, patientId, request, ct, idempotencyKey);
     }
 
     public async Task<ClinicalRecordView> UpdateClinicalRecordAsync(

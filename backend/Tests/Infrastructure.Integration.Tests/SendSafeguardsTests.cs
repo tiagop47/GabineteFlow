@@ -96,6 +96,41 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
     }
 
     [PostgresFact]
+    public async Task Concurrent_quota_release_uses_original_units_and_keeps_legacy_usage()
+    {
+        var organization = Guid.NewGuid();
+        var known = Guid.NewGuid();
+        var legacy = Guid.NewGuid();
+        var guard = Safeguards(
+            ("Communications:Limits:SmsCreditsPerOrganizationPerDay", "10"),
+            ("Communications:Limits:SmsCreditsPlatformPerDay", "1000")
+        );
+        Assert.True(await guard.TryConsumeQuotaAsync(organization, known, "sms", 3, default));
+        Assert.True(await guard.TryConsumeQuotaAsync(organization, legacy, "sms", 7, default));
+        await using var makeLegacy = source!.CreateCommand(
+            """UPDATE communications.send_quota_usage SET "Units" = NULL WHERE "MessageId" = $1"""
+        );
+        makeLegacy.Parameters.Add(new() { Value = legacy });
+        Assert.Equal(1, await makeLegacy.ExecuteNonQueryAsync());
+        Assert.True(await guard.TryConsumeQuotaAsync(organization, known, "sms", 8, default));
+
+        await Task.WhenAll(
+            guard.ReleaseAsync(organization, known, "sms", default),
+            guard.ReleaseAsync(organization, known, "sms", default),
+            guard.ReleaseAsync(organization, legacy, "sms", default)
+        );
+
+        Assert.False(await guard.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", 4, default));
+        Assert.True(await guard.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", 3, default));
+        await using var usage = source.CreateCommand(
+            """SELECT "MessageId" FROM communications.send_quota_usage WHERE "MessageId" IN ($1, $2)"""
+        );
+        usage.Parameters.Add(new() { Value = known });
+        usage.Parameters.Add(new() { Value = legacy });
+        Assert.Equal(legacy, await usage.ExecuteScalarAsync());
+    }
+
+    [PostgresFact]
     public async Task Consecutive_provider_failures_block_the_channel_and_an_answer_unblocks_it()
     {
         var settings = new[]

@@ -31,6 +31,9 @@ public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepositor
     [BindProperty, StringLength(200)]
     public string Reason { get; set; } = "";
 
+    [BindProperty]
+    public Guid RequestId { get; set; }
+
     private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
     public async Task OnGetAsync(CancellationToken ct)
@@ -49,24 +52,34 @@ public sealed class IndexModel(ISmsCreditAdministration credits, IAdminRepositor
         if (Selected is null)
             Org = null;
         if (Org is { } organization)
+        {
+            RequestId = Guid.NewGuid();
             Ledger = await credits.LedgerAsync(organization, 100, ct);
+        }
     }
 
     public async Task<IActionResult> OnPostAdjustAsync(CancellationToken ct)
     {
-        if (Org is not { } organization || !ModelState.IsValid)
+        if (Org is not { } organization || RequestId == Guid.Empty || !ModelState.IsValid)
         {
             TempData["Error"] = "Escolha a empresa e indique uma quantidade e o motivo.";
             return RedirectToPage(new { org = Org });
         }
+        if (await organizations.GetOrganizationAsync(organization, ct) is null)
+            return NotFound();
+
         try
         {
-            var balance = await credits.AdjustAsync(Actor, organization, Amount, Reason, ct);
-            TempData["Success"] = $"Saldo atualizado: {balance} crédito(s).";
+            var balance = await credits.AdjustAsync(Actor, organization, Amount, Reason, RequestId, ct);
+            TempData["Success"] = $"Ajuste registado. Saldo após o movimento: {balance} crédito(s).";
         }
         catch (DomainException ex)
         {
             TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível alterar os créditos.");
+        }
+        catch (ConflictException ex)
+        {
+            return new ConflictObjectResult(ex.Message);
         }
         return RedirectToPage(new { org = organization });
     }
