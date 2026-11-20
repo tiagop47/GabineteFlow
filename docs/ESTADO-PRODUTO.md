@@ -21,7 +21,7 @@ Atualizado em 19/11/2026. [Contratos e procedimentos](README.md). O estado do re
 | Arquitetura de integrações ERP (só documento) | por fazer | — | Revisão do contrato |
 | Modo rápido de `Validar.ps1` | por fazer | — | Validar o percurso rápido e preservar o gate integral |
 
-**Bloqueios.** Sem autorização para contentores, os ensaios PostgreSQL/isolamento e o gate do épico estão pendentes. DNS e certificados da zona da plataforma e [decisões de produto](PLATAFORMA-MULTIEMPRESA.md#questões-de-produto-em-aberto-não-bloqueiam-f1) condicionam as fases seguintes. [Contrato, fases e regressões](PLATAFORMA-MULTIEMPRESA.md).
+**Bloqueios.** Sem autorização para contentores, os ensaios PostgreSQL/isolamento e o gate do épico estão pendentes. O DNS de cada cliente aponta para a VPS e o Caddy emite os certificados. [Contrato multi-instância](PLATAFORMA-MULTI-INSTANCIA.md).
 
 **Validação registada em 19/11.** Em `3b83c51`, Angular 541/541, backend 796 aprovados, 248 ignorados e 22 falhas no fixture Admin sem PostgreSQL. Builds, lints, formatação, verificação EF e diff aprovados. Visual 70/74. Logs `.local/lote1-*.log`. Na revisão anterior ao lote, a integração UI teve 69/69 visuais e 9/9 E2E com stack descartável (uma suite opcional ignorada) e passou o gate integral sobre árvore limpa. Volume prolongado e XD real ficaram por executar.
 
