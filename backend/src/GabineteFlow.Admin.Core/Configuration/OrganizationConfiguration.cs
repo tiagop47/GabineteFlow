@@ -14,6 +14,7 @@ public sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organiz
         builder.Property(x => x.TradeName).HasMaxLength(150);
         builder.Property(x => x.VatNumber).HasMaxLength(30);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(1);
         builder.HasIndex(x => x.VatNumber);
     }
 }

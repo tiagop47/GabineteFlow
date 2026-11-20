@@ -34,14 +34,30 @@ public sealed class IntegrationConnection
     public string? LastError { get; private set; }
     public DateTimeOffset? LastVerifiedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public int Version { get; private set; } = 1;
 
-    public void Archive() => Status = "Archived";
+    public void Reconfigure(string name, string encryptedConfiguration)
+    {
+        Name = CommercialRules.Text(name, 100, "Nome da ligação");
+        EncryptedConfiguration = CommercialRules.Text(encryptedConfiguration, 4000, "Configuração cifrada");
+        Status = "Configured";
+        LastError = null;
+        LastVerifiedAt = null;
+        Version++;
+    }
+
+    public void Archive()
+    {
+        Status = "Archived";
+        Version++;
+    }
 
     public void MarkVerified(DateTimeOffset now)
     {
         Status = "Verified";
         LastError = null;
         LastVerifiedAt = now.ToUniversalTime();
+        Version++;
     }
 
     public void MarkFailed(string error, DateTimeOffset now)
@@ -49,6 +65,7 @@ public sealed class IntegrationConnection
         Status = "Error";
         LastError = CommercialRules.Text(error, 1000, "Erro de integração");
         LastVerifiedAt = now.ToUniversalTime();
+        Version++;
     }
 }
 

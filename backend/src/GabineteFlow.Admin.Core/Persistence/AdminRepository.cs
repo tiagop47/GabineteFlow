@@ -260,16 +260,25 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
     public async Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct)
     {
+        await using var ownTransaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         db.Establishments.Update(est);
 
-        var clinic = await db.OperationalClinics.FirstOrDefaultAsync(c => c.Id == est.Id, ct);
+        var clinic = await db
+            .OperationalClinics.Where(c => c.Id == est.Id)
+            .ForUpdate()
+            .FirstOrDefaultAsync(ct);
         if (clinic is not null)
         {
             clinic.Name = est.Name;
             clinic.TimeZone = est.TimeZone;
+            clinic.Version++;
         }
 
         await db.SaveChangesAsync(ct);
+        if (ownTransaction is not null)
+            await ownTransaction.CommitAsync(ct);
     }
 
     // Subscriptions
@@ -466,7 +475,22 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     public async Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
     {
         db.IntegrationConnections.Add(connection);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException
+                    is Npgsql.PostgresException
+                    {
+                        ConstraintName: "IX_integration_connections_ActiveUSenditPerOrg",
+                    }
+            )
+        {
+            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
+                "Esta empresa já tem uma conta uSendit. Edite a ligação existente."
+            );
+        }
     }
 
     public async Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
@@ -534,22 +558,45 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         CancellationToken ct
     )
     {
+        var targets = establishmentIds.Distinct().ToArray();
         var existing = await db
             .EstablishmentIntegrations.Where(m => m.IntegrationConnectionId == integrationId)
             .ToListAsync(ct);
         db.EstablishmentIntegrations.RemoveRange(existing);
 
-        foreach (var estId in establishmentIds.Distinct())
+        if (targets.Length > 0)
         {
             var priorEstIntegrations = await db
-                .EstablishmentIntegrations.Where(m => m.EstablishmentId == estId)
+                .EstablishmentIntegrations.Where(m =>
+                    targets.Contains(m.EstablishmentId) && m.IntegrationConnectionId != integrationId
+                )
                 .ToListAsync(ct);
             db.EstablishmentIntegrations.RemoveRange(priorEstIntegrations);
-
-            db.EstablishmentIntegrations.Add(new EstablishmentIntegration(estId, integrationId));
         }
 
-        await db.SaveChangesAsync(ct);
+        // Flush deletions before inserts so PostgreSQL enforces UNIQUE(EstablishmentId) cleanly during reassignment.
+        if (db.ChangeTracker.HasChanges())
+            await db.SaveChangesAsync(ct);
+
+        foreach (var estId in targets)
+            db.EstablishmentIntegrations.Add(new EstablishmentIntegration(estId, integrationId));
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException
+                    is Npgsql.PostgresException
+                    {
+                        ConstraintName: "IX_establishment_integrations_EstablishmentId",
+                    }
+            )
+        {
+            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
+                "Um dos gabinetes selecionados foi associado concorrentemente a outra ligação XD. Atualize e tente novamente."
+            );
+        }
     }
 
     // Transaction & Concurrency

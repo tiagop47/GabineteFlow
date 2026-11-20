@@ -26,6 +26,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ExternalCustomerReference> CustomerReferences => Set<ExternalCustomerReference>();
     public DbSet<ErasedXdCustomer> ErasedXdCustomers => Set<ErasedXdCustomer>();
     public DbSet<XdContactState> XdContactStates => Set<XdContactState>();
+    public DbSet<XdSyncLease> XdSyncLeases => Set<XdSyncLease>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<CashMovement> CashMovements => Set<CashMovement>();
@@ -155,6 +156,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new ExternalCustomerReferenceConfiguration());
         model.ApplyConfiguration(new ErasedXdCustomerConfiguration());
         model.ApplyConfiguration(new XdContactStateConfiguration());
+        model.ApplyConfiguration(new XdSyncLeaseConfiguration());
         model.ApplyConfiguration(new AuditEntryConfiguration());
         model.ApplyConfiguration(new IdempotencyRecordConfiguration());
         model.ApplyConfiguration(new OnlineBookingSettingsConfiguration());

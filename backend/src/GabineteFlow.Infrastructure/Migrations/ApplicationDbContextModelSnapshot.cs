@@ -873,6 +873,7 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("character varying(500)");
 
                     b.Property<DateTimeOffset?>("ReopenedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ReopenedBy")
@@ -930,6 +931,10 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("character varying(250)");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Method")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -954,6 +959,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasAlternateKey("ClinicId", "Id");
 
                     b.HasIndex("ClinicId", "CreatedAt");
+
+                    b.HasIndex("ClinicId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CashMovements_ClinicId_IdempotencyKey")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.HasIndex("ClinicId", "SaleId");
 
@@ -1076,6 +1086,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.HasKey("Id");
 
@@ -1917,6 +1933,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("WrittenStamp")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
@@ -1935,6 +1957,32 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("XdContactStates");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.XdSyncLease", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("AcquiredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("OrganizationId", "ConnectionId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("XdSyncLeases", (string)null);
                 });
 
             modelBuilder.Entity("GabineteFlow.Infrastructure.AppUser", b =>

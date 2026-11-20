@@ -37,25 +37,35 @@ public sealed class AccountsModel(ClinicAccountService accounts, IAdminRepositor
 
     public async Task<IActionResult> OnPostRenameAsync(Guid orgId, string? displayName, CancellationToken ct)
     {
-        var organization = await repository.GetOrganizationAsync(orgId, ct);
-        if (organization is null)
-            return NotFound();
         try
         {
-            organization.UpdateDetails(organization.LegalName, displayName, organization.VatNumber);
-            await repository.UpdateOrganizationAsync(organization, ct);
-            await repository.AddAuditEntryAsync(
-                new(
-                    Guid.NewGuid(),
-                    User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner",
-                    "Organization.DisplayNameChanged",
-                    "Organization",
-                    organization.Id,
-                    $"TradeName={organization.TradeName}",
-                    DateTimeOffset.UtcNow
-                ),
+            var found = await repository.ExecuteInTransactionAsync(
+                async () =>
+                {
+                    await repository.GetSubscriptionForUpdateAsync(orgId, ct);
+                    var organization = await repository.GetOrganizationAsync(orgId, ct);
+                    if (organization is null)
+                        return false;
+                    organization.UpdateDetails(organization.LegalName, displayName, organization.VatNumber);
+                    await repository.UpdateOrganizationAsync(organization, ct);
+                    await repository.AddAuditEntryAsync(
+                        new(
+                            Guid.NewGuid(),
+                            User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner",
+                            "Organization.DisplayNameChanged",
+                            "Organization",
+                            organization.Id,
+                            $"TradeName={organization.TradeName}",
+                            DateTimeOffset.UtcNow
+                        ),
+                        ct
+                    );
+                    return true;
+                },
                 ct
             );
+            if (!found)
+                return NotFound();
             TempData["Success"] = "Nome guardado. Aparece na aplicação ao recarregar a página.";
         }
         catch (AdminDomainException ex)

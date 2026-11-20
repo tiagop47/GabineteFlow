@@ -19,8 +19,13 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
             return false;
         }
 
+        var isTransient = IsTransientPostgres(exception);
         var (statusCode, title) = exception switch
         {
+            _ when isTransient => (
+                StatusCodes.Status503ServiceUnavailable,
+                "Serviço temporariamente ocupado"
+            ),
             AdminNotFoundException => (StatusCodes.Status404NotFound, "Recurso não encontrado"),
             AdminConflictException => (StatusCodes.Status409Conflict, "Conflito de integridade"),
             SubscriptionLimitExceededException => (
@@ -93,6 +98,8 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
 
         var detail = statusCode switch
         {
+            StatusCodes.Status503ServiceUnavailable when isTransient =>
+                "O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.",
             StatusCodes.Status500InternalServerError =>
                 "Ocorreu um erro interno inesperado no processamento da operação.",
             StatusCodes.Status400BadRequest when exception is AntiforgeryValidationException =>
@@ -103,6 +110,9 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
                 "A operação colide com um registo existente ou restrição de dados.",
             _ => exception.Message,
         };
+
+        if (isTransient)
+            httpContext.Response.Headers.RetryAfter = "1";
 
         httpContext.Response.StatusCode = statusCode;
         await httpContext.Response.WriteAsJsonAsync(
@@ -118,5 +128,13 @@ public sealed class AdminExceptionHandler(ILogger<AdminExceptionHandler> logger)
         );
 
         return true;
+    }
+
+    private static bool IsTransientPostgres(Exception ex)
+    {
+        for (var current = ex; current is not null; current = current.InnerException)
+            if (current is Npgsql.PostgresException { SqlState: "40001" or "40P01" or "55P03" })
+                return true;
+        return false;
     }
 }

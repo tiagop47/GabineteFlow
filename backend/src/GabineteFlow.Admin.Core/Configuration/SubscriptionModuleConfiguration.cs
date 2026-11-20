@@ -25,7 +25,8 @@ public sealed class SubscriptionModuleConfiguration : IEntityTypeConfiguration<S
                 x.ModuleCode,
                 x.EstablishmentId,
             })
-            .IsUnique();
+            .IsUnique()
+            .AreNullsDistinct(false);
         builder
             .HasOne<Subscription>()
             .WithMany()

@@ -25,6 +25,7 @@ public sealed class CashClosureConfiguration : IEntityTypeConfiguration<CashClos
         builder.Property(x => x.ExpectedMbWay).HasPrecision(12, 2);
         builder.Property(x => x.Status).HasMaxLength(20);
         builder.Property(x => x.Notes).HasMaxLength(1000);
+        builder.Property(x => x.ReopenedAt).IsConcurrencyToken();
         builder.Property(x => x.ReopenedBy).HasMaxLength(450);
         builder.Property(x => x.ReopenReason).HasMaxLength(CashClosure.MaxReasonLength);
         // Concurrent closes of the same day have one winner; reopened ones stay as history.
