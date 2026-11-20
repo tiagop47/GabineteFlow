@@ -895,16 +895,29 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
     [PostgresFact]
     public async Task Admin_subscription_modules_and_integrations_enforce_uniqueness_under_concurrency()
     {
-        await using var setup = AdminDb();
-        var orgId = await setup.Organizations.Select(x => x.Id).FirstAsync();
-        var estId = await setup
-            .Establishments.Where(x => x.OrganizationId == orgId)
-            .Select(x => x.Id)
-            .FirstAsync();
-        var subId = await setup
-            .Subscriptions.Where(x => x.OrganizationId == orgId)
-            .Select(x => x.Id)
-            .SingleAsync();
+        // Own company, establishment and subscription: the shared database holds none by default.
+        var now = DateTimeOffset.UtcNow;
+        var organization = new Organization(Guid.NewGuid(), "Unicidade Admin", null, null, now);
+        var orgId = organization.Id;
+        var estId = Guid.NewGuid();
+        var subscription = new Subscription(
+            Guid.NewGuid(),
+            orgId,
+            SubscriptionStatus.Active,
+            now.AddDays(-1),
+            now.AddDays(30)
+        );
+        var subId = subscription.Id;
+        await using (var setup = AdminDb())
+        {
+            setup.AddRange(
+                organization,
+                new Establishment(estId, orgId, "Gabinete", "Europe/Lisbon", now),
+                subscription,
+                new SubscriptionModule(Guid.NewGuid(), subId, "Core", ModuleScope.Organization, null, now)
+            );
+            await setup.SaveChangesAsync();
+        }
 
         var modPause = new PauseSave();
         await using var db1 = AdminDb(modPause);

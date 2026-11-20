@@ -61,8 +61,11 @@ public sealed class StoredSmsAccountSourceTests(PostgresFixture fixture) : IClas
         var now = DateTimeOffset.UtcNow;
         var organization = new Organization(Guid.NewGuid(), "Invalid SMS account", null, null, now);
         database.Organizations.Add(organization);
+        // Only one active account per company can exist, so an older valid account is archived.
+        var older = Connection(organization.Id, Account("older"), now);
+        older.Archive();
         database.IntegrationConnections.AddRange(
-            Connection(organization.Id, Account("older"), now),
+            older,
             new IntegrationConnection(
                 Guid.NewGuid(),
                 organization.Id,
