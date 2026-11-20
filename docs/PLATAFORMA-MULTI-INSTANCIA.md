@@ -1,22 +1,11 @@
 # Plataforma multi-instância numa VPS partilhada
 
-Decisão do utilizador (19–20/11/2026). Substitui a proposta de plataforma partilhada multi-empresa (RLS, fases F1–F6), que fica arquivada nos branches `wt/f1a` e `wt/f1b` (só se reaproveitam a correção das escritas de pacientes e a normalização de hostnames).
+Decisão de 19–20/11/2026. Cada cliente tem uma instalação com uma empresa e vários gabinetes. A aplicação segue o [contrato de instalação única](INSTALACAO-EMPRESA-UNICA.md). A proposta multiempresa com RLS está arquivada nos branches `wt/f1a` e `wt/f1b`.
 
-## Modelo
-- **Uma instalação por cliente** (empresa), com o código e as regras de [instalação única](INSTALACAO-EMPRESA-UNICA.md): uma empresa, vários gabinetes, `InstallationCompany` ativo. Sem RLS, filtros globais ou seleção entre empresas.
-- **Várias instalações na mesma VPS.** Serviços únicos da plataforma em `compose.plataforma.yaml`: PostgreSQL (uma base **e um papel próprios por cliente**; cada API só acede à sua base), Caddy (encaminha por hostname em 80/443; um ficheiro de site por cliente; domínio próprio = um site), backup (por base), rede Docker partilhada. Painel Admin: único ou por cliente — por decidir.
-- **Pilha por cliente** a partir de um **modelo único** `compose.cliente.yaml`: `app` (API + Angular + workers) e `migrate`; um projeto Compose por cliente com o seu `.env` (domínio, credenciais da base, chaves, limites de memória).
+- `compose.plataforma.yaml` executa um PostgreSQL e um Caddy. O Caddy encaminha pelos hostnames e lê um ficheiro por cliente. Só o Caddy publica portas na Internet. O PostgreSQL usa a rede Docker partilhada.
+- `compose.cliente.yaml` é o modelo único. Cada projeto Compose executa uma API com Angular e workers, e aplica migrations em processos de execução única. Cada cliente tem configuração, limites de recursos e chaves próprios.
+- Cada base tem um proprietário dedicado para migrations e Admin, um papel de execução para a API e outro de leitura para permissões. Os três logins ficam limitados à base do cliente e não têm privilégios de administração do cluster. A execução e a leitura recebem apenas as permissões necessárias. Os papéis de outros clientes e `PUBLIC` não recebem `CONNECT` na base.
+- Cada cliente tem um Admin em loopback, sem rota no Caddy. O processo acompanha a sessão SSH do operador e termina ao fechar o túnel. O navegador usa o certificado TLS da plataforma. A chave privada do certificado fica na VPS.
+- As cópias por cliente incluem o dump, a configuração e as chaves. Cada dump é restaurado numa base temporária antes de publicar a cópia cifrada. A chave privada age fica fora da VPS. O restauro exige a identidade da instância e conserva o estado de reconciliação ao pausar entregas.
 
-## Operação (por fazer)
-Ponto de entrada único de gestão (`gf-clientes listar|novo|suspender|remover|atualizar|backup|restaurar|logs|estado`):
-- `novo`: base + papel, segredos, `.env`, site Caddy, arranque, recarga do proxy, verificação de saúde.
-- `atualizar`: por cliente, backup → migrations → novo `app` → saúde; para à primeira falha, com reversão.
-- `suspender` desliga sem apagar dados; `remover` exige confirmação e backup final verificado.
-- Backup e restauro por base, sem afetar os restantes clientes.
-Acesso do Windows por túnel SSH (`scripts/Painel-Admin-VPS*.ps1`) com seleção de cliente, só em loopback, chave SSH, sem credenciais SMS de produção locais.
-
-## Invariantes
-Nenhuma instância acede à base de outra (papéis por base, sem superutilizador na app); limites de recursos por contentor; não eliminar o último backup recuperável antes de verificar o novo; nunca `docker compose down -v`; scripts `.sh` em LF.
-
-## Migração da VPS atual
-Operação própria e autorizada: backup verificado, transferir a base para o PostgreSQL partilhado, arrancar a pilha do cliente, validar, manter reversão.
+O [manual da VPS](../deploy/vps/README.md#plataforma-partilhada) descreve instalação, operação, recuperação e migração manual da instalação existente. A aceitação em VPS exige dois clientes sintéticos, teste de isolamento PostgreSQL e das chaves, HTTPS por hostname, túnel Admin e ensaio de reversão. O teste local de `gf-clientes` usa serviços simulados.

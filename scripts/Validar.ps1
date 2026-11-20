@@ -111,6 +111,7 @@ try {
 
     & (Join-Path $PSScriptRoot 'Testes.ps1') -Configuration Release
 
+    Invoke-Check 'bash' @('deploy/vps/tests/gf-clientes-test.sh')
     foreach ($target in @('instalar', 'atualizar', 'publicar', 'backup-agent')) {
         Invoke-Check 'docker' @('run', '--rm', '--network', 'none', '--entrypoint', 'bash',
             '-e', 'GF_PUBLISH_TEST_CONTAINER=1', '--mount', "type=bind,source=$taskRoot,target=/source,readonly",
