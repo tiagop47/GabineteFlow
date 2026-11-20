@@ -7,7 +7,7 @@ Regras partilhadas por Codex, Claude Code, Gemini/Antigravity e OpenCode. Árvor
 ## Antes de editar
 
 1. Ver `git status` e o diff dos ficheiros a tocar. Preservar alterações alheias.
-2. Ler o protocolo e só as reservas relevantes: `rg -n "^### .*(em curso|por assumir)" docs/COORDENACAO-AGENTES.md`. Reservar antes de editar.
+2. Ler o protocolo e só as reservas relevantes: `rg -n "^### .*(em curso|por assumir)" docs/COORDENACAO-AGENTES.md`. Reservar antes de editar; antes de reescrever dados de dev, confirmar que ninguém os usa.
 3. Ler contrato e pendências da área, incluindo leituras obrigatórias abaixo. Corrigir a causa com a menor alteração coerente. Fechar com provas e limites.
 
 ## Leitura económica
@@ -20,7 +20,7 @@ Regras partilhadas por Codex, Claude Code, Gemini/Antigravity e OpenCode. Árvor
 - **Autorização:** confirmar no backend utilizador, papel, atividade, gabinete, empresa e módulos. Cobrir negações, IDs de outro gabinete e revogação. Falha de resolução impede a operação. Não alargar permissões para contornar falhas.
 - **Privacidade:** seguir dados em mensagens, texto livre, exportações, erros, caches e backups. Anonimizar também as cópias, conservando apenas identificadores/estados de auditoria e reconciliação e exceções do contrato.
 - **Logs e segredos:** eventos estruturados com IDs técnicos/códigos de erro. Excluir corpos HTTP, contactos, NIF, dados clínicos, credenciais e exceções de fornecedores sem tratamento. Regex é defesa adicional. Testar texto livre e exceções encadeadas com dados fictícios. Segredos fora de fixtures, relatórios, screenshots e Git.
-- **Backups:** proteger cópias manuais e temporárias, incluindo chaves/certificados do restauro. Verificar permissões, cifra, retenção, falhas e restauro isolado. Chave privada de recuperação fora da VPS e do arquivo. Conservar a última cópia recuperável até verificar a nova.
+- **Backups:** proteger cópias manuais e temporárias, incluindo chaves/certificados do restauro. Compressão não é cifra. Verificar permissões, cifra, retenção, falhas e restauro isolado. Chave privada de recuperação fora da VPS e do arquivo. Conservar a última cópia recuperável até verificar a nova.
 - **Endpoints públicos:** normalizar contactos antes de verificar limites/chaves. Limites no backend e idempotência. Pedidos inválidos, repetidos ou concorrentes não podem gravar parcialmente, duplicar ou causar indisponibilidade.
 - **Concorrência e integrações:** preservar transações, locks, versões e atomicidade de reservas/créditos. Cobrir repetição, timeout, reinício e falhas parciais. Resultado desconhecido de envio não autoriza repetição.
 - **Dependências:** auditar diretas/transitivas. Registar data, comando, âmbito, resultados e falhas de consulta no estado do produto. Atualizações exigem compatibilidade e regressões. Resultado limpo só cobre as fontes consultadas.
@@ -33,7 +33,7 @@ Dados de saúde sujeitos ao RGPD. ASP.NET Core 10 (SDK em `backend/global.json`)
 [Arquitetura](docs/ARQUITETURA.md). API/Angular: `https://localhost:7240`. Admin: `https://localhost:7241`. VPS em `deploy/vps/`, stack equivalente em `deploy/local/`.
 
 - **XD:** só leitura, exceto telemóvel e email de clientes já ligados (decisão de 01/11/2026; condições em `docs/XD-VALIDACAO.md`). Nunca criar/apagar clientes nem tocar em dados fiscais. O XD fatura; a app funciona sem XD.
-- **Multi-instância numa VPS partilhada (20/11/2026):** uma instalação por cliente (uma empresa, vários gabinetes, `InstallationCompany` ativo; sem RLS, filtros globais nem seleção entre empresas). Vários clientes na mesma VPS: PostgreSQL único com uma base e um papel por cliente, Caddy por hostname, uma pilha `app`+`migrate` por cliente a partir de um modelo. Contrato: [plataforma multi-instância](docs/PLATAFORMA-MULTI-INSTANCIA.md); regras de cada instalação: [instalação única](docs/INSTALACAO-EMPRESA-UNICA.md).
+- **Multi-instância numa VPS partilhada (20/11/2026):** uma instalação por cliente (uma empresa, vários gabinetes, `InstallationCompany` ativo; sem RLS, filtros globais nem seleção entre empresas). **Sem RLS nem filtros globais: as consultas filtram sempre explicitamente por gabinete (`ClinicId`) ou empresa; base com várias empresas é recusada (`InstallationCompany`), sem escolher, fundir ou apagar automaticamente.** Vários clientes na mesma VPS: PostgreSQL único com uma base e um papel por cliente, Caddy por hostname, uma pilha `app`+`migrate` por cliente a partir de um modelo. Contrato: [plataforma multi-instância](docs/PLATAFORMA-MULTI-INSTANCIA.md); regras de cada instalação: [instalação única](docs/INSTALACAO-EMPRESA-UNICA.md).
 - **Admin:** nunca publicado na Internet; corre em loopback na VPS e abre-se por túnel SSH. Não pôr credenciais SMS de produção no painel local de `scripts/Painel-Admin-VPS.ps1`.
 - **Modelo operacional:** configurar empresa e líder uma vez no Admin. O líder gere gabinetes e funcionários (`/api/team/members`). API sem provisionamento ao arrancar e sem `--initialize`/`--bootstrap`. Selecionar gabinete se houver vários acessos. Preservar IDs, dados e chaves. Provar o percurso real com vários gabinetes, receção, profissionais e líder.
 - **Horários são opcionais:** conta, acesso e perfil ativos permitem criar/reagendar manualmente fora do horário, em pausas ou ausências, com auditoria. Manter autorização, sobreposições e deslocação. Sugestões e marcação pública usam horários publicados.
@@ -51,7 +51,7 @@ Lembrete 24 h antes e aniversário são entrega obrigatória. **Antes de tocar e
 
 ### Funcionários
 
-**Ler `docs/MODELO-FUNCIONARIOS.md` antes de alterar.** Ligar `AspNetUsers`, `StaffMember`, `EstablishmentAccess`, `Practitioner` e `PractitionerStaffLink` por ID. Equipa e Agenda podem ter contagens diferentes. Não alargar permissões para ocultar falhas de sincronização.
+**Ler `docs/MODELO-FUNCIONARIOS.md` antes de alterar.** Ligar `AspNetUsers`, `StaffMember`, `EstablishmentAccess`, `Practitioner` e `PractitionerStaffLink` por ID, nunca por nome. Equipa e Agenda podem ter contagens diferentes. Não alargar permissões para ocultar falhas de sincronização.
 
 ## Convenções
 
@@ -62,7 +62,7 @@ Lembrete 24 h antes e aniversário são entrega obrigatória. **Antes de tocar e
 
 ### Páginas públicas
 
-Reutilizar `/marcar/:slug`, pesquisa e configuração. Antes de alterar vagas/imagens, ler [Marcação online](docs/MARCACAO-ONLINE.md), [Scheduling](docs/SCHEDULING.md), [Funcionários](docs/MODELO-FUNCIONARIOS.md) e [Módulos](docs/MODULOS.md).
+Reutilizar `/marcar/:slug`, pesquisa e configuração. Antes de alterar vagas/imagens, ler [Marcação online](docs/MARCACAO-ONLINE.md), [Scheduling](docs/SCHEDULING.md), [Funcionários](docs/MODELO-FUNCIONARIOS.md) e [Módulos](docs/MODULOS.md). Fotografias só em armazenamento interno; não aumentar o limite HTTP global; máquinas nunca são funcionários fictícios (ver MARCACAO-ONLINE e SCHEDULING).
 
 ### UI/UX
 
@@ -95,7 +95,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Auditar-Dependencias
 1. **Nunca** `dotnet ef migrations remove` (sobretudo `--no-build`): já apagou a migration de outro agente. Gerar a partir de `backend/src/GabineteFlow.Infrastructure` (`dotnet ef migrations add Nome`, sem `-s Api`, sem `--no-build`) e confirmar que o `Up()` só tem as suas alterações. Para desfazer a sua, apagar os dois ficheiros e repor o snapshot à mão.
 2. **`POSTGRES_PASSWORD` do Windows** é de outro projeto. O código de dev lê primeiro o `.env` da raiz; ao correr `docker compose` à mão, remover a variável do ambiente.
 3. **Scripts `.sh` em LF** (`.gitattributes`): CRLF parte o bash na VPS.
-4. **Não escrever dados de negócio diretamente na base** (SQL, DbContext em scripts soltos). Usar API/serviços (`TeamAdministrationService`, provisionamento do Admin): aplicam limites de subscrição, auditoria, `must_change_password` e regras de agenda.
+4. **Não escrever dados de negócio diretamente na base** (SQL, DbContext em scripts soltos). Usar API/serviços (`TeamAdministrationService`, provisionamento do Admin): aplicam estado/módulos da subscrição, auditoria, `must_change_password` e regras de agenda.
 5. **Passwords:** regra única em `Application/Security/PasswordPolicy.cs` (API via `PasswordPolicyValidator`, Admin, `instalar.sh`). Alterar aí e nas mensagens do Angular/Admin.
 6. **Nunca** commit de `.env`, `deploy/vps/.env`, `secrets/`, `.local/` ou credenciais. Sem commits nem push sem pedido explícito do utilizador.
 7. Nunca `docker compose down -v`: apaga os volumes de dados.
