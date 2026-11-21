@@ -31,6 +31,8 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
     private const int Patients = 50_000;
     private const int SlotsPerPractitioner = 30_000;
     private const int OtherClinics = 200;
+    private const int WarmupCalls = 2;
+    private const int Samples = 15;
     private static readonly string[] BigTables =
     [
         "Appointments",
@@ -43,11 +45,12 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
     [VolumeFact]
     public async Task Everyday_endpoints_stay_fast_and_never_scan_big_tables_with_years_of_data()
     {
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional 0");
         var seeding = Stopwatch.StartNew();
-        await Seed();
+        await Seed(practitioner);
         output.WriteLine($"Dados carregados em {seeding.Elapsed.TotalMinutes:0.0} min: {await Volumes()}");
 
-        var client = fixture.Client();
+        using var client = fixture.Client();
         Assert.Equal(
             HttpStatusCode.NoContent,
             (
@@ -61,10 +64,68 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
         );
         var today = DateTime.UtcNow.Date;
         string Day(int offset) => today.AddDays(offset).ToString("yyyy-MM-dd");
-        var practitioner = Uuid($"vp:0");
         var service = Uuid("vs:0");
         var patient = Uuid("vpat:7");
-        var bookingSlot = 0;
+        var problems = new List<string>();
+        var bookings = new Dictionary<string, Guid>();
+        object Booking(int slot) =>
+            new
+            {
+                patientId = Uuid($"vpat:{40_000 + slot}"),
+                serviceId = service,
+                practitionerId = practitioner,
+                startsAt = today.AddDays(120).AddMinutes(30 * slot).ToString("yyyy-MM-ddTHH:mm:ssZ"),
+            };
+        var replayRequest = Booking(0);
+        var replayKey = Guid.NewGuid().ToString("N");
+        using var original = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/appointments",
+            replayRequest,
+            replayKey
+        );
+        Assert.Equal(HttpStatusCode.Created, original.StatusCode);
+        var replayId = (await original.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        bookings.Add(replayKey, replayId);
+        var nextSlot = 1;
+
+        async Task<HttpResponseMessage> CreateBooking()
+        {
+            var key = Guid.NewGuid().ToString("N");
+            var response = await Send(client, HttpMethod.Post, "/api/appointments", Booking(nextSlot++), key);
+            if (response.StatusCode == HttpStatusCode.Created)
+            {
+                var id = (await response.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("id")
+                    .GetGuid();
+                bookings.Add(key, id);
+            }
+            else if (response.IsSuccessStatusCode)
+                problems.Add($"Nova marcação: esperado HTTP 201, recebido {(int)response.StatusCode}.");
+            return response;
+        }
+
+        async Task<HttpResponseMessage> ReplayBooking()
+        {
+            var response = await Send(client, HttpMethod.Post, "/api/appointments", replayRequest, replayKey);
+            if (response.IsSuccessStatusCode)
+            {
+                var id = (await response.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("id")
+                    .GetGuid();
+                if (
+                    response.StatusCode != HttpStatusCode.OK
+                    || id != replayId
+                    || !response.Headers.TryGetValues("Idempotency-Replayed", out var values)
+                    || !values.SequenceEqual(["true"])
+                )
+                    problems.Add(
+                        "Repetição da marcação: esperado HTTP 200 com o mesmo ID e indicação de resposta repetida."
+                    );
+            }
+            return response;
+        }
 
         var endpoints = new (string Name, Func<Task<HttpResponseMessage>> Call)[]
         {
@@ -84,26 +145,8 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
                         $"/api/availability/slots?practitionerId={practitioner}&serviceId={service}&from={Day(0)}T00:00:00Z&to={Day(1)}T00:00:00Z"
                     )
             ),
-            (
-                "Nova marcação",
-                () =>
-                    Send(
-                        client,
-                        HttpMethod.Post,
-                        "/api/appointments",
-                        new
-                        {
-                            patientId = Uuid($"vpat:{40_000 + bookingSlot}"),
-                            serviceId = service,
-                            practitionerId = practitioner,
-                            startsAt = today
-                                .AddDays(120)
-                                .AddMinutes(30 * bookingSlot++)
-                                .ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                        },
-                        Guid.NewGuid().ToString()
-                    )
-            ),
+            ("Nova marcação", CreateBooking),
+            ("Repetição da marcação", ReplayBooking),
             (
                 "Pesquisa de pacientes por nome",
                 () => client.GetAsync("/api/patients/page?query=Silva&page=1&pageSize=10")
@@ -128,14 +171,17 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
         var report = new StringBuilder(
             "| Endpoint | p50 ms | p95 ms | Leituras completas de tabelas grandes |\n|---|---|---|---|\n"
         );
-        var problems = new List<string>();
         foreach (var (name, call) in endpoints)
         {
-            for (var i = 0; i < 2; i++)
-                (await call()).Dispose(); // warm-up: JIT, plans, caches
+            for (var i = 0; i < WarmupCalls; i++)
+            {
+                using var response = await call(); // warm-up: JIT, plans, caches
+                if (!response.IsSuccessStatusCode)
+                    problems.Add($"{name}: aquecimento devolveu HTTP {(int)response.StatusCode}.");
+            }
             var before = await SequentialScans();
             var times = new List<double>();
-            for (var i = 0; i < 15; i++)
+            for (var i = 0; i < Samples; i++)
             {
                 var started = Stopwatch.GetTimestamp();
                 using var response = await call();
@@ -161,6 +207,13 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
                 problems.Add($"{name}: p95 {p95:0} ms");
         }
         output.WriteLine(report.ToString());
+        if (
+            bookings.Count != 1 + WarmupCalls + Samples
+            || bookings.Values.Distinct().Count() != bookings.Count
+        )
+            problems.Add("Nova marcação: as criações não devolveram IDs distintos para todas as intenções.");
+        if (!await BookingsWerePersisted(bookings))
+            problems.Add("Nova marcação: as marcações gravadas não correspondem às chaves devolvidas.");
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems.Distinct()));
     }
 
@@ -170,7 +223,7 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
         );
 
     // Postgres builds the same uuid from md5(seed)::uuid, so C# and SQL agree on generated ids.
-    private async Task Seed()
+    private async Task Seed(Guid bookablePractitioner)
     {
         await using var connection = new NpgsqlConnection(fixture.Connection);
         await connection.OpenAsync();
@@ -184,7 +237,7 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
 
             -- Large organization: the clinic used by the API under test.
             INSERT INTO "Practitioners" ("Id","ClinicId","Name","Active","Version")
-              SELECT md5('vp:'||p)::uuid, '{{clinic}}', 'Profissional '||p, true, 1 FROM generate_series(0, {{Practitioners
+              SELECT md5('vp:'||p)::uuid, '{{clinic}}', 'Profissional '||p, true, 1 FROM generate_series(1, {{Practitioners
                 - 1}}) p;
             INSERT INTO "Services" ("Id","ClinicId","Name","DurationMinutes","Price","Active","Version")
               VALUES (md5('vs:0')::uuid, '{{clinic}}', 'Consulta', 30, 35, true, 1);
@@ -197,7 +250,8 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
             INSERT INTO "Appointments" ("Id","ClinicId","OrganizationId","PatientId","ServiceId","PractitionerId",
                 "StartsAt","EndsAt","ExpectedPrice","ServiceName","Status","Version")
               SELECT gen_random_uuid(), '{{clinic}}', (SELECT org FROM big), md5('vpat:'||((s * {{Practitioners}} + p) % {{Patients}}))::uuid,
-                md5('vs:0')::uuid, md5('vp:'||p)::uuid, t, t + interval '30 minutes', 35, 'Consulta',
+                md5('vs:0')::uuid, CASE WHEN p = 0 THEN '{{bookablePractitioner}}'::uuid ELSE md5('vp:'||p)::uuid END,
+                t, t + interval '30 minutes', 35, 'Consulta',
                 CASE WHEN t < now() THEN 'Completed' ELSE 'Scheduled' END, 1
               FROM generate_series(0, {{Practitioners - 1}}) p,
                 -- Working days 08:00–20:00 (24 slots), ~3.4 years ending two months ahead.
@@ -230,9 +284,52 @@ public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHe
               FROM generate_series(1, {{OtherClinics}}) c, generate_series(0, 4) p,
                 LATERAL (SELECT s, date_trunc('day', now()) + interval '30 days' - ((999 - s) / 24 + 1) * interval '1 day'
                                    + interval '8 hours' + (s % 24) * interval '30 minutes' AS t FROM generate_series(0, 999) s) slots;
+
+            -- One quarter of recent appointments carried API keys. Spread them across clinics and actors
+            -- inside the retention window so the lookup is tested with retained history.
+            INSERT INTO "IdempotencyRecords" ("Id","ClinicId","ActorId","Key","RequestHash","AppointmentId","CreatedAt")
+              SELECT gen_random_uuid(), a."ClinicId",
+                CASE WHEN a."ClinicId" = '{{clinic}}' THEN (SELECT "Id" FROM "AspNetUsers" WHERE "NormalizedUserName" = 'ADMIN')
+                     ELSE 'volume-actor-' || (get_byte(uuid_send(a."PractitionerId"), 0) % 5) END,
+                'volume-history:' || a."Id", md5(a."Id"::text) || md5('volume:' || a."Id"), a."Id",
+                a."StartsAt" - interval '1 hour'
+              FROM "Appointments" a
+              WHERE a."StartsAt" >= date_trunc('day', now()) - interval '28 days'
+                AND a."StartsAt" < date_trunc('day', now())
+                AND EXTRACT(HOUR FROM a."StartsAt")::integer % 4 = 0;
             ANALYZE;
             """
         );
+    }
+
+    private async Task<bool> BookingsWerePersisted(Dictionary<string, Guid> bookings)
+    {
+        await using var connection = new NpgsqlConnection(fixture.Connection);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT r."Key", a."Id"
+            FROM "IdempotencyRecords" r
+            JOIN "Appointments" a ON (a."ClinicId", a."Id") = (r."ClinicId", r."AppointmentId")
+            WHERE r."ClinicId" = @clinic AND r."Key" = ANY(@keys)
+            """,
+            connection
+        );
+        command.Parameters.AddWithValue("clinic", fixture.ClinicId);
+        command.Parameters.AddWithValue("keys", bookings.Keys.ToArray());
+        await using var reader = await command.ExecuteReaderAsync();
+        var found = new HashSet<string>();
+        while (await reader.ReadAsync())
+        {
+            var key = reader.GetString(0);
+            if (
+                !found.Add(key)
+                || !bookings.TryGetValue(key, out var expected)
+                || reader.GetGuid(1) != expected
+            )
+                return false;
+        }
+        return found.Count == bookings.Count;
     }
 
     private async Task<string> Volumes()
