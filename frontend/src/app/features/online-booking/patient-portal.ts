@@ -105,6 +105,10 @@ interface PortalRequests {
           }
           @if (checking()) {
             <p role="status" class="m-0">A verificar o acesso…</p>
+          } @else if (sessionCheckFailed()) {
+            <button gfButton variant="primary" type="button" (click)="retrySession()">
+              Voltar a verificar sessão
+            </button>
           } @else if (session()) {
             <div
               class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4"
@@ -116,31 +120,59 @@ interface PortalRequests {
               >
                 Os meus pedidos
               </h2>
-              @if (bookingAvailable()) {
-                <a
+              <div class="flex flex-wrap items-center gap-2">
+                <button
                   gfButton
-                  variant="primary"
-                  [routerLink]="['/marcar', slug()]"
-                  [queryParams]="{ conta: '1' }"
-                  >Fazer um pedido</a
+                  variant="secondary"
+                  [disabled]="loadingRequests() || busy()"
+                  [attr.aria-busy]="loadingRequests() ? 'true' : null"
+                  (click)="refreshRequests()"
                 >
-              }
+                  {{ refreshingRequests() ? 'A atualizar…' : 'Atualizar pedidos' }}
+                </button>
+                @if (bookingAvailable()) {
+                  <a
+                    gfButton
+                    variant="primary"
+                    [routerLink]="['/marcar', slug()]"
+                    [queryParams]="{ conta: '1' }"
+                    >Fazer um pedido</a
+                  >
+                }
+              </div>
             </div>
-            @if (loadingRequests()) {
-              <p role="status" class="m-0">A carregar os pedidos…</p>
-            } @else if (requestsError()) {
-              <p role="alert" class="m-0 text-danger">Não foi possível carregar os pedidos.</p>
-              <button
-                gfButton
-                variant="secondary"
-                class="self-start"
-                (click)="selectRequestsPage(requestedPage())"
+            <p
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              [class]="requestsStatus() ? 'm-0 text-sm text-muted' : 'sr-only'"
+            >
+              {{ requestsStatus() }}
+            </p>
+            @if (currentPageRequests(); as result) {
+              @if (requestsError()) {
+                <div
+                  role="alert"
+                  class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning bg-warning-soft p-3 text-sm text-warning"
+                >
+                  <p class="m-0">
+                    Não foi possível atualizar os pedidos. A mostrar a última leitura desta página.
+                  </p>
+                  <button
+                    gfButton
+                    variant="secondary"
+                    [disabled]="loadingRequests() || busy()"
+                    (click)="refreshRequests()"
+                  >
+                    Tentar novamente
+                  </button>
+                </div>
+              }
+              <div
+                class="flex flex-col gap-6"
+                [attr.aria-busy]="refreshingRequests() ? 'true' : null"
               >
-                Tentar novamente
-              </button>
-            } @else if (requests(); as result) {
-              @if (result.items.length) {
-                <div class="flex flex-col gap-6">
+                @if (result.items.length) {
                   @if (groupedRequests().upcoming.length) {
                     <section class="flex flex-col gap-2" aria-labelledby="portal-upcoming-title">
                       <h3 id="portal-upcoming-title" class="m-0 text-sm font-semibold text-muted">
@@ -195,36 +227,49 @@ interface PortalRequests {
                       </ul>
                     </section>
                   }
-                </div>
-              } @else if (requestedPage() === 1) {
-                <gf-empty-state
-                  title="Ainda não tem pedidos"
-                  description="Os pedidos de marcação que fizer nesta área de cliente aparecem aqui."
-                />
-              } @else {
-                <gf-empty-state title="Não há mais pedidos nesta página" />
-              }
-              @if (requestedPage() > 1 || result.hasMore) {
-                <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
-                  <button
-                    gfButton
-                    variant="secondary"
-                    [disabled]="requestedPage() === 1"
-                    (click)="selectRequestsPage(requestedPage() - 1)"
-                  >
-                    Anterior
-                  </button>
-                  <span aria-live="polite" class="text-sm">Página {{ requestedPage() }}</span>
-                  <button
-                    gfButton
-                    variant="secondary"
-                    [disabled]="!result.hasMore"
-                    (click)="selectRequestsPage(requestedPage() + 1)"
-                  >
-                    Seguinte
-                  </button>
-                </nav>
-              }
+                } @else if (requestedPage() === 1) {
+                  <gf-empty-state
+                    title="Ainda não tem pedidos"
+                    description="Os pedidos de marcação que fizer nesta área de cliente aparecem aqui."
+                  />
+                } @else {
+                  <gf-empty-state title="Não há mais pedidos nesta página" />
+                }
+                @if (requestedPage() > 1 || result.hasMore) {
+                  <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
+                    <button
+                      gfButton
+                      variant="secondary"
+                      [disabled]="loadingRequests() || requestedPage() === 1"
+                      (click)="selectRequestsPage(requestedPage() - 1)"
+                    >
+                      Anterior
+                    </button>
+                    <span aria-live="polite" class="text-sm">Página {{ requestedPage() }}</span>
+                    <button
+                      gfButton
+                      variant="secondary"
+                      [disabled]="loadingRequests() || !result.hasMore"
+                      (click)="selectRequestsPage(requestedPage() + 1)"
+                    >
+                      Seguinte
+                    </button>
+                  </nav>
+                }
+              </div>
+            } @else if (loadingRequests()) {
+              <p role="status" class="m-0">A carregar os pedidos…</p>
+            } @else if (requestsError()) {
+              <p role="alert" class="m-0 text-danger">Não foi possível carregar os pedidos.</p>
+              <button
+                gfButton
+                variant="secondary"
+                class="self-start"
+                [disabled]="loadingRequests() || busy()"
+                (click)="selectRequestsPage(requestedPage())"
+              >
+                Tentar novamente
+              </button>
             }
             <button
               gfButton
@@ -299,13 +344,25 @@ export class PatientPortal implements OnInit, OnChanges {
     validators: [Validators.required, Validators.email, Validators.maxLength(254)],
   });
   protected readonly checking = signal(true);
+  protected readonly sessionCheckFailed = signal(false);
   protected readonly busy = signal(false);
   protected readonly requested = signal(false);
   protected readonly error = signal('');
   protected readonly session = signal<string | null>(null);
   protected readonly requests = signal<PortalRequests | null>(null);
+  protected readonly loadedPage = signal<number | null>(null);
+  protected readonly loadingRequests = signal(false);
+  protected readonly requestsError = signal(false);
+  protected readonly requestsStatus = signal('');
+  protected readonly requestedPage = signal(1);
+  protected readonly currentPageRequests = computed(() =>
+    this.loadedPage() === this.requestedPage() ? this.requests() : null,
+  );
+  protected readonly refreshingRequests = computed(
+    () => this.loadingRequests() && this.currentPageRequests() !== null,
+  );
   protected readonly groupedRequests = computed(() => {
-    const result = this.requests();
+    const result = this.currentPageRequests();
     if (!result) return { upcoming: [], past: [] };
     const now = Date.now();
     const upcoming: PortalRequests['items'] = [];
@@ -321,9 +378,6 @@ export class PatientPortal implements OnInit, OnChanges {
     past.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
     return { upcoming, past };
   });
-  protected readonly loadingRequests = signal(false);
-  protected readonly requestsError = signal(false);
-  protected readonly requestedPage = signal(1);
   protected readonly requestStatuses = requestStatuses;
   private readonly requestsHeading = viewChild<ElementRef<HTMLHeadingElement>>('requestsHeading');
   protected linkToken: string | null = null;
@@ -494,6 +548,7 @@ export class PatientPortal implements OnInit, OnChanges {
     const slug = this.slug();
     const generation = this.sessionGeneration;
     this.checking.set(true);
+    this.sessionCheckFailed.set(false);
     try {
       const response = await firstValueFrom(
         this.http.get<{ token: string }>(this.endpoint()).pipe(takeUntilDestroyed(this.destroy)),
@@ -503,35 +558,59 @@ export class PatientPortal implements OnInit, OnChanges {
       void this.loadRequests(1);
     } catch (error) {
       if (!this.isCurrentSession(generation, slug)) return;
-      if (showError && !(error instanceof HttpErrorResponse && error.status === 401)) {
-        this.error.set('Não foi possível verificar a sessão. Tente novamente.');
+      if (!(error instanceof HttpErrorResponse && error.status === 401)) {
+        this.sessionCheckFailed.set(true);
+        if (showError) this.error.set('Não foi possível verificar a sessão. Tente novamente.');
       }
     } finally {
       if (this.isCurrentSession(generation, slug)) this.checking.set(false);
     }
   }
 
+  protected retrySession(): void {
+    if (this.checking()) return;
+    this.error.set('');
+    void this.restore();
+  }
+
   protected selectRequestsPage(page: number): void {
+    if (this.loadingRequests()) return;
     this.requestsHeading()?.nativeElement.focus();
     void this.loadRequests(page);
   }
 
-  private async loadRequests(page: number): Promise<void> {
+  protected refreshRequests(): void {
+    if (!this.session() || this.loadingRequests() || this.busy()) return;
+    this.requestsHeading()?.nativeElement.focus();
+    void this.loadRequests(this.requestedPage(), true);
+  }
+
+  private async loadRequests(page: number, announce = false): Promise<void> {
     if (!this.session() || this.loadingRequests()) return;
     const slug = this.slug();
     const generation = this.sessionGeneration;
+    const keepingCurrentPage = this.loadedPage() === page && this.requests() !== null;
+    if (!keepingCurrentPage) {
+      this.requests.set(null);
+      this.loadedPage.set(null);
+    }
     this.requestedPage.set(page);
     this.loadingRequests.set(true);
     this.requestsError.set(false);
+    this.requestsStatus.set(keepingCurrentPage ? 'A atualizar os pedidos…' : '');
     try {
       const result = await firstValueFrom(
         this.http
           .get<PortalRequests>(this.endpoint() + '/requests', { params: { page } })
           .pipe(takeUntilDestroyed(this.destroy)),
       );
-      if (this.isCurrentSession(generation, slug)) this.requests.set(result);
+      if (!this.isCurrentSession(generation, slug)) return;
+      this.requests.set(result);
+      this.loadedPage.set(page);
+      if (announce) this.requestsStatus.set('Pedidos atualizados.');
     } catch (error) {
       if (!this.isCurrentSession(generation, slug)) return;
+      this.requestsStatus.set('');
       if (error instanceof HttpErrorResponse && error.status === 401) {
         this.clearSession();
         this.portalSync.broadcastLogout();
@@ -552,9 +631,12 @@ export class PatientPortal implements OnInit, OnChanges {
     this.sessionGeneration++;
     this.session.set(null);
     this.requests.set(null);
+    this.loadedPage.set(null);
     this.checking.set(false);
+    this.sessionCheckFailed.set(false);
     this.loadingRequests.set(false);
     this.requestsError.set(false);
+    this.requestsStatus.set('');
     this.requestedPage.set(1);
     this.error.set('');
   }

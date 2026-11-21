@@ -57,7 +57,9 @@
     aria-labelledby="receipt-title"
   >
     <gf-badge tone="warning">Aguarda confirmação</gf-badge>
-    <h2 id="receipt-title" class="m-0 text-2xl font-semibold">O seu pedido foi recebido</h2>
+    <h2 #receiptHeading id="receipt-title" tabindex="-1" class="m-0 text-2xl font-semibold">
+      O seu pedido foi recebido
+    </h2>
     <p class="m-0">
       Guarde a referência <strong>{{ r.reference }}</strong>. O gabinete irá contactá-lo por
       telefone para confirmar a consulta.
@@ -92,9 +94,28 @@
       >O horário só fica reservado após aprovação do gabinete. O pedido expira em 24 horas. A
       consulta ainda não está confirmada. Não precisa de repetir o pedido.</gf-alert
     >
-    <button gfButton variant="primary" (click)="downloadReceipt()">
-      Guardar comprovativo do pedido
-    </button>
+    <div>
+      <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <button gfButton variant="primary" (click)="downloadReceipt()">
+          Guardar comprovativo do pedido
+        </button>
+        <button gfButton variant="secondary" type="button" (click)="copyReference()">
+          Copiar referência
+        </button>
+      </div>
+      <div role="status" aria-live="polite" aria-atomic="true">
+        @if (referenceCopyState() === 'copied') {
+        <p class="mt-3 mb-0 text-sm font-medium text-success">
+          Referência {{ r.reference }} copiada.
+        </p>
+        } @else if (referenceCopyState() === 'failed') {
+        <p class="mt-3 mb-0 text-sm font-medium text-danger">
+          Não foi possível copiar a referência automaticamente. Copie
+          <strong>{{ r.reference }}</strong> manualmente.
+        </p>
+        }
+      </div>
+    </div>
     <p class="m-0 text-sm text-muted">
       O comprovativo é guardado neste dispositivo. Não foi enviado qualquer email ou SMS.
     </p>

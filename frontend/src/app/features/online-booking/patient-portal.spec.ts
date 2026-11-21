@@ -96,6 +96,28 @@ describe('Área de cliente', () => {
     expect(root.textContent).toContain('Consulte o seu email');
   });
 
+  it('repete apenas a leitura da sessão quando a verificação inicial falha', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
+    http.expectOne(endpoint).flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('input[type=email]')).toBeNull();
+    const retry = Array.from(root.querySelectorAll('button')).find((button) =>
+      button.textContent.includes('Voltar a verificar sessão'),
+    );
+    expect(retry).toBeDefined();
+    retry!.click();
+    const session = http.expectOne({ method: 'GET', url: endpoint });
+    http.expectNone(endpoint + '/link');
+    session.flush({ token: 'portal-test' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
+    await settle();
+    expect(root.textContent).toContain('Consulta de teste');
+    expect(root.querySelector('[role=alert]')).toBeNull();
+  });
+
   it('retira o segredo do endereço e só o consome depois de confirmar', async () => {
     history.replaceState(null, '', '/marcar/gabinete/conta#link=token-de-teste');
     fixture.detectChanges();
@@ -523,5 +545,97 @@ describe('Área de cliente', () => {
     ).toBe(true);
     expect(setItem.mock.calls.some(([key]) => key === 'gabineteflow.session-event')).toBe(false);
     setItem.mockRestore();
+  });
+
+  it('mantém os pedidos da página atual quando a atualização falha com 503 e permite tentar novamente', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta inicial'));
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const clickButton = (label: string) =>
+      Array.from(root.querySelectorAll('button'))
+        .find((button) => button.textContent?.includes(label))!
+        .click();
+
+    clickButton('Atualizar pedidos');
+    fixture.detectChanges();
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    expect(root.textContent).toContain('A atualizar os pedidos…');
+    expect(root.textContent).toContain('Consulta inicial');
+
+    http
+      .expectOne(endpoint + '/requests?page=1')
+      .flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+
+    expect(root.textContent).toContain('Consulta inicial');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain(
+      'Não foi possível atualizar os pedidos. A mostrar a última leitura desta página.',
+    );
+
+    clickButton('Tentar novamente');
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta atualizada'));
+    await settle();
+
+    expect(root.querySelector('[role=alert]')).toBeNull();
+    expect(root.textContent).not.toContain('Consulta inicial');
+    expect(root.textContent).toContain('Consulta atualizada');
+    expect(root.textContent).toContain('Pedidos atualizados.');
+  });
+
+  it('nunca mostra pedidos antigos ao mudar de página ou quando a atualização devolve 401', async () => {
+    const broadcastLogout = vi.spyOn(TestBed.inject(PatientPortalSessionSync), 'broadcastLogout');
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      ...requestList('Consulta página 1'),
+      hasMore: true,
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const clickButton = (label: string) =>
+      Array.from(root.querySelectorAll('button'))
+        .find((button) => button.textContent?.includes(label))!
+        .click();
+
+    clickButton('Seguinte');
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Consulta página 1');
+
+    http
+      .expectOne(endpoint + '/requests?page=2')
+      .flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    expect(root.textContent).not.toContain('Consulta página 1');
+    expect(root.textContent).not.toContain('A mostrar a última leitura desta página.');
+    expect(root.querySelector('[role=alert]')?.textContent).toContain(
+      'Não foi possível carregar os pedidos.',
+    );
+
+    clickButton('Tentar novamente');
+    http.expectOne(endpoint + '/requests?page=2').flush(requestList('Consulta página 2'));
+    await settle();
+    expect(root.textContent).toContain('Consulta página 2');
+
+    clickButton('Atualizar pedidos');
+    http
+      .expectOne(endpoint + '/requests?page=2')
+      .flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    expect(broadcastLogout).toHaveBeenCalledTimes(1);
+    expect(root.textContent).not.toContain('Consulta página 2');
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain(
+      'A sessão terminou. Peça um novo link de acesso.',
+    );
   });
 });

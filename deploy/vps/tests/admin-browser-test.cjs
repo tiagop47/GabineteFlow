@@ -32,6 +32,33 @@ const { chromium } = require("../../../frontend/node_modules/playwright");
       !page.url().includes("/admin/login"),
       "Authenticated session must survive restart",
     );
+    if (phase === "login") {
+      const desktop = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 740 });
+      const menu = page.getByRole("button", { name: "Alternar navegação" });
+      const sidebar = page.locator("#sidebarContent");
+      const firstLink = sidebar.getByRole("link").first();
+      assert.equal(await menu.getAttribute("aria-expanded"), "false");
+      await menu.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await menu.getAttribute("aria-expanded"), "true");
+      await page.keyboard.press("Tab");
+      assert.ok(await firstLink.evaluate((link) => link === document.activeElement));
+      await page.keyboard.press("Escape");
+      assert.equal(await menu.getAttribute("aria-expanded"), "false");
+      assert.ok(await sidebar.isHidden());
+      assert.ok(await menu.evaluate((button) => button === document.activeElement));
+      await page.keyboard.press("Enter");
+      assert.equal(await menu.getAttribute("aria-expanded"), "true");
+      await page.setViewportSize(desktop);
+      assert.ok(await sidebar.isVisible());
+      await page.waitForFunction(() =>
+        document.getElementById("mobileMenuBtn")?.getAttribute("aria-expanded") === "false",
+      );
+      await page.setViewportSize({ width: 390, height: 740 });
+      assert.ok(await sidebar.isHidden());
+      await page.setViewportSize(desktop);
+    }
     const cookies = await context.cookies();
     for (const name of [
       "__Host-GabineteFlow-Admin",

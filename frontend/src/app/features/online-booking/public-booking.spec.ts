@@ -552,4 +552,136 @@ describe('Marcação online para o cliente', () => {
     expect(text()).not.toContain('stack');
     expect(text()).not.toContain('Exception');
   });
+
+  it('foca o comprovativo após envio e só copia a referência por ação explícita, preservando foco e idempotência', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    try {
+      await review();
+      click('Enviar pedido de marcação');
+      await settle();
+
+      const root = fixture.nativeElement as HTMLElement;
+      const receiptHeading = root.querySelector<HTMLElement>('#receipt-title');
+      const displayedReference = root.querySelector('section strong')?.textContent;
+      const liveRegion = root.querySelector<HTMLElement>(
+        '[role="status"][aria-live="polite"][aria-atomic="true"]',
+      );
+      expect(receiptHeading?.textContent).toContain('O seu pedido foi recebido');
+      expect(displayedReference).toBe('ABC12345');
+      expect(document.activeElement).toBe(receiptHeading);
+      expect(writeText).not.toHaveBeenCalled();
+      expect(liveRegion?.textContent?.trim()).toBe('');
+
+      const copyButton = buttons().find((b) => b.textContent?.includes('Copiar referência'))!;
+      expect(copyButton.getAttribute('type')).toBe('button');
+      copyButton.focus();
+      expect(document.activeElement).toBe(copyButton);
+
+      copyButton.click();
+      await settle();
+
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(displayedReference);
+      expect(document.activeElement).toBe(copyButton);
+      expect(liveRegion?.textContent?.trim()).toBe('Referência ABC12345 copiada.');
+      expect(api.request).toHaveBeenCalledTimes(1);
+      expect(api.page).toHaveBeenCalledTimes(1);
+      expect(api.slots).toHaveBeenCalledTimes(1);
+      TestBed.inject(HttpTestingController).verify();
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('mostra fallback manual acessível se a área de transferência faltar ou rejeitar e recupera sem POST extra', async () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      fixture.componentRef.setInput('conta', '1');
+      fixture.detectChanges();
+      await review();
+      click('Enviar pedido de marcação');
+      const http = TestBed.inject(HttpTestingController);
+      const endpoint = '/api/patient-portal/session/gabinete';
+      http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const portalPost = http.expectOne(endpoint + '/requests');
+      const idempotencyKey = portalPost.request.headers.get('Idempotency-Key');
+      expect(idempotencyKey).toBeTruthy();
+      portalPost.flush(receipt);
+      await settle();
+
+      const root = fixture.nativeElement as HTMLElement;
+      const receiptHeading = root.querySelector<HTMLElement>('#receipt-title');
+      expect(document.activeElement).toBe(receiptHeading);
+
+      const liveRegion = root.querySelector<HTMLElement>(
+        '[role="status"][aria-live="polite"][aria-atomic="true"]',
+      );
+      const copyButton = buttons().find((b) => b.textContent?.includes('Copiar referência'))!;
+      copyButton.focus();
+      copyButton.click();
+      await settle();
+
+      expect(document.activeElement).toBe(copyButton);
+      expect(liveRegion?.textContent).toContain(
+        'Não foi possível copiar a referência automaticamente. Copie ABC12345 manualmente.',
+      );
+      expect(liveRegion?.querySelector('strong')?.textContent).toBe('ABC12345');
+
+      let rejectFirst!: (reason?: unknown) => void;
+      const firstAttempt = new Promise<void>((_, reject) => {
+        rejectFirst = reject;
+      });
+      const writeText = vi
+        .fn()
+        .mockReturnValueOnce(firstAttempt)
+        .mockRejectedValueOnce(new Error('NotAllowedError'))
+        .mockResolvedValueOnce(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+
+      // Start a slow copy attempt, then immediately trigger a second attempt that rejects;
+      // when the stale first attempt later rejects or resolves, it must not overwrite newer state.
+      copyButton.click();
+      copyButton.click();
+      await settle();
+      expect(liveRegion?.textContent).toContain(
+        'Não foi possível copiar a referência automaticamente.',
+      );
+
+      copyButton.click();
+      await settle();
+      expect(liveRegion?.textContent?.trim()).toBe('Referência ABC12345 copiada.');
+
+      rejectFirst(new Error('StaleError'));
+      await settle();
+      expect(liveRegion?.textContent?.trim()).toBe('Referência ABC12345 copiada.');
+      expect(document.activeElement).toBe(copyButton);
+      expect(writeText).toHaveBeenCalledTimes(3);
+      expect(writeText).toHaveBeenNthCalledWith(1, 'ABC12345');
+      expect(writeText).toHaveBeenNthCalledWith(2, 'ABC12345');
+      expect(writeText).toHaveBeenNthCalledWith(3, 'ABC12345');
+      expect(root.querySelector('a[href="/marcar/gabinete/conta"]')?.textContent).toContain(
+        'Os meus pedidos',
+      );
+      expect(api.request).not.toHaveBeenCalled();
+      http.expectNone(endpoint);
+      http.expectNone(endpoint + '/requests');
+      http.verify();
+    } finally {
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
 });

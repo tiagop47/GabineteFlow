@@ -75,6 +75,6 @@ O ensaio concorrente de R14 reproduziu a falha na primeira validação MVC de `O
 - **UX-03:** confirmar isolamento de foco e scroll do fundo com a gaveta móvel aberta. Escape e restauro de foco já existem.
 - **UX-09:** confirmar recuperação transversal após erro nos estados de carga, vazio e erro, incluindo Comunicações e Módulos.
 - **Configuração → Máquinas/Serviços:** confirmar aceitação visual da gestão e do seletor, incluindo a regressão a 390/1024 px do lote 1.
-- **Consola Admin — propostas sem reserva:** avaliar no launcher confiança no certificado TLS, terminal SSH, estado da ligação e DPI e, na consola web, cópia de comandos com feedback, contraste, menu móvel (Escape e `aria-expanded`), prevenção de duplo envio e alvos táteis. Coordenar com a operação multi-instância.
+- **Consola Admin:** avaliar no launcher a confiança no certificado TLS, o terminal SSH, o estado da ligação e o DPI. Na consola web, validar teclado, contraste, cópia de comandos e prevenção de duplo envio. Na plataforma partilhada, confirmar a identidade do cliente e apresentar o processo de cópias do `gf-clientes`. O alerta global e as ações atuais assumem que existe um agente de backup. Em Análise de desempenho, distinguir resultados medidos de valores de disponibilidade pré-definidos. Coordenar estas correções com a operação multi-instância.
 
 [Contrato visual](UI-GUIDELINES.md).
