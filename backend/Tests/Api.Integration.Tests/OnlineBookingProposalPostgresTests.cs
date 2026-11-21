@@ -39,24 +39,24 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         const string owner = "portal-lote4-owner";
         const string otherOwner = "portal-lote4-other";
 
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var portal = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
-        var target = await portal.ResolveAsync(s.Slug, default);
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
 
-        var receipt = await portal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Titular Fictício",
-                "918100001",
-                "titular@example.invalid",
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner,
-            default
+        var receipt = await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    s.Slots[0].ToString("O"),
+                    "Titular Fictício",
+                    "918100001",
+                    "titular@example.invalid",
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner,
+                default
+            )
         );
         Assert.Equal(s.Slots[0], receipt.StartsAt);
 
@@ -87,7 +87,7 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         Assert.Equal(2, replaced.ProposalVersion);
         Assert.Equal(s.Slots[2], replaced.ProposedStartsAt);
 
-        var list = await portal.ListPortalRequestsAsync(target, owner, 1, default);
+        var list = await WithPortalAsync(portal => portal.ListPortalRequestsAsync(target, owner, 1, default));
         var portalItem = Assert.Single(list.Items, x => x.Id == queued.Id);
         Assert.Equal(PortalBookingStatus.Proposed, portalItem.Status);
         Assert.Equal(AppointmentProposalStatus.Proposed, portalItem.ProposalStatus);
@@ -97,26 +97,32 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         Assert.Equal(s.PractitionerId, portalItem.PractitionerId);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            portal.AcceptProposalAsync(target, otherOwner, queued.Id, 2, default)
+            WithPortalAsync(portal => portal.AcceptProposalAsync(target, otherOwner, queued.Id, 2, default))
         );
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            portal.AcceptProposalAsync(target, owner, queued.Id, 1, default)
+        var superseded = await Assert.ThrowsAsync<ConflictException>(() =>
+            WithPortalAsync(portal => portal.AcceptProposalAsync(target, owner, queued.Id, 1, default))
         );
+        Assert.Contains("substituída", superseded.Message);
 
-        var accepted = await portal.AcceptProposalAsync(target, owner, queued.Id, 2, default);
+        var accepted = await WithPortalAsync(portal =>
+            portal.AcceptProposalAsync(target, owner, queued.Id, 2, default)
+        );
         Assert.Equal(PortalBookingStatus.Accepted, accepted.Status);
         Assert.Equal(AppointmentProposalStatus.Accepted, accepted.ProposalStatus);
         Assert.Equal(s.Slots[2], accepted.StartsAt);
         Assert.Equal(s.Slots[2].AddMinutes(30), accepted.EndsAt);
 
-        var replayed = await portal.AcceptProposalAsync(target, owner, queued.Id, 2, default);
+        var replayed = await WithPortalAsync(portal =>
+            portal.AcceptProposalAsync(target, owner, queued.Id, 2, default)
+        );
         Assert.Equal(accepted, replayed);
 
         await Assert.ThrowsAsync<ConflictException>(() =>
-            portal.DeclineProposalAsync(target, owner, queued.Id, 2, default)
+            WithPortalAsync(portal => portal.DeclineProposalAsync(target, owner, queued.Id, 2, default))
         );
 
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var entity = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == queued.Id);
         Assert.False(entity.PendingApproval);
         Assert.Equal(AppointmentStatus.Scheduled, entity.Status);
@@ -145,25 +151,24 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         using var staff = s.Staff;
         const string owner = "portal-lote4-close-owner";
 
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var portal = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var target = await portal.ResolveAsync(s.Slug, default);
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
 
-        await portal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Fecho Staff",
-                "918100011",
-                null,
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner,
-            default
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    s.Slots[0].ToString("O"),
+                    "Fecho Staff",
+                    "918100011",
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner,
+                default
+            )
         );
         var first = Assert.Single(
             (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
@@ -182,89 +187,123 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
             Assert.Equal(HttpStatusCode.OK, cancelRes.StatusCode);
 
         await Assert.ThrowsAsync<ConflictException>(() =>
-            portal.DeclineProposalAsync(target, owner, first.Id, 1, default)
+            WithPortalAsync(portal => portal.DeclineProposalAsync(target, owner, first.Id, 1, default))
         );
-        Assert.Empty(
-            await db.Set<OutboxMessage>().AsNoTracking().Where(x => x.AppointmentId == first.Id).ToListAsync()
-        );
+        await using (var checkScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = checkScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Empty(
+                await db.Set<OutboxMessage>()
+                    .AsNoTracking()
+                    .Where(x => x.AppointmentId == first.Id)
+                    .ToListAsync()
+            );
+        }
 
-        await portal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Recusa Titular",
-                "918100012",
-                null,
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner,
-            default
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    s.Slots[0].ToString("O"),
+                    "Recusa Titular",
+                    "918100012",
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner,
+                default
+            )
         );
         var second = Assert.Single(
             (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
             x => x.PatientPhone == "918100012"
         );
         await ProposeAsync(staff, second.Id, second.Version, s.Slots[2]);
-        var declined = await portal.DeclineProposalAsync(target, owner, second.Id, 1, default);
+        var declined = await WithPortalAsync(portal =>
+            portal.DeclineProposalAsync(target, owner, second.Id, 1, default)
+        );
         Assert.Equal(PortalBookingStatus.Cancelled, declined.Status);
         Assert.Equal(AppointmentProposalStatus.Declined, declined.ProposalStatus);
-        Assert.Equal(declined, await portal.DeclineProposalAsync(target, owner, second.Id, 1, default));
-        Assert.Empty(
-            await db.Set<OutboxMessage>()
-                .AsNoTracking()
-                .Where(x => x.AppointmentId == second.Id)
-                .ToListAsync()
+        Assert.Equal(
+            declined,
+            await WithPortalAsync(portal => portal.DeclineProposalAsync(target, owner, second.Id, 1, default))
         );
+        await using (var checkScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = checkScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Empty(
+                await db.Set<OutboxMessage>()
+                    .AsNoTracking()
+                    .Where(x => x.AppointmentId == second.Id)
+                    .ToListAsync()
+            );
+        }
 
-        await portal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Expiração Proposta",
-                "918100013",
-                null,
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner,
-            default
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    s.Slots[0].ToString("O"),
+                    "Expiração Proposta",
+                    "918100013",
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner,
+                default
+            )
         );
         var third = Assert.Single(
             (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
             x => x.PatientPhone == "918100013"
         );
         await ProposeAsync(staff, third.Id, third.Version, s.Slots[3]);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE \"Appointments\" SET \"ProposalExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {third.Id}"
-        );
+        await using (var expireScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = expireScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"Appointments\" SET \"ProposalExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {third.Id}"
+            );
+        }
         var beforeSweep = Assert.Single(
-            (await portal.ListPortalRequestsAsync(target, owner, 1, default)).Items,
+            (
+                await WithPortalAsync(portal => portal.ListPortalRequestsAsync(target, owner, 1, default))
+            ).Items,
             x => x.Id == third.Id
         );
         Assert.Equal(PortalBookingStatus.Expired, beforeSweep.Status);
         Assert.Equal(AppointmentProposalStatus.Expired, beforeSweep.ProposalStatus);
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            portal.AcceptProposalAsync(target, owner, third.Id, 1, default)
+        var expiredEx = await Assert.ThrowsAsync<ConflictException>(() =>
+            WithPortalAsync(portal => portal.AcceptProposalAsync(target, owner, third.Id, 1, default))
         );
-        var expiredCount = await OnlineBookingRepository.ExpireAsync(
-            db,
-            target.ClinicId,
-            DateTimeOffset.UtcNow,
-            default
-        );
-        Assert.True(expiredCount >= 1);
-        var persisted = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == third.Id);
-        Assert.Equal(AppointmentProposalStatus.Expired, persisted.ProposalStatus);
-        Assert.Equal(AppointmentStatus.Cancelled, persisted.Status);
-        Assert.False(persisted.PendingApproval);
-        Assert.Empty(
-            await db.Set<OutboxMessage>().AsNoTracking().Where(x => x.AppointmentId == third.Id).ToListAsync()
-        );
+        Assert.Contains("prazo", expiredEx.Message);
+        await using (var sweepScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = sweepScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var expiredCount = await OnlineBookingRepository.ExpireAsync(
+                db,
+                target.ClinicId,
+                DateTimeOffset.UtcNow,
+                default
+            );
+            Assert.True(expiredCount >= 1);
+            var persisted = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == third.Id);
+            Assert.Equal(AppointmentProposalStatus.Expired, persisted.ProposalStatus);
+            Assert.Equal(AppointmentStatus.Cancelled, persisted.Status);
+            Assert.False(persisted.PendingApproval);
+            Assert.Empty(
+                await db.Set<OutboxMessage>()
+                    .AsNoTracking()
+                    .Where(x => x.AppointmentId == third.Id)
+                    .ToListAsync()
+            );
+        }
     }
 
     [PostgresFact]
@@ -273,68 +312,99 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         var s = await ConfigureAsync();
         using var staff = s.Staff;
         const string owner = "portal-lote4-race-owner";
+        var distinctSlots = SelectNonOverlappingSlots(s.Slots, TimeSpan.FromMinutes(30), 5);
+        var doubleInitialSlot = distinctSlots[0];
+        var doubleProposedSlot = distinctSlots[1];
+        var competingInitialA = distinctSlots[2];
+        var competingInitialB = distinctSlots[3];
+        var competingProposedSlot = distinctSlots[4];
 
-        await using var setupScope = fixture.Factory.Services.CreateAsyncScope();
-        var setupPortal = setupScope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
-        var target = await setupPortal.ResolveAsync(s.Slug, default);
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
 
-        await setupPortal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Corrida Dupla",
-                "918100021",
-                null,
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner,
-            default
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    doubleInitialSlot.ToString("O"),
+                    "Corrida Dupla",
+                    "918100021",
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner,
+                default
+            )
         );
         var queued = Assert.Single(
             (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
             x => x.PatientPhone == "918100021"
         );
-        await ProposeAsync(staff, queued.Id, queued.Version, s.Slots[1]);
+        await ProposeAsync(staff, queued.Id, queued.Version, doubleProposedSlot);
 
-        var results = await Task.WhenAll(
-            RunAcceptAsync(target, owner, queued.Id, 1),
-            RunAcceptAsync(target, owner, queued.Id, 1)
-        );
+        var doubleStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doubleReady = new CountdownEvent(2);
+        var doubleTasks = new[]
+        {
+            RunAcceptAtBarrierAsync(target, owner, queued.Id, 1, doubleReady, doubleStart.Task),
+            RunAcceptAtBarrierAsync(target, owner, queued.Id, 1, doubleReady, doubleStart.Task),
+        };
+        Assert.True(doubleReady.Wait(TimeSpan.FromSeconds(10)));
+        doubleStart.SetResult();
+        var results = await Task.WhenAll(doubleTasks);
         Assert.All(results, r => Assert.Equal(PortalBookingStatus.Accepted, r.Status));
         Assert.Equal(results[0], results[1]);
 
-        await setupPortal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Corrida Vaga A",
-                "918100022",
-                null,
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner + "-a",
-            default
+        await using (var doubleCheckScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = doubleCheckScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var acceptedRow = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == queued.Id);
+            Assert.False(acceptedRow.PendingApproval);
+            Assert.Equal(AppointmentStatus.Scheduled, acceptedRow.Status);
+            Assert.Equal(AppointmentProposalStatus.Accepted, acceptedRow.ProposalStatus);
+            Assert.Equal(doubleProposedSlot, acceptedRow.StartsAt);
+            Assert.Equal(doubleProposedSlot.AddMinutes(30), acceptedRow.EndsAt);
+            var acceptAudits = await db
+                .AuditEntries.AsNoTracking()
+                .CountAsync(x => x.ResourceId == queued.Id && x.Action == "Appointment.ProposalAccepted");
+            Assert.Equal(1, acceptAudits);
+        }
+
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    competingInitialA.ToString("O"),
+                    "Corrida Vaga A",
+                    "918100022",
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner + "-a",
+                default
+            )
         );
-        await setupPortal.RequestAsync(
-            target,
-            new OnlineBookingRequest(
-                s.ServiceId,
-                s.PractitionerId,
-                s.Slots[0].ToString("O"),
-                "Corrida Vaga B",
-                "918100023",
-                null,
-                true
-            ),
-            Guid.NewGuid().ToString("N"),
-            owner + "-b",
-            default
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    competingInitialB.ToString("O"),
+                    "Corrida Vaga B",
+                    "918100023",
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner + "-b",
+                default
+            )
         );
         var pending = await staff.GetFromJsonAsync<PendingOnlineRequest[]>(
             "/api/online-booking/requests",
@@ -342,40 +412,101 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         );
         var reqA = Assert.Single(pending!, x => x.PatientPhone == "918100022");
         var reqB = Assert.Single(pending!, x => x.PatientPhone == "918100023");
-        await ProposeAsync(staff, reqA.Id, reqA.Version, s.Slots[2]);
-        await ProposeAsync(staff, reqB.Id, reqB.Version, s.Slots[2]);
+        await ProposeAsync(staff, reqA.Id, reqA.Version, competingProposedSlot);
+        await ProposeAsync(staff, reqB.Id, reqB.Version, competingProposedSlot);
 
-        var race = await Task.WhenAll(
-            TryAcceptAsync(target, owner + "-a", reqA.Id, 1),
-            TryAcceptAsync(target, owner + "-b", reqB.Id, 1)
-        );
+        var raceStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var raceReady = new CountdownEvent(2);
+        var raceTasks = new[]
+        {
+            TryAcceptAtBarrierAsync(target, owner + "-a", reqA.Id, 1, raceReady, raceStart.Task),
+            TryAcceptAtBarrierAsync(target, owner + "-b", reqB.Id, 1, raceReady, raceStart.Task),
+        };
+        Assert.True(raceReady.Wait(TimeSpan.FromSeconds(10)));
+        raceStart.SetResult();
+        var race = await Task.WhenAll(raceTasks);
         Assert.Single(race, ok => ok);
         Assert.Single(race, ok => !ok);
+
+        await using var raceCheckScope = fixture.Factory.Services.CreateAsyncScope();
+        var raceDb = raceCheckScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var persistedPair = await raceDb
+            .Appointments.AsNoTracking()
+            .Where(x => x.Id == reqA.Id || x.Id == reqB.Id)
+            .ToListAsync();
+        Assert.Equal(2, persistedPair.Count);
+        var winner = Assert.Single(persistedPair, x => !x.PendingApproval);
+        Assert.Equal(AppointmentStatus.Scheduled, winner.Status);
+        Assert.Equal(AppointmentProposalStatus.Accepted, winner.ProposalStatus);
+        Assert.Equal(competingProposedSlot, winner.StartsAt);
+        Assert.Equal(competingProposedSlot.AddMinutes(30), winner.EndsAt);
+        var loser = Assert.Single(persistedPair, x => x.PendingApproval);
+        Assert.Equal(AppointmentStatus.Scheduled, loser.Status);
+        Assert.Equal(AppointmentProposalStatus.Proposed, loser.ProposalStatus);
+        Assert.NotEqual(competingProposedSlot, loser.StartsAt);
     }
 
-    private async Task<PortalBookingRequest> RunAcceptAsync(
+    private async Task<T> WithPortalAsync<T>(Func<PublicBookingApplicationService, Task<T>> action)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var portal = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+        return await action(portal);
+    }
+
+    private async Task<PortalBookingRequest> RunAcceptAtBarrierAsync(
         PublicBookingTarget target,
         string owner,
         Guid id,
-        int version
+        int version,
+        CountdownEvent ready,
+        Task startGate
     )
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var portal = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+        ready.Signal();
+        await startGate;
         return await portal.AcceptProposalAsync(target, owner, id, version, default);
     }
 
-    private async Task<bool> TryAcceptAsync(PublicBookingTarget target, string owner, Guid id, int version)
+    private async Task<bool> TryAcceptAtBarrierAsync(
+        PublicBookingTarget target,
+        string owner,
+        Guid id,
+        int version,
+        CountdownEvent ready,
+        Task startGate
+    )
     {
         try
         {
-            await RunAcceptAsync(target, owner, id, version);
+            await RunAcceptAtBarrierAsync(target, owner, id, version, ready, startGate);
             return true;
         }
         catch (ConflictException)
         {
             return false;
         }
+    }
+
+    private static DateTimeOffset[] SelectNonOverlappingSlots(
+        DateTimeOffset[] slots,
+        TimeSpan duration,
+        int count
+    )
+    {
+        var selected = new List<DateTimeOffset>(count);
+        foreach (var slot in slots.OrderBy(x => x))
+        {
+            if (selected.Count == 0 || slot >= selected[^1].Add(duration))
+            {
+                selected.Add(slot);
+                if (selected.Count == count)
+                    break;
+            }
+        }
+        Assert.Equal(count, selected.Count);
+        return [.. selected];
     }
 
     private static async Task<PendingOnlineRequest> ProposeAsync(
