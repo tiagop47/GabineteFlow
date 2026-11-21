@@ -218,7 +218,24 @@ public sealed class PatientPortalSessionTests
         var item = Assert.Single(result.GetProperty("items").EnumerateArray());
         Assert.Equal(Assert.Single(requests.Items).Id, item.GetProperty("id").GetGuid());
         Assert.Equal("Pending", item.GetProperty("status").GetString());
-        Assert.Equal(5, item.EnumerateObject().Count());
+        Assert.Equal(
+            [
+                "endsAt",
+                "id",
+                "practitionerId",
+                "practitionerName",
+                "proposalExpiresAt",
+                "proposalStatus",
+                "proposalVersion",
+                "proposedEndsAt",
+                "proposedStartsAt",
+                "serviceId",
+                "serviceName",
+                "startsAt",
+                "status",
+            ],
+            item.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray()
+        );
         Assert.Equal(
             HttpStatusCode.Unauthorized,
             (await client.GetAsync("/api/patient-portal/session/outro/requests")).StatusCode

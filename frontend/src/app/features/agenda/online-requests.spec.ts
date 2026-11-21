@@ -1,7 +1,12 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ToastService } from '../../shared/ui/toast';
-import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
+import {
+  OnlineBookingApi,
+  PendingOnlineRequest,
+  PublicSlot,
+} from '../online-booking/online-booking-api';
 import { OnlineRequests } from './online-requests';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -31,11 +36,19 @@ const request: PendingOnlineRequest = {
 };
 
 describe('Online requests', () => {
-  const api = { pending: vi.fn(), approve: vi.fn(), decline: vi.fn() };
+  const api = {
+    pending: vi.fn(),
+    approve: vi.fn(),
+    decline: vi.fn(),
+    proposalSlots: vi.fn(),
+    propose: vi.fn(),
+  };
 
   beforeEach(() => {
     vi.resetAllMocks();
     api.approve.mockReturnValue(of({}));
+    api.proposalSlots.mockReturnValue(of([]));
+    api.propose.mockReturnValue(of({}));
     TestBed.configureTestingModule({
       imports: [OnlineRequests],
       providers: [{ provide: OnlineBookingApi, useValue: api }],
@@ -187,5 +200,135 @@ describe('Online requests', () => {
     await Promise.all([callA1, callA2]);
 
     expect(component.requests()).toEqual([]);
+  });
+
+  it('oculta Propor outro horário em pedidos anónimos e mostra resumo e Alterar proposta quando já existe proposta', async () => {
+    const anonFixture = await start({ ...request, canProposeInPortal: false });
+    expect(anonFixture.nativeElement.textContent).not.toContain('Propor outro horário');
+    expect(anonFixture.nativeElement.textContent).not.toContain('Alterar proposta');
+
+    const proposed: PendingOnlineRequest = {
+      ...request,
+      canProposeInPortal: true,
+      proposalStatus: 'Proposed',
+      proposalVersion: 1,
+      proposedStartsAt: '2099-05-12T10:00:00Z',
+      proposedEndsAt: '2099-05-12T10:30:00Z',
+      proposalExpiresAt: '2099-05-11T18:00:00Z',
+    };
+    const proposedFixture = await start(proposed);
+    expect(proposedFixture.nativeElement.textContent).toContain('Proposta enviada');
+    expect(proposedFixture.nativeElement.textContent).toContain(
+      'A vaga só fica reservada quando o cliente aceitar.',
+    );
+    expect(buttons(proposedFixture.nativeElement, 'Alterar proposta')).toHaveLength(1);
+  });
+
+  it('propõe horário exato retornado pelo servidor, bloqueia duplo clique e descarta vagas antigas', async () => {
+    const portalRequest: PendingOnlineRequest = {
+      ...request,
+      startsAt: '2099-05-10T09:00:00Z',
+      endsAt: '2099-05-10T09:30:00Z',
+      canProposeInPortal: true,
+    };
+    const staleSlots = new Subject<PublicSlot[]>();
+    const freshSlot: PublicSlot = {
+      practitionerId: 'p1',
+      practitionerName: 'Ana',
+      startsAt: '2099-05-11T14:00:00+01:00',
+      endsAt: '2099-05-11T14:30:00+01:00',
+    };
+    const proposeResponse = new Subject<PendingOnlineRequest>();
+    api.proposalSlots.mockReturnValueOnce(staleSlots).mockReturnValueOnce(of([freshSlot]));
+    api.propose.mockReturnValueOnce(proposeResponse);
+
+    const fixture = await start(portalRequest);
+    buttons(fixture.nativeElement, 'Propor outro horário')[0].click();
+    fixture.detectChanges();
+    expect(api.proposalSlots).toHaveBeenCalledWith('r1', '2099-05-10');
+
+    // Step to next day before the first response arrives.
+    buttons(fixture.nativeElement, 'Dia seguinte')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.proposalSlots).toHaveBeenCalledWith('r1', '2099-05-11');
+
+    // Late response for previous day must be discarded.
+    staleSlots.next([
+      {
+        practitionerId: 'p1',
+        practitionerName: 'Ana',
+        startsAt: '2099-05-10T08:00:00+01:00',
+        endsAt: '2099-05-10T08:30:00+01:00',
+      },
+    ]);
+    staleSlots.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('14:00');
+    expect(fixture.nativeElement.textContent).not.toContain('08:00');
+
+    buttons(fixture.nativeElement, '14:00')[0].click();
+    fixture.detectChanges();
+
+    const submitBtn = buttons(fixture.nativeElement, 'Enviar proposta')[0];
+    submitBtn.click();
+    submitBtn.click();
+    fixture.detectChanges();
+
+    expect(api.propose).toHaveBeenCalledTimes(1);
+    expect(api.propose).toHaveBeenCalledWith(portalRequest, '2099-05-11T14:00:00+01:00');
+    expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
+
+    proposeResponse.next({ ...portalRequest, version: 3, proposalStatus: 'Proposed' });
+    proposeResponse.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(TestBed.inject(ToastService).toasts()).toEqual([
+      expect.objectContaining({ message: 'Proposta enviada.', tone: 'success' }),
+    ]);
+  });
+
+  it('mantém diálogo aberto e recarrega vagas em conflito 409 ao propor', async () => {
+    const portalRequest: PendingOnlineRequest = {
+      ...request,
+      startsAt: '2099-05-10T09:00:00Z',
+      endsAt: '2099-05-10T09:30:00Z',
+      canProposeInPortal: true,
+    };
+    const slot: PublicSlot = {
+      practitionerId: 'p1',
+      practitionerName: 'Ana',
+      startsAt: '2099-05-10T10:00:00+01:00',
+      endsAt: '2099-05-10T10:30:00+01:00',
+    };
+    api.proposalSlots.mockReturnValue(of([slot]));
+    api.propose.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { code: 'BookingSlotTaken' },
+          }),
+      ),
+    );
+
+    const fixture = await start(portalRequest);
+    buttons(fixture.nativeElement, 'Propor outro horário')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    buttons(fixture.nativeElement, '10:00')[0].click();
+    fixture.detectChanges();
+    buttons(fixture.nativeElement, 'Enviar proposta')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Esse horário acabou de ser ocupado');
+    expect(document.activeElement?.textContent).toContain('10 de maio');
+    expect(api.proposalSlots).toHaveBeenCalledTimes(2);
+    expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
   });
 });

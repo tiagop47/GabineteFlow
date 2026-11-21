@@ -72,7 +72,15 @@ public sealed class PatientPrivacyRepository(
             x =>
                 x.OrganizationId == organizationId
                 && x.PatientId == patientId
-                && x.EndsAt > now
+                && (
+                    x.EndsAt > now
+                    || (
+                        x.PendingApproval
+                        && x.ProposalStatus == AppointmentProposalStatus.Proposed
+                        && x.ProposalExpiresAt > now
+                        && x.ProposedEndsAt > now
+                    )
+                )
                 && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed),
             ct
         );

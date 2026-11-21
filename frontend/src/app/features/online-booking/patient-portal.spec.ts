@@ -638,4 +638,339 @@ describe('Área de cliente', () => {
       'A sessão terminou. Peça um novo link de acesso.',
     );
   });
+
+  it('destaca propostas ativas no topo de Próximas mesmo quando o horário original já passou e coloca expiradas em Anteriores', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+
+    const day = 24 * 60 * 60 * 1000;
+    const pastOriginal = new Date(Date.now() - 2 * day).toISOString();
+    const soonConfirmed = new Date(Date.now() + 1 * day).toISOString();
+    const soonConfirmedEnd = new Date(Date.now() + 1 * day + 30 * 60 * 1000).toISOString();
+    const laterProposed = new Date(Date.now() + 4 * day).toISOString();
+    const laterProposedEnd = new Date(Date.now() + 4 * day + 30 * 60 * 1000).toISOString();
+    const validDeadline = new Date(Date.now() + 2 * day).toISOString();
+
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'confirmada',
+          startsAt: soonConfirmed,
+          endsAt: soonConfirmedEnd,
+          serviceName: 'Consulta confirmada',
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+        {
+          id: 'proposta-ativa',
+          startsAt: pastOriginal,
+          serviceId: 'srv-1',
+          serviceName: 'Avaliação proposta',
+          practitionerId: 'prac-1',
+          practitionerName: 'Rui',
+          status: 'Proposed',
+          proposalStatus: 'Proposed',
+          proposalVersion: 2,
+          proposedStartsAt: laterProposed,
+          proposedEndsAt: laterProposedEnd,
+          proposalExpiresAt: validDeadline,
+        },
+        {
+          id: 'proposta-expirada',
+          startsAt: pastOriginal,
+          serviceName: 'Proposta expirada',
+          practitionerName: 'Ana',
+          status: 'Expired',
+          proposalStatus: 'Expired',
+          proposalVersion: 1,
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const upcomingItems = Array.from(
+      root.querySelectorAll('section[aria-labelledby="portal-upcoming-title"] li'),
+    );
+    const pastItems = Array.from(
+      root.querySelectorAll('section[aria-labelledby="portal-past-title"] li'),
+    );
+
+    expect(upcomingItems).toHaveLength(2);
+    expect(upcomingItems[0].textContent).toContain('Novo horário proposto');
+    expect(upcomingItems[0].textContent).toContain('Avaliação proposta');
+    expect(upcomingItems[0].textContent).toContain('Aceitar horário');
+    expect(upcomingItems[1].textContent).toContain('Consulta confirmada');
+
+    expect(pastItems).toHaveLength(1);
+    expect(pastItems[0].textContent).toContain('Proposta expirada');
+    expect(pastItems[0].textContent).toContain('Expirado');
+    expect(pastItems[0].querySelector('button')).toBeNull();
+  });
+
+  it('aceita proposta com proposalVersion e CSRF do portal, bloqueia duplo clique e não confirma antes de 200', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf-42' });
+    await settle();
+
+    const futureStart = '2099-05-12T10:00:00Z';
+    const futureEnd = '2099-05-12T10:30:00Z';
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-prop',
+          startsAt: '2099-05-10T09:00:00Z',
+          serviceId: 'srv-1',
+          serviceName: 'Avaliação',
+          practitionerId: 'prac-1',
+          practitionerName: 'Ana',
+          status: 'Proposed',
+          proposalStatus: 'Proposed',
+          proposalVersion: 3,
+          proposedStartsAt: futureStart,
+          proposedEndsAt: futureEnd,
+          proposalExpiresAt: '2099-05-11T18:00:00Z',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const bookingLink = root.querySelector<HTMLAnchorElement>('main a[href^="/marcar/gabinete"]')!;
+    expect(bookingLink.textContent).toContain('Fazer um pedido');
+    expect(bookingLink.className).toContain('bg-surface');
+    expect(bookingLink.className).not.toContain('bg-brand-700');
+
+    const acceptBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Aceitar horário'),
+    )!;
+    expect(acceptBtn.className).toContain('bg-brand-700');
+    acceptBtn.click();
+    acceptBtn.click();
+    fixture.detectChanges();
+
+    const post = http.expectOne(endpoint + '/requests/req-prop/proposal/accept');
+    expect(post.request.body).toEqual({ proposalVersion: 3 });
+    expect(post.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf-42');
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    expect(root.textContent).toContain('A aceitar…');
+    expect(root.textContent).not.toContain('Horário aceite');
+
+    post.flush({ id: 'req-prop', status: 'Accepted' });
+    await settle();
+    expect(bookingLink.className).toContain('bg-surface');
+
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-prop',
+          startsAt: futureStart,
+          endsAt: futureEnd,
+          serviceName: 'Avaliação',
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+      ],
+    });
+    await settle();
+
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    expect(root.textContent).toContain('Horário aceite');
+    expect(root.textContent).toContain('Aceite');
+    expect(bookingLink.className).toContain('bg-brand-700');
+  });
+
+  it('não confirma falsamente se o pedido for cancelado entre o POST e a atualização dos pedidos', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({
+      clinicName: 'Gabinete de teste',
+      privacyNotice: null,
+      services: [{ id: 'srv-1', name: 'Avaliação', durationMinutes: 30 }],
+      practitioners: [{ id: 'prac-1', name: 'Ana' }],
+    });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf-race' });
+    await settle();
+
+    const futureStart = '2099-05-12T10:00:00Z';
+    const futureEnd = '2099-05-12T10:30:00Z';
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-race',
+          startsAt: '2099-05-10T09:00:00Z',
+          serviceId: 'srv-1',
+          serviceName: 'Avaliação',
+          practitionerId: 'prac-1',
+          practitionerName: 'Ana',
+          status: 'Proposed',
+          proposalStatus: 'Proposed',
+          proposalVersion: 4,
+          proposedStartsAt: futureStart,
+          proposedEndsAt: futureEnd,
+          proposalExpiresAt: '2099-05-11T18:00:00Z',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const acceptBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Aceitar horário'),
+    )!;
+    acceptBtn.click();
+    fixture.detectChanges();
+
+    http
+      .expectOne(endpoint + '/requests/req-race/proposal/accept')
+      .flush({ id: 'req-race', status: 'Accepted' });
+    await settle();
+
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-race',
+          startsAt: futureStart,
+          endsAt: futureEnd,
+          serviceName: 'Avaliação',
+          practitionerName: 'Ana',
+          status: 'Cancelled',
+        },
+      ],
+    });
+    await settle();
+
+    expect(root.textContent).not.toContain('Horário aceite');
+    expect(root.textContent).not.toContain('ficou confirmada');
+    expect(root.textContent).toContain('O pedido foi cancelado');
+    expect(root.textContent).toContain('Cancelado');
+  });
+
+  it('em conflito 409 atualiza os pedidos e preserva serviço e profissional para remarcar', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({
+      clinicName: 'Gabinete de teste',
+      privacyNotice: null,
+      services: [{ id: 'srv-9', name: 'Fisioterapia', durationMinutes: 30 }],
+      practitioners: [{ id: 'prac-7', name: 'Rui' }],
+    });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf-409' });
+    await settle();
+
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-409',
+          startsAt: '2099-05-10T09:00:00Z',
+          serviceId: 'srv-9',
+          serviceName: 'Fisioterapia',
+          practitionerId: 'prac-7',
+          practitionerName: 'Rui',
+          status: 'Proposed',
+          proposalStatus: 'Proposed',
+          proposalVersion: 1,
+          proposedStartsAt: '2099-05-12T10:00:00Z',
+          proposedEndsAt: '2099-05-12T10:30:00Z',
+          proposalExpiresAt: '2099-05-11T18:00:00Z',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const acceptBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Aceitar horário'),
+    )!;
+    acceptBtn.click();
+    fixture.detectChanges();
+
+    http
+      .expectOne(endpoint + '/requests/req-409/proposal/accept')
+      .flush(null, { status: 409, statusText: 'Conflict' });
+    await settle();
+
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-409',
+          startsAt: '2099-05-10T09:00:00Z',
+          serviceName: 'Fisioterapia',
+          practitionerName: 'Rui',
+          status: 'Expired',
+        },
+      ],
+    });
+    await settle();
+
+    const rebookLink = Array.from(root.querySelectorAll('a')).find((a) =>
+      a.textContent?.includes('Procurar outro horário'),
+    );
+    expect(document.activeElement?.textContent).toContain('Os meus pedidos');
+    expect(root.textContent).not.toContain('A atualizar os pedidos…');
+    expect(rebookLink).toBeDefined();
+    expect(rebookLink?.getAttribute('href')).toBe(
+      '/marcar/gabinete?conta=1&servico=srv-9&profissional=prac-7',
+    );
+  });
+
+  it('ignora resposta tardia de mutação de proposta após logout noutro separador', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf-stale' });
+    await settle();
+
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'req-stale',
+          startsAt: '2099-05-10T09:00:00Z',
+          serviceName: 'Avaliação',
+          practitionerName: 'Ana',
+          status: 'Proposed',
+          proposalStatus: 'Proposed',
+          proposalVersion: 1,
+          proposedStartsAt: '2099-05-12T10:00:00Z',
+          proposedEndsAt: '2099-05-12T10:30:00Z',
+          proposalExpiresAt: '2099-05-11T18:00:00Z',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const declineBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Recusar'),
+    )!;
+    declineBtn.click();
+    fixture.detectChanges();
+
+    const inFlight = http.expectOne(endpoint + '/requests/req-stale/proposal/decline');
+    syncSession({ type: 'logout' });
+    await settle();
+
+    inFlight.flush({ id: 'req-stale', status: 'Cancelled' });
+    await settle();
+
+    http.expectNone(endpoint + '/requests?page=1');
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
+    expect(root.textContent).not.toContain('Proposta recusada');
+  });
 });

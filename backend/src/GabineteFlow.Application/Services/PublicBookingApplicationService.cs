@@ -79,6 +79,38 @@ public sealed class PublicBookingApplicationService(
         CancellationToken ct
     ) => booking.ListPortalRequestsAsync(target, ownerId, page, ct);
 
+    public Task<PortalBookingRequest> AcceptProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        CancellationToken ct
+    ) =>
+        booking.AcceptProposalAsync(
+            target,
+            ownerId,
+            appointmentId,
+            proposalVersion,
+            token => modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, token),
+            ct
+        );
+
+    public Task<PortalBookingRequest> DeclineProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        CancellationToken ct
+    ) =>
+        booking.DeclineProposalAsync(
+            target,
+            ownerId,
+            appointmentId,
+            proposalVersion,
+            token => modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, token),
+            ct
+        );
+
     public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct) =>
         await ResolveEnabledAsync(NormalizeSlug(slug), ct);
 

@@ -70,6 +70,8 @@ export interface OnlineBookingRequest {
   website: string;
 }
 
+export type ProposalStatus = 'None' | 'Proposed' | 'Accepted' | 'Declined' | 'Expired';
+
 export interface PendingOnlineRequest {
   id: string;
   version: number;
@@ -82,6 +84,12 @@ export interface PendingOnlineRequest {
   serviceName: string;
   practitionerName: string;
   possibleDuplicates?: PossibleDuplicate[] | null;
+  proposalStatus?: ProposalStatus | null;
+  proposalVersion?: number | null;
+  proposedStartsAt?: string | null;
+  proposedEndsAt?: string | null;
+  proposalExpiresAt?: string | null;
+  canProposeInPortal?: boolean;
 }
 
 export interface PossibleDuplicate {
@@ -150,14 +158,23 @@ export interface PublicHomeNewsItem {
   publishedAt: string;
 }
 
-export type PortalRequestStatus = 'Pending' | 'Accepted' | 'Cancelled' | 'Completed' | 'NoShow';
+export type PortalRequestStatus =
+  'Pending' | 'Proposed' | 'Accepted' | 'Cancelled' | 'Completed' | 'NoShow' | 'Expired';
 
 export interface PortalRequestItem {
   id: string;
   startsAt: string;
+  endsAt?: string | null;
+  serviceId?: string | null;
   serviceName: string;
+  practitionerId?: string | null;
   practitionerName: string;
   status: PortalRequestStatus;
+  proposalStatus?: ProposalStatus | null;
+  proposalVersion?: number | null;
+  proposedStartsAt?: string | null;
+  proposedEndsAt?: string | null;
+  proposalExpiresAt?: string | null;
 }
 
 export interface PortalRequests {
@@ -322,6 +339,21 @@ export class OnlineBookingApi {
   }
   pending() {
     return this.http.get<PendingOnlineRequest[]>('/api/online-booking/requests');
+  }
+  proposalSlots(requestId: string, date: string) {
+    return this.http.get<PublicSlot[]>(
+      `/api/online-booking/requests/${encodeURIComponent(requestId)}/proposal-slots`,
+      { params: { date } },
+    );
+  }
+  propose(appointment: Pick<Appointment, 'id' | 'version'>, startsAt: string) {
+    return this.http.post<PendingOnlineRequest>(
+      `/api/online-booking/requests/${encodeURIComponent(appointment.id)}/propose`,
+      { startsAt },
+      {
+        headers: { 'If-Match': `"${appointment.version}"` },
+      },
+    );
   }
   approve(appointment: Pick<Appointment, 'id' | 'version'>, existingPatientId?: string) {
     return this.http.post<Appointment>(
