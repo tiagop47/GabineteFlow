@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-21 — Neon — Regressões PostgreSQL das contrapropostas (concluído)
+
+Neon reproduziu as duas falhas do gate de `ea513f9`. Os testes passaram a usar um contexto por pedido e intervalos independentes, com sincronização explícita dos concorrentes. PostgreSQL descartável: 1/3 antes, 3/3 depois. CSharpier aprovado. Reserva libertada. Gate da revisão integrada antes do push.
+
 ### 2026-11-21 — Codex/Neon/Argon — Lote 4, contrapropostas de horário (concluído)
 
 Neon implementou em worktrees isoladas e Argon reviu a API e corrigiu a UI. Migration `20261121152431_OnlineBookingProposals` revista. Na árvore integrada, 11 testes HTTP aprovados. Angular: 51 focados antes do ajuste de hierarquia, 23 da Área de cliente após o ajuste e build de produção. Edge a 390/1440 com API simulada: teclado, aceitação e 409 aprovados. Reservas libertadas. PostgreSQL, gate, push e publicação pendentes.
