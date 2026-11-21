@@ -54,7 +54,9 @@ O servidor devolve listas vazias para secções ocultas e `contacts: null` se os
 
 O resumo acompanha o percurso. Na fila existente, a receção aprova e confirma por telefone. Só a aprovação ocupa a vaga. Sem confirmação automática ou promessa de entrega de SMS/email.
 
-A barra de etapas permite voltar às anteriores. Na Área de cliente, o foco regressa à lista antes de paginar ou repetir a leitura. «Privacidade e cookies» abre no próprio ecrã.
+A barra de etapas permite voltar às anteriores. Após o envio, o foco passa para o título do comprovativo. «Copiar referência» copia apenas a referência do pedido e dá indicação de cópia manual se a área de transferência estiver indisponível.
+
+Na Área de cliente, «Atualizar pedidos» consulta a página atual. Se a atualização falhar, a lista identifica a última leitura da mesma página e permite repetir. Ao mudar de página ou perder a sessão, os dados anteriores são retirados. O foco regressa ao título da lista antes da leitura. Uma falha temporária ao verificar a sessão permite repetir essa verificação. Se a sessão estiver inválida ou tiver terminado, a Área de cliente apresenta o pedido de um novo link. «Privacidade e cookies» abre no próprio ecrã.
 
 ### Aviso de privacidade e cookies
 

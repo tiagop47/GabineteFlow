@@ -1,11 +1,13 @@
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   signal,
@@ -43,6 +45,7 @@ import {
 } from './online-booking-api';
 
 type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
+type ReferenceCopyState = 'idle' | 'copied' | 'failed';
 
 /** 9 digits, or + and 9–15 digits, ignoring spaces, brackets, dots and hyphens. */
 function phoneNumber(control: AbstractControl<string>): ValidationErrors | null {
@@ -77,9 +80,12 @@ export class PublicBooking implements OnInit {
   protected readonly crash = inject(PublicCrashState);
   private readonly cancelSlots = new Subject<void>();
   private revision = 0;
+  private copyRevision = 0;
   private requestKey = crypto.randomUUID();
   private requestBody = '';
   protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
+  private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
+  private readonly injector = inject(Injector);
   protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
   protected readonly step = signal(0);
   protected readonly countryCodes = COUNTRY_DIAL_CODES;
@@ -149,6 +155,7 @@ export class PublicBooking implements OnInit {
   protected readonly slotError = signal<string | null>(null);
   protected readonly searchNotice = signal<string | null>(null);
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
+  protected readonly referenceCopyState = signal<ReferenceCopyState>('idle');
   protected readonly portalBooking = computed(() => this.conta() === '1');
   protected readonly firstDay = computed(() => (this.page() ? today(this.page()!.timeZone) : ''));
   protected readonly lastDay = computed(() =>
@@ -191,6 +198,8 @@ export class PublicBooking implements OnInit {
     this.practitionerId.set(null);
     this.chosen.set(null);
     this.receipt.set(null);
+    this.copyRevision++;
+    this.referenceCopyState.set('idle');
     this.step.set(0);
     try {
       const page = await firstValueFrom(
@@ -380,7 +389,12 @@ export class PublicBooking implements OnInit {
       const request = this.portalBooking()
         ? await this.requestFromPortal(body)
         : this.api.request(this.slug(), body, this.requestKey);
+      this.copyRevision++;
+      this.referenceCopyState.set('idle');
       this.receipt.set(await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroy))));
+      afterNextRender(() => this.receiptHeading()?.nativeElement.focus(), {
+        injector: this.injector,
+      });
     } catch (error) {
       if (this.destroy.destroyed) return;
       const sessionExpired =
@@ -407,6 +421,25 @@ export class PublicBooking implements OnInit {
     return this.portalHttp.post<OnlineBookingReceipt>(endpoint + '/requests', body, {
       headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': this.requestKey },
     });
+  }
+
+  protected async copyReference(): Promise<void> {
+    const reference = this.receipt()?.reference.trim();
+    if (!reference) return;
+    const revision = ++this.copyRevision;
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (typeof clipboard?.writeText !== 'function') {
+      this.referenceCopyState.set('failed');
+      return;
+    }
+    try {
+      await clipboard.writeText(reference);
+      if (revision !== this.copyRevision || this.destroy.destroyed) return;
+      this.referenceCopyState.set('copied');
+    } catch {
+      if (revision !== this.copyRevision || this.destroy.destroyed) return;
+      this.referenceCopyState.set('failed');
+    }
   }
 
   protected downloadReceipt(): void {
