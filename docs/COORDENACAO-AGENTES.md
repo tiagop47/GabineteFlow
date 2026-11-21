@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-21 — Codex/Neon/Argon — Lote 4, contrapropostas de horário (concluído)
+
+Neon implementou em worktrees isoladas e Argon reviu a API e corrigiu a UI. Migration `20261121152431_OnlineBookingProposals` revista. Na árvore integrada, 11 testes HTTP aprovados. Angular: 51 focados antes do ajuste de hierarquia, 23 da Área de cliente após o ajuste e build de produção. Edge a 390/1440 com API simulada: teclado, aceitação e 409 aprovados. Reservas libertadas. PostgreSQL, gate, push e publicação pendentes.
+
 ### 2026-11-21 — Codex — Integração em main (concluído)
 
 `61452f4` integra a UX local. Neon e Argon confirmaram que os lotes anteriores já estão consolidados em `9040e13`–`db10c7d`. Integrada a correção de volume de `TeamAgendaReader` com regressões, build da API/testes aprovado. Ensaio PostgreSQL do patch passou na worktree de origem. Gate da revisão conjunta e push pendentes. Reserva libertada.

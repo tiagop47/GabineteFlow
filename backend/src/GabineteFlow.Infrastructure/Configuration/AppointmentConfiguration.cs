@@ -21,6 +21,13 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.PendingApproval).HasDefaultValue(false);
         builder.Property(x => x.PortalRequestOwnerId).HasMaxLength(450);
         builder
+            .Property(x => x.ProposalStatus)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(GabineteFlow.Domain.Enums.AppointmentProposalStatus.None);
+        builder.Property(x => x.ProposalVersion).HasDefaultValue(0);
+        builder.Property(x => x.ProposalActor).HasMaxLength(20);
+        builder
             .HasIndex(x => new
             {
                 x.ClinicId,
@@ -104,6 +111,23 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
             t.HasCheckConstraint(
                 "appointment_status",
                 "\"Status\" IN ('Scheduled','Confirmed','Completed','Cancelled','NoShow')"
+            );
+            t.HasCheckConstraint(
+                "appointment_proposal_status",
+                "\"ProposalStatus\" IN ('None','Proposed','Accepted','Declined','Expired')"
+            );
+            t.HasCheckConstraint(
+                "appointment_proposal_actor",
+                "\"ProposalActor\" IS NULL OR \"ProposalActor\" IN ('Patient','Staff')"
+            );
+            t.HasCheckConstraint(
+                "appointment_proposal_integrity",
+                "(\"ProposalStatus\" = 'None' AND \"ProposalVersion\" = 0 AND \"ProposedStartsAt\" IS NULL AND \"ProposedEndsAt\" IS NULL AND \"ProposedAt\" IS NULL AND \"ProposalExpiresAt\" IS NULL AND \"ProposalActor\" IS NULL) "
+                    + "OR (\"ProposalStatus\" <> 'None' AND \"Origin\" = 'Online' AND \"ProposalVersion\" >= 1 AND \"ProposedStartsAt\" IS NOT NULL AND \"ProposedEndsAt\" IS NOT NULL AND \"ProposedEndsAt\" > \"ProposedStartsAt\" AND \"ProposedAt\" IS NOT NULL AND \"ProposalExpiresAt\" IS NOT NULL "
+                    + "AND ((\"ProposalStatus\" = 'Proposed' AND \"PendingApproval\" AND \"Status\" = 'Scheduled' AND \"ProposalActor\" IS NULL) "
+                    + "OR (\"ProposalStatus\" = 'Accepted' AND NOT \"PendingApproval\" AND \"ProposalActor\" = 'Patient') "
+                    + "OR (\"ProposalStatus\" = 'Declined' AND NOT \"PendingApproval\" AND \"ProposalActor\" IN ('Patient','Staff')) "
+                    + "OR (\"ProposalStatus\" = 'Expired' AND NOT \"PendingApproval\" AND \"Status\" = 'Cancelled' AND \"ProposalActor\" IS NULL)))"
             );
         });
     }

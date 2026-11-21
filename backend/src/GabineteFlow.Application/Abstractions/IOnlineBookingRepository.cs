@@ -89,4 +89,52 @@ public interface IOnlineBookingRepository
         DateTimeOffset now,
         CancellationToken ct
     );
+
+    Task<OnlineRequestSlotTarget?> GetProposalSlotTargetAsync(
+        Guid clinic,
+        Guid appointmentId,
+        CancellationToken ct
+    );
+
+    Task<PendingOnlineRequest> ProposeAsync(
+        ClinicContext context,
+        Guid appointmentId,
+        int version,
+        DateTimeOffset proposedStart,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
+
+    Task<PortalBookingRequest> AcceptProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        DateTimeOffset now,
+        Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    );
+
+    Task<PortalBookingRequest> DeclineProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        DateTimeOffset now,
+        Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    );
 }
+
+public sealed record OnlineRequestSlotTarget(
+    Guid ServiceId,
+    Guid PractitionerId,
+    Guid? EquipmentId,
+    bool PendingApproval,
+    GabineteFlow.Domain.Enums.AppointmentStatus Status,
+    string Origin,
+    bool HasPortalOwner,
+    bool PatientActive,
+    bool PatientAnonymized,
+    DateTimeOffset? EffectiveExpiresAt
+);

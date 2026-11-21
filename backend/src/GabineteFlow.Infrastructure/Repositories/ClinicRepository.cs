@@ -1083,7 +1083,13 @@ public sealed class ClinicRepository(
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
                 ct
             ) ?? throw new NotFoundException();
-        if (action == "Appointment.OnlineApproved" && appointment.OnlineRequestExpiresAt <= clock.GetUtcNow())
+        if (
+            action == "Appointment.OnlineApproved"
+            && (
+                appointment.EffectiveRequestExpiresAt <= clock.GetUtcNow()
+                || appointment.OnlineRequestExpiresAt <= clock.GetUtcNow()
+            )
+        )
             throw new ConflictException(
                 "Este pedido expirou. Contacte o paciente para combinar outro horário."
             );
@@ -1122,6 +1128,16 @@ public sealed class ClinicRepository(
             await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
         if (action == "Appointment.ClinicalAccessAuthorized" && !CanAuthorizeClinicalAccess)
             throw new UnauthorizedAccessException();
+        var closingActiveProposal =
+            action == "Appointment.Cancelled"
+            && appointment.PendingApproval
+            && appointment.ProposalStatus == GabineteFlow.Domain.Enums.AppointmentProposalStatus.Proposed;
+        if (closingActiveProposal)
+        {
+            var now = clock.GetUtcNow();
+            if (appointment.ProposalExpiresAt <= now || appointment.ProposedStartsAt <= now)
+                throw new ConflictException("O prazo desta proposta terminou.");
+        }
         update(appointment);
         if (action == "Appointment.OnlineApproved" && CanAuthorizeClinicalAccess)
         {
@@ -1154,6 +1170,8 @@ public sealed class ClinicRepository(
                 Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
         }
         Audit(context.ClinicId, context.ActorId, action, appointment.Id);
+        if (closingActiveProposal)
+            Audit(context.ClinicId, context.ActorId, "Appointment.ProposalClosed", appointment.Id);
         await Save(ct);
         await transaction.CommitAsync(ct);
         return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
@@ -1194,7 +1212,10 @@ public sealed class ClinicRepository(
                 appointment.PendingApproval
                 || appointment.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
             )
-            && appointment.OnlineRequestExpiresAt <= clock.GetUtcNow()
+            && (
+                appointment.EffectiveRequestExpiresAt <= clock.GetUtcNow()
+                || appointment.OnlineRequestExpiresAt <= clock.GetUtcNow()
+            )
         )
             throw new ConflictException(
                 "Este pedido expirou. Contacte o paciente para combinar outro horário."

@@ -308,7 +308,7 @@ internal sealed class AppointmentNotificationInterceptor(
             tracked.State = EntityState.Detached;
     }
 
-    private static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(DbContext db)
+    internal static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(DbContext db)
     {
         foreach (var entry in db.ChangeTracker.Entries<Appointment>())
         {
@@ -325,7 +325,11 @@ internal sealed class AppointmentNotificationInterceptor(
                 Changed(entry, nameof(Appointment.Status))
                 && appointment.Status == AppointmentStatus.Cancelled
             )
-                yield return (appointment, AppointmentEvent.Cancelled);
+            {
+                // Unverified/pending online requests never send cancellation notifications when declined or closed.
+                if (entry.Property(nameof(Appointment.PendingApproval)).OriginalValue is not true)
+                    yield return (appointment, AppointmentEvent.Cancelled);
+            }
             else if (
                 Changed(entry, nameof(Appointment.PendingApproval))
                 && !appointment.PendingApproval

@@ -39,16 +39,23 @@ interface ServiceGroup {
 }
 
 const PORTAL_REQUEST_STATUSES: Readonly<
-  Record<PortalRequestStatus, { label: string; tone: 'neutral' | 'success' | 'warning' }>
+  Record<PortalRequestStatus, { label: string; tone: 'neutral' | 'success' | 'warning' | 'info' }>
 > = {
   Pending: { label: 'Aguarda confirmação', tone: 'warning' },
+  Proposed: { label: 'Novo horário proposto', tone: 'info' },
   Accepted: { label: 'Aceite', tone: 'success' },
   Cancelled: { label: 'Cancelado', tone: 'neutral' },
   Completed: { label: 'Concluído', tone: 'neutral' },
   NoShow: { label: 'Falta registada', tone: 'neutral' },
+  Expired: { label: 'Expirado', tone: 'neutral' },
 };
 
-const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>(['Cancelled', 'Completed', 'NoShow']);
+const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
+  'Cancelled',
+  'Completed',
+  'NoShow',
+  'Expired',
+]);
 
 /** Public establishment homepage (/g/:slug): anonymous, token-based, renders only populated sections. */
 @Component({
@@ -107,15 +114,23 @@ export class PublicHome {
     const now = Date.now();
     const upcoming: PortalRequestItem[] = [];
     const past: PortalRequestItem[] = [];
+    const effectiveStartsAt = (item: PortalRequestItem) =>
+      item.status === 'Proposed' && item.proposedStartsAt ? item.proposedStartsAt : item.startsAt;
     for (const item of result.items) {
-      if (PAST_REQUEST_STATUSES.has(item.status) || Date.parse(item.startsAt) < now) {
+      if (
+        PAST_REQUEST_STATUSES.has(item.status) ||
+        Date.parse(effectiveStartsAt(item)) < now ||
+        (item.status === 'Proposed' &&
+          item.proposalExpiresAt != null &&
+          Date.parse(item.proposalExpiresAt) <= now)
+      ) {
         past.push(item);
       } else {
         upcoming.push(item);
       }
     }
-    upcoming.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-    past.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+    upcoming.sort((a, b) => Date.parse(effectiveStartsAt(a)) - Date.parse(effectiveStartsAt(b)));
+    past.sort((a, b) => Date.parse(effectiveStartsAt(b)) - Date.parse(effectiveStartsAt(a)));
     return [...upcoming, ...past].slice(0, 3);
   });
 

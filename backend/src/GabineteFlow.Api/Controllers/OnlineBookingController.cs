@@ -66,6 +66,39 @@ public sealed class OnlineBookingController(OnlineBookingService booking, Clinic
         return Ok(await booking.ListPendingAsync(context.ClinicId, ct));
     }
 
+    [HttpGet("requests/{id:guid}/proposal-slots")]
+    [Authorize(Policy = "Clinic")]
+    public async Task<ActionResult<IReadOnlyList<PublicSlot>>> ProposalSlots(
+        Guid id,
+        [FromQuery] string date,
+        CancellationToken ct
+    )
+    {
+        if (!User.IsInRole("Admin") && !User.IsInRole("Reception"))
+            throw new NotFoundException();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetProposalSlotsAsync(context.ClinicId, id, date, ct));
+    }
+
+    [HttpPost("requests/{id:guid}/propose")]
+    [Authorize(Policy = "Clinic")]
+    public async Task<ActionResult<PendingOnlineRequest>> Propose(
+        Guid id,
+        [FromBody] ProposeOnlineRequest request,
+        CancellationToken ct
+    )
+    {
+        var value = Request.Headers.IfMatch.ToString().Trim('"');
+        if (!int.TryParse(value, out var version) || version < 1)
+            return Problem(statusCode: 428, title: "Indique a versão da marcação no cabeçalho If-Match.");
+        if (!User.IsInRole("Admin") && !User.IsInRole("Reception"))
+            throw new NotFoundException();
+        Response.Headers.CacheControl = "no-store";
+        var result = await booking.ProposeAsync(context, id, version, request, ct);
+        Response.Headers.ETag = $"\"{result.Version}\"";
+        return Ok(result);
+    }
+
     [HttpPost("requests/{id:guid}/approve")]
     [Authorize(Policy = "Clinic")]
     public async Task<ActionResult<AppointmentView>> Approve(

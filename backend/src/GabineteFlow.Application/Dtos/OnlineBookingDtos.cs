@@ -196,12 +196,22 @@ public sealed record PendingOnlineRequest(
     string? PatientEmail,
     string ServiceName,
     string PractitionerName,
-    IReadOnlyList<PossibleDuplicate>? PossibleDuplicates = null
+    IReadOnlyList<PossibleDuplicate>? PossibleDuplicates = null,
+    bool CanProposeInPortal = false,
+    AppointmentProposalStatus ProposalStatus = AppointmentProposalStatus.None,
+    int ProposalVersion = 0,
+    DateTimeOffset? ProposedStartsAt = null,
+    DateTimeOffset? ProposedEndsAt = null,
+    DateTimeOffset? ProposalExpiresAt = null
 );
 
 public sealed record PossibleDuplicate(Guid Id, string Name, string? Phone, string? Email);
 
 public sealed record ApproveOnlineRequest(Guid? ExistingPatientId = null);
+
+public sealed record ProposeOnlineRequest([property: JsonRequired] string StartsAt);
+
+public sealed record RespondToBookingProposal([property: JsonRequired] int ProposalVersion);
 
 public sealed record OnlineBookingReceipt(
     string Reference,
@@ -214,8 +224,10 @@ public sealed record OnlineBookingReceipt(
 public enum PortalBookingStatus
 {
     Pending,
+    Proposed,
     Accepted,
     Cancelled,
+    Expired,
     Completed,
     NoShow,
 }
@@ -225,7 +237,15 @@ public sealed record PortalBookingRequest(
     DateTimeOffset StartsAt,
     string ServiceName,
     string PractitionerName,
-    PortalBookingStatus Status
+    PortalBookingStatus Status,
+    DateTimeOffset? EndsAt = null,
+    Guid? ServiceId = null,
+    Guid? PractitionerId = null,
+    AppointmentProposalStatus ProposalStatus = AppointmentProposalStatus.None,
+    int ProposalVersion = 0,
+    DateTimeOffset? ProposedStartsAt = null,
+    DateTimeOffset? ProposedEndsAt = null,
+    DateTimeOffset? ProposalExpiresAt = null
 );
 
 public sealed record PortalBookingRequests(

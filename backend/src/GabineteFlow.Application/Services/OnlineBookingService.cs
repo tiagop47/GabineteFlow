@@ -23,7 +23,7 @@ public sealed partial class OnlineBookingService(
 {
     public const string Actor = "online-booking";
     public const int MaxPendingPerPhone = 2;
-    private const int StepMinutes = 15;
+    public const int StepMinutes = 15;
 
     // Staff side --------------------------------------------------------------------------------------------
 
@@ -157,6 +157,146 @@ public sealed partial class OnlineBookingService(
         int page,
         CancellationToken ct
     ) => booking.ListPortalRequestsAsync(target, ownerId, page, clock.GetUtcNow(), ct);
+
+    public async Task<IReadOnlyList<PublicSlot>> GetProposalSlotsAsync(
+        Guid clinic,
+        Guid appointmentId,
+        string date,
+        CancellationToken ct
+    )
+    {
+        Rules.Identifier(appointmentId, "Marcação");
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day))
+            throw new DomainException("Indique a data no formato AAAA-MM-DD.");
+        var request =
+            await booking.GetProposalSlotTargetAsync(clinic, appointmentId, ct)
+            ?? throw new NotFoundException();
+        var now = clock.GetUtcNow();
+        if (
+            request.Origin != "Online"
+            || !request.PendingApproval
+            || request.Status != Domain.Enums.AppointmentStatus.Scheduled
+        )
+            throw new ConflictException("Este pedido já não aceita contrapropostas.");
+        if (!request.HasPortalOwner || request.PatientAnonymized)
+            throw new ConflictException(
+                "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
+            );
+        if (!request.PatientActive)
+            throw new ConflictException("O paciente encontra-se inativo ou anonimizado.");
+        if (!request.EffectiveExpiresAt.HasValue || request.EffectiveExpiresAt.Value <= now)
+            throw new ConflictException(
+                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+            );
+        var settings = await booking.GetSettingsAsync(clinic, ct);
+        if (settings is null || !settings.Enabled)
+            throw new ConflictException("A marcação online não está ativa neste gabinete.");
+        if (!settings.ServiceIds.Contains(request.ServiceId))
+            return [];
+        var (_, zone) = await booking.GetClinicAsync(clinic, ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
+        var dayStart = new DateTimeOffset(
+            day.ToDateTime(TimeOnly.MinValue),
+            tz.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue))
+        );
+        var dayEnd = new DateTimeOffset(
+            day.AddDays(1).ToDateTime(TimeOnly.MinValue),
+            tz.GetUtcOffset(day.AddDays(1).ToDateTime(TimeOnly.MinValue))
+        );
+        var (earliest, latest) = Window(settings);
+        var from = dayStart > earliest ? dayStart : earliest;
+        var to = dayEnd < latest ? dayEnd : latest;
+        if (to <= from)
+            return [];
+        var practitioner = (await booking.ListBookablePractitionersAsync(clinic, ct)).SingleOrDefault(p =>
+            p.Id == request.PractitionerId
+        );
+        if (practitioner is null)
+            return [];
+        var service = (await booking.ListServicesAsync(clinic, [request.ServiceId], ct)).SingleOrDefault();
+        if (service is null || service.EquipmentId != request.EquipmentId)
+            return [];
+        var found = await slots.SearchManyAsync(
+            clinic,
+            [practitioner.Id],
+            request.ServiceId,
+            Align(from).ToUniversalTime(),
+            to.ToUniversalTime(),
+            StepMinutes,
+            ct
+        );
+        return found[practitioner.Id]
+            .Items.Select(slot => new PublicSlot(
+                practitioner.Id,
+                practitioner.Name,
+                slot.StartsAt,
+                slot.EndsAt,
+                service.EquipmentId
+            ))
+            .OrderBy(slot => slot.StartsAt)
+            .ToList();
+    }
+
+    public Task<PendingOnlineRequest> ProposeAsync(
+        ClinicContext context,
+        Guid appointmentId,
+        int version,
+        ProposeOnlineRequest request,
+        CancellationToken ct
+    )
+    {
+        Rules.Identifier(appointmentId, "Marcação");
+        if (version < 1)
+            throw new DomainException("Versão inválida.");
+        var start = AppointmentApplication.ParseInstant(request.StartsAt);
+        return booking.ProposeAsync(context, appointmentId, version, start, clock.GetUtcNow(), ct);
+    }
+
+    public Task<PortalBookingRequest> AcceptProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    )
+    {
+        Rules.Identifier(appointmentId, "Marcação");
+        if (proposalVersion < 1)
+            throw new DomainException("Versão de proposta inválida.");
+        return booking.AcceptProposalAsync(
+            target,
+            ownerId,
+            appointmentId,
+            proposalVersion,
+            clock.GetUtcNow(),
+            isLicensed,
+            ct
+        );
+    }
+
+    public Task<PortalBookingRequest> DeclineProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    )
+    {
+        Rules.Identifier(appointmentId, "Marcação");
+        if (proposalVersion < 1)
+            throw new DomainException("Versão de proposta inválida.");
+        return booking.DeclineProposalAsync(
+            target,
+            ownerId,
+            appointmentId,
+            proposalVersion,
+            clock.GetUtcNow(),
+            isLicensed,
+            ct
+        );
+    }
 
     public Task<AppointmentView> ApproveAsync(
         ClinicContext context,

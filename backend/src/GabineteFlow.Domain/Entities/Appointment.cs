@@ -80,9 +80,23 @@ public sealed class Appointment : ClinicEntity
 
     public DateTimeOffset? OnlineRequestExpiresAt { get; private set; }
     public string? PortalRequestOwnerId { get; private set; }
+    public AppointmentProposalStatus ProposalStatus { get; private set; } = AppointmentProposalStatus.None;
+    public int ProposalVersion { get; private set; }
+    public DateTimeOffset? ProposedStartsAt { get; private set; }
+    public DateTimeOffset? ProposedEndsAt { get; private set; }
+    public DateTimeOffset? ProposedAt { get; private set; }
+    public DateTimeOffset? ProposalExpiresAt { get; private set; }
+
+    /// <summary>"Patient" or "Staff" when a proposal is decided; distinguishes owner decline from staff closure.</summary>
+    public string? ProposalActor { get; private set; }
 
     /// <summary>Unverified request: it reserves no slot until reception approval.</summary>
     public bool PendingApproval { get; private set; }
+
+    public DateTimeOffset? EffectiveRequestExpiresAt =>
+        ProposalStatus == AppointmentProposalStatus.Proposed && ProposalExpiresAt.HasValue
+            ? ProposalExpiresAt
+            : OnlineRequestExpiresAt;
 
     public void MarkOnlineRequest(DateTimeOffset? now = null, string? portalOwnerId = null)
     {
@@ -93,6 +107,86 @@ public sealed class Appointment : ClinicEntity
         PendingApproval = true;
         var expires = (now ?? DateTimeOffset.UtcNow).AddHours(24);
         OnlineRequestExpiresAt = expires < StartsAt ? expires : StartsAt;
+    }
+
+    public void ProposeAlternative(
+        DateTimeOffset proposedStart,
+        DateTimeOffset proposedEnd,
+        DateTimeOffset now
+    )
+    {
+        if (Origin != "Online" || !PendingApproval || Status != AppointmentStatus.Scheduled)
+            throw new ConflictException("Este pedido já não aceita contrapropostas.");
+        if (string.IsNullOrWhiteSpace(PortalRequestOwnerId))
+            throw new ConflictException(
+                "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
+            );
+        var utcStart = proposedStart.ToUniversalTime();
+        var utcEnd = proposedEnd.ToUniversalTime();
+        var utcNow = now.ToUniversalTime();
+        if (utcEnd <= utcStart)
+            throw new DomainException("O intervalo proposto é inválido.");
+        if (utcStart <= utcNow)
+            throw new ConflictException("O horário proposto já passou.");
+        if (EffectiveRequestExpiresAt <= utcNow)
+            throw new ConflictException(
+                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+            );
+        ProposalStatus = AppointmentProposalStatus.Proposed;
+        ProposalVersion++;
+        ProposedStartsAt = utcStart;
+        ProposedEndsAt = utcEnd;
+        ProposedAt = utcNow;
+        var deadline = utcNow.AddHours(24);
+        ProposalExpiresAt = deadline < utcStart ? deadline : utcStart;
+        ProposalActor = null;
+        Version++;
+    }
+
+    public void AcceptProposal(int expectedProposalVersion, DateTimeOffset now)
+    {
+        if (
+            Origin != "Online"
+            || !PendingApproval
+            || Status != AppointmentStatus.Scheduled
+            || ProposalStatus != AppointmentProposalStatus.Proposed
+        )
+            throw new ConflictException("Esta proposta já não pode ser aceite.");
+        if (ProposalVersion != expectedProposalVersion)
+            throw new ConflictException("Esta proposta foi substituída por outra mais recente.");
+        if (!ProposedStartsAt.HasValue || !ProposedEndsAt.HasValue || !ProposalExpiresAt.HasValue)
+            throw new ConflictException("Esta proposta já não pode ser aceite.");
+        var utcNow = now.ToUniversalTime();
+        if (ProposalExpiresAt.Value <= utcNow || ProposedStartsAt.Value <= utcNow)
+            throw new ConflictException("O prazo desta proposta terminou.");
+        StartsAt = ProposedStartsAt.Value;
+        EndsAt = ProposedEndsAt.Value;
+        PendingApproval = false;
+        Status = AppointmentStatus.Scheduled;
+        ProposalStatus = AppointmentProposalStatus.Accepted;
+        ProposalActor = "Patient";
+        Version++;
+    }
+
+    public void DeclineProposalByPatient(int expectedProposalVersion, DateTimeOffset now)
+    {
+        if (
+            Origin != "Online"
+            || !PendingApproval
+            || Status != AppointmentStatus.Scheduled
+            || ProposalStatus != AppointmentProposalStatus.Proposed
+        )
+            throw new ConflictException("Esta proposta já não pode ser recusada.");
+        if (ProposalVersion != expectedProposalVersion)
+            throw new ConflictException("Esta proposta foi substituída por outra mais recente.");
+        var utcNow = now.ToUniversalTime();
+        if (!ProposalExpiresAt.HasValue || ProposalExpiresAt.Value <= utcNow)
+            throw new ConflictException("O prazo desta proposta terminou.");
+        PendingApproval = false;
+        Status = AppointmentStatus.Cancelled;
+        ProposalStatus = AppointmentProposalStatus.Declined;
+        ProposalActor = "Patient";
+        Version++;
     }
 
     /// <summary>A person chose an existing record for this online request; it is never matched automatically.</summary>
@@ -111,6 +205,11 @@ public sealed class Appointment : ClinicEntity
     {
         if (!PendingApproval || Status != AppointmentStatus.Scheduled)
             throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+        if (ProposalStatus == AppointmentProposalStatus.Proposed)
+        {
+            ProposalStatus = AppointmentProposalStatus.Declined;
+            ProposalActor = "Staff";
+        }
         PendingApproval = false;
         Version++;
     }
@@ -189,6 +288,15 @@ public sealed class Appointment : ClinicEntity
             if (now < EndsAt)
                 EndsAt = now.ToUniversalTime();
         }
+        if (
+            PendingApproval
+            && target == AppointmentStatus.Cancelled
+            && ProposalStatus == AppointmentProposalStatus.Proposed
+        )
+        {
+            ProposalStatus = AppointmentProposalStatus.Declined;
+            ProposalActor = "Staff";
+        }
         PendingApproval = false;
         Status = target;
         Version++;
@@ -198,6 +306,8 @@ public sealed class Appointment : ClinicEntity
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
             throw new DomainException("Só é possível reagendar marcações ativas.");
+        if (PendingApproval)
+            throw new DomainException("Aceite primeiro o pedido online.");
         Rules.Duration(duration);
         StartsAt = start.ToUniversalTime();
         EndsAt = StartsAt.AddMinutes(duration);

@@ -124,7 +124,7 @@ Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclus
 
 ## Contrapropostas de horário (Lote 4)
 
-Contrato por implementar. A receção pode propor outro horário num pedido associado a uma conta da Área de cliente. Só o titular autenticado desse pedido pode aceitar ou recusar a proposta. Pedidos anónimos seguem o percurso de aprovação ou recusa pela receção.
+A receção pode propor outro horário num pedido associado a uma conta da Área de cliente. Só o titular autenticado desse pedido pode aceitar ou recusar a proposta. Pedidos anónimos seguem o percurso de aprovação ou recusa pela receção.
 
 ### Estados e reserva
 
@@ -141,11 +141,12 @@ O prazo da proposta é distinto do início pedido. Fila interna, expiração e l
 
 ### API e atomicidade
 
-Percursos previstos com `Cache-Control: no-store`, licença `OnlineBooking` ativa e CSRF nas mutações. As ações do portal exigem página ativa, sessão válida com papel `Patient` no gabinete do slug e `PortalRequestOwnerId` da própria conta. Mutações do portal têm limite de frequência.
+Os percursos usam `Cache-Control: no-store`, licença `OnlineBooking` ativa e CSRF nas mutações. As ações do portal exigem página ativa, sessão válida com papel `Patient` no gabinete do slug e `PortalRequestOwnerId` da própria conta. Mutações do portal têm limite de frequência.
 
 | Operação | Autorização e resultado |
 | --- | --- |
 | `GET /api/online-booking/requests` | Líder ou receção com acesso ao gabinete. Acrescenta estado, versão, horário, prazo e `canProposeInPortal`. A identidade da conta fica apenas no servidor. |
+| `GET /api/online-booking/requests/{id}/proposal-slots?date=AAAA-MM-DD` | Líder ou receção com acesso ao gabinete. Devolve vagas publicadas para o dia, usando o serviço e o profissional do pedido. |
 | `POST /api/online-booking/requests/{id}/propose` | Líder ou receção do gabinete. Recebe início ISO 8601 com offset e `If-Match`. 200 com pedido e ETag. 428 sem precondição válida, 412 para versão obsoleta, 409 para pedido anónimo, encerrado ou horário indisponível. |
 | `GET /api/patient-portal/session/{slug}/requests` | Titular. A lista paginada representa `Proposed` e `Expired`, com horário e prazo aplicáveis e versão da proposta. |
 | `POST /api/patient-portal/session/{slug}/requests/{id}/proposal/accept` ou `/decline` | Titular. Recebe `proposalVersion`. 200 com o estado confirmado. A mesma ação já concluída pelo titular na mesma versão devolve o resultado original. 409 para versão substituída, expirada, encerrada, transição incompatível ou vaga perdida. |
@@ -166,9 +167,8 @@ A aceitação é uma transação. Volta a validar titularidade, estado, prazo e 
 - Em PostgreSQL, com duas ligações, fazer concorrer aceitação com outra marcação, dupla aceitação, expiração, recusa, encerramento e substituição. Provar reserva única, rejeição consistente em conflito e auditoria atómica. Verificar que propor, recusar, encerrar e expirar não criam mensagens na outbox e que a marcação confirmada conserva as comunicações existentes.
 - Na UI, verificar a fila e a Área de cliente quando o horário original já passou, com uma proposta válida, em conflito 409 e após expiração. Cobrir navegação por teclado e ativação repetida.
 
-### Questões em aberto
+### Âmbito da primeira versão
 
-- Confirmar a janela sugerida pelo estudo, até 24 h ou início proposto, e se cada substituição reinicia o prazo.
-- Confirmar se a primeira versão se limita a uma vaga de cada vez para o mesmo serviço e profissional.
-- Decidir quando confirmar e aplicar a escolha de ficha duplicada (`existingPatientId` ao propor ou na aceitação), a limpeza da ficha provisória e o percurso para a receção encerrar uma proposta.
-- Confirmar o limite de frequência, a proposta sem mensagem livre e se a pesquisa após recusa ou conflito deve pré-selecionar serviço e profissional.
+- Uma alternativa de cada vez para o serviço e profissional do pedido. Cada proposta ou substituição dá até 24 horas para responder, com limite no início do novo horário.
+- A aceitação conserva a ficha do pedido. A associação a outra ficha e o acesso clínico seguem os percursos autorizados da receção.
+- Em caso de conflito, a pesquisa volta a selecionar o serviço e profissional se ainda estiverem disponíveis no catálogo público.

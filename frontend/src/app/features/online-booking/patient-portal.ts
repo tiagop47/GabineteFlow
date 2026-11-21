@@ -22,29 +22,34 @@ import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingPrivacy } from './booking-privacy';
-import { OnlineBookingApi } from './online-booking-api';
+import { BookingProposal } from './booking-proposal';
+import {
+  OnlineBookingApi,
+  PortalRequestItem,
+  PortalRequests,
+  PortalRequestStatus,
+} from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import { capitalizeLabel, PublicHeader } from './public-chrome';
 import { PublicState } from './public-state';
 
 const requestStatuses = {
   Pending: { label: 'Aguarda confirmação', tone: 'warning' },
+  Proposed: { label: 'Novo horário proposto', tone: 'info' },
   Accepted: { label: 'Aceite', tone: 'success' },
   Cancelled: { label: 'Cancelado', tone: 'neutral' },
   Completed: { label: 'Concluído', tone: 'neutral' },
   NoShow: { label: 'Falta registada', tone: 'neutral' },
-} as const;
+  Expired: { label: 'Expirado', tone: 'neutral' },
+} as const satisfies Record<
+  PortalRequestStatus,
+  { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info' }
+>;
 
-interface PortalRequests {
-  timeZone: string;
-  items: {
-    id: string;
-    startsAt: string;
-    serviceName: string;
-    practitionerName: string;
-    status: keyof typeof requestStatuses;
-  }[];
-  hasMore: boolean;
+interface ProposalFeedback {
+  tone: 'info' | 'success' | 'warning' | 'danger';
+  message: string;
+  rebookParams?: Record<string, string> | null;
 }
 
 @Component({
@@ -53,6 +58,7 @@ interface PortalRequests {
     ReactiveFormsModule,
     RouterLink,
     BookingPrivacy,
+    BookingProposal,
     PublicHeader,
     PublicState,
     ...UI_PRIMITIVES,
@@ -133,7 +139,7 @@ interface PortalRequests {
                 @if (bookingAvailable()) {
                   <a
                     gfButton
-                    variant="primary"
+                    [variant]="hasActionableProposal() ? 'secondary' : 'primary'"
                     [routerLink]="['/marcar', slug()]"
                     [queryParams]="{ conta: '1' }"
                     >Fazer um pedido</a
@@ -149,6 +155,23 @@ interface PortalRequests {
             >
               {{ requestsStatus() }}
             </p>
+            @if (proposalFeedback(); as feedback) {
+              <gf-alert [tone]="feedback.tone">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <p class="m-0">{{ feedback.message }}</p>
+                  @if (feedback.rebookParams && bookingAvailable()) {
+                    <a
+                      gfButton
+                      variant="secondary"
+                      [routerLink]="['/marcar', slug()]"
+                      [queryParams]="feedback.rebookParams"
+                    >
+                      Procurar outro horário
+                    </a>
+                  }
+                </div>
+              </gf-alert>
+            }
             @if (currentPageRequests(); as result) {
               @if (requestsError()) {
                 <div
@@ -180,22 +203,47 @@ interface PortalRequests {
                       </h3>
                       <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
                         @for (item of groupedRequests().upcoming; track item.id) {
-                          <li
-                            class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
-                          >
-                            <div class="min-w-0">
-                              <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
-                              <time class="mt-1 block text-sm" [attr.datetime]="item.startsAt">
-                                {{ appointmentDate(item.startsAt, result.timeZone) }}
-                              </time>
-                              <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
-                                {{ item.practitionerName }}
-                              </p>
-                            </div>
-                            <gf-badge class="shrink-0" [tone]="requestStatuses[item.status].tone">
-                              {{ requestStatuses[item.status].label }}
-                            </gf-badge>
-                          </li>
+                          @if (isActionableProposal(item) && item.proposedStartsAt) {
+                            <li class="py-3">
+                              <gf-booking-proposal
+                                mode="portal"
+                                [serviceName]="item.serviceName"
+                                [practitionerName]="item.practitionerName"
+                                [originalStartsAt]="item.startsAt"
+                                [originalEndsAt]="item.endsAt ?? null"
+                                [proposedStartsAt]="item.proposedStartsAt"
+                                [proposedEndsAt]="item.proposedEndsAt ?? null"
+                                [expiresAt]="item.proposalExpiresAt ?? null"
+                                [timeZone]="result.timeZone"
+                                [busyAction]="proposalBusyAction(item.id)"
+                                [disabled]="busy() || loadingRequests()"
+                                (accepted)="respondToProposal(item, 'accept')"
+                                (declined)="respondToProposal(item, 'decline')"
+                              />
+                            </li>
+                          } @else {
+                            <li
+                              class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
+                            >
+                              <div class="min-w-0">
+                                <p class="m-0 font-semibold wrap-anywhere">
+                                  {{ item.serviceName }}
+                                </p>
+                                <time
+                                  class="mt-1 block text-sm tabular-nums"
+                                  [attr.datetime]="displayStartsAt(item)"
+                                >
+                                  {{ appointmentRange(item, result.timeZone) }}
+                                </time>
+                                <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
+                                  {{ item.practitionerName }}
+                                </p>
+                              </div>
+                              <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
+                                {{ statusBadge(item).label }}
+                              </gf-badge>
+                            </li>
+                          }
                         }
                       </ul>
                     </section>
@@ -212,15 +260,18 @@ interface PortalRequests {
                           >
                             <div class="min-w-0">
                               <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
-                              <time class="mt-1 block text-sm" [attr.datetime]="item.startsAt">
-                                {{ appointmentDate(item.startsAt, result.timeZone) }}
+                              <time
+                                class="mt-1 block text-sm tabular-nums"
+                                [attr.datetime]="displayStartsAt(item)"
+                              >
+                                {{ appointmentRange(item, result.timeZone) }}
                               </time>
                               <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
                                 {{ item.practitionerName }}
                               </p>
                             </div>
-                            <gf-badge class="shrink-0" [tone]="requestStatuses[item.status].tone">
-                              {{ requestStatuses[item.status].label }}
+                            <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
+                              {{ statusBadge(item).label }}
                             </gf-badge>
                           </li>
                         }
@@ -333,10 +384,11 @@ interface PortalRequests {
   `,
 })
 export class PatientPortal implements OnInit, OnChanges {
-  private static readonly pastStatuses = new Set<keyof typeof requestStatuses>([
+  private static readonly pastStatuses = new Set<PortalRequestStatus>([
     'Cancelled',
     'Completed',
     'NoShow',
+    'Expired',
   ]);
   readonly slug = input.required<string>();
   protected readonly email = new FormControl('', {
@@ -355,6 +407,8 @@ export class PatientPortal implements OnInit, OnChanges {
   protected readonly requestsError = signal(false);
   protected readonly requestsStatus = signal('');
   protected readonly requestedPage = signal(1);
+  protected readonly proposalActions = signal<Readonly<Record<string, 'accept' | 'decline'>>>({});
+  protected readonly proposalFeedback = signal<ProposalFeedback | null>(null);
   protected readonly currentPageRequests = computed(() =>
     this.loadedPage() === this.requestedPage() ? this.requests() : null,
   );
@@ -365,19 +419,30 @@ export class PatientPortal implements OnInit, OnChanges {
     const result = this.currentPageRequests();
     if (!result) return { upcoming: [], past: [] };
     const now = Date.now();
-    const upcoming: PortalRequests['items'] = [];
-    const past: PortalRequests['items'] = [];
+    const upcoming: PortalRequestItem[] = [];
+    const past: PortalRequestItem[] = [];
     for (const item of result.items) {
-      if (PatientPortal.pastStatuses.has(item.status) || Date.parse(item.startsAt) < now) {
+      if (item.status === 'Proposed') {
+        if (this.isProposalActiveAt(item, now)) upcoming.push(item);
+        else past.push(item);
+      } else if (PatientPortal.pastStatuses.has(item.status) || Date.parse(item.startsAt) < now) {
         past.push(item);
       } else {
         upcoming.push(item);
       }
     }
-    upcoming.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-    past.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+    upcoming.sort((a, b) => {
+      const aProposed = a.status === 'Proposed' ? 0 : 1;
+      const bProposed = b.status === 'Proposed' ? 0 : 1;
+      if (aProposed !== bProposed) return aProposed - bProposed;
+      return Date.parse(this.displayStartsAt(a)) - Date.parse(this.displayStartsAt(b));
+    });
+    past.sort((a, b) => Date.parse(this.displayStartsAt(b)) - Date.parse(this.displayStartsAt(a)));
     return { upcoming, past };
   });
+  protected readonly hasActionableProposal = computed(() =>
+    this.groupedRequests().upcoming.some((item) => this.isActionableProposal(item)),
+  );
   protected readonly requestStatuses = requestStatuses;
   private readonly requestsHeading = viewChild<ElementRef<HTMLHeadingElement>>('requestsHeading');
   protected linkToken: string | null = null;
@@ -386,6 +451,7 @@ export class PatientPortal implements OnInit, OnChanges {
   private readonly portalSync = inject(PatientPortalSessionSync);
   private readonly api = inject(OnlineBookingApi);
   private sessionGeneration = 0;
+  private requestsGeneration = 0;
   // The portal has its own cookie and antiforgery identity.
   private readonly http = new HttpClient(inject(HttpBackend));
   protected readonly crash = inject(PublicCrashState);
@@ -393,11 +459,13 @@ export class PatientPortal implements OnInit, OnChanges {
     toObservable(this.slug).pipe(
       switchMap((slug) =>
         this.api.page(slug).pipe(
-          map(({ clinicName, privacyNotice }) => ({
+          map(({ clinicName, privacyNotice, services, practitioners }) => ({
             slug,
             clinicName,
             privacyNotice: privacyNotice ?? null,
             bookingAvailable: true,
+            services: services ?? [],
+            practitioners: practitioners ?? [],
           })),
           catchError((error: unknown) => {
             if (error instanceof HttpErrorResponse && error.status === 404) {
@@ -407,13 +475,29 @@ export class PatientPortal implements OnInit, OnChanges {
                   clinicName: null,
                   privacyNotice: privacyNotice ?? null,
                   bookingAvailable: false,
+                  services: [] as { id: string; name: string }[],
+                  practitioners: [] as { id: string; name: string }[],
                 })),
                 catchError(() =>
-                  of({ slug, clinicName: null, privacyNotice: null, bookingAvailable: false }),
+                  of({
+                    slug,
+                    clinicName: null,
+                    privacyNotice: null,
+                    bookingAvailable: false,
+                    services: [] as { id: string; name: string }[],
+                    practitioners: [] as { id: string; name: string }[],
+                  }),
                 ),
               );
             }
-            return of({ slug, clinicName: null, privacyNotice: null, bookingAvailable: false });
+            return of({
+              slug,
+              clinicName: null,
+              privacyNotice: null,
+              bookingAvailable: false,
+              services: [] as { id: string; name: string }[],
+              practitioners: [] as { id: string; name: string }[],
+            });
           }),
         ),
       ),
@@ -544,6 +628,160 @@ export class PatientPortal implements OnInit, OnChanges {
     }
   }
 
+  protected proposalBusyAction(id: string): 'accept' | 'decline' | null {
+    return this.proposalActions()[id] ?? null;
+  }
+
+  protected isActionableProposal(item: PortalRequestItem): boolean {
+    return (
+      item.status === 'Proposed' &&
+      Boolean(item.proposedStartsAt) &&
+      item.proposalVersion != null &&
+      this.isProposalActiveAt(item, Date.now())
+    );
+  }
+
+  protected statusBadge(item: PortalRequestItem) {
+    if (item.status === 'Proposed' && !this.isProposalActiveAt(item, Date.now())) {
+      return requestStatuses.Expired;
+    }
+    return requestStatuses[item.status];
+  }
+
+  protected displayStartsAt(item: PortalRequestItem): string {
+    return item.status === 'Proposed' && item.proposedStartsAt
+      ? item.proposedStartsAt
+      : item.startsAt;
+  }
+
+  protected appointmentRange(item: PortalRequestItem, zone: string): string {
+    const start = this.displayStartsAt(item);
+    const end = item.status === 'Proposed' ? item.proposedEndsAt : item.endsAt;
+    const base = this.appointmentDate(start, zone);
+    return end ? `${base} – ${timeLabel(end, zone)}` : base;
+  }
+
+  protected async respondToProposal(
+    item: PortalRequestItem,
+    action: 'accept' | 'decline',
+  ): Promise<void> {
+    const token = this.session();
+    if (
+      !token ||
+      this.busy() ||
+      this.loadingRequests() ||
+      this.proposalActions()[item.id] ||
+      item.proposalVersion == null
+    ) {
+      return;
+    }
+    const slug = this.slug();
+    const generation = this.sessionGeneration;
+    this.requestsHeading()?.nativeElement.focus();
+    this.setProposalAction(item.id, action);
+    this.proposalFeedback.set(null);
+    this.error.set('');
+    try {
+      const updated = await firstValueFrom(
+        this.http
+          .post<PortalRequestItem | null>(
+            `${this.endpoint()}/requests/${encodeURIComponent(item.id)}/proposal/${action}`,
+            { proposalVersion: item.proposalVersion },
+            { headers: { 'X-CSRF-TOKEN': token } },
+          )
+          .pipe(takeUntilDestroyed(this.destroy)),
+      );
+      if (!this.isCurrentSession(generation, slug)) return;
+      this.setProposalAction(item.id, null);
+      await this.loadRequests(this.requestedPage(), false, true);
+      if (!this.isCurrentSession(generation, slug)) return;
+      this.requestsHeading()?.nativeElement.focus();
+      const refreshed = this.requestsError()
+        ? null
+        : (this.currentPageRequests()?.items.find((entry) => entry.id === item.id) ?? null);
+      const returnedStatus = updated?.status ?? null;
+      const refreshedStatus = refreshed?.status ?? null;
+      const effectiveStatus = refreshedStatus ?? returnedStatus;
+      if (action === 'accept') {
+        if (returnedStatus === 'Accepted' && refreshedStatus === 'Accepted') {
+          this.proposalFeedback.set({
+            tone: 'success',
+            message: 'Horário aceite. A sua marcação ficou confirmada.',
+          });
+          this.requestsStatus.set('Horário aceite.');
+        } else if (effectiveStatus === 'Cancelled') {
+          this.proposalFeedback.set({
+            tone: 'info',
+            message: 'O pedido foi cancelado. Atualizámos o estado do pedido.',
+            rebookParams: this.buildRebookQueryParams(item),
+          });
+          this.requestsStatus.set('Pedido cancelado.');
+        } else if (effectiveStatus === 'Expired') {
+          this.proposalFeedback.set({
+            tone: 'warning',
+            message: 'Esta proposta expirou. Atualizámos o estado do pedido.',
+            rebookParams: this.buildRebookQueryParams(item),
+          });
+          this.requestsStatus.set('Proposta expirada.');
+        } else {
+          this.proposalFeedback.set({
+            tone: 'info',
+            message: 'Resposta registada. Consulte o estado atual do pedido na lista.',
+          });
+          this.requestsStatus.set('Estado do pedido atualizado.');
+        }
+      } else if (effectiveStatus === 'Cancelled' || effectiveStatus === 'Expired') {
+        this.proposalFeedback.set({
+          tone: 'info',
+          message: 'Proposta recusada.',
+          rebookParams: this.buildRebookQueryParams(item),
+        });
+        this.requestsStatus.set('Proposta recusada.');
+      } else if (effectiveStatus === 'Accepted') {
+        this.proposalFeedback.set({
+          tone: 'info',
+          message: 'O pedido já se encontra aceite. Atualizámos o estado do pedido.',
+        });
+        this.requestsStatus.set('Estado do pedido atualizado.');
+      } else {
+        this.proposalFeedback.set({
+          tone: 'info',
+          message: 'Resposta registada. Consulte o estado atual do pedido na lista.',
+        });
+        this.requestsStatus.set('Estado do pedido atualizado.');
+      }
+    } catch (error) {
+      if (!this.isCurrentSession(generation, slug)) return;
+      this.setProposalAction(item.id, null);
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.clearSession();
+        this.portalSync.broadcastLogout();
+        this.error.set('A sessão terminou. Peça um novo link de acesso.');
+      } else if (error instanceof HttpErrorResponse && error.status === 409) {
+        const rebookParams = this.buildRebookQueryParams(item);
+        await this.loadRequests(this.requestedPage(), false, true);
+        if (!this.isCurrentSession(generation, slug)) return;
+        this.requestsHeading()?.nativeElement.focus();
+        this.proposalFeedback.set({
+          tone: 'warning',
+          message:
+            'Esta proposta já não está disponível ou o horário foi ocupado. Atualizámos o estado do pedido.',
+          rebookParams,
+        });
+      } else if (error instanceof HttpErrorResponse && error.status === 429) {
+        this.proposalFeedback.set({
+          tone: 'danger',
+          message: 'Fez vários pedidos. Aguarde um minuto e volte a tentar.',
+        });
+      } else {
+        this.proposalFeedback.set({
+          tone: 'danger',
+          message: 'Não foi possível concluir a ação. Tente novamente.',
+        });
+      }
+    }
+  }
+
   private async restore(showError = true): Promise<void> {
     const slug = this.slug();
     const generation = this.sessionGeneration;
@@ -585,10 +823,11 @@ export class PatientPortal implements OnInit, OnChanges {
     void this.loadRequests(this.requestedPage(), true);
   }
 
-  private async loadRequests(page: number, announce = false): Promise<void> {
-    if (!this.session() || this.loadingRequests()) return;
+  private async loadRequests(page: number, announce = false, force = false): Promise<void> {
+    if (!this.session() || (!force && this.loadingRequests())) return;
     const slug = this.slug();
     const generation = this.sessionGeneration;
+    const reqGen = ++this.requestsGeneration;
     const keepingCurrentPage = this.loadedPage() === page && this.requests() !== null;
     if (!keepingCurrentPage) {
       this.requests.set(null);
@@ -604,12 +843,12 @@ export class PatientPortal implements OnInit, OnChanges {
           .get<PortalRequests>(this.endpoint() + '/requests', { params: { page } })
           .pipe(takeUntilDestroyed(this.destroy)),
       );
-      if (!this.isCurrentSession(generation, slug)) return;
+      if (!this.isCurrentSession(generation, slug) || reqGen !== this.requestsGeneration) return;
       this.requests.set(result);
       this.loadedPage.set(page);
-      if (announce) this.requestsStatus.set('Pedidos atualizados.');
+      this.requestsStatus.set(announce ? 'Pedidos atualizados.' : '');
     } catch (error) {
-      if (!this.isCurrentSession(generation, slug)) return;
+      if (!this.isCurrentSession(generation, slug) || reqGen !== this.requestsGeneration) return;
       this.requestsStatus.set('');
       if (error instanceof HttpErrorResponse && error.status === 401) {
         this.clearSession();
@@ -619,7 +858,9 @@ export class PatientPortal implements OnInit, OnChanges {
         this.requestsError.set(true);
       }
     } finally {
-      if (this.isCurrentSession(generation, slug)) this.loadingRequests.set(false);
+      if (this.isCurrentSession(generation, slug) && reqGen === this.requestsGeneration) {
+        this.loadingRequests.set(false);
+      }
     }
   }
 
@@ -627,8 +868,49 @@ export class PatientPortal implements OnInit, OnChanges {
     return `${capitalizeLabel(dateLabel(localDate(instant, zone)))} às ${timeLabel(instant, zone)}`;
   }
 
+  private isProposalActiveAt(item: PortalRequestItem, now: number): boolean {
+    if (!item.proposedStartsAt) return false;
+    if (item.proposalExpiresAt && Date.parse(item.proposalExpiresAt) <= now) return false;
+    return Date.parse(item.proposedStartsAt) >= now;
+  }
+
+  private buildRebookQueryParams(item: PortalRequestItem): Record<string, string> {
+    const params: Record<string, string> = { conta: '1' };
+    const ctx = this.publicContext();
+    const serviceId =
+      item.serviceId?.trim() ||
+      this.uniqueIdByName(ctx?.slug === this.slug() ? ctx.services : [], item.serviceName);
+    const practitionerId =
+      item.practitionerId?.trim() ||
+      this.uniqueIdByName(
+        ctx?.slug === this.slug() ? ctx.practitioners : [],
+        item.practitionerName,
+      );
+    if (serviceId) params['servico'] = serviceId;
+    if (practitionerId) params['profissional'] = practitionerId;
+    return params;
+  }
+
+  private uniqueIdByName(
+    items: readonly { id: string; name: string }[],
+    name: string,
+  ): string | null {
+    const matches = items.filter((entry) => entry.name === name);
+    return matches.length === 1 ? matches[0].id : null;
+  }
+
+  private setProposalAction(id: string, action: 'accept' | 'decline' | null): void {
+    this.proposalActions.update((current) => {
+      const next = { ...current };
+      if (action) next[id] = action;
+      else delete next[id];
+      return next;
+    });
+  }
+
   private clearSession(): void {
     this.sessionGeneration++;
+    this.requestsGeneration++;
     this.session.set(null);
     this.requests.set(null);
     this.loadedPage.set(null);
@@ -638,6 +920,8 @@ export class PatientPortal implements OnInit, OnChanges {
     this.requestsError.set(false);
     this.requestsStatus.set('');
     this.requestedPage.set(1);
+    this.proposalActions.set({});
+    this.proposalFeedback.set(null);
     this.error.set('');
   }
 

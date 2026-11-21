@@ -150,6 +150,42 @@ public sealed class PatientPortalSessionController(
         return StatusCode(201, await booking.RequestAsync(target, request, key, ownerId, ct));
     }
 
+    [HttpPost("{slug}/requests/{id:guid}/proposal/accept")]
+    [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
+    [EnableRateLimiting("patient-portal-redeem")]
+    public async Task<ActionResult<PortalBookingRequest>> AcceptProposal(
+        string slug,
+        Guid id,
+        [FromBody] RespondToBookingProposal request,
+        CancellationToken ct
+    )
+    {
+        if (request.ProposalVersion < 1)
+            return BadRequest();
+        var target = await booking.ResolveAsync(slug, ct);
+        if (PortalOwner(target) is not { } ownerId)
+            return Unauthorized();
+        return Ok(await booking.AcceptProposalAsync(target, ownerId, id, request.ProposalVersion, ct));
+    }
+
+    [HttpPost("{slug}/requests/{id:guid}/proposal/decline")]
+    [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
+    [EnableRateLimiting("patient-portal-redeem")]
+    public async Task<ActionResult<PortalBookingRequest>> DeclineProposal(
+        string slug,
+        Guid id,
+        [FromBody] RespondToBookingProposal request,
+        CancellationToken ct
+    )
+    {
+        if (request.ProposalVersion < 1)
+            return BadRequest();
+        var target = await booking.ResolvePublicAccessAsync(slug, ct);
+        if (PortalOwner(target) is not { } ownerId)
+            return Unauthorized();
+        return Ok(await booking.DeclineProposalAsync(target, ownerId, id, request.ProposalVersion, ct));
+    }
+
     private string? PortalOwner(PublicBookingTarget target) =>
         User.FindFirstValue(PatientPortalSession.Clinic) == target.ClinicId.ToString()
             ? User.FindFirstValue(ClaimTypes.NameIdentifier)

@@ -1,28 +1,41 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
+  DestroyRef,
+  ElementRef,
   inject,
   input,
   OnInit,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
-import { timeLabel } from '../../core/clinic-time';
+import { addDays, dateLabel, localDate, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
-import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online-booking-api';
+import { BookingProposal } from '../online-booking/booking-proposal';
+import {
+  OnlineBookingApi,
+  PendingOnlineRequest,
+  PublicSlot,
+} from '../online-booking/online-booking-api';
+import { capitalizeLabel } from '../online-booking/public-chrome';
 
 /**
  * Reception queue of online booking requests (module OnlineBooking). Unverified requests reserve no slot;
- * the reception verifies the contact and approves it only if the slot remains available.
+ * the reception verifies the contact and approves it only if the slot remains available, or proposes an
+ * alternative slot for portal-owned requests.
  */
 @Component({
   selector: 'gf-online-requests',
-  imports: [ListPages, Dialog, ...UI_PRIMITIVES],
+  imports: [ListPages, Dialog, BookingProposal, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (requests().length > 0 || error()) {
@@ -42,8 +55,8 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
         </p>
         <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
           @for (r of requestPages.items(); track r.id) {
-            <li class="flex flex-col gap-3 py-3 md:flex-row md:items-center md:justify-between">
-              <div class="min-w-0">
+            <li class="flex flex-col gap-3 py-3 md:flex-row md:items-start md:justify-between">
+              <div class="min-w-0 flex-1">
                 <p class="m-0 font-medium">
                   {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
                   {{ r.patientName }}
@@ -60,6 +73,17 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                     · {{ r.patientEmail }}
                   }
                 </p>
+                @if (r.proposalStatus === 'Proposed' && r.proposedStartsAt) {
+                  <gf-booking-proposal
+                    mode="reception"
+                    [originalStartsAt]="r.startsAt"
+                    [originalEndsAt]="r.endsAt"
+                    [proposedStartsAt]="r.proposedStartsAt"
+                    [proposedEndsAt]="r.proposedEndsAt ?? null"
+                    [expiresAt]="r.proposalExpiresAt ?? null"
+                    [timeZone]="timeZone()"
+                  />
+                }
                 @if (r.possibleDuplicates?.length) {
                   <fieldset class="m-0 mt-2 border-0 p-0">
                     <legend class="p-0 text-sm font-medium">
@@ -94,10 +118,22 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
                   </fieldset>
                 }
               </div>
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2 md:shrink-0">
                 <button gfButton variant="secondary" [disabled]="isBusy(r.id)" (click)="decline(r)">
                   Recusar
                 </button>
+                @if (r.canProposeInPortal) {
+                  <button
+                    gfButton
+                    variant="secondary"
+                    [disabled]="isBusy(r.id)"
+                    (click)="openPropose(r)"
+                  >
+                    {{
+                      r.proposalStatus === 'Proposed' ? 'Alterar proposta' : 'Propor outro horário'
+                    }}
+                  </button>
+                }
                 <button gfButton variant="primary" [disabled]="isBusy(r.id)" (click)="approve(r)">
                   Aceitar
                 </button>
@@ -135,21 +171,207 @@ import { OnlineBookingApi, PendingOnlineRequest } from '../online-booking/online
         </div>
       </gf-dialog>
     }
+    @if (proposing(); as request) {
+      <gf-dialog
+        [title]="
+          request.proposalStatus === 'Proposed' ? 'Alterar proposta' : 'Propor outro horário'
+        "
+        [busy]="isBusy(request.id)"
+        (closed)="closePropose()"
+      >
+        <div class="flex flex-col gap-4">
+          <div class="rounded-sm border border-line bg-subtle p-3 text-sm">
+            <p class="m-0 font-semibold text-ink">
+              {{ request.patientName }} · {{ request.serviceName }}
+            </p>
+            <p class="m-0 mt-0.5 text-muted">
+              {{ request.practitionerName }} · Pedido original: {{ day(request.startsAt) }} ·
+              {{ time(request.startsAt) }} – {{ time(request.endsAt) }}
+            </p>
+            @if (request.proposalStatus === 'Proposed' && request.proposedStartsAt) {
+              <p class="m-0 mt-1 text-xs text-ink">
+                Proposta atual:
+                <strong class="tabular-nums">
+                  {{ day(request.proposedStartsAt) }} · {{ time(request.proposedStartsAt) }}
+                  @if (request.proposedEndsAt) {
+                    – {{ time(request.proposedEndsAt) }}
+                  }
+                </strong>
+                @if (request.proposalExpiresAt) {
+                  · válida até {{ day(request.proposalExpiresAt) }} às
+                  {{ time(request.proposalExpiresAt) }}
+                }
+              </p>
+            }
+          </div>
+
+          <p class="m-0 text-xs text-muted">
+            A vaga só fica reservada quando o cliente aceitar na Área de cliente.
+          </p>
+
+          @if (proposalError(); as message) {
+            <gf-alert tone="danger">{{ message }}</gf-alert>
+          }
+
+          <div class="flex flex-wrap items-end gap-2">
+            <button
+              gfButton
+              variant="secondary"
+              [disabled]="isBusy(request.id) || proposalDate() <= minProposalDate()"
+              (click)="stepProposalDate(-1)"
+            >
+              Dia anterior
+            </button>
+            <label class="min-w-0 flex-1">
+              <span class="sr-only">Dia da proposta</span>
+              <input
+                gfField
+                #proposalDateInput
+                type="date"
+                [min]="minProposalDate()"
+                [value]="proposalDate()"
+                [disabled]="isBusy(request.id)"
+                (change)="chooseProposalDate(proposalDateInput.value)"
+              />
+            </label>
+            <button
+              gfButton
+              variant="secondary"
+              [disabled]="isBusy(request.id)"
+              (click)="stepProposalDate(1)"
+            >
+              Dia seguinte
+            </button>
+          </div>
+
+          <p
+            #proposalDayHeadingEl
+            tabindex="-1"
+            class="m-0 text-sm font-medium text-ink focus-visible:outline-brand-700"
+          >
+            {{ proposalDayHeading() }}
+          </p>
+
+          @if (proposalSearchNotice(); as notice) {
+            <p role="status" class="m-0 text-xs text-muted">{{ notice }}</p>
+          }
+
+          @if (loadingProposalSlots()) {
+            <p role="status" class="m-0 text-sm text-muted">A procurar horários disponíveis…</p>
+          } @else if (proposalSlotsError(); as slotsErr) {
+            <div class="flex flex-col gap-2">
+              <gf-alert tone="danger">{{ slotsErr }}</gf-alert>
+              <button
+                gfButton
+                variant="secondary"
+                class="self-start"
+                [disabled]="isBusy(request.id)"
+                (click)="retryProposalSlots()"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          } @else if (proposalSlots().length) {
+            <div
+              class="grid grid-cols-3 gap-2 sm:grid-cols-4"
+              role="group"
+              aria-label="Horários disponíveis"
+            >
+              @for (slot of proposalSlots(); track slot.startsAt) {
+                <button
+                  gfButton
+                  variant="secondary"
+                  class="tabular-nums aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+                  [disabled]="isBusy(request.id)"
+                  [attr.aria-pressed]="selectedProposalSlot()?.startsAt === slot.startsAt"
+                  (click)="selectProposalSlot(slot)"
+                >
+                  {{ time(slot.startsAt) }}
+                </button>
+              }
+            </div>
+          } @else {
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-subtle p-3">
+              <p class="m-0 text-sm text-muted">Sem horários livres neste dia.</p>
+              <button
+                gfButton
+                variant="secondary"
+                [disabled]="isBusy(request.id)"
+                (click)="findNextProposalDay()"
+              >
+                Procurar próximos dias
+              </button>
+            </div>
+          }
+
+          @if (selectedProposalSlot(); as slot) {
+            <p class="m-0 rounded-sm border border-brand-200 bg-brand-50 p-3 text-sm text-ink">
+              Novo horário selecionado:
+              <strong class="tabular-nums">
+                {{ day(slot.startsAt) }} · {{ time(slot.startsAt) }} – {{ time(slot.endsAt) }}
+              </strong>
+            </p>
+          }
+
+          <div class="mt-2 flex flex-wrap justify-end gap-2">
+            <button
+              gfButton
+              variant="secondary"
+              [disabled]="isBusy(request.id)"
+              (click)="closePropose()"
+            >
+              Cancelar
+            </button>
+            <button
+              gfButton
+              variant="primary"
+              [disabled]="!selectedProposalSlot() || isBusy(request.id) || loadingProposalSlots()"
+              [attr.aria-busy]="isBusy(request.id) ? 'true' : null"
+              (click)="submitProposal()"
+            >
+              {{
+                isBusy(request.id)
+                  ? 'A enviar…'
+                  : request.proposalStatus === 'Proposed'
+                    ? 'Substituir proposta'
+                    : 'Enviar proposta'
+              }}
+            </button>
+          </div>
+        </div>
+      </gf-dialog>
+    }
   `,
 })
 export class OnlineRequests implements OnInit {
   readonly timeZone = input.required<string>();
-  /** Emitted after accepting or declining, so the agenda reloads. */
+  /** Emitted after accepting, proposing or declining, so the agenda reloads. */
   readonly changed = output<void>();
   private readonly api = inject(OnlineBookingApi);
   private readonly toast = inject(ToastService);
+  private readonly destroy = inject(DestroyRef);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
   protected readonly declining = signal<PendingOnlineRequest | null>(null);
+  protected readonly proposing = signal<PendingOnlineRequest | null>(null);
+  protected readonly proposalDate = signal('');
+  protected readonly proposalSlots = signal<PublicSlot[]>([]);
+  protected readonly loadingProposalSlots = signal(false);
+  protected readonly proposalSlotsError = signal<string | null>(null);
+  protected readonly proposalSearchNotice = signal<string | null>(null);
+  protected readonly selectedProposalSlot = signal<PublicSlot | null>(null);
+  protected readonly proposalError = signal<string | null>(null);
+  protected readonly minProposalDate = computed(() => today(this.timeZone()));
+  protected readonly proposalDayHeading = computed(() =>
+    this.proposalDate() ? capitalizeLabel(dateLabel(this.proposalDate())) : '',
+  );
   protected readonly requestPages = paged(() => this.requests());
   protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Record<string, string | null>>({});
+  private readonly proposalDayHeadingEl =
+    viewChild<ElementRef<HTMLElement>>('proposalDayHeadingEl');
   private loadGeneration = 0;
+  private proposalSlotsGeneration = 0;
 
   async ngOnInit(): Promise<void> {
     await this.load();
@@ -185,6 +407,121 @@ export class OnlineRequests implements OnInit {
     this.declining.set(request);
   }
 
+  protected openPropose(request: PendingOnlineRequest): void {
+    if (!request.canProposeInPortal || this.isBusy(request.id)) return;
+    const referenceInstant = request.proposedStartsAt ?? request.startsAt;
+    const referenceDay = localDate(referenceInstant, this.timeZone());
+    const minDay = this.minProposalDate();
+    const initialDate = referenceDay < minDay ? minDay : referenceDay;
+    this.proposing.set(request);
+    this.proposalDate.set(initialDate);
+    this.proposalError.set(null);
+    this.proposalSlotsError.set(null);
+    this.proposalSearchNotice.set(null);
+    this.selectedProposalSlot.set(null);
+    this.proposalSlots.set([]);
+    void this.loadProposalSlots(request.id, initialDate);
+  }
+
+  protected closePropose(): void {
+    const request = this.proposing();
+    if (request && this.isBusy(request.id)) return;
+    this.proposalSlotsGeneration++;
+    this.proposing.set(null);
+    this.proposalSlots.set([]);
+    this.selectedProposalSlot.set(null);
+    this.proposalError.set(null);
+    this.proposalSlotsError.set(null);
+    this.proposalSearchNotice.set(null);
+    this.loadingProposalSlots.set(false);
+  }
+
+  protected chooseProposalDate(value: string): void {
+    const request = this.proposing();
+    if (!request || !value || value < this.minProposalDate() || this.isBusy(request.id)) return;
+    this.proposalDate.set(value);
+    void this.loadProposalSlots(request.id, value);
+  }
+
+  protected stepProposalDate(deltaDays: number): void {
+    const current = this.proposalDate();
+    if (!current) return;
+    const next = addDays(current, deltaDays);
+    if (next < this.minProposalDate()) return;
+    if (next <= this.minProposalDate()) {
+      this.proposalDayHeadingEl()?.nativeElement.focus();
+    }
+    this.chooseProposalDate(next);
+  }
+
+  protected retryProposalSlots(): void {
+    const request = this.proposing();
+    if (!request || !this.proposalDate() || this.isBusy(request.id)) return;
+    this.proposalDayHeadingEl()?.nativeElement.focus();
+    void this.loadProposalSlots(request.id, this.proposalDate());
+  }
+
+  protected findNextProposalDay(): void {
+    const request = this.proposing();
+    if (!request || !this.proposalDate() || this.loadingProposalSlots() || this.isBusy(request.id))
+      return;
+    this.proposalDayHeadingEl()?.nativeElement.focus();
+    void this.loadProposalSlots(request.id, addDays(this.proposalDate(), 1), true);
+  }
+
+  protected selectProposalSlot(slot: PublicSlot): void {
+    this.selectedProposalSlot.set(slot);
+    this.proposalError.set(null);
+  }
+
+  protected async submitProposal(): Promise<void> {
+    const request = this.proposing();
+    const slot = this.selectedProposalSlot();
+    if (!request || !slot || this.isBusy(request.id) || this.loadingProposalSlots()) return;
+    const replacing = request.proposalStatus === 'Proposed';
+    this.proposalDayHeadingEl()?.nativeElement.focus();
+    this.setBusy(request.id, true);
+    this.proposalError.set(null);
+    this.error.set(null);
+    try {
+      await firstValueFrom(
+        this.api.propose(request, slot.startsAt).pipe(takeUntilDestroyed(this.destroy)),
+      );
+      if (this.destroy.destroyed) return;
+      this.proposalSlotsGeneration++;
+      this.proposing.set(null);
+      this.proposalSlots.set([]);
+      this.selectedProposalSlot.set(null);
+      this.changed.emit();
+      this.toast.show(replacing ? 'Proposta atualizada.' : 'Proposta enviada.', {
+        tone: 'success',
+      });
+    } catch (error) {
+      if (this.destroy.destroyed) return;
+      const message = errorMessage(error);
+      this.proposalError.set(message);
+      this.selectedProposalSlot.set(null);
+      const status = error instanceof HttpErrorResponse ? error.status : 0;
+      if (status === 409 || status === 412 || status === 404) {
+        await this.load();
+        if (this.destroy.destroyed) return;
+        const refreshed = this.requests().find((item) => item.id === request.id);
+        if (refreshed && refreshed.canProposeInPortal) {
+          this.proposing.set(refreshed);
+          void this.loadProposalSlots(refreshed.id, this.proposalDate());
+        } else {
+          this.proposalSlotsGeneration++;
+          this.proposing.set(null);
+          this.error.set(message);
+        }
+      }
+      return;
+    } finally {
+      this.setBusy(request.id, false);
+    }
+    await this.load();
+  }
+
   /** The patient cannot ask again, so declining only happens after this confirmation. */
   protected async confirmDecline(): Promise<void> {
     const request = this.declining();
@@ -193,17 +530,59 @@ export class OnlineRequests implements OnInit {
     await this.act(request, () => this.api.decline(request), 'Pedido recusado.');
   }
 
+  private async loadProposalSlots(
+    requestId: string,
+    startDate: string,
+    findNext = false,
+  ): Promise<void> {
+    const generation = ++this.proposalSlotsGeneration;
+    this.loadingProposalSlots.set(true);
+    this.proposalSlotsError.set(null);
+    this.proposalSearchNotice.set(null);
+    this.selectedProposalSlot.set(null);
+    this.proposalSlots.set([]);
+    let lastChecked = '';
+    try {
+      for (let i = 0; i < (findNext ? 7 : 1); i++) {
+        const day = addDays(startDate, i);
+        const found = await firstValueFrom(
+          this.api.proposalSlots(requestId, day).pipe(takeUntilDestroyed(this.destroy)),
+        );
+        if (generation !== this.proposalSlotsGeneration || this.destroy.destroyed) return;
+        lastChecked = day;
+        if (found.length || !findNext) {
+          this.proposalDate.set(day);
+          this.proposalSlots.set(found);
+          if (findNext) {
+            this.proposalSearchNotice.set(`Encontrámos horários em ${dateLabel(day)}.`);
+          }
+          return;
+        }
+      }
+      if (lastChecked) {
+        this.proposalDate.set(lastChecked);
+        this.proposalSearchNotice.set(
+          `Sem horários livres até ${dateLabel(lastChecked)}. Pode escolher outra data.`,
+        );
+      }
+    } catch (error) {
+      if (generation === this.proposalSlotsGeneration && !this.destroy.destroyed) {
+        this.proposalSlotsError.set(errorMessage(error));
+      }
+    } finally {
+      if (generation === this.proposalSlotsGeneration && !this.destroy.destroyed) {
+        this.loadingProposalSlots.set(false);
+      }
+    }
+  }
+
   private async act(
     request: PendingOnlineRequest,
     call: () => ReturnType<OnlineBookingApi['approve']>,
     message: string,
   ): Promise<void> {
     if (this.isBusy(request.id)) return;
-    this.busyIds.update((ids) => {
-      const next = new Set(ids);
-      next.add(request.id);
-      return next;
-    });
+    this.setBusy(request.id, true);
     this.error.set(null);
     try {
       await firstValueFrom(call());
@@ -214,13 +593,18 @@ export class OnlineRequests implements OnInit {
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
-      this.busyIds.update((ids) => {
-        const next = new Set(ids);
-        next.delete(request.id);
-        return next;
-      });
+      this.setBusy(request.id, false);
       await this.load();
     }
+  }
+
+  private setBusy(id: string, busy: boolean): void {
+    this.busyIds.update((ids) => {
+      const next = new Set(ids);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }
 
   private async load(): Promise<void> {
