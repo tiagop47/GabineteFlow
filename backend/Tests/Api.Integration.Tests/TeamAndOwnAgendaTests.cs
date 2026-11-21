@@ -2521,7 +2521,7 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             other,
             HttpMethod.Put,
             $"/api/patients/{patient.Id}",
-            new UpdatePatient("Shared edited", null, null, "123456789", 1)
+            new UpdatePatient("Shared edited", null, "912345678", "123456789", 1)
         );
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
         Assert.Equal(
@@ -2567,6 +2567,17 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             Guid.NewGuid().ToString()
         );
         Assert.Equal(HttpStatusCode.Created, bookingB.StatusCode);
+        const string agendaRange = "/api/agenda/team?from=2030-01-07T09:15:00Z&to=2030-01-07T10:30:00Z";
+        foreach (var (client, booking) in new[] { (leader, bookingA), (other, bookingB) })
+        {
+            var expected = await booking.Content.ReadFromJsonAsync<JsonElement>();
+            var agenda = await client.GetFromJsonAsync<JsonElement>(agendaRange);
+            var appointment = Assert.Single(agenda.GetProperty("appointments").EnumerateArray());
+            Assert.Equal(expected.GetProperty("id").GetGuid(), appointment.GetProperty("id").GetGuid());
+            Assert.Equal(patient.Id, appointment.GetProperty("patientId").GetGuid());
+            Assert.Equal("Shared edited", appointment.GetProperty("patientName").GetString());
+            Assert.Equal("912345678", appointment.GetProperty("patientPhone").GetString());
+        }
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         json.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
         var history = await leader.GetFromJsonAsync<PagedResult<PatientAppointmentHistoryItem>>(

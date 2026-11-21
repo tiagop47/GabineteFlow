@@ -13,9 +13,37 @@
 
 ## Reservas e pedidos
 
+### 2026-11-21 — Codex — Integração em main (concluído)
+
+`61452f4` integra a UX local. Neon e Argon confirmaram que os lotes anteriores já estão consolidados em `9040e13`–`db10c7d`. Integrada a correção de volume de `TeamAgendaReader` com regressões, build da API/testes aprovado. Ensaio PostgreSQL do patch passou na worktree de origem. Gate da revisão conjunta e push pendentes. Reserva libertada.
+
+### 2026-11-21 — Codex — Menu móvel do Admin (concluído)
+
+UX-03: Edge com HTML sintético reproduziu Escape e validou fecho, foco, anúncios e redimensionamento a 390/1024. Argon confirmou lacunas de teclado, acessibilidade e backup partilhado. Ajustes e build Razor aprovados. Regressão no ensaio VPS, execução nesse ambiente e gate pendentes. Reserva libertada. Alterações locais por indicação do utilizador.
+
+### 2026-11-21 — Codex — Confirmação e sessão da Área de cliente (concluído)
+
+Passagem explícita sobre `wt/ui2`. Foco no comprovativo e repetição da leitura da sessão após falha temporária. Edge com API simulada a 390/1024/1440 confirmou os dois defeitos e a correção. Build Angular e 44 testes focados aprovados. Ficheiros do comprovativo passam para Neon/Argon, restantes reservas libertadas. Gate integral pendente.
+
+### 2026-11-21 — Gemini Neon — Copiar referência do pedido público (concluído)
+
+Neon implementou a ação secundária e Argon aceitou, com 46/46 testes focados, incluindo cópia explícita, fallback e ausência de POST extra. Prettier e lint:ui aprovados. Reserva libertada. Gate e execução de clipboard em browser real pendentes.
+
+### 2026-11-21 — Gemini Neon — Atualizar pedidos na Área de cliente (concluído)
+
+Neon implementou em worktree isolada, Codex integrou a lista preservando a recuperação de sessão e Argon aceitou. 48/48 testes focados e Prettier aprovados, incluindo retenção em 503 e limpeza em paginação ou 401. Reserva libertada. Ensaio humano e gate integral pendentes.
+
 ### 2026-11-20 — OpenCode — Isolar o teste do frontend no gate (em curso)
 
 `wt/validar-flaky`: `scripts/Validar.ps1` passa a correr `npm run test` isolado entre as fases paralelas 1 e 2, antes do build/test .NET; a fase 2 mantém format:check/lint/lint:ui/lint:contrast em paralelo com o backend. Ordem coberta em `scripts/tests/Validar.Tests.ps1` e documentada em [testes](TESTES.md). Sem gate completo nem contentores.
+
+### 2026-11-20 — Codex — Entrada do cliente e novidades (concluído)
+
+`MARCACAO-ONLINE.md` e `ESTADO-PRODUTO.md` registam a entrada do cliente e a gestão de novidades. Ligação e diff verificados. Homepage atual passou no Edge a 390/1024/1440 px com dados sintéticos. Reutilização de rotas e separação da publicação face à suspensão de pedidos por implementar. Reserva documental libertada.
+
+### 2026-11-20 — Codex — Acesso Fitness e privacidade (concluído)
+
+`MARCACAO-ONLINE.md` e `ESTADO-PRODUTO.md` registam acesso após login e email confirmado, indicadores agregados e finalidade de análise interna no aviso da instalação. Diff e ligação interna verificados. Reserva libertada. Implementação e validação do acesso e do aviso na instalação continuam pendentes.
 
 ### 2026-11-20 — Codex — Erros HTTP, Admin e reautenticação (concluído)
 

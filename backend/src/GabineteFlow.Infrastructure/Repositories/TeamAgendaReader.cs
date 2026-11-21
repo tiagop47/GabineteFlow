@@ -1,3 +1,5 @@
+using System.Data;
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling;
@@ -20,49 +22,95 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccess
         // Supports a local week including a DST transition. Never silently omit expected clients.
         if (to <= rangeStart || to - rangeStart > TimeSpan.FromDays(8))
             throw new DomainException("Consulte um intervalo positivo até 8 dias.");
-        var items = await (
-            from appointment in db.Appointments.AsNoTracking()
-            where
+        await using var snapshot =
+            db.Database.IsNpgsql() && db.Database.CurrentTransaction is null
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)
+                : null;
+        if (snapshot is not null)
+            await db.Database.ReadOnlyTransactionAsync(ct);
+
+        // Bound the agenda before looking up patient details, so the planner can use their keys.
+        var appointments = await db
+            .Appointments.AsNoTracking()
+            .Where(appointment =>
                 appointment.ClinicId == clinic
                 && !appointment.PendingApproval
                 && appointment.StartsAt < to
                 && appointment.EndsAt > rangeStart
                 && appointment.StartsAt > rangeStart.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
-            join patient in db.Patients.AsNoTracking()
-                on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
-                {
-                    patient.OrganizationId,
-                    patient.Id,
-                }
-            join practitioner in db.Practitioners.AsNoTracking()
-                on new { appointment.ClinicId, Id = appointment.PractitionerId } equals new
-                {
-                    practitioner.ClinicId,
-                    practitioner.Id,
-                }
-            orderby appointment.StartsAt, appointment.Id
-            select new TeamAgendaItem(
+            )
+            .OrderBy(appointment => appointment.StartsAt)
+            .ThenBy(appointment => appointment.Id)
+            .Select(appointment => new
+            {
                 appointment.Id,
-                patient.Id,
-                patient.Name,
-                patient.Phone,
+                appointment.OrganizationId,
+                appointment.PatientId,
                 appointment.ServiceId,
                 appointment.ServiceName,
-                practitioner.Id,
-                practitioner.Name,
+                appointment.PractitionerId,
+                PractitionerName = appointment.Practitioner.Name,
                 appointment.StartsAt,
                 appointment.EndsAt,
                 appointment.Status,
                 appointment.Version,
                 appointment.Attendance,
                 appointment.Origin,
-                appointment.PendingApproval
-            )
-        )
+                appointment.PendingApproval,
+            })
             .Take(5001)
             .ToListAsync(ct);
-        if (items.Count > 5000)
+        if (appointments.Count > 5000)
             throw new DomainException("Demasiadas marcações. Consulte um intervalo mais curto.");
+
+        var items = new List<TeamAgendaItem>(appointments.Count);
+        if (appointments.Count > 0)
+        {
+            // The clinic foreign key gives all its appointments the same organization.
+            var organizationId = appointments[0].OrganizationId;
+            var patientIds = appointments.Select(x => x.PatientId).Distinct().ToArray();
+            var patients = await db
+                .Patients.AsNoTracking()
+                .Where(x => x.OrganizationId == organizationId && patientIds.Contains(x.Id))
+                .Select(x => new
+                {
+                    x.OrganizationId,
+                    x.Id,
+                    x.Name,
+                    x.Phone,
+                })
+                .ToDictionaryAsync(x => (x.OrganizationId, x.Id), ct);
+
+            foreach (var appointment in appointments)
+            {
+                if (
+                    !patients.TryGetValue(
+                        (appointment.OrganizationId, appointment.PatientId),
+                        out var patient
+                    )
+                )
+                    continue;
+                items.Add(
+                    new TeamAgendaItem(
+                        appointment.Id,
+                        patient.Id,
+                        patient.Name,
+                        patient.Phone,
+                        appointment.ServiceId,
+                        appointment.ServiceName,
+                        appointment.PractitionerId,
+                        appointment.PractitionerName,
+                        appointment.StartsAt,
+                        appointment.EndsAt,
+                        appointment.Status,
+                        appointment.Version,
+                        appointment.Attendance,
+                        appointment.Origin,
+                        appointment.PendingApproval
+                    )
+                );
+            }
+        }
         var booked = items.Select(x => x.PractitionerId).Distinct().ToArray();
         var organizationMode = http?.HttpContext?.Features.Get<EstablishmentExecutionContext>() is not null;
         var activeTeam = TeamPractitioners.Active(db, clinic).Select(x => x.Id);
@@ -82,6 +130,8 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, IHttpContextAccess
                     || db.PractitionerStaffLinks.Any(l => l.ClinicId == clinic && l.PractitionerId == x.Id)
             ))
             .ToListAsync(ct);
+        if (snapshot is not null)
+            await snapshot.CommitAsync(ct);
         return new(resources, items);
     }
 }
