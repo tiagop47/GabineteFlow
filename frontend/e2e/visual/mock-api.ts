@@ -612,6 +612,10 @@ export async function installMockApi(
       });
       return;
     }
+    if (method === 'GET' && /^\/api\/public\/patient-portal\/[^/]+\/packs$/.test(path)) {
+      await route.fulfill({ json: [] });
+      return;
+    }
     if (method === 'GET' && options.portalSession) {
       if (path === '/api/patient-portal/session/clinica-tejo') {
         await route.fulfill({

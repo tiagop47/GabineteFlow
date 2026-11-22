@@ -272,6 +272,19 @@ public sealed record PortalBookingRequests(
     bool PreIntakeEnabled = false
 );
 
+/// <summary>One usable session pack of a patient the portal owner is bound to. No prices, ledger
+/// reasons or clinical data; ExpiringSoon marks packs expiring within 14 days.</summary>
+public sealed record PortalSessionPackView(
+    Guid Id,
+    string PackName,
+    Guid? ServiceId,
+    string? ServiceName,
+    int TotalSessions,
+    int RemainingSessions,
+    DateTimeOffset? ExpiresAt,
+    bool ExpiringSoon
+);
+
 /// <summary>Patient-facing view of the clinical pre-intake of one own online request. Clinical fields are
 /// populated only while Status is Submitted.</summary>
 public sealed record PortalPreIntakeView(

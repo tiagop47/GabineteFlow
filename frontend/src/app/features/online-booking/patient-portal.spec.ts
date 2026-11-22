@@ -10,6 +10,7 @@ describe('Área de cliente', () => {
   const endpoint = '/api/patient-portal/session/gabinete';
   const bookingPage = '/api/public/booking/gabinete';
   const privacy = '/api/public/booking/gabinete/privacy';
+  const packsEndpoint = '/api/public/patient-portal/gabinete/packs';
   let fixture: ComponentFixture<PatientPortal>;
   let http: HttpTestingController;
   let previousUrl: string;
@@ -42,6 +43,10 @@ describe('Área de cliente', () => {
         },
       ],
     };
+  }
+
+  function flushPacks(packs: unknown[] = []) {
+    http.expectOne({ method: 'GET', url: packsEndpoint }).flush(packs);
   }
 
   beforeEach(() => {
@@ -117,6 +122,7 @@ describe('Área de cliente', () => {
     http.expectNone(endpoint + '/link');
     session.flush({ token: 'portal-test' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
     await settle();
     expect(root.textContent).toContain('Consulta de teste');
@@ -170,6 +176,7 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     expect(fixture.nativeElement.textContent).toContain('A carregar os pedidos');
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
       hasMore: true,
@@ -215,6 +222,7 @@ describe('Área de cliente', () => {
     http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     const day = 24 * 60 * 60 * 1000;
     const soon = new Date(Date.now() + 2 * day).toISOString();
     const later = new Date(Date.now() + 7 * day).toISOString();
@@ -317,6 +325,7 @@ describe('Área de cliente', () => {
     http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
       hasMore: false,
@@ -340,6 +349,7 @@ describe('Área de cliente', () => {
     });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
       hasMore: false,
@@ -385,6 +395,7 @@ describe('Área de cliente', () => {
     const pendingBooking = http.expectOne(bookingPage);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
       hasMore: false,
@@ -409,6 +420,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta anterior'));
     await settle();
     const root = fixture.nativeElement as HTMLElement;
@@ -443,11 +455,13 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     const oldRequests = http.expectOne(endpoint + '/requests?page=1');
 
     syncSession({ type: 'changed', slug: 'gabinete' });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     const newRequests = http.expectOne(endpoint + '/requests?page=1');
     oldRequests.flush(requestList('Consulta anterior'));
     await settle();
@@ -465,11 +479,13 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     const oldRequests = http.expectOne(endpoint + '/requests?page=1');
 
     syncSession({ type: 'changed' });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta atual'));
     await settle();
 
@@ -506,6 +522,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
 
     const inFlightRequests = http.expectOne(endpoint + '/requests?page=1');
 
@@ -560,6 +577,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta inicial'));
     await settle();
 
@@ -602,6 +620,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       ...requestList('Consulta página 1'),
       hasMore: true,
@@ -661,6 +680,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
 
     const day = 24 * 60 * 60 * 1000;
     const pastOriginal = new Date(Date.now() - 2 * day).toISOString();
@@ -734,6 +754,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-42' });
     await settle();
+    flushPacks();
 
     const futureStart = '2099-05-12T10:00:00Z';
     const futureEnd = '2099-05-12T10:30:00Z';
@@ -816,6 +837,7 @@ describe('Área de cliente', () => {
     });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-race' });
     await settle();
+    flushPacks();
 
     const futureStart = '2099-05-12T10:00:00Z';
     const futureEnd = '2099-05-12T10:30:00Z';
@@ -885,6 +907,7 @@ describe('Área de cliente', () => {
     });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-409' });
     await settle();
+    flushPacks();
 
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
@@ -951,6 +974,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-stale' });
     await settle();
+    flushPacks();
 
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
@@ -1094,6 +1118,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     const day = 24 * 60 * 60 * 1000;
     const future = new Date(Date.now() + 2 * day).toISOString();
     const futureEnd = new Date(Date.now() + 2 * day + 45 * 60 * 1000).toISOString();
@@ -1216,6 +1241,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Terapia secreta'));
     await settle();
 
@@ -1315,6 +1341,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
     await settle();
 
@@ -1328,6 +1355,146 @@ describe('Área de cliente', () => {
     await settle();
 
     expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+
+  it('mostra os packs de sessões com saldo, validade, aviso de expiração e atalho de marcação', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    http.expectOne(packsEndpoint).flush([
+      {
+        id: 'pack-fisio',
+        packName: 'Pack de fisioterapia',
+        serviceId: 'srv-fisio',
+        serviceName: 'Fisioterapia',
+        totalSessions: 10,
+        remainingSessions: 4,
+        expiresAt: '2027-01-15T12:00:00Z',
+        expiringSoon: true,
+      },
+      {
+        id: 'pack-massagem',
+        packName: 'Pack de massagem',
+        serviceId: null,
+        serviceName: null,
+        totalSessions: 5,
+        remainingSessions: 1,
+        expiresAt: null,
+        expiringSoon: false,
+      },
+    ]);
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const section = root.querySelector<HTMLElement>(
+      'section[aria-labelledby="portal-packs-title"]',
+    )!;
+    expect(section).not.toBeNull();
+    expect(section.textContent).toContain('Os meus packs de sessões');
+    expect(section.textContent).toContain('Pack de fisioterapia');
+    expect(section.textContent).toContain('Fisioterapia');
+    expect(section.textContent).toContain('4 de 10 sessões disponíveis');
+    expect(section.textContent).toContain('1 sessão disponível');
+    expect(section.textContent).toContain('Expira em breve');
+    expect(section.textContent).toContain('Válido até');
+    expect(section.textContent).toContain('15 de janeiro');
+    const links = Array.from(section.querySelectorAll('a')) as HTMLAnchorElement[];
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute('href')).toBe('/marcar/gabinete?servico=srv-fisio');
+    expect(links[0].textContent).toContain('Marcar próxima sessão');
+    expect(links[1].getAttribute('href')).toBe('/marcar/gabinete');
+    expect(links[1].textContent).toContain('Marcar próxima sessão');
+  });
+
+  it('oculta a secção de packs quando não há packs', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    flushPacks([]);
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('section[aria-labelledby="portal-packs-title"]')).toBeNull();
+    expect(root.textContent).not.toContain('Os meus packs de sessões');
+  });
+
+  it('avisa sem bloquear quando os packs falham e permite tentar novamente', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta visível'));
+    http.expectOne(packsEndpoint).flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Consulta visível');
+    let section = root.querySelector<HTMLElement>('section[aria-labelledby="portal-packs-title"]')!;
+    expect(section.textContent).toContain('Não foi possível carregar os seus packs de sessões');
+
+    const retry = Array.from(section.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    )!;
+    retry.click();
+    await settle();
+    http.expectOne(packsEndpoint).flush([
+      {
+        id: 'pack-1',
+        packName: 'Pack de teste',
+        serviceId: 'srv-1',
+        serviceName: 'Consulta',
+        totalSessions: 3,
+        remainingSessions: 2,
+        expiresAt: null,
+        expiringSoon: false,
+      },
+    ]);
+    await settle();
+
+    section = root.querySelector<HTMLElement>('section[aria-labelledby="portal-packs-title"]')!;
+    expect(section.textContent).toContain('Pack de teste');
+    expect(section.textContent).toContain('2 de 3 sessões disponíveis');
+    expect(root.textContent).toContain('Consulta visível');
+  });
+
+  it('limpa os packs ao terminar a sessão', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    http.expectOne(packsEndpoint).flush([
+      {
+        id: 'pack-1',
+        packName: 'Pack a limpar',
+        serviceId: null,
+        serviceName: null,
+        totalSessions: 2,
+        remainingSessions: 2,
+        expiresAt: null,
+        expiringSoon: false,
+      },
+    ]);
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('section[aria-labelledby="portal-packs-title"]')).not.toBeNull();
+
+    const logoutBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Terminar sessão'),
+    )!;
+    logoutBtn.click();
+    http
+      .expectOne('/api/patient-portal/session/logout')
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+
+    expect(root.querySelector('section[aria-labelledby="portal-packs-title"]')).toBeNull();
+    expect(root.querySelector('input#portal-email')).not.toBeNull();
   });
 
   describe('pré-ficha clínica', () => {
@@ -1374,6 +1541,7 @@ describe('Área de cliente', () => {
       http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
       http.expectOne(endpoint).flush({ token: 'portal-csrf' });
       await settle();
+      flushPacks();
       http.expectOne(endpoint + '/requests?page=1').flush({
         timeZone: 'Europe/Lisbon',
         hasMore: options.hasMore ?? false,

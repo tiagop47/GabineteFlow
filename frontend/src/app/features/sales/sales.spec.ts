@@ -98,6 +98,7 @@ describe('Sales', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     sessionStorage.clear();
+    localStorage.clear();
     api.saleByKey.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
     api.articleFamilies.mockReturnValue(of([family('a'), family('b', 'a'), family('vazia')]));
     api.articles.mockReturnValue(
@@ -129,7 +130,10 @@ describe('Sales', () => {
       capabilities: ['Finance.Read'],
     });
   });
-  afterEach(() => sessionStorage.clear());
+  afterEach(() => {
+    sessionStorage.clear();
+    localStorage.clear();
+  });
 
   async function start() {
     const fixture = TestBed.createComponent(Sales);
