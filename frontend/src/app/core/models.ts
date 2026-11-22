@@ -36,6 +36,8 @@ export interface Workspace {
   timeZone: string;
   ticketWidthMm?: number;
   version?: number;
+  /** Public booking slug when online booking is enabled for this clinic; null otherwise. */
+  publicBookingSlug?: string | null;
 }
 export interface Patient {
   version?: number;
@@ -166,7 +168,23 @@ export type TodayAppointment = Pick<
   | 'startsAt'
   | 'endsAt'
   | 'status'
->;
+> & {
+  /** Non-clinical pre-intake indicators; hasPreIntake wins when both arrive. */
+  hasPreIntake?: boolean;
+  preIntakePending?: boolean;
+};
+export interface TodayExpiringPackItem {
+  packId: string;
+  patientId: string;
+  patientName: string;
+  remainingSessions: number;
+  expiresAt: string;
+  emailFailed: boolean;
+}
+export interface TodayExpiringPacks {
+  count: number;
+  items: TodayExpiringPackItem[];
+}
 export interface TodayAgenda {
   total: number;
   pendingConfirmation: number;
@@ -181,6 +199,8 @@ export interface TodayView {
   now: string;
   agenda: TodayAgenda;
   attention: TodayAttention[];
+  /** Session packs expiring within the clinic window; null for profiles without access. */
+  expiringPacks?: TodayExpiringPacks | null;
 }
 export interface AppointmentDetails {
   appointment: Appointment;

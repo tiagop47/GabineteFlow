@@ -182,7 +182,17 @@ public sealed class ClinicRepository(
         await db
             .Clinics.AsNoTracking()
             .Where(c => c.Id == clinic)
-            .Select(c => new WorkspaceView(c.Id, c.Name, c.TimeZone, c.TicketWidthMm, c.Version))
+            .Select(c => new WorkspaceView(
+                c.Id,
+                c.Name,
+                c.TimeZone,
+                c.TicketWidthMm,
+                c.Version,
+                db.OnlineBookingSettings.AsNoTracking()
+                    .Where(s => s.ClinicId == clinic && s.Enabled && !string.IsNullOrWhiteSpace(s.Slug))
+                    .Select(s => (string?)s.Slug)
+                    .SingleOrDefault()
+            ))
             .SingleOrDefaultAsync(ct)
         ?? throw new NotFoundException();
 

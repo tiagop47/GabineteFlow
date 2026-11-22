@@ -1,7 +1,8 @@
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { ThermalTicket } from './thermal-ticket';
 import { Dialog } from './dialog';
+import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 
 describe('Talão com formato do gabinete', () => {
@@ -92,6 +93,141 @@ describe('Talão com formato do gabinete', () => {
       expect(window.print).not.toHaveBeenCalled();
     },
   );
+
+  it('imprime o QR de marcação online no rodapé quando a URL é válida', async () => {
+    const fixture = await open();
+    fixture.componentRef.setInput('bookingUrl', 'https://exemplo.pt/marcar/gabinete');
+    fixture.detectChanges();
+    const ticket = fixture.nativeElement.querySelector('#printable-ticket') as HTMLElement;
+    const svg = ticket.querySelector('svg');
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute('shape-rendering')).toBe('crispEdges');
+    expect(svg?.getAttribute('aria-label')).toBe('QR Code para marcação online');
+    expect(ticket.textContent).toContain('Marque a sua próxima consulta');
+    expect(ticket.textContent).toContain('https://exemplo.pt/marcar/gabinete');
+    expect(ticket.innerHTML).not.toContain('<script');
+    fixture.destroy();
+  });
+
+  it.each([null, '', '   ', 'javascript:alert(1)', 'ftp://exemplo.pt/x', 'não é url'])(
+    'omite o bloco QR quando bookingUrl é %s',
+    async (bookingUrl) => {
+      const fixture = await open();
+      fixture.componentRef.setInput('bookingUrl', bookingUrl);
+      fixture.detectChanges();
+      const ticket = fixture.nativeElement.querySelector('#printable-ticket') as HTMLElement;
+      expect(ticket.querySelector('svg')).toBeNull();
+      expect(ticket.textContent).not.toContain('Marque a sua próxima consulta');
+      fixture.destroy();
+    },
+  );
+
+  it('omite o QR sem lançar exceção quando o URL excede a capacidade do código', async () => {
+    const fixture = await open();
+    fixture.componentRef.setInput('bookingUrl', `https://exemplo.pt/marcar/${'a'.repeat(400)}`);
+    expect(() => fixture.detectChanges()).not.toThrow();
+    const ticket = fixture.nativeElement.querySelector('#printable-ticket') as HTMLElement;
+    expect(ticket.querySelector('svg')).toBeNull();
+    expect(ticket.textContent).not.toContain('Marque a sua próxima consulta');
+    fixture.destroy();
+  });
+
+  function useClinic(clinicId = 'clinic-a') {
+    const session = TestBed.inject(Session);
+    session.establishmentId.set(null);
+    session.user.set({
+      id: 'operator',
+      name: 'Operador',
+      roles: ['Reception'],
+      clinicId,
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+  }
+
+  function qrOf(fixture: ComponentFixture<ThermalTicket>) {
+    return fixture.nativeElement.querySelector('#printable-ticket') as HTMLElement;
+  }
+
+  it('deriva o QR de marcação da configuração do gabinete em vendas', async () => {
+    api.workspace.mockReturnValue(
+      of({ id: 'clinic-a', ticketWidthMm: 80, publicBookingSlug: 'gabinete-sul' }),
+    );
+    useClinic('clinic-a');
+    const fixture = await open();
+    fixture.componentRef.setInput('type', 'sale');
+    fixture.detectChanges();
+
+    const ticket = qrOf(fixture);
+    expect(ticket.querySelector('svg')).not.toBeNull();
+    expect(ticket.textContent).toContain('Marque a sua próxima consulta');
+    expect(ticket.textContent).toContain('/marcar/gabinete-sul');
+    fixture.destroy();
+  });
+
+  it.each(['payment', 'cash-summary', 'cash-close'])(
+    'não deriva QR automático no tipo %s',
+    async (type) => {
+      api.workspace.mockReturnValue(
+        of({ id: 'clinic-a', ticketWidthMm: 80, publicBookingSlug: 'gabinete-sul' }),
+      );
+      useClinic('clinic-a');
+      const fixture = await open();
+      fixture.componentRef.setInput('type', type);
+      fixture.detectChanges();
+
+      const ticket = qrOf(fixture);
+      expect(ticket.querySelector('svg')).toBeNull();
+      expect(ticket.textContent).not.toContain('Marque a sua próxima consulta');
+      fixture.destroy();
+    },
+  );
+
+  it('omite o QR automático quando publicBookingSlug é null', async () => {
+    api.workspace.mockReturnValue(
+      of({ id: 'clinic-a', ticketWidthMm: 80, publicBookingSlug: null }),
+    );
+    useClinic('clinic-a');
+    const fixture = await open();
+    fixture.componentRef.setInput('type', 'sale');
+    fixture.detectChanges();
+
+    const ticket = qrOf(fixture);
+    expect(ticket.querySelector('svg')).toBeNull();
+    expect(ticket.textContent).not.toContain('Marque a sua próxima consulta');
+    fixture.destroy();
+  });
+
+  it('omite o QR automático quando o workspace é de outro gabinete', async () => {
+    api.workspace.mockReturnValue(
+      of({ id: 'clinic-b', ticketWidthMm: 80, publicBookingSlug: 'gabinete-sul' }),
+    );
+    useClinic('clinic-a');
+    const fixture = await open();
+    fixture.componentRef.setInput('type', 'sale');
+    fixture.detectChanges();
+
+    const ticket = qrOf(fixture);
+    expect(ticket.querySelector('svg')).toBeNull();
+    expect(ticket.textContent).not.toContain('Marque a sua próxima consulta');
+    fixture.destroy();
+  });
+
+  it('a URL explícita tem prioridade sobre a derivada do workspace', async () => {
+    api.workspace.mockReturnValue(
+      of({ id: 'clinic-a', ticketWidthMm: 80, publicBookingSlug: 'gabinete-sul' }),
+    );
+    useClinic('clinic-a');
+    const fixture = await open();
+    fixture.componentRef.setInput('type', 'sale');
+    fixture.componentRef.setInput('bookingUrl', 'https://exemplo.pt/marcar/manual');
+    fixture.detectChanges();
+
+    const ticket = qrOf(fixture);
+    expect(ticket.textContent).toContain('https://exemplo.pt/marcar/manual');
+    expect(ticket.textContent).not.toContain('/marcar/gabinete-sul');
+    fixture.destroy();
+  });
 
   it('permite fechar quando o formato não carrega e impede impressão com formato errado', async () => {
     api.workspace.mockReturnValue(throwError(() => new Error('offline')));

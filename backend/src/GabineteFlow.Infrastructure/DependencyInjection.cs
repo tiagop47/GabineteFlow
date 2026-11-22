@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<Scheduling.Abstractions.AgendaAccessContext>();
         services.AddScoped<Scheduling.Abstractions.ISlotRepository, SlotRepository>();
         services.AddScoped<Scheduling.Abstractions.IAvailabilityRepository, AvailabilityRepository>();
+        services.AddScoped<ITodayQueries, TodayQueries>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
         services.AddScoped<IOnlineBookingPhotoRepository, OnlineBookingPhotoRepository>();

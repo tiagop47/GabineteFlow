@@ -5,5 +5,6 @@ public sealed record WorkspaceView(
     string Name,
     string TimeZone,
     int TicketWidthMm = 80,
-    int Version = 1
+    int Version = 1,
+    string? PublicBookingSlug = null
 );

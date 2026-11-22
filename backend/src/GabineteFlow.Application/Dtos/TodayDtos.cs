@@ -11,7 +11,8 @@ public sealed record TodayView(
     string TimeZone,
     DateTimeOffset Now,
     TodayAgendaView Agenda,
-    IReadOnlyList<TodayAttentionView> Attention
+    IReadOnlyList<TodayAttentionView> Attention,
+    TodayExpiringPacks? ExpiringPacks = null
 );
 
 public sealed record TodayAgendaView(
@@ -31,8 +32,23 @@ public sealed record TodayAppointmentView(
     string PractitionerName,
     DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,
-    AppointmentStatus Status
+    AppointmentStatus Status,
+    bool HasPreIntake = false,
+    bool PreIntakePending = false
 );
+
+public sealed record TodayExpiringPackItem(
+    Guid PackId,
+    Guid PatientId,
+    string PatientName,
+    int RemainingSessions,
+    DateTimeOffset ExpiresAt,
+    bool EmailFailed
+);
+
+public sealed record TodayExpiringPacks(int Count, IReadOnlyList<TodayExpiringPackItem> Items);
+
+public sealed record TodayPreIntakeFlags(bool HasPreIntake, bool PreIntakePending);
 
 /// <summary>
 /// Stable kind codes: online-requests, appointments-to-confirm, communication-problems,
