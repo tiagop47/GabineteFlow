@@ -26,7 +26,7 @@
     <div class="upgrade-item">
       <div class="icon-circle"><gf-icon name="chart" /></div>
       <div>
-        <h3>Reconciliação fiscal com o XD</h3>
+        <h3>Conferência com a faturação do XD</h3>
         <p>
           Cruzamento automático dos valores recebidos na clínica com a faturação real emitida no XD,
           discriminado por método de pagamento e por colaborador.
@@ -103,7 +103,7 @@
     [class.active]="activeTab() === 'cash-close'"
     (click)="activeTab.set('cash-close')"
   >
-    <gf-icon name="wallet" /> Fecho de caixa e reconciliação XD
+    <gf-icon name="wallet" /> Fecho de caixa e conferência com o XD
   </button>
   <button
     type="button"
@@ -154,10 +154,10 @@
         <label for="cash-date-input" class="text-sm font-medium">Data do caixa:</label>
         <input
           id="cash-date-input"
+          gfField
           type="date"
           [value]="cashDate()"
           (change)="onCashDateChange($event)"
-          class="px-2 py-1.5"
         />
       </div>
     </div>
@@ -199,6 +199,7 @@
           <span>Dinheiro físico contado (notas + moedas) *</span>
           <div class="field-currency">
             <input
+              gfField
               type="number"
               step="0.01"
               min="0"
@@ -214,6 +215,7 @@
           <span>Total líquido TPA / multibanco *</span>
           <div class="field-currency">
             <input
+              gfField
               type="number"
               step="0.01"
               min="-999999999.99"
@@ -229,6 +231,7 @@
           <span>Total líquido MB WAY *</span>
           <div class="field-currency">
             <input
+              gfField
               type="number"
               step="0.01"
               min="-999999999.99"
@@ -384,7 +387,8 @@
     @if (res.reconciliation.xdConnected) {
     <p class="m-0 text-sm text-ink">
       Base de dados do XD ligada e sincronizada. Total de documentos fiscais emitidos no dia:
-      <strong>{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</strong>.
+      <strong>{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</strong>. O GabineteFlow não
+      emite faturas; a faturação é feita no XD.
     </p>
     @for (disc of res.reconciliation.discrepancies; track disc) {
     <p class="m-0 mt-1 text-sm font-semibold text-ink">⚠ {{ disc }}</p>
@@ -470,7 +474,9 @@
 
     <div class="kpi-card highlight">
       <span class="kpi-label">Taxa de comparência</span>
-      <span class="kpi-value">{{ act.attendanceRatePercent | number: '1.1-1' }}%</span>
+      <span class="kpi-value text-brand-700"
+        >{{ act.attendanceRatePercent | number: '1.1-1' }}%</span
+      >
       <span class="kpi-sub">{{ act.noShowAppointments }} faltas não justificadas</span>
     </div>
   </div>

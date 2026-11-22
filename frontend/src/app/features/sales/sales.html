@@ -1,4 +1,4 @@
-<gf-page-header title="POS" description="Registe serviços ou produtos avulso e imprima o talão.">
+<gf-page-header title="Vendas" description="Registe serviços ou produtos avulso e imprima o talão.">
   <div actions class="sales-actions">
     <a
       class="secondary inline-flex items-center gap-1.5 no-underline"
@@ -115,7 +115,7 @@
       } @for (article of pageTiles().articles; track article.id) {
       <button type="button" class="sales-tile" [disabled]="frozen()" (click)="add(article)">
         <span>{{ article.name }}</span>
-        <strong>{{ euros(article.price) }}</strong>
+        <strong class="tabular-nums">{{ euros(article.price) }}</strong>
       </button>
       }
     </div>
@@ -174,13 +174,13 @@
             +
           </button>
         </span>
-        <strong>{{ euros(line.article.price * line.quantity) }}</strong>
+        <strong class="tabular-nums">{{ euros(line.article.price * line.quantity) }}</strong>
       </li>
       }
     </ul>
     <div class="sales-total">
       <span>Total</span>
-      <strong>{{ euros(total()) }}</strong>
+      <strong class="tabular-nums">{{ euros(total()) }}</strong>
     </div>
     <button
       type="button"
@@ -284,7 +284,7 @@
 <gf-dialog title="Finalizar venda" [busy]="busy()" (closed)="paying.set(false)">
   <p class="sales-due">
     <span>A pagar</span>
-    <strong>{{ euros(total()) }}</strong>
+    <strong class="tabular-nums">{{ euros(total()) }}</strong>
   </p>
   <p class="sales-customer">
     @if (pending()) {

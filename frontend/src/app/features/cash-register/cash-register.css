@@ -41,13 +41,12 @@
 .kpi-card {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.25rem;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
 }
 
 .kpi-card.highlight {
@@ -128,7 +127,9 @@
   font-weight: 600;
   color: var(--color-muted);
   cursor: pointer;
-  transition: all 0.2s;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
 }
 
 .tab-button.active {
@@ -140,7 +141,7 @@
 .panel {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.5rem;
 }
 
@@ -220,7 +221,7 @@
 .rec-box {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 1.25rem;
 }
 

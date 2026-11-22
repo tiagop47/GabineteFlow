@@ -19,19 +19,55 @@ ul {
 }
 li button {
   width: 100%;
-  padding: 1.25rem;
+  min-height: 56px;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
   text-align: start;
-  display: grid;
-  gap: 0.4rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
 }
-li button span {
-  font-size: 0.9rem;
-  opacity: 0.8;
+li button:hover {
+  background: var(--color-subtle);
+}
+li button:focus-visible {
+  outline: 2px solid var(--color-brand-700);
+  outline-offset: 2px;
+}
+li button:disabled {
+  opacity: 0.6;
+}
+li button gf-icon {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+.choice-text {
+  display: grid;
+  gap: 0.15rem;
+  flex: 1;
+  min-width: 0;
+}
+.choice-text small {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.choice-badges {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.375rem;
 }
 .loading-list {
   display: grid;
   gap: 0.75rem;
   margin-block: 1.5rem;
+}
+/* Card-shaped placeholders: the block skeleton is 6rem tall, the size of a choice row. */
+.loading-list gf-skeleton span {
+  height: 4rem;
 }
 .retry {
   margin-block: 0.75rem 0;

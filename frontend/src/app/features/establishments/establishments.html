@@ -16,8 +16,15 @@
   </section>
   } @else {
   <section aria-labelledby="selection-heading">
-    <h1 id="selection-heading">Escolher gabinete</h1>
-    <p>Selecione o gabinete em que vai trabalhar.</p>
+    <h1
+      #heading
+      id="selection-heading"
+      tabindex="-1"
+      class="text-2xl font-semibold tracking-tight md:text-3xl"
+    >
+      Escolher gabinete
+    </h1>
+    <p class="text-base text-muted">Selecione o gabinete em que vai trabalhar.</p>
     @if (busy()) {
     <p class="sr-only" role="status">
       {{ choices().length ? 'A abrir o gabinete.' : 'A carregar gabinetes.' }}
@@ -33,12 +40,24 @@
       <li>
         <button
           type="button"
+          class="choice"
           (click)="select(choice.id)"
           [disabled]="busy() || choice.operational === false"
         >
-          <strong>{{ choice.name }}</strong>
-          @if (choice.operational === false) {
-          <small>A subscrição da empresa não permite acesso neste momento.</small> }
+          <gf-icon name="building" />
+          <span class="choice-text">
+            <strong>{{ choice.name }}</strong>
+            @if (choice.operational === false) {
+            <small>A subscrição da empresa não permite acesso neste momento.</small>
+            }
+          </span>
+          <span class="choice-badges">
+            @if (choice.id === defaultEstablishmentId()) {
+            <gf-badge tone="neutral">Predefinido</gf-badge>
+            } @if (choice.operational === false) {
+            <gf-badge tone="warning">Suspenso</gf-badge>
+            }
+          </span>
         </button>
       </li>
       }

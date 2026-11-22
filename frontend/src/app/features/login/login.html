@@ -13,11 +13,15 @@
       @let invalidUser = form.controls.username.touched && form.controls.username.invalid; @let
       invalidPassword = form.controls.password.touched && form.controls.password.invalid;
       <div class="field">
-        <label for="login-user">Utilizador</label>
+        <label for="login-user" class="text-sm font-medium text-ink">Utilizador</label>
         <input
           id="login-user"
+          gfField
           formControlName="username"
           autocomplete="username"
+          spellcheck="false"
+          autocapitalize="none"
+          enterkeyhint="next"
           required
           maxlength="256"
           [attr.aria-invalid]="invalidUser || null"
@@ -28,12 +32,15 @@
         }
       </div>
       <div class="field">
-        <label for="login-password">Palavra-passe</label>
+        <label for="login-password" class="text-sm font-medium text-ink">Palavra-passe</label>
         <input
           id="login-password"
+          gfField
           type="password"
           formControlName="password"
           autocomplete="current-password"
+          spellcheck="false"
+          enterkeyhint="go"
           required
           [attr.aria-invalid]="invalidPassword || null"
           [attr.aria-describedby]="invalidPassword ? 'password-error' : null"
@@ -43,9 +50,9 @@
         }
       </div>
       @if (error()) {
-      <p class="alert" role="alert">{{ error() }}</p>
+      <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
       }
-      <button class="primary" type="submit" [disabled]="busy()">
+      <button gfButton variant="primary" type="submit" class="w-full" [disabled]="busy()">
         {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">→</span>
       </button>
       <p class="login-help">

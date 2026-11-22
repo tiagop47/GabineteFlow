@@ -153,22 +153,23 @@ describe('Navegação da shell', () => {
       capabilities: ['Agenda.ReadTeam', 'Finance.Read', 'Team.Manage'],
     });
 
-    const harness = await RouterTestingHarness.create('/caixa');
+    // /artigos stays inside the collapsible "Vendas e caixa" group; POS and Caixa are top-level.
+    const harness = await RouterTestingHarness.create('/artigos');
     const html = harness.routeNativeElement as HTMLElement;
     const findToggle = (label: string) =>
       Array.from(html.querySelectorAll<HTMLButtonElement>('.nav-group-toggle')).find((button) =>
         button.textContent?.includes(label),
       )!;
-    const cash = findToggle('Vendas e caixa');
+    const sales = findToggle('Vendas e caixa');
     const team = findToggle('Equipa');
 
-    expect(cash.getAttribute('aria-expanded')).toBe('true');
+    expect(sales.getAttribute('aria-expanded')).toBe('true');
     team.focus();
     expect(document.activeElement).toBe(team);
     team.click();
     harness.detectChanges();
 
-    expect(cash.getAttribute('aria-expanded')).toBe('false');
+    expect(sales.getAttribute('aria-expanded')).toBe('false');
     expect(team.getAttribute('aria-expanded')).toBe('true');
     expect(
       html.querySelector('a[href="/funcionarios"]')?.closest('.nav-group-items'),

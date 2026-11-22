@@ -172,6 +172,8 @@ describe('Agenda partilhada por funcionário', () => {
     const search = html.querySelector<HTMLInputElement>('input[type="search"]')!;
     search.value = 'João';
     search.dispatchEvent(new Event('input'));
+    // A pesquisa é confirmada após um pequeno atraso para não repintar a grelha a cada tecla.
+    await new Promise((resolve) => setTimeout(resolve, 300));
     fixture.detectChanges();
     expect(html.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
     expect(html.textContent).not.toContain('marcações encontradas');
@@ -269,6 +271,8 @@ describe('Agenda partilhada por funcionário', () => {
     for (const query of ['joao', '912345678']) {
       input.value = query;
       input.dispatchEvent(new Event('input'));
+      // A pesquisa é confirmada após um pequeno atraso para não repintar a grelha a cada tecla.
+      await new Promise((resolve) => setTimeout(resolve, 300));
       fixture.detectChanges();
       expect(
         fixture.nativeElement.querySelectorAll('.resource-appointment.search-match'),

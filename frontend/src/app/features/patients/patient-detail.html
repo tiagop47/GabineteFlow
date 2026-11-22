@@ -1,29 +1,77 @@
 <a routerLink="/pacientes" class="back-link"><gf-icon name="arrow" />Todos os pacientes</a>
+
 @if (patientError()) {
 <gf-alert tone="danger" class="mt-4">{{ patientError() }}</gf-alert>
 } @else if (patient(); as p) {
-<div class="page-header">
-  <div>
+<header class="mb-6 flex flex-col gap-4 md:mb-8 md:flex-row md:items-end md:justify-between">
+  <div class="min-w-0">
     <div class="flex flex-wrap items-center gap-2">
-      <h1>{{ p.name }}</h1>
+      <h1 class="m-0 text-2xl font-semibold tracking-tight wrap-anywhere text-ink md:text-3xl">
+        {{ p.name }}
+      </h1>
       @if (p.isAnonymized) {
       <gf-badge tone="neutral">Anonimizado</gf-badge>
       } @else if (p.isArchived) {
       <gf-badge tone="warning">Arquivado</gf-badge>
       }
     </div>
-    <p class="subtle">Acompanhamento clínico, histórico de consultas e dados do paciente.</p>
+    <p class="mt-1 mb-0 text-base text-muted">
+      Acompanhamento clínico, histórico de consultas e dados do paciente.
+    </p>
+    <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+      @if (p.phone) {
+      <a class="font-medium text-brand-700 no-underline hover:underline" [href]="'tel:' + p.phone"
+        >{{ p.phone }}</a
+      >
+      @if (whatsappUrl(p.phone); as contactUrl) {
+      <a
+        class="btn-whatsapp"
+        [href]="contactUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Abrir WhatsApp com o paciente"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="13"
+          height="13"
+          fill="currentColor"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.586 1.774.88 2.791.88 3.181 0 5.767-2.587 5.767-5.766.001-3.182-2.585-5.766-5.767-5.766zm3.377 8.204c-.149.42-1.022.813-1.428.847-.39.034-.87.054-2.736-.714-1.921-.791-3.152-2.748-3.248-2.875-.095-.127-.777-1.034-.777-1.97 0-.936.49-1.393.665-1.583.175-.19.382-.238.51-.238.127 0 .254.002.366.007.118.005.277-.045.433.329.16.386.549 1.336.598 1.433.048.098.081.213.016.34-.065.127-.098.206-.194.318-.095.112-.204.25-.292.336-.098.096-.201.2-.087.395.114.195.508.837 1.09 1.356.751.669 1.385.877 1.581.974.196.098.31.082.425-.05.114-.132.49-.571.62-.767.13-.196.26-.164.437-.098.177.065 1.124.53 1.319.627.195.098.326.147.374.229.048.082.048.473-.101.893z"
+          />
+        </svg>
+        <span>WhatsApp</span>
+      </a>
+      } } @if (p.email) {
+      <a
+        class="font-medium wrap-anywhere text-brand-700 no-underline hover:underline"
+        [href]="'mailto:' + p.email"
+        >{{ p.email }}</a
+      >
+      } @if (p.taxNumber) {
+      <span>NIF {{ p.taxNumber }}</span>
+      }
+    </div>
   </div>
-  <div class="header-actions">
-    <button gfButton variant="quiet" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
+  <div class="flex flex-wrap items-center gap-2 md:shrink-0 max-md:[&>*]:w-full">
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="p.isAnonymized"
+      (click)="patientEditor.set(true)"
+    >
       Editar paciente
     </button>
     @if (canArchive()) {
-    <button gfButton variant="quiet" (click)="openArchiveDialog('archive')">
+    <button gfButton variant="quiet" type="button" (click)="openArchiveDialog('archive')">
       Arquivar cliente
     </button>
     } @else if (canReactivate()) {
-    <button gfButton variant="secondary" (click)="openArchiveDialog('reactivate')">
+    <button gfButton variant="secondary" type="button" (click)="openArchiveDialog('reactivate')">
       Reativar cliente
     </button>
     }
@@ -31,15 +79,27 @@
       <gf-icon name="message" />Enviar mensagem
     </a>
     @if (canManageClinical()) {
-    <button gfButton variant="secondary" [disabled]="!p.active" (click)="openNewRecord()">
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="!p.active"
+      (click)="openNewRecord()"
+    >
       <gf-icon name="fileText" />Novo registo clínico
     </button>
     }
-    <button gfButton variant="primary" [disabled]="!p.active" (click)="editor.set(true)">
+    <button
+      gfButton
+      variant="primary"
+      type="button"
+      [disabled]="!p.active"
+      (click)="editor.set(true)"
+    >
       <gf-icon name="plus" />Marcar consulta
     </button>
   </div>
-</div>
+</header>
 
 @if (archiveNotice()) {
 <gf-alert tone="success" class="mb-4">{{ archiveNotice() }}</gf-alert>
@@ -55,10 +115,11 @@
   (saved)="patientSaved($event)"
 />
 }
+
 <div class="patient-layout">
-  <section class="panel contact-card">
-    <span class="avatar large">{{ p.name.slice(0, 1).toUpperCase() }}</span>
-    <h2>Contactos</h2>
+  <section class="panel patient-contact-panel">
+    <span class="avatar large" aria-hidden="true">{{ p.name.slice(0, 1).toUpperCase() }}</span>
+    <h2 class="m-0 mt-4 text-lg font-semibold text-ink">Dados administrativos</h2>
     <dl class="contact-list">
       <dt>Telefone</dt>
       <dd>
@@ -73,7 +134,14 @@
             rel="noopener noreferrer"
             title="Abrir WhatsApp com o paciente"
           >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+            <svg
+              viewBox="0 0 24 24"
+              width="13"
+              height="13"
+              fill="currentColor"
+              aria-hidden="true"
+              focusable="false"
+            >
               <path
                 d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.586 1.774.88 2.791.88 3.181 0 5.767-2.587 5.767-5.766.001-3.182-2.585-5.766-5.767-5.766zm3.377 8.204c-.149.42-1.022.813-1.428.847-.39.034-.87.054-2.736-.714-1.921-.791-3.152-2.748-3.248-2.875-.095-.127-.777-1.034-.777-1.97 0-.936.49-1.393.665-1.583.175-.19.382-.238.51-.238.127 0 .254.002.366.007.118.005.277-.045.433.329.16.386.549 1.336.598 1.433.048.098.081.213.016.34-.065.127-.098.206-.194.318-.095.112-.204.25-.292.336-.098.096-.201.2-.087.395.114.195.508.837 1.09 1.356.751.669 1.385.877 1.581.974.196.098.31.082.425-.05.114-.132.49-.571.62-.767.13-.196.26-.164.437-.098.177.065 1.124.53 1.319.627.195.098.326.147.374.229.048.082.048.473-.101.893z"
               />
@@ -97,7 +165,6 @@
   </section>
 
   <section class="panel">
-    <!-- Tabs Navigation -->
     <nav class="patient-tabs" aria-label="Secções da ficha">
       @if (canManageClinical()) {
       <button
@@ -154,7 +221,7 @@
     </div>
     } @else if (purchasesError()) {
     <gf-alert tone="danger" class="mt-4">{{ purchasesError() }}</gf-alert>
-    <button gfButton variant="secondary" class="mt-3" (click)="loadPurchases()">
+    <button gfButton variant="secondary" type="button" class="mt-3" (click)="loadPurchases()">
       Tentar novamente
     </button>
     } @else {
@@ -182,16 +249,19 @@
       }
     </div>
     <gf-list-pages [list]="purchasePages" label="Páginas de compras" />
-    } }
-
-    <!-- Tab 1: Clinical Records -->
-    @if (activeTab() === 'clinical') {
+    } } @if (activeTab() === 'clinical') {
     <div class="section-title">
       <div>
         <h2>Evolução e anamnese</h2>
       </div>
       @if (canManageClinical()) {
-      <button class="secondary" [disabled]="!p.active" (click)="openNewRecord()">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="!p.active"
+        (click)="openNewRecord()"
+      >
         <gf-icon name="plus" />Adicionar nota
       </button>
       }
@@ -211,7 +281,7 @@
     </div>
     } @else if (recordsError()) {
     <gf-alert tone="danger" class="mt-4">{{ recordsError() }}</gf-alert>
-    <button gfButton variant="secondary" class="mt-3" (click)="reloadRecords()">
+    <button gfButton variant="secondary" type="button" class="mt-3" (click)="reloadRecords()">
       Tentar novamente
     </button>
     } @else {
@@ -278,7 +348,14 @@
         description="Registe a primeira consulta, anamnese ou notas de evolução clínica para este paciente."
       >
         @if (canManageClinical()) {
-        <button class="primary mt-4" [disabled]="!p.active" (click)="openNewRecord()">
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="mt-4"
+          [disabled]="!p.active"
+          (click)="openNewRecord()"
+        >
           <gf-icon name="plus" />Novo registo clínico
         </button>
         }
@@ -286,18 +363,10 @@
       }
     </div>
     <gf-list-pages [list]="recordPages" label="Páginas de registos clínicos" />
-    } }
-
-    <!-- Tab 2: Appointments -->
-    @if (activeTab() === 'appointments') {
+    } } @if (activeTab() === 'appointments') {
     <div class="section-title">
       <div>
         <h2>Consultas do paciente</h2>
-      </div>
-      <div class="header-actions">
-        <button class="secondary" [disabled]="p.isAnonymized" (click)="patientEditor.set(true)">
-          Editar paciente
-        </button>
       </div>
     </div>
 
@@ -314,7 +383,9 @@
     </div>
     } @else if (error()) {
     <gf-alert tone="danger" class="mt-4">{{ error() }}</gf-alert>
-    <button gfButton variant="secondary" class="mt-3" (click)="reload()">Tentar novamente</button>
+    <button gfButton variant="secondary" type="button" class="mt-3" (click)="reload()">
+      Tentar novamente
+    </button>
     } @else {
     <gf-pagination
       [page]="historyPage()"
@@ -326,7 +397,7 @@
     />
     <div class="timeline">
       @for (item of appointmentHistory(); track item.appointment.id) {
-      <button class="timeline-item" (click)="detail.set(item.appointment.id)">
+      <button class="timeline-item" type="button" (click)="detail.set(item.appointment.id)">
         <span class="timeline-dot"></span>
         <div>
           <small>
@@ -398,6 +469,7 @@
     <button
       gfButton
       variant="secondary"
+      type="button"
       [disabled]="archiveBusy()"
       (click)="refreshAfterArchiveConflict()"
     >
@@ -406,12 +478,19 @@
   </div>
   } }
   <div class="mt-6 flex flex-wrap justify-end gap-2">
-    <button gfButton variant="secondary" [disabled]="archiveBusy()" (click)="closeArchiveDialog()">
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="archiveBusy()"
+      (click)="closeArchiveDialog()"
+    >
       Cancelar
     </button>
     <button
       gfButton
       [variant]="mode === 'archive' ? 'danger' : 'primary'"
+      type="button"
       [disabled]="archiveBusy()"
       (click)="confirmArchiveChange()"
     >
@@ -421,7 +500,9 @@
   </div>
 </gf-dialog>
 } @if (session.isAdmin()) {
-<gf-patient-privacy [patient]="p" (changed)="reload()" (anonymized)="patientAnonymized($event)" />
+<section class="mt-6" aria-label="Dados pessoais e RGPD">
+  <gf-patient-privacy [patient]="p" (changed)="reload()" (anonymized)="patientAnonymized($event)" />
+</section>
 } } @else {
 <p class="sr-only" role="status">A carregar ficha.</p>
 <div class="mt-4" aria-hidden="true" data-testid="patient-skeleton">

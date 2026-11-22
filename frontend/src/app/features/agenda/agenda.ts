@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { interval, map } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -49,6 +50,7 @@ import { ReceptionActions } from './reception-actions';
     OnlineRequests,
     ReceptionActions,
     PageHeader,
+    RouterLink,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './agenda.html',
@@ -63,6 +65,7 @@ export class Agenda {
   protected readonly filtersOpen = signal(false);
   protected readonly practitioner = signal('');
   protected readonly search = signal('');
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly editorPractitioner = signal('');
   protected readonly preview = signal<Appointment | null>(null);
   protected readonly cancelledGroup = signal<Appointment[]>([]);
@@ -136,7 +139,11 @@ export class Agenda {
     return [...all.values()].filter((p) => !this.practitioner() || p.id === this.practitioner());
   });
   protected readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
-  protected readonly receptionPages = paged(() => this.matching(), {
+  /** Cancelled bookings stay visible on the board but are noise in the reception list. */
+  protected readonly receptionList = computed(() =>
+    this.matching().filter((a) => a.status !== 'Cancelled'),
+  );
+  protected readonly receptionPages = paged(() => this.receptionList(), {
     resetWhen: () => [this.date(), this.mode(), this.search()].join('|'),
   });
   /** Ticks every minute (with the refresh timer) so the "now" line moves. */
@@ -267,6 +274,7 @@ export class Agenda {
       this.scrollKey = key;
       this.lastScrollElement = element;
       const first = this.matching()[0];
+      // .day-rows fixes each quarter-hour row at 2.75rem (44px) in agenda.css.
       element.scrollTop = ((first ? this.localMinute(first.startsAt) : 480) / 15) * 44;
       if (this.search().trim() && first) {
         const index = this.resources().findIndex((p) => p.id === first.practitionerId);
@@ -275,6 +283,9 @@ export class Agenda {
       }
     });
     const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => {
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+    });
     interval(60000)
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(() => {
@@ -346,6 +357,12 @@ export class Agenda {
   protected minuteLabel(minute: number): string {
     return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
   }
+  /** The grid re-evaluates every slot binding per keystroke: commit the query after a pause. */
+  protected onSearchInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.search.set(value), 250);
+  }
   protected matches(appointment: Appointment): boolean {
     const query = this.search().trim();
     if (!query) return true;
@@ -360,7 +377,7 @@ export class Agenda {
       (digits.length >= 3 && (appointment.patientPhone ?? '').replace(/\D/g, '').includes(digits))
     );
   }
-  /** One status language for day and week: the left edge (and in the day view the tint) tells the state.
+  /** One status language for day and week: the left edge tells the state, the card stays neutral.
    * Tailwind utilities are !important in this project, so the status is expressed with them, not in CSS. */
   protected statusEdge(status: Appointment['status']): string {
     return {
@@ -371,14 +388,9 @@ export class Agenda {
       NoShow: 'border-l-danger',
     }[status];
   }
-  protected statusTint(status: Appointment['status']): string {
-    return {
-      Scheduled: 'bg-surface',
-      Confirmed: 'bg-info-soft',
-      Completed: 'bg-success-soft',
-      Cancelled: 'bg-subtle text-muted',
-      NoShow: 'bg-danger-soft',
-    }[status];
+  /** Cancelled cards read as history: muted text plus the struck-through name in agenda.css. */
+  protected statusTone(status: Appointment['status']): string {
+    return status === 'Cancelled' ? 'text-muted' : 'text-ink';
   }
   /** active: takes bookings; unlinked: old profile without a team member; inactive: member or profile off. */
   protected resourceState(person: Practitioner): 'active' | 'unlinked' | 'inactive' {
@@ -489,13 +501,24 @@ export class Agenda {
     this.date.set(today(this.session.timeZone()));
   }
   protected openSlot(day: string, hour: number): void {
+    this.openSlotMinute(day, hour * 60);
+  }
+  /** "Nova marcação" starts at the next quarter hour when the day is today, like the grid cursor. */
+  protected openNewBooking(): void {
+    const minute =
+      this.date() === today(this.session.timeZone())
+        ? Math.min(1425, Math.ceil(this.localMinute(new Date(this.now()).toISOString()) / 15) * 15)
+        : 9 * 60;
+    this.openSlotMinute(this.date(), minute);
+  }
+  private openSlotMinute(day: string, minute: number): void {
     if (!this.session.can('Appointments.Manage')) return;
     this.editorPractitioner.set(
       this.session.ownAgendaOnly()
         ? (this.session.user()?.practitionerId ?? '')
         : this.practitioner(),
     );
-    this.editor.set(`${day}T${String(hour).padStart(2, '0')}:00`);
+    this.editor.set(`${day}T${this.minuteLabel(minute)}`);
   }
   protected saved(): void {
     this.editor.set(null);

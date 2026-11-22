@@ -1,6 +1,6 @@
 <gf-page-header [title]="canReadBoard() ? 'Agenda' : 'A minha agenda'">
   @if (!session.user()?.staffProfileRequired && session.can('Appointments.Manage')) {
-  <button actions gfButton variant="primary" (click)="openSlot(date(), 9)">
+  <button actions gfButton variant="primary" (click)="openNewBooking()">
     <gf-icon name="plus" />Nova marcação
   </button>
   }
@@ -92,11 +92,9 @@ session.user()?.roles?.includes('Reception'))) {
       ><span class="max-md:sr-only">Procurar cliente na agenda</span>
       <input
         gfField
-        #clientSearch
         type="search"
         placeholder="Nome ou telemóvel"
-        [value]="search()"
-        (input)="search.set(clientSearch.value)"
+        (input)="onSearchInput($event)"
       />
     </label>
     <button
@@ -107,10 +105,17 @@ session.user()?.roles?.includes('Reception'))) {
     >
       Filtros@if (practitioner()) { · 1 }
     </button>
-    <span class="text-xs text-muted max-md:hidden">{{ session.timeZone() }} · 00:00–24:00</span>
+    <span
+      class="text-xs text-muted max-md:hidden"
+      [attr.title]="'Fuso horário: ' + session.timeZone()"
+      >Horário do gabinete · 00:00–24:00</span
+    >
   </div>
   @if (search().trim() && !loading() && !error()) {
-  <p class="m-0 px-4 pb-3 text-sm" role="status">{{ matching().length }} marcações encontradas</p>
+  <p class="m-0 px-4 pb-3 text-sm" role="status">
+    {{ matching().length }} marcaç{{ matching().length === 1 ? 'ão' : 'ões' }} encontrada{{
+    matching().length === 1 ? '' : 's' }}
+  </p>
   } @if (staleSince(); as since) {
   <div class="flex flex-wrap items-center gap-3 px-4 pb-3">
     <gf-alert tone="warning" class="min-w-0 flex-1"
@@ -187,7 +192,7 @@ session.user()?.roles?.includes('Reception'))) {
           } @case ('unlinked') {
           <small class="block text-xs text-warning"
             >Sem funcionário associado @if (isLeader()) {·
-            <a class="underline" href="/equipa">associar em Equipa</a>}</small
+            <a class="underline" [routerLink]="['/equipa']">associar em Equipa</a>}</small
           >
           } @default {
           <small class="block text-xs text-muted">Inativo · só histórico</small>
@@ -196,7 +201,7 @@ session.user()?.roles?.includes('Reception'))) {
       </div>
       } @for (minute of resourceGrid().slots; track minute; let row = $index) {
       <div
-        class="sticky left-0 z-10 border-b border-line bg-surface px-2 pt-1 text-xs text-muted"
+        class="sticky left-0 z-10 border-b border-line bg-surface px-2 pt-1 text-xs text-muted tabular-nums"
         [class.border-t]="minute % 60 === 0"
         [class.border-t-line-strong]="minute % 60 === 0"
         [class.font-semibold]="minute % 60 === 0"
@@ -258,8 +263,8 @@ session.user()?.roles?.includes('Reception'))) {
       </button>
       } @else {
       <button
-        class="appointment resource-appointment status-card relative z-1 m-1 flex min-h-0 flex-col items-start justify-start overflow-hidden rounded-sm border border-l-4 border-line p-2 text-left text-xs text-ink focus-visible:outline-2 focus-visible:outline-brand-700"
-        [class]="statusEdge(entry.appointment.status) + ' ' + statusTint(entry.appointment.status)"
+        class="appointment resource-appointment status-card relative z-1 m-1 flex min-h-0 flex-col items-start justify-start overflow-hidden rounded-sm border border-l-4 border-line p-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-brand-700"
+        [class]="statusEdge(entry.appointment.status) + ' ' + statusTone(entry.appointment.status)"
         [attr.data-status]="entry.appointment.status"
         [attr.data-id]="entry.appointment.id"
         [attr.aria-label]="entry.appointment.patientName + ', ' + timeLabel(entry.appointment.startsAt, session.timeZone()) + ' – ' + timeLabel(entry.appointment.endsAt, session.timeZone()) + ', ' + entry.appointment.serviceName + ', ' + statusLabels[entry.appointment.status]"
@@ -275,7 +280,7 @@ session.user()?.roles?.includes('Reception'))) {
       >
         @if (entry.span <= 2) {
         <!-- 30 minutes or less: one line that still says who, when and what. -->
-        <span class="block truncate"
+        <span class="block truncate tabular-nums"
           ><strong class="card-title font-semibold">{{ entry.appointment.patientName }}</strong> ·
           {{ timeLabel(entry.appointment.startsAt, session.timeZone()) }} · {{
           entry.appointment.serviceName }}</span
@@ -287,11 +292,11 @@ session.user()?.roles?.includes('Reception'))) {
           >{{ entry.appointment.patientName }}</strong
         >
         <span class="block truncate">{{ entry.appointment.serviceName }}</span>
-        <span class="block text-muted"
+        <span class="block truncate text-muted tabular-nums"
           >{{ timeLabel(entry.appointment.startsAt, session.timeZone()) }} – {{
           timeLabel(entry.appointment.endsAt, session.timeZone()) }}</span
         >
-        @if (entry.span >= 4) {<gf-status
+        @if (entry.span >= 3) {<gf-status
           class="mt-1 inline-block"
           [status]="entry.appointment.status"
         />} } @if (entry.appointment.status === 'Scheduled' || entry.appointment.status ===
@@ -331,7 +336,9 @@ session.user()?.roles?.includes('Reception'))) {
         >}
       </div>
       } @for (row of rows(); track row.hour) {
-      <div class="sticky left-0 z-10 border-b border-line bg-surface p-2 text-xs text-muted">
+      <div
+        class="sticky left-0 z-10 border-b border-line bg-surface p-2 text-xs text-muted tabular-nums"
+      >
         {{ row.hour.toString().padStart(2, '0') }}:00
       </div>
       @for (cell of row.cells; track cell.day) {
@@ -350,7 +357,7 @@ session.user()?.roles?.includes('Reception'))) {
           ><span class="block w-full min-w-0 font-normal wrap-anywhere"
             >{{ appointment.serviceName }}</span
           >
-          <small class="block w-full min-w-0 text-xs font-normal wrap-anywhere"
+          <small class="block w-full min-w-0 text-xs font-normal wrap-anywhere tabular-nums"
             >{{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{
             timeLabel(appointment.endsAt, session.timeZone()) }} · {{ appointment.practitionerName
             }}</small
@@ -383,7 +390,7 @@ session.user()?.roles?.includes('Reception'))) {
       aria-controls="reception-list"
       (click)="receptionOpen.set(!receptionOpen())"
     >
-      {{ receptionOpen() ? 'Ocultar lista' : 'Ver lista (' + matching().length + ')' }}
+      {{ receptionOpen() ? 'Ocultar lista' : 'Ver lista (' + receptionPages.total() + ')' }}
     </button>
   </div>
   <div id="reception-list" class="reception-list overflow-x-auto" [class.open]="receptionOpen()">
@@ -403,7 +410,7 @@ session.user()?.roles?.includes('Reception'))) {
       <tbody>
         @for (appointment of receptionPages.items(); track appointment.id) {
         <tr>
-          <td class="whitespace-nowrap" data-label="Hora">
+          <td class="whitespace-nowrap tabular-nums" data-label="Hora">
             @if (mode() === 'week') { {{ dateLabel(localDate(appointment.startsAt,
             session.timeZone()), true) }} · } {{ timeLabel(appointment.startsAt, session.timeZone())
             }} – {{ timeLabel(appointment.endsAt, session.timeZone()) }}
@@ -437,7 +444,7 @@ session.user()?.roles?.includes('Reception'))) {
   counts().cancelled}, {label: 'Faltas', value: counts().noShow}]; track stat.label) {
   <div gfCard class="p-4">
     <span class="text-sm text-muted">{{ stat.label }}</span
-    ><strong class="mt-2 block text-2xl font-semibold"
+    ><strong class="mt-2 block text-2xl font-semibold tabular-nums"
       >{{ loading() || error() ? '—' : stat.value }}</strong
     >
   </div>
@@ -453,7 +460,7 @@ session.user()?.roles?.includes('Reception'))) {
       (click)="cancelledGroup.set([]); selectAppointment(appointment)"
     >
       <strong>{{ appointment.patientName }}</strong
-      ><span
+      ><span class="tabular-nums"
         >{{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{
         timeLabel(appointment.endsAt, session.timeZone()) }} · {{ appointment.serviceName }}</span
       ></button
@@ -474,8 +481,10 @@ session.user()?.roles?.includes('Reception'))) {
   <p class="text-base font-semibold">{{ appointment.patientName }}</p>
   <p>{{ appointment.serviceName }} · {{ appointment.practitionerName }}</p>
   <p>
-    {{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{ timeLabel(appointment.endsAt,
-    session.timeZone()) }}
+    <span class="tabular-nums"
+      >{{ timeLabel(appointment.startsAt, session.timeZone()) }} – {{ timeLabel(appointment.endsAt,
+      session.timeZone()) }}</span
+    >
   </p>
   <gf-status [status]="appointment.status" />
   <gf-reception-actions [appointment]="appointment" (changed)="preview.set($event); reload()" />

@@ -79,12 +79,12 @@
     <div class="sidebar-bottom">
       <gf-install-app />
       <div class="user-block">
-        <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
-        <div>
-          <a routerLink="/conta" aria-label="A minha conta"
-            ><strong>{{ session.user()?.name }}</strong></a
-          ><small>{{ roleLabel() }}</small>
-        </div>
+        <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
+          <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
+          <span class="user-identity-text"
+            ><strong>{{ session.user()?.name }}</strong><small>{{ roleLabel() }}</small></span
+          >
+        </a>
         <button
           type="button"
           class="icon-button"
@@ -227,10 +227,7 @@
           }
         </div>
       </div>
-      <div class="topbar-context">
-        <span class="user-role" aria-label="Tipo de utilizador">{{ roleLabel() }}</span>
-        <span class="timezone">{{ session.timeZone() }}</span>
-      </div>
+      <span class="user-role" aria-label="Tipo de utilizador">{{ roleLabel() }}</span>
     </header>
     <main id="main" tabindex="-1">
       <gf-communication-alerts />
