@@ -187,6 +187,17 @@ export interface PortalRequests {
   preIntakeEnabled?: boolean;
 }
 
+export interface PortalSessionPack {
+  id: string;
+  packName: string;
+  serviceId: string | null;
+  serviceName: string | null;
+  totalSessions: number;
+  remainingSessions: number;
+  expiresAt: string | null;
+  expiringSoon: boolean;
+}
+
 export type PortalPreIntakeStatus = 'Submitted' | 'Revoked' | 'Purged' | 'Anonymized';
 
 export interface PortalPreIntakeView {
@@ -350,6 +361,13 @@ export class OnlineBookingApi {
         params: { page },
         context: this.anonymousContext(),
       },
+    );
+  }
+
+  portalPacks(slug: string) {
+    return this.http.get<PortalSessionPack[]>(
+      `/api/public/patient-portal/${encodeURIComponent(slug)}/packs`,
+      { withCredentials: true, context: this.anonymousContext() },
     );
   }
 

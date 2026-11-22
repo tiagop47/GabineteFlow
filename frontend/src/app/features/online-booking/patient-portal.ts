@@ -43,6 +43,7 @@ import { decodeBookingResume, encodeBookingResume } from './booking-resume';
 import {
   OnlineBookingApi,
   PortalPreIntakeView,
+  PortalSessionPack,
   PortalRequestItem,
   PortalRequests,
   PortalRequestStatus,
@@ -176,6 +177,74 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
               Voltar a verificar sessão
             </button>
           } @else if (session()) {
+            @if (packs().length > 0 || packsError()) {
+              <section gfCard class="flex flex-col gap-4 p-4" aria-labelledby="portal-packs-title">
+                <h2 id="portal-packs-title" class="m-0 text-lg font-semibold">
+                  Os meus packs de sessões
+                </h2>
+                @if (packsError()) {
+                  <gf-alert tone="warning">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <p class="m-0">
+                        Não foi possível carregar os seus packs de sessões. Os pedidos e a pré-ficha
+                        continuam disponíveis.
+                      </p>
+                      <button
+                        gfButton
+                        variant="secondary"
+                        type="button"
+                        [disabled]="packsLoading()"
+                        (click)="retryPacks()"
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
+                  </gf-alert>
+                }
+                @if (packs().length) {
+                  <ul class="m-0 flex list-none flex-col gap-4 p-0">
+                    @for (pack of packs(); track pack.id) {
+                      <li
+                        class="flex flex-col gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div class="min-w-0">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <p class="m-0 font-semibold wrap-anywhere">{{ pack.packName }}</p>
+                            @if (pack.expiringSoon) {
+                              <gf-badge tone="warning">Expira em breve</gf-badge>
+                            }
+                          </div>
+                          @if (pack.serviceName; as serviceName) {
+                            <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
+                              {{ serviceName }}
+                            </p>
+                          }
+                          <p class="m-0 mt-1 text-sm tabular-nums">
+                            @if (pack.remainingSessions === 1) {
+                              1 sessão disponível
+                            } @else {
+                              {{ pack.remainingSessions }} de {{ pack.totalSessions }} sessões
+                              disponíveis
+                            }
+                          </p>
+                          @if (packExpiryLabel(pack); as expiry) {
+                            <p class="m-0 mt-1 text-sm text-muted">{{ expiry }}</p>
+                          }
+                        </div>
+                        <a
+                          gfButton
+                          variant="secondary"
+                          class="shrink-0 self-start"
+                          [routerLink]="['/marcar', slug()]"
+                          [queryParams]="pack.serviceId ? { servico: pack.serviceId } : {}"
+                          >Marcar próxima sessão</a
+                        >
+                      </li>
+                    }
+                  </ul>
+                }
+              </section>
+            }
             <div
               class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4"
             >
@@ -857,6 +926,9 @@ export class PatientPortal implements OnInit, OnChanges {
   protected readonly error = signal('');
   protected readonly session = signal<string | null>(null);
   protected readonly requests = signal<PortalRequests | null>(null);
+  protected readonly packs = signal<PortalSessionPack[]>([]);
+  protected readonly packsError = signal(false);
+  protected readonly packsLoading = signal(false);
   protected readonly loadedPage = signal<number | null>(null);
   protected readonly loadingRequests = signal(false);
   protected readonly requestsError = signal(false);
@@ -1668,6 +1740,7 @@ export class PatientPortal implements OnInit, OnChanges {
       this.session.set(response.token);
       if (await this.returnToBookingIfResuming(generation, slug)) return;
       void this.loadRequests(1);
+      void this.loadPacks();
     } catch (error) {
       if (!this.isCurrentSession(generation, slug)) return;
       if (!(error instanceof HttpErrorResponse && error.status === 401)) {
@@ -1696,6 +1769,38 @@ export class PatientPortal implements OnInit, OnChanges {
     if (!this.session() || this.loadingRequests() || this.busy()) return;
     this.requestsHeading()?.nativeElement.focus();
     void this.loadRequests(this.requestedPage(), true);
+  }
+
+  protected retryPacks(): void {
+    if (!this.session() || this.packsLoading()) return;
+    void this.loadPacks();
+  }
+
+  private async loadPacks(): Promise<void> {
+    if (!this.session()) return;
+    const slug = this.slug();
+    const generation = this.sessionGeneration;
+    this.packsLoading.set(true);
+    this.packsError.set(false);
+    try {
+      const result = await firstValueFrom(
+        this.api.portalPacks(slug).pipe(takeUntilDestroyed(this.destroy)),
+      );
+      if (!this.isCurrentSession(generation, slug)) return;
+      this.packs.set(result);
+    } catch (error) {
+      if (!this.isCurrentSession(generation, slug)) return;
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.clearSession();
+        this.portalSync.broadcastLogout();
+        this.error.set('A sessão terminou. Peça um novo link de acesso.');
+      } else {
+        this.packs.set([]);
+        this.packsError.set(true);
+      }
+    } finally {
+      if (this.isCurrentSession(generation, slug)) this.packsLoading.set(false);
+    }
   }
 
   private async loadRequests(page: number, announce = false, force = false): Promise<void> {
@@ -1750,6 +1855,24 @@ export class PatientPortal implements OnInit, OnChanges {
     return `${capitalizeLabel(dateLabel(localDate(instant, zone)))} às ${timeLabel(instant, zone)}`;
   }
 
+  protected packExpiryLabel(pack: PortalSessionPack): string | null {
+    if (!pack.expiresAt) return null;
+    const zone = this.portalTimeZone();
+    if (!zone) return null;
+    try {
+      return `Válido até ${capitalizeLabel(dateLabel(localDate(pack.expiresAt, zone)))}`;
+    } catch {
+      return null;
+    }
+  }
+
+  private portalTimeZone(): string | null {
+    const result = this.currentPageRequests();
+    if (result?.timeZone) return result.timeZone;
+    const ctx = this.publicContext();
+    return ctx && ctx.slug === this.slug() && ctx.timeZone ? ctx.timeZone : null;
+  }
+
   private isProposalActiveAt(item: PortalRequestItem, now: number): boolean {
     if (!item.proposedStartsAt) return false;
     if (item.proposalExpiresAt && Date.parse(item.proposalExpiresAt) <= now) return false;
@@ -1795,6 +1918,9 @@ export class PatientPortal implements OnInit, OnChanges {
     this.requestsGeneration++;
     this.session.set(null);
     this.requests.set(null);
+    this.packs.set([]);
+    this.packsError.set(false);
+    this.packsLoading.set(false);
     this.loadedPage.set(null);
     this.checking.set(false);
     this.sessionCheckFailed.set(false);

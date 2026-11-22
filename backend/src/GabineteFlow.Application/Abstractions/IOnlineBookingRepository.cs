@@ -98,6 +98,17 @@ public interface IOnlineBookingRepository
         CancellationToken ct
     );
 
+    /// <summary>Usable session packs of the patients bound to this portal owner in the exact clinic and
+    /// organization. Ownership comes from PortalRequestOwnerId plus the verified account email (already
+    /// normalized to lowercase); contact data never links accounts.</summary>
+    Task<IReadOnlyList<PortalSessionPackView>> ListPortalPacksAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        string verifiedEmail,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
+
     /// <summary>Name and phone of the caller's own still-unverified online request, in this exact clinic
     /// and organization. Never associates by contact and excludes inactive or anonymized patients.</summary>
     Task<PortalOwnContact?> GetPortalOwnContactAsync(

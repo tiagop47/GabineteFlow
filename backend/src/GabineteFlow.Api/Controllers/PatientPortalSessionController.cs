@@ -22,6 +22,7 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class PatientPortalSessionController(
     IPatientPortalIdentity identity,
     PublicBookingApplicationService booking,
+    PatientPortalPacksService packs,
     IPatientPortalLinkDelivery delivery,
     IConfiguration configuration
 ) : ControllerBase
@@ -222,6 +223,31 @@ public sealed class PatientPortalSessionController(
             return Unauthorized();
         return Ok(
             await booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, request?.Version, ct)
+        );
+    }
+
+    [HttpGet("/api/public/patient-portal/{slug}/packs")]
+    [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
+    [EnableRateLimiting("public-booking")]
+    public async Task<ActionResult<IReadOnlyList<PortalSessionPackView>>> Packs(
+        string slug,
+        CancellationToken ct
+    )
+    {
+        var target = await booking.ResolvePublicAccessAsync(slug, ct);
+        if (PortalOwner(target) is not { } ownerId)
+            return Unauthorized();
+        // Sessions minted before the mailbox claim existed fail closed: without the verified
+        // email there is no proof the account may read the bound patient's packs.
+        if (string.IsNullOrWhiteSpace(User.FindFirstValue(PatientPortalSession.VerifiedEmail)))
+            return Unauthorized();
+        return Ok(
+            await packs.ListAsync(
+                target,
+                ownerId,
+                User.FindFirstValue(PatientPortalSession.VerifiedEmail)!,
+                ct
+            )
         );
     }
 
