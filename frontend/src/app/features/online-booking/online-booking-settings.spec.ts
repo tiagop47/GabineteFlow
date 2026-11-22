@@ -1,4 +1,5 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -7,12 +8,40 @@ import { AvailabilityApi } from '../availability/availability-api';
 import { OnlineBookingApi, PublicProfile } from './online-booking-api';
 import { OnlineBookingSettingsPage } from './online-booking-settings';
 
+describe('Contrato HTTP da imagem de capa', () => {
+  it('usa a versão no corpo do PUT e no If-Match da remoção', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(OnlineBookingApi);
+    const http = TestBed.inject(HttpTestingController);
+    const url = '/api/online-booking/cover-photo';
+
+    api.coverPhoto().subscribe();
+    http.expectOne({ method: 'GET', url }).flush({ pngBase64: null, version: 2 });
+
+    api.saveCoverPhoto('AA==', 2).subscribe();
+    const put = http.expectOne({ method: 'PUT', url });
+    expect(put.request.body).toEqual({ pngBase64: 'AA==', version: 2 });
+    put.flush({ pngBase64: 'AA==', version: 3 });
+
+    api.deleteCoverPhoto(3).subscribe();
+    const removal = http.expectOne({ method: 'DELETE', url });
+    expect(removal.request.headers.get('If-Match')).toBe('"3"');
+    removal.flush({ pngBase64: null, version: 4 });
+    http.verify();
+  });
+});
+
 describe('Preparar a marcação online', () => {
   const readiness = vi.fn();
   const saveSettings = vi.fn();
   const profile = vi.fn();
   const saveProfile = vi.fn();
   const news = vi.fn();
+  const coverPhoto = vi.fn();
+  const saveCoverPhoto = vi.fn();
+  const deleteCoverPhoto = vi.fn();
   const defaultProfile: PublicProfile = {
     tagline: null,
     about: null,
@@ -33,6 +62,7 @@ describe('Preparar a marcação online', () => {
     vi.resetAllMocks();
     profile.mockReturnValue(of(defaultProfile));
     news.mockReturnValue(of([]));
+    coverPhoto.mockReturnValue(of({ pngBase64: null, version: 0 }));
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
@@ -46,6 +76,9 @@ describe('Preparar a marcação online', () => {
             profile,
             saveProfile,
             news,
+            coverPhoto,
+            saveCoverPhoto,
+            deleteCoverPhoto,
             settings: () =>
               of({
                 enabled: true,
@@ -74,6 +107,125 @@ describe('Preparar a marcação online', () => {
         },
       ],
     });
+  });
+
+  async function openCoverEditor() {
+    readiness.mockReturnValue(of({ bookablePractitioners: [], unavailablePractitioners: [] }));
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    const render = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+    };
+    fixture.detectChanges();
+    await render();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('#online-booking-tab-pagina-publica')!.click();
+    await render();
+    const editor = root.querySelector<HTMLElement>('gf-online-booking-cover-photo')!;
+    const button = (label: string) =>
+      Array.from(editor.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
+    const preview = () => editor.querySelector('img')?.getAttribute('src');
+    const chooseImage = async () => {
+      const input = editor.querySelector<HTMLInputElement>('input[type="file"]')!;
+      Object.defineProperty(input, 'files', {
+        value: [new File(['synthetic'], 'cover.png', { type: 'image/png' })],
+      });
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn().mockResolvedValue({ width: 1600, height: 900, close: vi.fn() }),
+      );
+      const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        drawImage: vi.fn(),
+      } as unknown as CanvasRenderingContext2D);
+      const encode = vi
+        .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+        .mockReturnValue('data:image/png;base64,AQ==');
+      try {
+        input.dispatchEvent(new Event('change'));
+        await render();
+      } finally {
+        vi.unstubAllGlobals();
+        context.mockRestore();
+        encode.mockRestore();
+      }
+    };
+    return { editor, button, preview, chooseImage, render };
+  }
+
+  it('carrega a imagem de capa fora do formulário do perfil', async () => {
+    coverPhoto.mockReturnValue(of({ pngBase64: 'AA==', version: 3 }));
+    const { editor, button, preview } = await openCoverEditor();
+    expect(editor.closest('form')).toBeNull();
+    expect(coverPhoto).toHaveBeenCalledOnce();
+    expect(preview()).toBe('data:image/png;base64,AA==');
+    expect(button('Guardar imagem de capa').disabled).toBe(true);
+  });
+
+  it('prepara e guarda uma nova capa com a sua própria versão', async () => {
+    saveCoverPhoto.mockReturnValue(of({ pngBase64: 'AQ==', version: 1 }));
+    const { button, preview, chooseImage, render } = await openCoverEditor();
+    await chooseImage();
+    expect(preview()).toBe('data:image/png;base64,AQ==');
+    expect(saveCoverPhoto).not.toHaveBeenCalled();
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(saveCoverPhoto).toHaveBeenCalledExactlyOnceWith('AQ==', 0);
+    expect(saveProfile).not.toHaveBeenCalled();
+    expect(button('Guardar imagem de capa').disabled).toBe(true);
+  });
+
+  it('só elimina uma capa carregada depois de guardar a remoção', async () => {
+    coverPhoto.mockReturnValue(of({ pngBase64: 'AA==', version: 3 }));
+    deleteCoverPhoto.mockReturnValue(of({ pngBase64: null, version: 4 }));
+    const { button, preview, render } = await openCoverEditor();
+    button('Remover imagem de capa').click();
+    await render();
+    expect(preview()).toBeUndefined();
+    expect(deleteCoverPhoto).not.toHaveBeenCalled();
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(deleteCoverPhoto).toHaveBeenCalledExactlyOnceWith(3);
+    expect(button('Guardar imagem de capa').disabled).toBe(true);
+  });
+
+  it('avisa que a remoção da capa só é aplicada ao guardar', async () => {
+    coverPhoto.mockReturnValue(of({ pngBase64: 'AA==', version: 3 }));
+    deleteCoverPhoto.mockReturnValue(of({ pngBase64: null, version: 4 }));
+    const { editor, button, render } = await openCoverEditor();
+    const note = 'A imagem atual será removida ao guardar.';
+    expect(editor.textContent).not.toContain(note);
+
+    button('Remover imagem de capa').click();
+    await render();
+    expect(editor.textContent).toContain(note);
+    expect(deleteCoverPhoto).not.toHaveBeenCalled();
+
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(deleteCoverPhoto).toHaveBeenCalledExactlyOnceWith(3);
+    expect(editor.textContent).not.toContain(note);
+  });
+
+  it('mantém a imagem escolhida após um 412 e grava só depois de atualizar a versão', async () => {
+    coverPhoto
+      .mockReturnValueOnce(of({ pngBase64: 'AA==', version: 3 }))
+      .mockReturnValueOnce(of({ pngBase64: 'Ag==', version: 4 }));
+    saveCoverPhoto
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of({ pngBase64: 'AQ==', version: 5 }));
+    const { button, preview, chooseImage, render } = await openCoverEditor();
+    await chooseImage();
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(button('Guardar imagem de capa').disabled).toBe(true);
+    expect(preview()).toBe('data:image/png;base64,AQ==');
+    button('Atualizar versão e manter alteração').click();
+    await render();
+    expect(preview()).toBe('data:image/png;base64,AQ==');
+    expect(saveCoverPhoto).toHaveBeenCalledExactlyOnceWith('AQ==', 3);
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(saveCoverPhoto).toHaveBeenLastCalledWith('AQ==', 4);
   });
   it('impede ativação sem disponibilidade e permite configurar o funcionário no próprio ecrã', async () => {
     readiness.mockReturnValue(

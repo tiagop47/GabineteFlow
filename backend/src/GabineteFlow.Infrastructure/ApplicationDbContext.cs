@@ -43,6 +43,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<OnlineBookingSettings> OnlineBookingSettings => Set<OnlineBookingSettings>();
     public DbSet<PublicProfile> PublicProfiles => Set<PublicProfile>();
     public DbSet<PublicNews> PublicNews => Set<PublicNews>();
+    public DbSet<OnlineBookingCoverPhoto> OnlineBookingCoverPhotos => Set<OnlineBookingCoverPhoto>();
     internal DbSet<PatientPortalLink> PatientPortalLinks => Set<PatientPortalLink>();
     public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries =>
         Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
@@ -197,6 +198,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new PublicProfileConfiguration());
         model.ApplyConfiguration(new PublicNewsConfiguration());
         model.ApplyConfiguration(new OnlineBookingPhotoConfiguration());
+        model.ApplyConfiguration(new OnlineBookingCoverPhotoConfiguration());
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
         model.ApplyConfiguration(new SessionPackTemplateConfiguration());

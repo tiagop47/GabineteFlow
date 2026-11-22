@@ -116,6 +116,100 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelectorAll('gf-skeleton').length).toBe(0);
   });
 
+  it('mostra a capa acima do título, alarga o Hero e recupera de uma imagem indisponível', () => {
+    const sparseHome: PublicHomePage = {
+      ...fullHome,
+      about: null,
+      contacts: null,
+      highlights: [],
+      services: [],
+      equipment: [],
+      coverImageUrl: '/api/public/booking/gabinete-exemplo/cover',
+    };
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(sparseHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const hero = root().querySelector('.public-home-hero')!;
+    const cover = hero.querySelector('img')!;
+    expect(cover.getAttribute('src')).toBe(sparseHome.coverImageUrl);
+    expect(cover.getAttribute('alt')).toBe('');
+    expect(cover.compareDocumentPosition(hero.querySelector('h1')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(root().querySelector('main')?.classList.contains('max-w-5xl')).toBe(true);
+
+    cover.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(hero.querySelector('img')).toBeNull();
+    expect(hero.querySelector('h1')?.textContent).toContain(fullHome.clinicName);
+    expect(root().querySelector('main')?.classList.contains('max-w-3xl')).toBe(true);
+
+    fixture.componentRef.setInput('slug', 'outro-gabinete');
+    fixture.detectChanges();
+    const nextCover = '/api/public/booking/outro-gabinete/cover';
+    http.expectOne('/api/public/booking/outro-gabinete/home').flush({
+      ...sparseHome,
+      slug: 'outro-gabinete',
+      coverImageUrl: nextCover,
+    });
+    flushAnonymousPortal('outro-gabinete');
+    fixture.detectChanges();
+    expect(root().querySelector('.public-home-hero img')?.getAttribute('src')).toBe(nextCover);
+  });
+
+  it('divide o hero em grelha editorial com a capa e mantém Novidades após Equipamentos', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      coverImageUrl: '/api/public/booking/gabinete-exemplo/cover',
+      news: [
+        {
+          id: 'n-1',
+          title: 'Manutenção anual',
+          body: 'O gabinete fecha no dia 25.',
+          publishedAt: '2026-11-20T12:00:00Z',
+        },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const hero = root().querySelector('.public-home-hero')!;
+    const grid = hero.querySelector('[class*="lg:grid-cols-2"]')!;
+    expect(grid).not.toBeNull();
+    expect(grid.querySelector('img')?.getAttribute('src')).toBe(
+      '/api/public/booking/gabinete-exemplo/cover',
+    );
+    expect(grid.querySelector('#home-hero-title')).not.toBeNull();
+    // Chips, passos e quick-info ficam fora da grelha, em largura total.
+    expect(grid.querySelector('a[href*="?servico="]')).toBeNull();
+    expect(grid.querySelector('ol')).toBeNull();
+    expect(grid.querySelector('aside')).toBeNull();
+
+    // Sem capa visível o hero volta a uma só coluna.
+    grid.querySelector('img')!.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(hero.querySelector('[class*="lg:grid-cols-2"]')).toBeNull();
+    expect(hero.querySelector('img')).toBeNull();
+
+    // Novidades fica depois de Serviços/Equipamentos e antes de Contactos.
+    const servicos = root().querySelector('#servicos')!;
+    const equipamentos = root().querySelector('#equipamentos')!;
+    const novidades = root().querySelector('#novidades')!;
+    const contactos = root().querySelector('#contactos')!;
+    expect(
+      servicos.compareDocumentPosition(novidades) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      equipamentos.compareDocumentPosition(novidades) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      novidades.compareDocumentPosition(contactos) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('apresenta secções preenchidas, CTAs corretos, texto simples, mapa e não clobbera título ao sair', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);

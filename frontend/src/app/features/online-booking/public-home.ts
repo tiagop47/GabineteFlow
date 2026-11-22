@@ -99,6 +99,7 @@ export class PublicHome {
   protected readonly notFound = signal(false);
   protected readonly serverError = signal(false);
   protected readonly home = signal<PublicHomePage | null>(null);
+  protected readonly coverFailed = signal(false);
   protected readonly portalRequests = signal<PortalRequests | null>(null);
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
@@ -277,6 +278,7 @@ export class PublicHome {
     const h = this.home();
     if (!h) return false;
     return (
+      !(h.coverImageUrl && !this.coverFailed()) &&
       !this.hasHeroQuickInfo() &&
       !this.hasAboutSection() &&
       !this.newsItems().length &&
@@ -367,6 +369,7 @@ export class PublicHome {
               this.notFound.set(false);
               this.serverError.set(false);
               this.home.set(null);
+              this.coverFailed.set(false);
               this.portalRequests.set(null);
               this.privacyNotice.set(undefined);
               this.privacyFailed.set(false);
@@ -392,6 +395,7 @@ export class PublicHome {
       )
       .subscribe(({ slug, data }) => {
         if (slug !== this.slug()) return;
+        this.coverFailed.set(false);
         this.home.set(data);
         this.loading.set(false);
         this.applySeo(data);

@@ -392,7 +392,8 @@ public sealed partial class OnlineBookingService(
             profile.ShowEquipment ? home.Equipment : [],
             home.BookingEnabled && home.Services.Count > 0 && home.Team.Count > 0,
             home.News ?? [],
-            bookingPaused
+            bookingPaused,
+            home.HasCoverImage ? $"/api/public/booking/{Uri.EscapeDataString(slug)}/cover" : null
         );
     }
 

@@ -91,126 +91,158 @@
       </section>
     </div>
   </div>
-  } @else if (home(); as h) {
+  } @else if (home(); as h) { @let showCover = h.coverImageUrl && !coverFailed();
   <!-- Hero -->
   <section
     class="public-home-hero flex flex-col gap-6 border-b border-line pb-8 md:pb-10"
     aria-labelledby="home-hero-title"
   >
-    <div class="flex max-w-2xl flex-col gap-3">
-      @if (heroBadge(); as badge) {
-      <p class="m-0 inline-flex items-center gap-2 text-xs font-medium text-brand-700">
-        <span class="size-2 rounded-full bg-brand-700" aria-hidden="true"></span>{{ badge }}
-      </p>
+    <div
+      class="flex flex-col gap-6"
+      [class.lg:grid]="showCover"
+      [class.lg:grid-cols-2]="showCover"
+      [class.lg:items-start]="showCover"
+      [class.lg:gap-10]="showCover"
+    >
+      @if (showCover) {
+      <div class="overflow-hidden rounded-md border border-line bg-subtle">
+        <img
+          [src]="h.coverImageUrl"
+          alt=""
+          width="1200"
+          height="675"
+          fetchpriority="high"
+          decoding="async"
+          referrerpolicy="no-referrer"
+          (error)="coverFailed.set(true)"
+          class="block aspect-video w-full object-cover"
+        />
+      </div>
       }
-      <h1
-        id="home-hero-title"
-        class="m-0 text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-ink sm:text-3xl"
-      >
-        {{ h.clinicName }}
-      </h1>
+      <div class="flex min-w-0 flex-col gap-6">
+        <div class="flex max-w-2xl flex-col gap-3">
+          @if (heroBadge(); as badge) {
+          <p class="m-0 inline-flex items-center gap-2 text-xs font-medium text-brand-700">
+            <span class="size-2 rounded-full bg-brand-700" aria-hidden="true"></span>{{ badge }}
+          </p>
+          }
+          <h1
+            id="home-hero-title"
+            class="m-0 text-2xl leading-tight font-semibold tracking-tight wrap-anywhere text-ink sm:text-3xl"
+          >
+            {{ h.clinicName }}
+          </h1>
 
-      @if (h.tagline) {
-      <p class="m-0 text-base leading-snug font-medium wrap-anywhere text-ink sm:text-lg">
-        {{ h.tagline }}
-      </p>
-      } @if (h.intro && h.intro !== h.tagline) {
-      <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">{{ h.intro }}</p>
-      } @if (!h.tagline && !h.intro && h.bookingAvailable) {
-      <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">
-        Consulte a disponibilidade e envie o seu pedido de marcação online.
-      </p>
-      }
-    </div>
+          @if (h.tagline) {
+          <p class="m-0 text-base leading-snug font-medium wrap-anywhere text-ink sm:text-lg">
+            {{ h.tagline }}
+          </p>
+          } @if (h.intro && h.intro !== h.tagline) {
+          <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">
+            {{ h.intro }}
+          </p>
+          } @if (!h.tagline && !h.intro && h.bookingAvailable) {
+          <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">
+            Consulte a disponibilidade e envie o seu pedido de marcação online.
+          </p>
+          }
+        </div>
 
-    @if (h.bookingAvailable) {
-    <div #heroCta id="heroCta" class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-      <a
-        gfButton
-        variant="primary"
-        class="min-h-11 w-full px-6 sm:w-auto"
-        [routerLink]="['/marcar', h.slug]"
-      >
-        <gf-icon name="calendar" /> Marcar consulta
-      </a>
-      @if (h.services.length) {
-      <a
-        gfButton
-        variant="secondary"
-        class="min-h-11 w-full sm:w-auto"
-        [href]="'/g/' + h.slug + '#servicos'"
-        (click)="scrollToSection($event, 'servicos')"
-      >
-        Ver serviços
-      </a>
-      } @if (portalRequests() && !hasActivePortalSummary()) {
-      <span class="text-sm text-muted">Sessão ativa · Área de cliente</span>
-      }
+        @if (h.bookingAvailable) {
+        <div
+          #heroCta
+          id="heroCta"
+          class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center"
+        >
+          <a
+            gfButton
+            variant="primary"
+            class="min-h-11 w-full px-6 sm:w-auto"
+            [routerLink]="['/marcar', h.slug]"
+          >
+            <gf-icon name="calendar" /> Marcar consulta
+          </a>
+          @if (h.services.length) {
+          <a
+            gfButton
+            variant="secondary"
+            class="min-h-11 w-full sm:w-auto"
+            [href]="'/g/' + h.slug + '#servicos'"
+            (click)="scrollToSection($event, 'servicos')"
+          >
+            Ver serviços
+          </a>
+          } @if (portalRequests() && !hasActivePortalSummary()) {
+          <span class="text-sm text-muted">Sessão ativa · Área de cliente</span>
+          }
+        </div>
+        } @else if (h.bookingPaused) {
+        <div class="flex flex-col gap-3">
+          <gf-alert tone="info">
+            Os novos pedidos de marcação online estão temporariamente em pausa. Pode continuar a
+            consultar informações, novidades e os seus pedidos na Área de cliente.
+          </gf-alert>
+          @if (h.services.length) {
+          <div>
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 w-full sm:w-auto"
+              [href]="'/g/' + h.slug + '#servicos'"
+              (click)="scrollToSection($event, 'servicos')"
+            >
+              Ver serviços
+            </a>
+          </div>
+          } @if (hasContacts()) {
+          <div>
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 w-full sm:w-auto"
+              [href]="'/g/' + h.slug + '#contactos'"
+              (click)="scrollToSection($event, 'contactos')"
+            >
+              Ver contactos
+            </a>
+          </div>
+          }
+        </div>
+        } @else {
+        <div class="flex flex-col gap-3">
+          <gf-alert tone="info">
+            A marcação online está temporariamente indisponível. Entre em contacto para agendar.
+          </gf-alert>
+          @if (h.services.length) {
+          <div>
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 w-full sm:w-auto"
+              [href]="'/g/' + h.slug + '#servicos'"
+              (click)="scrollToSection($event, 'servicos')"
+            >
+              Ver serviços
+            </a>
+          </div>
+          } @if (hasContacts()) {
+          <div>
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 w-full sm:w-auto"
+              [href]="'/g/' + h.slug + '#contactos'"
+              (click)="scrollToSection($event, 'contactos')"
+            >
+              Ver contactos
+            </a>
+          </div>
+          }
+        </div>
+        }
+      </div>
     </div>
-    } @else if (h.bookingPaused) {
-    <div class="flex flex-col gap-3">
-      <gf-alert tone="info">
-        Os novos pedidos de marcação online estão temporariamente em pausa. Pode continuar a
-        consultar informações, novidades e os seus pedidos na Área de cliente.
-      </gf-alert>
-      @if (h.services.length) {
-      <div>
-        <a
-          gfButton
-          variant="secondary"
-          class="min-h-11 w-full sm:w-auto"
-          [href]="'/g/' + h.slug + '#servicos'"
-          (click)="scrollToSection($event, 'servicos')"
-        >
-          Ver serviços
-        </a>
-      </div>
-      } @if (hasContacts()) {
-      <div>
-        <a
-          gfButton
-          variant="secondary"
-          class="min-h-11 w-full sm:w-auto"
-          [href]="'/g/' + h.slug + '#contactos'"
-          (click)="scrollToSection($event, 'contactos')"
-        >
-          Ver contactos
-        </a>
-      </div>
-      }
-    </div>
-    } @else {
-    <div class="flex flex-col gap-3">
-      <gf-alert tone="info">
-        A marcação online está temporariamente indisponível. Entre em contacto para agendar.
-      </gf-alert>
-      @if (h.services.length) {
-      <div>
-        <a
-          gfButton
-          variant="secondary"
-          class="min-h-11 w-full sm:w-auto"
-          [href]="'/g/' + h.slug + '#servicos'"
-          (click)="scrollToSection($event, 'servicos')"
-        >
-          Ver serviços
-        </a>
-      </div>
-      } @if (hasContacts()) {
-      <div>
-        <a
-          gfButton
-          variant="secondary"
-          class="min-h-11 w-full sm:w-auto"
-          [href]="'/g/' + h.slug + '#contactos'"
-          (click)="scrollToSection($event, 'contactos')"
-        >
-          Ver contactos
-        </a>
-      </div>
-      }
-    </div>
-    } @if (quickStartServices().length) {
+    @if (quickStartServices().length) {
     <div class="flex flex-col gap-2.5 pt-1" aria-label="Atalhos de marcação por serviço">
       <p class="m-0 text-xs font-semibold tracking-wide text-muted uppercase">
         Ou comece diretamente por um serviço
@@ -372,36 +404,6 @@
     </ul>
   </section>
   } }
-
-  <!-- Novidades -->
-  @if (newsItems().length) {
-  <section
-    id="novidades"
-    tabindex="-1"
-    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
-    aria-labelledby="home-news-title"
-  >
-    <h2 id="home-news-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">
-      Novidades
-    </h2>
-    <div class="flex flex-col gap-4 divide-y divide-line">
-      @for (item of newsItems(); track item.id) {
-      <article class="flex min-w-0 flex-col gap-2.5 border-l-2 border-brand-200 pl-4">
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.title }}</h3>
-          <time class="shrink-0 text-xs font-medium text-muted" [attr.datetime]="item.publishedAt">
-            {{ formatNewsDate(item.publishedAt, h.timeZone) }}
-          </time>
-        </div>
-        <p
-          class="m-0 max-w-3xl text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-ink sm:text-base"
-          [textContent]="item.body"
-        ></p>
-      </article>
-      }
-    </div>
-  </section>
-  }
 
   <!-- Sobre nós e destaques -->
   @if (hasAboutSection()) {
@@ -585,6 +587,36 @@
           ></p>
           }
         </div>
+      </article>
+      }
+    </div>
+  </section>
+  }
+
+  <!-- Novidades -->
+  @if (newsItems().length) {
+  <section
+    id="novidades"
+    tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
+    aria-labelledby="home-news-title"
+  >
+    <h2 id="home-news-title" class="m-0 text-2xl font-semibold tracking-tight text-ink">
+      Novidades
+    </h2>
+    <div class="flex flex-col gap-4 divide-y divide-line">
+      @for (item of newsItems(); track item.id) {
+      <article class="flex min-w-0 flex-col gap-2.5 border-l-2 border-brand-200 pl-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.title }}</h3>
+          <time class="shrink-0 text-xs font-medium text-muted" [attr.datetime]="item.publishedAt">
+            {{ formatNewsDate(item.publishedAt, h.timeZone) }}
+          </time>
+        </div>
+        <p
+          class="m-0 max-w-3xl text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-ink sm:text-base"
+          [textContent]="item.body"
+        ></p>
       </article>
       }
     </div>

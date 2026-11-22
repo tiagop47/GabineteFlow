@@ -518,6 +518,10 @@ export async function installMockApi(
       await route.fulfill({ json: [] });
       return;
     }
+    if (method === 'GET' && path === '/api/online-booking/cover-photo') {
+      await route.fulfill({ json: { pngBase64: null, version: 0 } });
+      return;
+    }
     if (method === 'GET' && /^\/api\/online-booking\/practitioners\/[^/]+\/photo$/.test(path)) {
       const practitionerId = decodeURIComponent(path.split('/')[4]);
       await route.fulfill({

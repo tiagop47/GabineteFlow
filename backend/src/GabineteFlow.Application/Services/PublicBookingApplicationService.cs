@@ -25,6 +25,15 @@ public sealed class PublicBookingApplicationService(
         return await booking.GetHomeAsync(target, valid, ct);
     }
 
+    public async Task<byte[]> GetCoverAsync(string slug, CancellationToken ct)
+    {
+        var valid = NormalizeSlug(slug);
+        var target = await ResolvePublicPageAsync(valid, ct);
+        return await repository.GetCoverImageAsync(target.ClinicId, valid, ct) is { Length: > 0 } png
+            ? png
+            : throw new NotFoundException();
+    }
+
     public async Task<byte[]> GetPhotoAsync(string slug, Guid subjectId, CancellationToken ct)
     {
         var target = await ResolvePublicAccessAsync(slug, ct);

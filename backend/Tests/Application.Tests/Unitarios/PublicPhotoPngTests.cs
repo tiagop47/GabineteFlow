@@ -71,6 +71,70 @@ public sealed class PublicPhotoPngTests
             PublicPhotoPng.Normalize(Convert.ToBase64String(Image(truncate: true)))
         );
 
+    [Fact]
+    public void Cover_accepts_exact_16x9_dimensions_up_to_1200_pixels()
+    {
+        foreach (var (width, height) in new[] { (16u, 9u), (64u, 36u), (320u, 180u), (1200u, 675u) })
+        {
+            var input = Image(width, height, pixels: Scanlines(width, height));
+            var clean = PublicPhotoPng.Normalize(Convert.ToBase64String(input), PublicPhotoPng.Cover);
+            Assert.Equal(
+                clean,
+                PublicPhotoPng.Normalize(Convert.ToBase64String(clean), PublicPhotoPng.Cover)
+            );
+        }
+    }
+
+    [Theory]
+    [InlineData(64u, 64u)] // square: valid for avatars, not 16:9
+    [InlineData(50u, 28u)] // not a multiple of 16
+    [InlineData(16u, 8u)] // multiple of 16 but wrong ratio
+    [InlineData(32u, 20u)] // close but not exact 16:9
+    [InlineData(1216u, 684u)] // above the 1200 px width limit
+    [InlineData(1200u, 676u)] // exact width, wrong height
+    public void Cover_rejects_dimensions_outside_the_16x9_contract(uint width, uint height) =>
+        Assert.Throws<DomainException>(() =>
+            PublicPhotoPng.Normalize(
+                Convert.ToBase64String(Image(width, height, pixels: Scanlines(width, height))),
+                PublicPhotoPng.Cover
+            )
+        );
+
+    [Fact]
+    public void Cover_rejects_chunk_types_that_are_not_ascii_letters()
+    {
+        // "!AAA" has the ancillary bit set but is not a valid chunk type name.
+        var png = ImageWithAncillaryChunk([0x21, (byte)'A', (byte)'A', (byte)'A']);
+        Assert.Throws<DomainException>(() =>
+            PublicPhotoPng.Normalize(Convert.ToBase64String(png), PublicPhotoPng.Cover)
+        );
+        // Avatars and equipment keep the previous contract: unknown ancillary chunks are discarded.
+        Assert.NotEmpty(PublicPhotoPng.Normalize(Convert.ToBase64String(png)));
+    }
+
+    [Fact]
+    public void Cover_keeps_the_shared_byte_limit_and_square_keeps_its_own_dimensions()
+    {
+        Assert.Throws<DomainException>(() =>
+            PublicPhotoPng.Normalize(
+                Convert.ToBase64String(new byte[PublicPhotoPng.MaxBytes + 1]),
+                PublicPhotoPng.Cover
+            )
+        );
+        // The default spec is unchanged: non-square images up to 640 × 640 are still accepted.
+        var clean = PublicPhotoPng.Normalize(
+            Convert.ToBase64String(Image(64, 36, pixels: Scanlines(64, 36)))
+        );
+        Assert.NotEmpty(clean);
+    }
+
+    private static byte[] Scanlines(uint width, uint height)
+    {
+        var stride = checked((int)width * 4 + 1);
+        // Every scanline starts with filter byte 0 and RGBA zeros: a valid, fully transparent image.
+        return new byte[stride * (int)height];
+    }
+
     internal static byte[] Image(
         uint width = 1,
         uint height = 1,
@@ -97,12 +161,34 @@ public sealed class PublicPhotoPngTests
         return output.ToArray();
     }
 
-    private static void Chunk(Stream output, string type, byte[] bytes)
+    private static byte[] ImageWithAncillaryChunk(byte[] type)
+    {
+        using var output = new MemoryStream();
+        output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, 16u);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), 9u);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        Chunk(output, "IHDR", ihdr);
+        Chunk(output, type, [1, 2, 3]);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, true))
+            zlib.Write(Scanlines(16, 9));
+        Chunk(output, "IDAT", compressed.ToArray());
+        Chunk(output, "IEND", []);
+        return output.ToArray();
+    }
+
+    private static void Chunk(Stream output, string type, byte[] bytes) =>
+        Chunk(output, Encoding.ASCII.GetBytes(type), bytes);
+
+    private static void Chunk(Stream output, byte[] type, byte[] bytes)
     {
         Span<byte> number = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(number, bytes.Length);
         output.Write(number);
-        var payload = Encoding.ASCII.GetBytes(type).Concat(bytes).ToArray();
+        var payload = type.Concat(bytes).ToArray();
         output.Write(payload);
         uint checksum = 0xffffffff;
         foreach (var value in payload)

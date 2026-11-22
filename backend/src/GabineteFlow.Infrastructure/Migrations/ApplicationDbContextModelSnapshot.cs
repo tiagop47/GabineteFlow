@@ -1488,6 +1488,26 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("IdempotencyRecords");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.OnlineBookingCoverPhoto", b =>
+                {
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Png")
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("ClinicId");
+
+                    b.ToTable("OnlineBookingCoverPhotos", null, t =>
+                        {
+                            t.HasCheckConstraint("online_booking_cover_photo_size", "\"Png\" IS NULL OR octet_length(\"Png\") BETWEEN 1 AND 163840");
+                        });
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.OnlineBookingPhoto", b =>
                 {
                     b.Property<Guid>("ClinicId")
@@ -3095,6 +3115,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ClinicId", "AppointmentId")
                         .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.OnlineBookingCoverPhoto", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

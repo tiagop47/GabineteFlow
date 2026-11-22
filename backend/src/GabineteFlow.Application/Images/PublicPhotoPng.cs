@@ -9,12 +9,32 @@ namespace GabineteFlow.Application.Images;
 public static class PublicPhotoPng
 {
     public const int MaxBytes = 160 * 1024;
+
+    /// <summary>Avatar and equipment photographs: any orientation up to 640 × 640.</summary>
+    public static PublicPhotoSpec Square { get; } =
+        new(
+            MaxBytes,
+            (width, height) => width is >= 1 and <= 640 && height is >= 1 and <= 640,
+            "A fotografia preparada não é um PNG válido até 640 × 640 e 160 KiB. Escolha a imagem novamente."
+        );
+
+    /// <summary>Homepage cover: exact 16:9, width a multiple of 16 between 16 and 1200 (max 1200 × 675).</summary>
+    public static PublicPhotoSpec Cover { get; } =
+        new(
+            MaxBytes,
+            (width, height) => width is >= 16 and <= 1200 && width % 16 == 0 && height == width / 16 * 9,
+            "A imagem de capa preparada não é um PNG 16:9 válido até 1200 × 675 e 160 KiB. Escolha a imagem novamente.",
+            StrictChunkTypeNames: true
+        );
+
     private static ReadOnlySpan<byte> Signature => [137, 80, 78, 71, 13, 10, 26, 10];
 
-    public static byte[] Normalize(string base64)
+    public static byte[] Normalize(string base64) => Normalize(base64, Square);
+
+    public static byte[] Normalize(string base64, PublicPhotoSpec spec)
     {
-        if (base64.Length > (MaxBytes + 2) / 3 * 4)
-            throw Invalid();
+        if (base64.Length > (spec.MaxBytes + 2) / 3 * 4)
+            throw Invalid(spec);
         byte[] bytes;
         try
         {
@@ -22,10 +42,10 @@ public static class PublicPhotoPng
         }
         catch (FormatException)
         {
-            throw Invalid();
+            throw Invalid(spec);
         }
-        if (bytes.Length > MaxBytes || !bytes.AsSpan().StartsWith(Signature))
-            throw Invalid();
+        if (bytes.Length > spec.MaxBytes || !bytes.AsSpan().StartsWith(Signature))
+            throw Invalid(spec);
         byte[]? header = null;
         using var compressed = new MemoryStream();
         var offset = 8;
@@ -34,62 +54,63 @@ public static class PublicPhotoPng
         while (offset < bytes.Length)
         {
             if (bytes.Length - offset < 12)
-                throw Invalid();
+                throw Invalid(spec);
             var count = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset, 4));
             if (count > bytes.Length - offset - 12)
-                throw Invalid();
+                throw Invalid(spec);
             var length = (int)count;
             var type = bytes.AsSpan(offset + 4, 4);
+            if (spec.StrictChunkTypeNames && !IsChunkTypeName(type))
+                throw Invalid(spec);
             var data = bytes.AsSpan(offset + 8, length);
             if (
                 Crc(bytes.AsSpan(offset + 4, length + 4))
                 != BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset + 8 + length, 4))
             )
-                throw Invalid();
+                throw Invalid(spec);
             if (offset == 8 && !type.SequenceEqual("IHDR"u8))
-                throw Invalid();
+                throw Invalid(spec);
             if (type.SequenceEqual("IHDR"u8))
             {
                 if (header is not null || length != 13)
-                    throw Invalid();
+                    throw Invalid(spec);
                 header = data.ToArray();
                 var width = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(0, 4));
                 var height = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4));
                 if (
-                    width is < 1 or > 640
-                    || height is < 1 or > 640
+                    !spec.ValidDimensions(width, height)
                     || header[8] != 8
                     || header[9] is not (2 or 6)
                     || header[10] != 0
                     || header[11] != 0
                     || header[12] != 0
                 )
-                    throw Invalid();
+                    throw Invalid(spec);
             }
             else if (type.SequenceEqual("IDAT"u8))
             {
                 if (dataEnded)
-                    throw Invalid();
+                    throw Invalid(spec);
                 compressed.Write(data);
             }
             else if (type.SequenceEqual("IEND"u8))
             {
                 if (length != 0 || compressed.Length == 0 || offset + 12 != bytes.Length)
-                    throw Invalid();
+                    throw Invalid(spec);
                 ended = true;
             }
             else
             {
                 // Discard ancillary chunks, including EXIF, text, colour profiles and animations.
                 if ((type[0] & 32) == 0)
-                    throw Invalid();
+                    throw Invalid(spec);
                 if (compressed.Length > 0)
                     dataEnded = true;
             }
             offset += length + 12;
         }
         if (!ended || header is null)
-            throw Invalid();
+            throw Invalid(spec);
         var zlib = compressed.GetBuffer().AsSpan(0, (int)compressed.Length);
         if (
             zlib.Length < 6
@@ -98,7 +119,7 @@ public static class PublicPhotoPng
             || ((zlib[0] << 8) + zlib[1]) % 31 != 0
             || (zlib[1] & 32) != 0
         )
-            throw Invalid();
+            throw Invalid(spec);
         var stride = checked(
             (int)BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(0, 4)) * (header[9] == 6 ? 4 : 3) + 1
         );
@@ -110,15 +131,15 @@ public static class PublicPhotoPng
             using var inflate = new ZLibStream(compressed, CompressionMode.Decompress, leaveOpen: true);
             inflate.ReadExactly(pixels);
             if (inflate.ReadByte() != -1)
-                throw Invalid();
+                throw Invalid(spec);
         }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or IOException)
         {
-            throw Invalid();
+            throw Invalid(spec);
         }
         for (var row = 0; row < expected; row += stride)
             if (pixels[row] > 4)
-                throw Invalid();
+                throw Invalid(spec);
         // ZLibStream can return all scanlines from a truncated stream without rejecting its missing trailer.
         uint adlerA = 1,
             adlerB = 0;
@@ -128,7 +149,7 @@ public static class PublicPhotoPng
             adlerB = (adlerB + adlerA) % 65521;
         }
         if (BinaryPrimitives.ReadUInt32BigEndian(zlib[^4..]) != (adlerB << 16) + adlerA)
-            throw Invalid();
+            throw Invalid(spec);
         using var cleanData = new MemoryStream();
         using (var deflate = new ZLibStream(cleanData, CompressionLevel.Optimal, leaveOpen: true))
             deflate.Write(pixels);
@@ -137,9 +158,19 @@ public static class PublicPhotoPng
         WriteChunk(clean, "IHDR"u8, header);
         WriteChunk(clean, "IDAT"u8, cleanData.ToArray());
         WriteChunk(clean, "IEND"u8, []);
-        if (clean.Length > MaxBytes)
-            throw Invalid();
+        if (clean.Length > spec.MaxBytes)
+            throw Invalid(spec);
         return clean.ToArray();
+    }
+
+    // PNG chunk type names are always four ASCII letters; the ancillary-bit check alone would
+    // accept punctuation with bit 5 set.
+    private static bool IsChunkTypeName(ReadOnlySpan<byte> type)
+    {
+        foreach (var value in type)
+            if (!((value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z')))
+                return false;
+        return true;
     }
 
     private static void WriteChunk(Stream stream, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
@@ -168,8 +199,5 @@ public static class PublicPhotoPng
         return ~crc;
     }
 
-    private static DomainException Invalid() =>
-        new(
-            "A fotografia preparada não é um PNG válido até 640 × 640 e 160 KiB. Escolha a imagem novamente."
-        );
+    private static DomainException Invalid(PublicPhotoSpec spec) => new(spec.InvalidMessage);
 }

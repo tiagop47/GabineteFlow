@@ -180,6 +180,26 @@ public sealed class OnlineBookingRepository(
             select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
         ).SingleOrDefaultAsync(ct);
 
+    public async Task<byte[]?> GetCoverImageAsync(Guid clinic, string slug, CancellationToken ct) =>
+        await (
+            from cover in db.OnlineBookingCoverPhotos.AsNoTracking()
+            join settings in db.OnlineBookingSettings.AsNoTracking()
+                on cover.ClinicId equals settings.ClinicId
+            join profile in db.PublicProfiles.AsNoTracking()
+                on settings.ClinicId equals profile.ClinicId
+                into profiles
+            from profile in profiles.DefaultIfEmpty()
+            where
+                cover.ClinicId == clinic
+                && settings.Slug == slug
+                && (
+                    profile != null && profile.PagePublished != null
+                        ? profile.PagePublished.Value
+                        : settings.Enabled
+                )
+            select cover.Png
+        ).SingleOrDefaultAsync(ct);
+
     public async Task<PublicBookingTarget?> FindPortalAccessBySlugAsync(string slug, CancellationToken ct) =>
         await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
@@ -241,6 +261,9 @@ public sealed class OnlineBookingRepository(
         var equipment =
             home.Profile?.ShowEquipment == true ? await ListPublishedEquipmentAsync(clinic, ct) : [];
         var news = await ListPublishedNewsAsync(clinic, ct);
+        var hasCover = await db
+            .OnlineBookingCoverPhotos.AsNoTracking()
+            .AnyAsync(x => x.ClinicId == clinic && x.Png != null, ct);
         await snapshot.CommitAsync(ct);
         return new(
             home.Name,
@@ -251,7 +274,8 @@ public sealed class OnlineBookingRepository(
             team,
             equipment,
             home.Enabled,
-            news
+            news,
+            hasCover
         );
     }
 
