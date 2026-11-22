@@ -20,9 +20,11 @@ import {
   EquipmentUtilizationReport,
 } from '../../core/models';
 import { dateLabel, instantDateLabel, timeLabel } from '../../core/clinic-time';
+import { Icon } from '../../shared/icon';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
+import { OnlineBookingPhotoEditor } from '../online-booking/online-booking-photo-editor';
 
 type EquipmentState = 'active' | 'maintenance' | 'inactive';
 type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
@@ -44,7 +46,14 @@ const CREATE_STATE_OPTIONS = STATE_OPTIONS.filter((option) => option.value !== '
 
 @Component({
   selector: 'gf-equipment',
-  imports: [ReactiveFormsModule, DecimalPipe, PageHeader, UI_PRIMITIVES],
+  imports: [
+    ReactiveFormsModule,
+    DecimalPipe,
+    Icon,
+    PageHeader,
+    UI_PRIMITIVES,
+    OnlineBookingPhotoEditor,
+  ],
   templateUrl: './equipment.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -65,6 +74,11 @@ export class EquipmentPage {
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);
   protected readonly error = signal('');
+  protected readonly canManagePhotos = computed(
+    () => this.session.isAdmin() && this.session.hasModule('OnlineBooking'),
+  );
+  protected readonly photoEquipment = signal<EquipmentUtilizationItem | null>(null);
+  protected readonly photoPreviews = signal<Record<string, string | null>>({});
 
   protected readonly formOpen = signal(false);
   protected readonly editing = signal<EquipmentUtilizationItem | null>(null);
@@ -128,6 +142,14 @@ export class EquipmentPage {
   protected retry(): void {
     // Silent when cards are already rendered so the retry does not replace them with skeletons.
     this.load(this.report() !== null);
+  }
+
+  protected photoSaved(id: string, pngBase64: string | null): void {
+    this.photoPreviews.update((previews) => ({
+      ...previews,
+      [id]: pngBase64 ? 'data:image/png;base64,' + pngBase64 : null,
+    }));
+    this.toast.show('Fotografia do equipamento guardada.', { tone: 'success' });
   }
 
   protected setPeriod(period: EquipmentUtilizationPeriod): void {

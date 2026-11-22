@@ -55,6 +55,16 @@ type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'bo
 type ReferenceCopyState = 'idle' | 'copied' | 'failed';
 type LabeledSlot = { slot: PublicSlot; timeRange: string };
 
+const TIME_ZONE_LABELS = new Map([
+  ['Europe/Lisbon', 'Hora de Lisboa'],
+  ['Atlantic/Azores', 'Hora dos Açores'],
+  ['Atlantic/Madeira', 'Hora da Madeira'],
+]);
+
+function formatTimeZoneLabel(zone: string): string {
+  return TIME_ZONE_LABELS.get(zone) ?? zone;
+}
+
 // Only the booking selection is persisted: contact data must never survive in storage.
 interface BookingDraft {
   step: number;
@@ -180,6 +190,9 @@ export class PublicBooking implements OnInit, OnChanges {
   >('unknown');
   protected readonly authGateError = signal<string | null>(null);
   protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
+  private readonly submissionAlert = viewChild('submissionAlert', {
+    read: ElementRef<HTMLElement>,
+  });
   private readonly slotResults = viewChild<ElementRef<HTMLElement>>('slotResults');
   private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
   private readonly injector = inject(Injector);
@@ -194,7 +207,6 @@ export class PublicBooking implements OnInit, OnChanges {
     phone: ['', [Validators.required, phoneNumber]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
     consent: [false, Validators.requiredTrue],
-    website: [''],
   });
   private readonly countryCode = toSignal(this.form.controls.countryCode.valueChanges, {
     initialValue: this.form.controls.countryCode.value,
@@ -218,6 +230,10 @@ export class PublicBooking implements OnInit, OnChanges {
     this.page()?.services.find((s) => s.id === this.serviceId()),
   );
   protected readonly timeZoneNote = computed(() => publicTimeZoneNote(this.page()?.timeZone));
+  protected readonly timeZoneLabel = computed(() => {
+    const zone = this.page()?.timeZone;
+    return zone ? formatTimeZoneLabel(zone) : '';
+  });
   protected readonly serviceSearch = signal('');
   protected readonly services = computed(() => {
     const normalize = (text: string) =>
@@ -373,7 +389,6 @@ export class PublicBooking implements OnInit, OnChanges {
       phone: '',
       email: '',
       consent: false,
-      website: '',
     });
   }
 
@@ -917,7 +932,7 @@ export class PublicBooking implements OnInit, OnChanges {
       phone: normalizedPhone,
       email: value.email.trim() || null,
       consent: value.consent,
-      website: value.website,
+      website: '',
     };
     // Preserve the key after an uncertain network response. Only a changed payload starts another attempt.
     const signature = JSON.stringify(body);
@@ -942,29 +957,36 @@ export class PublicBooking implements OnInit, OnChanges {
         this.sessionToken.set(null);
         this.sessionContact.set(null);
         this.sessionState.set('anonymous');
-        this.error.set(
+        this.move(2);
+        this.showSubmissionError(
           'A sessão terminou. Entre novamente para concluir o pedido sem perder o horário escolhido.',
         );
-        this.move(2);
         void this.enterIdentificationStep();
         return;
       }
       if (error instanceof HttpErrorResponse && error.status === 409) {
-        this.error.set(errorMessage(error));
         this.move(1);
+        this.showSubmissionError(errorMessage(error));
         await this.loadSlots();
         return;
       }
       if (error instanceof BookingSessionTransientError) {
-        this.error.set(
+        this.showSubmissionError(
           'Não foi possível confirmar a sua sessão neste momento. O pedido não foi enviado; tente novamente.',
         );
         return;
       }
-      this.error.set(errorMessage(error));
+      this.showSubmissionError(errorMessage(error));
     } finally {
       this.sending.set(false);
     }
+  }
+
+  private showSubmissionError(message: string): void {
+    this.error.set(message);
+    afterNextRender(() => this.submissionAlert()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   private async submitThroughPortal(
@@ -976,31 +998,30 @@ export class PublicBooking implements OnInit, OnChanges {
       this.sessionState.set('anonymous');
       throw new HttpErrorResponse({ status: 401, statusText: 'Unauthorized' });
     }
-    const token = this.sessionToken()!;
-    try {
-      return await firstValueFrom(
+    const endpoint = this.sessionEndpoint() + '/requests';
+    const requestKey = this.requestKey;
+    const send = (token: string) =>
+      firstValueFrom(
         this.portalHttp
-          .post<OnlineBookingReceipt>(this.sessionEndpoint() + '/requests', body, {
-            headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': this.requestKey },
+          .post<OnlineBookingReceipt>(endpoint, body, {
+            headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': requestKey },
           })
           .pipe(takeUntilDestroyed(this.destroy)),
       );
+    try {
+      return await send(this.sessionToken()!);
     } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 401) {
-        // Token may have rotated/stale. Retry once with a fresh session check.
+      if (
+        error instanceof HttpErrorResponse &&
+        (error.status === 401 || (error.status === 400 && error.error?.code === 'CsrfInvalid'))
+      ) {
+        // Both responses reject the request before processing it.
         const retryStatus = await this.refreshSession(true);
         if (retryStatus === 'transient') throw new BookingSessionTransientError();
-        if (retryStatus !== 'authenticated' || !this.sessionToken()) throw error;
-        return await firstValueFrom(
-          this.portalHttp
-            .post<OnlineBookingReceipt>(this.sessionEndpoint() + '/requests', body, {
-              headers: {
-                'X-CSRF-TOKEN': this.sessionToken()!,
-                'Idempotency-Key': this.requestKey,
-              },
-            })
-            .pipe(takeUntilDestroyed(this.destroy)),
-        );
+        if (retryStatus !== 'authenticated' || !this.sessionToken()) {
+          throw new HttpErrorResponse({ status: 401, statusText: 'Unauthorized' });
+        }
+        return send(this.sessionToken()!);
       }
       throw error;
     }
@@ -1035,7 +1056,7 @@ export class PublicBooking implements OnInit, OnChanges {
       r.serviceName,
       `Profissional: ${r.practitionerName}`,
       `${this.longDate(r.startsAt)}, ${this.time(r.startsAt)}–${this.time(r.endsAt)}`,
-      `Fuso horário: ${this.page()!.timeZone}`,
+      this.timeZoneLabel(),
       'O gabinete irá contactá-lo por telefone para confirmar.',
       'Este comprovativo não confirma a consulta nem constitui um recibo de pagamento.',
     ].join('\n');

@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
+import { PatientPortalEquipmentItem } from './online-booking-api';
 import { PatientPortal } from './patient-portal';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 
@@ -11,6 +12,23 @@ describe('Área de cliente', () => {
   const bookingPage = '/api/public/booking/gabinete';
   const privacy = '/api/public/booking/gabinete/privacy';
   const packsEndpoint = '/api/public/patient-portal/gabinete/packs';
+  const equipmentEndpoint = '/api/public/patient-portal/gabinete/equipment';
+  const equipmentSection = 'section[aria-labelledby="portal-equipment-title"]';
+  const equipmentItem: PatientPortalEquipmentItem = {
+    id: 'laser',
+    name: 'Laser terapêutico',
+    publicDescription: 'Para exercícios de recuperação.',
+    inMaintenance: false,
+    imageUrl: '/api/public/booking/gabinete/equipment-images/laser',
+    utilizationPercent: 22,
+    demandLevel: 'low',
+    periodLabel: 'Últimos 7 dias',
+    services: [
+      { id: 'recuperacao', name: 'Recuperação muscular', durationMinutes: 30 },
+      { id: 'avaliacao', name: 'Avaliação', durationMinutes: 45 },
+    ],
+  };
+  const sessionEmail = 'pessoa@example.invalid';
   let fixture: ComponentFixture<PatientPortal>;
   let http: HttpTestingController;
   let previousUrl: string;
@@ -49,6 +67,23 @@ describe('Área de cliente', () => {
     http.expectOne({ method: 'GET', url: packsEndpoint }).flush(packs);
   }
 
+  function flushEquipment(items: PatientPortalEquipmentItem[] = []) {
+    const request = http.expectOne({ method: 'GET', url: equipmentEndpoint });
+    expect(request.request.withCredentials).toBe(true);
+    request.flush({ items, generatedAt: '2026-11-22T10:00:00Z' });
+  }
+
+  async function openAuthenticatedPortal(): Promise<HTMLElement> {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
+    http.expectNone(equipmentEndpoint);
+    http.expectOne(endpoint).flush({ token: 'portal-csrf', contact: { email: sessionEmail } });
+    await settle();
+    flushPacks();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
+    return fixture.nativeElement as HTMLElement;
+  }
+
   beforeEach(() => {
     previousUrl = location.href;
     sessionStorage.clear();
@@ -65,6 +100,143 @@ describe('Área de cliente', () => {
     http.verify();
     history.replaceState(null, '', previousUrl);
     fixture.destroy();
+  });
+
+  it('mostra Terminar sessão no cabeçalho e limpa os equipamentos ao sair', async () => {
+    const root = await openAuthenticatedPortal();
+    const header = root.querySelector('gf-public-header header')!;
+    const logout = header.querySelector('button')!;
+    expect(logout.textContent?.trim()).toBe('Terminar sessão');
+    expect(header.querySelector('a')?.textContent).toContain('Página inicial');
+    expect(root.querySelector('main > header')?.textContent).toContain(
+      'Sessão com ' + sessionEmail,
+    );
+    expect(root.querySelector(equipmentSection)?.textContent).toContain('A carregar equipamentos');
+    flushEquipment([equipmentItem]);
+    await settle();
+    expect(root.querySelector(equipmentSection)?.textContent).toContain(equipmentItem.name);
+
+    logout.click();
+    const request = http.expectOne({ method: 'POST', url: '/api/patient-portal/session/logout' });
+    expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    expect(header.querySelector('button')).toBeNull();
+    expect(root.textContent).not.toContain(sessionEmail);
+    expect(root.querySelector(equipmentSection)).toBeNull();
+    expect(root.textContent).not.toContain(equipmentItem.name);
+  });
+
+  it('apresenta fotografias, utilização, serviços e opções de marcação por equipamento', async () => {
+    const root = await openAuthenticatedPortal();
+    flushEquipment([
+      equipmentItem,
+      {
+        ...equipmentItem,
+        id: 'passadeira',
+        name: 'Passadeira',
+        imageUrl: null,
+        utilizationPercent: 73,
+        demandLevel: 'high',
+        services: [],
+      },
+      {
+        ...equipmentItem,
+        id: 'bicicleta',
+        name: 'Bicicleta',
+        inMaintenance: true,
+        utilizationPercent: null,
+        demandLevel: 'unavailable',
+      },
+      {
+        ...equipmentItem,
+        id: 'remo',
+        name: 'Remo',
+        utilizationPercent: null,
+        demandLevel: 'unavailable',
+      },
+      {
+        ...equipmentItem,
+        id: 'press',
+        name: 'Press',
+        utilizationPercent: 42,
+        demandLevel: 'moderate',
+        publicDescription: null,
+        services: [equipmentItem.services[0]],
+      },
+    ]);
+    await settle();
+
+    const section = root.querySelector(equipmentSection)!;
+    expect(section.querySelector('h2')?.textContent).toContain('Equipamentos do gabinete');
+    expect(section.hasAttribute('gfCard')).toBe(true);
+    expect(section.parentElement?.id).toBe('main');
+    const [laser, treadmill, maintenance, rowing, press] = Array.from(
+      section.querySelectorAll('article'),
+    );
+    expect(laser.querySelector('img')?.getAttribute('src')).toBe(equipmentItem.imageUrl);
+    expect(laser.textContent).toContain('Disponível');
+    expect(laser.querySelector('h3')?.parentElement?.nextElementSibling?.textContent).toBe(
+      equipmentItem.publicDescription,
+    );
+    expect(laser.textContent).toContain('Taxa de utilização · Últimos 7 dias');
+    expect(laser.textContent).toMatch(/22\s*%/);
+    expect(laser.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('22');
+    expect(laser.textContent).toContain('Procura baixa · Boa altura para marcar');
+    const services = laser.querySelectorAll<HTMLButtonElement>('button');
+    expect(services[0].textContent).toContain('Recuperação muscular · 30 min');
+    expect(services[1].textContent).toContain('Avaliação · 45 min');
+    const cta = laser.querySelector('a')!;
+    expect(cta.textContent).toContain('Marcar com esta máquina');
+    expect(new URL(cta.href).pathname).toBe('/marcar/gabinete');
+    expect(new URL(cta.href).search).toBe('?conta=1&servico=recuperacao');
+    expect(cta.classList.contains('bg-surface')).toBe(true);
+    expect(root.querySelectorAll('main a.bg-brand-700')).toHaveLength(1);
+    services[1].click();
+    fixture.detectChanges();
+    expect(services[1].getAttribute('aria-pressed')).toBe('true');
+    expect(new URL(cta.href).search).toBe('?conta=1&servico=avaliacao');
+
+    expect(treadmill.querySelector('gf-icon[name="sparkles"]')).not.toBeNull();
+    expect(treadmill.textContent).toContain('Muito procurada');
+    expect(treadmill.querySelector('.bg-warning-soft')?.textContent).toContain('Muito procurada');
+    expect(treadmill.querySelector('a')).toBeNull();
+    expect(maintenance.textContent).toContain('Em manutenção');
+    expect(maintenance.textContent).toContain('Temporariamente indisponível');
+    expect(maintenance.querySelector('a')).toBeNull();
+    expect(rowing.textContent).toContain('Sem dados suficientes');
+    expect(rowing.querySelector('[role="progressbar"]')).toBeNull();
+    expect(press.querySelector('.bg-info-soft')?.textContent).toContain('Procura moderada');
+    expect(press.querySelector('button')).toBeNull();
+    expect(press.textContent).toContain('Recuperação muscular · 30 min');
+    expect(press.textContent).not.toContain(equipmentItem.publicDescription);
+    expect(press.querySelector('a')?.getAttribute('href')).toBe(
+      '/marcar/gabinete?conta=1&servico=recuperacao',
+    );
+  });
+
+  it('permite repetir uma falha transitória e oculta equipamentos indisponíveis', async () => {
+    const root = await openAuthenticatedPortal();
+    http.expectOne(equipmentEndpoint).flush(null, { status: 503, statusText: 'Unavailable' });
+    await settle();
+    const section = root.querySelector(equipmentSection)!;
+    expect(section.textContent).toContain('Não foi possível carregar os equipamentos');
+    expect(root.textContent).toContain('Consulta de teste');
+    section.querySelector('button')!.click();
+    http.expectOne(equipmentEndpoint).flush(null, { status: 404, statusText: 'Not Found' });
+    await settle();
+    expect(root.querySelector(equipmentSection)).toBeNull();
+  });
+
+  it('descarta uma resposta tardia de equipamentos após logout noutro separador', async () => {
+    const root = await openAuthenticatedPortal();
+    const pending = http.expectOne(equipmentEndpoint);
+    syncSession({ type: 'logout' });
+    await settle();
+    pending.flush({ items: [equipmentItem], generatedAt: '2026-11-22T10:00:00Z' });
+    await settle();
+    expect(root.querySelector(equipmentSection)).toBeNull();
+    expect(root.textContent).not.toContain(equipmentItem.name);
   });
 
   it('pede o link com email e apresenta uma resposta neutra sem duplicar pedidos públicos', async () => {
@@ -89,6 +261,7 @@ describe('Área de cliente', () => {
     expect(root.textContent).toContain('Gabinete de teste <privacidade>');
     expect(root.querySelector('privacidade')).toBeNull();
     const form = root.querySelector('form') as HTMLFormElement;
+    expect(form.closest('section[gfCard]')?.parentElement?.id).toBe('main');
     const email = form.querySelector('input')!;
     email.value = 'pessoa@example.invalid';
     email.dispatchEvent(new Event('input'));
@@ -98,8 +271,42 @@ describe('Área de cliente', () => {
     const request = http.expectOne(endpoint + '/link');
     expect(request.request.body).toEqual({ email: 'pessoa@example.invalid' });
     expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('anonymous');
-    request.flush(null, { status: 202, statusText: 'Accepted' });
-    await settle();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      request.flush(null, { status: 202, statusText: 'Accepted' });
+      await settle();
+      const resend = form.querySelector('button')!;
+      expect(resend.disabled).toBe(true);
+      expect(resend.textContent).toContain('Pedir outro link (60s)');
+
+      await vi.advanceTimersByTimeAsync(1000);
+      fixture.detectChanges();
+      expect(resend.textContent).toContain('Pedir outro link (59s)');
+      form.dispatchEvent(new Event('submit'));
+      http.expectNone('/api/auth/csrf');
+      http.expectNone(endpoint + '/link');
+
+      await vi.advanceTimersByTimeAsync(58_000);
+      fixture.detectChanges();
+      expect(resend.disabled).toBe(true);
+      expect(resend.textContent).toContain('Pedir outro link (1s)');
+      await vi.advanceTimersByTimeAsync(1000);
+      fixture.detectChanges();
+      expect(resend.disabled).toBe(false);
+      expect(resend.textContent?.trim()).toBe('Pedir outro link');
+
+      resend.click();
+      http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+      await settle();
+      http.expectOne(endpoint + '/link').flush(null, { status: 202, statusText: 'Accepted' });
+      await settle();
+      expect(resend.disabled).toBe(true);
+      expect(vi.getTimerCount()).toBe(1);
+      fixture.destroy();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(root.textContent).toContain('Consulte o seu email');
     expect(root.textContent).toContain(
       'O link é válido durante 15 minutos e só pode ser usado uma vez.',
@@ -122,6 +329,7 @@ describe('Área de cliente', () => {
     http.expectNone(endpoint + '/link');
     session.flush({ token: 'portal-test' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
     await settle();
@@ -176,6 +384,7 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     expect(fixture.nativeElement.textContent).toContain('A carregar os pedidos');
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
@@ -218,10 +427,21 @@ describe('Área de cliente', () => {
 
   it('ordena os pedidos por grupo e conserva os estados finais futuros em Anteriores', async () => {
     fixture.detectChanges();
-    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(bookingPage).flush({
+      clinicName: 'Gabinete de teste',
+      services: [
+        { id: 'srv-concluida', name: 'Concluída futura' },
+        { id: 'srv-cancelada', name: 'Cancelada futura' },
+        { id: 'srv-expirada', name: 'Pedido expirado' },
+        { id: 'srv-falta', name: 'Falta futura' },
+        { id: 'srv-recente', name: 'Consulta recente' },
+      ],
+      practitioners: [{ id: 'rui', name: 'Rui' }],
+    });
     http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     const day = 24 * 60 * 60 * 1000;
     const soon = new Date(Date.now() + 2 * day).toISOString();
@@ -248,6 +468,8 @@ describe('Área de cliente', () => {
           serviceName: 'Cancelada futura',
           practitionerName: 'Ana',
           status: 'Cancelled',
+          serviceId: 'srv-cancelada',
+          practitionerId: 'ana',
         },
         {
           id: 'futuro-concluido',
@@ -262,6 +484,7 @@ describe('Área de cliente', () => {
           serviceName: 'Falta futura',
           practitionerName: 'Ana',
           status: 'NoShow',
+          serviceId: 'srv-falta',
         },
         {
           id: 'futuro-perto',
@@ -269,6 +492,22 @@ describe('Área de cliente', () => {
           serviceName: 'Consulta segunda',
           practitionerName: 'Ana',
           status: 'Pending',
+        },
+        {
+          id: 'expirado',
+          startsAt: olderPast,
+          serviceName: 'Pedido expirado',
+          practitionerName: 'Ana',
+          status: 'Expired',
+          serviceId: 'srv-expirada',
+        },
+        {
+          id: 'sem-servico',
+          startsAt: olderPast,
+          serviceId: 'srv-arquivado',
+          serviceName: 'Serviço indisponível',
+          practitionerName: 'Rui',
+          status: 'Completed',
         },
         {
           id: 'passado-antigo',
@@ -281,6 +520,7 @@ describe('Área de cliente', () => {
           id: 'passado-recente',
           startsAt: recentPast,
           serviceName: 'Consulta recente',
+          serviceId: 'srv-recente',
           practitionerName: 'Rui',
           status: 'Accepted',
         },
@@ -296,7 +536,11 @@ describe('Área de cliente', () => {
         link.textContent?.includes('Página inicial'),
       ),
     ).toBe(true);
-    const bookingLinks = Array.from(root.querySelectorAll('main a[href^="/marcar/gabinete"]'));
+    const bookingLinks = Array.from(
+      root.querySelectorAll(
+        'section[aria-labelledby="portal-requests-title"] a[href^="/marcar/gabinete"]',
+      ),
+    );
     expect(bookingLinks).toHaveLength(1);
     expect(bookingLinks[0].getAttribute('href')).toBe('/marcar/gabinete?conta=1');
     expect(bookingLinks[0].textContent).toContain('Fazer um pedido');
@@ -312,12 +556,26 @@ describe('Área de cliente', () => {
     expect(upcomingItems[0]).toContain('Consulta segunda');
     expect(upcomingItems[1]).toContain('Consulta sexta');
 
-    expect(pastItems).toHaveLength(5);
+    expect(pastItems).toHaveLength(7);
     expect(pastItems[0]).toContain('Cancelada futura');
     expect(pastItems[1]).toContain('Concluída futura');
     expect(pastItems[2]).toContain('Falta futura');
     expect(pastItems[3]).toContain('Consulta recente');
-    expect(pastItems[4]).toContain('Consulta antiga');
+    expect(pastItems[4]).toContain('Pedido expirado');
+    expect(pastItems[5]).toContain('Serviço indisponível');
+    expect(pastItems[6]).toContain('Consulta antiga');
+    const rebookLinks = Array.from(
+      root.querySelectorAll('section[aria-labelledby="portal-past-title"] li a'),
+    );
+    expect(rebookLinks.map((link) => link.textContent?.trim())).toEqual(
+      Array(3).fill('Voltar a marcar'),
+    );
+    expect(rebookLinks.map((link) => link.getAttribute('href'))).toEqual([
+      '/marcar/gabinete?conta=1&servico=srv-cancelada&profissional=ana',
+      '/marcar/gabinete?conta=1&servico=srv-concluida&profissional=rui',
+      '/marcar/gabinete?conta=1&servico=srv-expirada',
+    ]);
+    expect(rebookLinks.every((link) => link.classList.contains('bg-transparent'))).toBe(true);
   });
   it('mostra o estado vazio quando ainda não há pedidos, mesmo se a identidade pública falhar', async () => {
     fixture.detectChanges();
@@ -325,6 +583,7 @@ describe('Área de cliente', () => {
     http.expectNone(privacy);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
@@ -349,7 +608,16 @@ describe('Área de cliente', () => {
     });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
-    flushPacks();
+    flushEquipment([equipmentItem]);
+    flushPacks([
+      {
+        id: 'pack-pausado',
+        packName: 'Pack em pausa',
+        serviceId: 'srv',
+        totalSessions: 5,
+        remainingSessions: 3,
+      },
+    ]);
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
       hasMore: false,
@@ -359,7 +627,8 @@ describe('Área de cliente', () => {
           startsAt: '2026-07-10T13:00:00Z',
           serviceName: 'Avaliação em pausa',
           practitionerName: 'Ana',
-          status: 'Accepted',
+          status: 'Completed',
+          serviceId: 'srv',
         },
       ],
     });
@@ -367,6 +636,8 @@ describe('Área de cliente', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.textContent).toContain('Avaliação em pausa');
+    expect(root.textContent).toContain('Pack em pausa');
+    expect(root.textContent).toContain(equipmentItem.name);
     expect(root.querySelector('main a[href^="/marcar/gabinete"]')).toBeNull();
     expect(root.textContent).not.toContain('Fazer um pedido');
     expect(root.querySelector('gf-public-header a[href="/g/gabinete"]')?.textContent).toContain(
@@ -395,6 +666,7 @@ describe('Área de cliente', () => {
     const pendingBooking = http.expectOne(bookingPage);
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       timeZone: 'Europe/Lisbon',
@@ -420,6 +692,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta anterior'));
     await settle();
@@ -455,12 +728,14 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     const oldRequests = http.expectOne(endpoint + '/requests?page=1');
 
     syncSession({ type: 'changed', slug: 'gabinete' });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     const newRequests = http.expectOne(endpoint + '/requests?page=1');
     oldRequests.flush(requestList('Consulta anterior'));
@@ -479,12 +754,14 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     const oldRequests = http.expectOne(endpoint + '/requests?page=1');
 
     syncSession({ type: 'changed' });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta atual'));
     await settle();
@@ -522,6 +799,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
 
     const inFlightRequests = http.expectOne(endpoint + '/requests?page=1');
@@ -577,6 +855,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta inicial'));
     await settle();
@@ -618,8 +897,9 @@ describe('Área de cliente', () => {
     const broadcastLogout = vi.spyOn(TestBed.inject(PatientPortalSessionSync), 'broadcastLogout');
     fixture.detectChanges();
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
-    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf', contact: { email: sessionEmail } });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
       ...requestList('Consulta página 1'),
@@ -628,6 +908,7 @@ describe('Área de cliente', () => {
     await settle();
 
     const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Sessão com ' + sessionEmail);
     const clickButton = (label: string) =>
       Array.from(root.querySelectorAll('button'))
         .find((button) => button.textContent?.includes(label))!
@@ -668,6 +949,7 @@ describe('Área de cliente', () => {
     await settle();
 
     expect(broadcastLogout).toHaveBeenCalledTimes(1);
+    expect(root.textContent).not.toContain(sessionEmail);
     expect(root.textContent).not.toContain('Consulta página 2');
     expect(root.querySelector('input#portal-email')).not.toBeNull();
     expect(root.querySelector('[role=alert]')?.textContent).toContain(
@@ -680,6 +962,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
 
     const day = 24 * 60 * 60 * 1000;
@@ -754,6 +1037,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-42' });
     await settle();
+    flushEquipment();
     flushPacks();
 
     const futureStart = '2099-05-12T10:00:00Z';
@@ -837,6 +1121,7 @@ describe('Área de cliente', () => {
     });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-race' });
     await settle();
+    flushEquipment();
     flushPacks();
 
     const futureStart = '2099-05-12T10:00:00Z';
@@ -907,6 +1192,7 @@ describe('Área de cliente', () => {
     });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-409' });
     await settle();
+    flushEquipment();
     flushPacks();
 
     http.expectOne(endpoint + '/requests?page=1').flush({
@@ -974,6 +1260,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf-stale' });
     await settle();
+    flushEquipment();
     flushPacks();
 
     http.expectOne(endpoint + '/requests?page=1').flush({
@@ -1118,6 +1405,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     const day = 24 * 60 * 60 * 1000;
     const future = new Date(Date.now() + 2 * day).toISOString();
@@ -1241,6 +1529,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Terapia secreta'));
     await settle();
@@ -1341,6 +1630,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
+    flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
     await settle();
@@ -1363,6 +1653,13 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    flushEquipment();
+    const root = fixture.nativeElement as HTMLElement;
+    const section = root.querySelector<HTMLElement>(
+      'section[aria-labelledby="portal-packs-title"]',
+    )!;
+    expect(section.querySelector('gf-skeleton')).not.toBeNull();
+    expect(section.querySelector('[role="status"]')?.textContent).toContain('A carregar');
     http.expectOne(packsEndpoint).flush([
       {
         id: 'pack-fisio',
@@ -1387,39 +1684,51 @@ describe('Área de cliente', () => {
     ]);
     await settle();
 
-    const root = fixture.nativeElement as HTMLElement;
-    const section = root.querySelector<HTMLElement>(
-      'section[aria-labelledby="portal-packs-title"]',
-    )!;
-    expect(section).not.toBeNull();
+    expect(section.querySelector('gf-skeleton')).toBeNull();
+    expect(section.parentElement?.id).toBe('main');
+    const progress = Array.from(section.querySelectorAll<HTMLElement>('[role="progressbar"]'));
+    expect(
+      progress.map((bar) => [
+        bar.getAttribute('aria-valuenow'),
+        bar.getAttribute('aria-valuemax'),
+        bar.firstElementChild?.getAttribute('style'),
+      ]),
+    ).toEqual([
+      ['4', '10', 'width: 40%;'],
+      ['1', '5', 'width: 20%;'],
+    ]);
+    expect(progress[0].getAttribute('aria-label')).toContain('Pack de fisioterapia');
+    expect(progress[0].firstElementChild?.classList.contains('bg-warning')).toBe(true);
     expect(section.textContent).toContain('Os meus packs de sessões');
     expect(section.textContent).toContain('Pack de fisioterapia');
     expect(section.textContent).toContain('Fisioterapia');
     expect(section.textContent).toContain('4 de 10 sessões disponíveis');
-    expect(section.textContent).toContain('1 sessão disponível');
+    expect(section.textContent).toContain('1 de 5 sessões disponível');
     expect(section.textContent).toContain('Expira em breve');
     expect(section.textContent).toContain('Válido até');
     expect(section.textContent).toContain('15 de janeiro');
     const links = Array.from(section.querySelectorAll('a')) as HTMLAnchorElement[];
     expect(links).toHaveLength(2);
-    expect(links[0].getAttribute('href')).toBe('/marcar/gabinete?servico=srv-fisio');
+    expect(links[0].getAttribute('href')).toBe('/marcar/gabinete?conta=1&servico=srv-fisio');
     expect(links[0].textContent).toContain('Marcar próxima sessão');
-    expect(links[1].getAttribute('href')).toBe('/marcar/gabinete');
+    expect(links[1].getAttribute('href')).toBe('/marcar/gabinete?conta=1');
     expect(links[1].textContent).toContain('Marcar próxima sessão');
   });
 
-  it('oculta a secção de packs quando não há packs', async () => {
+  it('oculta as secções de packs e equipamentos quando estão vazias', async () => {
     fixture.detectChanges();
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    flushEquipment();
     flushPacks([]);
     await settle();
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('section[aria-labelledby="portal-packs-title"]')).toBeNull();
     expect(root.textContent).not.toContain('Os meus packs de sessões');
+    expect(root.querySelector(equipmentSection)).toBeNull();
   });
 
   it('avisa sem bloquear quando os packs falham e permite tentar novamente', async () => {
@@ -1428,6 +1737,7 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta visível'));
+    flushEquipment();
     http.expectOne(packsEndpoint).flush(null, { status: 503, statusText: 'Unavailable' });
     await settle();
 
@@ -1467,6 +1777,7 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    flushEquipment();
     http.expectOne(packsEndpoint).flush([
       {
         id: 'pack-1',
@@ -1541,6 +1852,7 @@ describe('Área de cliente', () => {
       http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
       http.expectOne(endpoint).flush({ token: 'portal-csrf' });
       await settle();
+      flushEquipment();
       flushPacks();
       http.expectOne(endpoint + '/requests?page=1').flush({
         timeZone: 'Europe/Lisbon',
@@ -1887,7 +2199,10 @@ describe('Área de cliente', () => {
     });
 
     it('fecha o painel da pré-ficha ao mudar de página', async () => {
-      await openPortal([upcomingItem()], { hasMore: true });
+      await openPortal(
+        [upcomingItem(), upcomingItem({ id: 'consulta-concluida', status: 'Completed' })],
+        { hasMore: true },
+      );
       const root = fixture.nativeElement as HTMLElement;
       clickButton(root, 'Preencher pré-ficha').click();
       fixture.detectChanges();
@@ -1896,7 +2211,19 @@ describe('Área de cliente', () => {
         statusText: 'No Content',
       });
       await settle();
-      expect(panel(root)).not.toBeNull();
+      const main = root.querySelector('main')!;
+      const editor = panel(root)!;
+      const requests = main.querySelector('section[aria-labelledby="portal-requests-title"]')!;
+      const history = main.querySelector('section[aria-labelledby="portal-past-title"]')!;
+      const pages = main.querySelector('nav[aria-label="Páginas de pedidos"]')!;
+      for (const card of [requests, editor, history]) {
+        expect(card.hasAttribute('gfCard')).toBe(true);
+        expect(card.parentElement).toBe(main);
+      }
+      expect(requests.nextElementSibling).toBe(editor);
+      expect(editor.nextElementSibling).toBe(history);
+      expect(history.nextElementSibling).toBe(pages);
+      expect(main.querySelectorAll('.bg-brand-700')).toHaveLength(1);
 
       clickButton(root, 'Seguinte').click();
       fixture.detectChanges();

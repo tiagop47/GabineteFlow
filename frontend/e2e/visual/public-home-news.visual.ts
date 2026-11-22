@@ -390,6 +390,33 @@ async function installPublicHomeNewsMock(
       return;
     }
 
+    const portalPacksMatch = /^\/api\/public\/patient-portal\/([^/]+)\/packs$/.exec(path);
+    if (method === 'GET' && portalPacksMatch) {
+      const slug = decodeURIComponent(portalPacksMatch[1]);
+      const status = portalStatusBySlug[slug] ?? 401;
+      await route.fulfill({
+        status,
+        headers: { 'Cache-Control': 'no-store' },
+        json: status === 200 ? [] : { code: 'Unauthorized' },
+      });
+      return;
+    }
+
+    const portalEquipmentMatch = /^\/api\/public\/patient-portal\/([^/]+)\/equipment$/.exec(path);
+    if (method === 'GET' && portalEquipmentMatch) {
+      const slug = decodeURIComponent(portalEquipmentMatch[1]);
+      const status = portalStatusBySlug[slug] ?? 401;
+      await route.fulfill({
+        status,
+        headers: { 'Cache-Control': 'no-store' },
+        json:
+          status === 200
+            ? { items: [], generatedAt: '2026-11-22T12:00:00Z' }
+            : { code: 'Unauthorized' },
+      });
+      return;
+    }
+
     const portalSessionMatch = /^\/api\/patient-portal\/session\/([^/]+)$/.exec(path);
     if (method === 'GET' && portalSessionMatch) {
       const slug = decodeURIComponent(portalSessionMatch[1]);

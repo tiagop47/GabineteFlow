@@ -22,11 +22,18 @@ export interface PublicPractitioner {
   imageUrl?: string | null;
 }
 
-export interface OnlineBookingPhoto {
-  practitionerId: string;
+export interface OnlineBookingPhotoState {
   pngBase64: string | null;
   published: boolean;
   version: number;
+}
+
+export interface OnlineBookingPhoto extends OnlineBookingPhotoState {
+  practitionerId: string;
+}
+
+interface OnlineBookingEquipmentPhoto extends OnlineBookingPhotoState {
+  equipmentId: string;
 }
 
 export interface SaveOnlineBookingPhoto {
@@ -198,6 +205,29 @@ export interface PortalSessionPack {
   expiringSoon: boolean;
 }
 
+export interface PatientPortalEquipmentServiceItem {
+  id: string;
+  name: string;
+  durationMinutes: number;
+}
+
+export interface PatientPortalEquipmentItem {
+  id: string;
+  name: string;
+  publicDescription?: string | null;
+  inMaintenance: boolean;
+  imageUrl: string | null;
+  utilizationPercent: number | null;
+  demandLevel: 'low' | 'moderate' | 'high' | 'unavailable';
+  periodLabel: string;
+  services: PatientPortalEquipmentServiceItem[];
+}
+
+export interface PatientPortalEquipmentResponse {
+  items: PatientPortalEquipmentItem[];
+  generatedAt: string;
+}
+
 export type PortalPreIntakeStatus = 'Submitted' | 'Revoked' | 'Purged' | 'Anonymized';
 
 export interface PortalPreIntakeView {
@@ -309,12 +339,12 @@ export class OnlineBookingApi {
     );
   }
   equipmentPhoto(equipmentId: string) {
-    return this.http.get<OnlineBookingPhoto>(
+    return this.http.get<OnlineBookingEquipmentPhoto>(
       `/api/online-booking/equipment/${encodeURIComponent(equipmentId)}/photo`,
     );
   }
   saveEquipmentPhoto(equipmentId: string, body: SaveOnlineBookingPhoto) {
-    return this.http.put<OnlineBookingPhoto>(
+    return this.http.put<OnlineBookingEquipmentPhoto>(
       `/api/online-booking/equipment/${encodeURIComponent(equipmentId)}/photo`,
       body,
     );
@@ -370,6 +400,13 @@ export class OnlineBookingApi {
   portalPacks(slug: string) {
     return this.http.get<PortalSessionPack[]>(
       `/api/public/patient-portal/${encodeURIComponent(slug)}/packs`,
+      { withCredentials: true, context: this.anonymousContext() },
+    );
+  }
+
+  portalEquipment(slug: string) {
+    return this.http.get<PatientPortalEquipmentResponse>(
+      `/api/public/patient-portal/${encodeURIComponent(slug)}/equipment`,
       { withCredentials: true, context: this.anonymousContext() },
     );
   }

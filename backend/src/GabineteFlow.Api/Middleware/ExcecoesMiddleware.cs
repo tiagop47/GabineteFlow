@@ -99,6 +99,10 @@ public sealed class ExcecoesMiddleware(
                 ),
                 XdUnavailableException => ("O XD está temporariamente indisponível.", "XdUnavailable"),
                 XdNotConfiguredException => ("A ligação XD ainda não está configurada.", "XdNotConfigured"),
+                AntiforgeryValidationException => (
+                    "A sessão de segurança expirou. Tente novamente.",
+                    "CsrfInvalid"
+                ),
                 SmartSchedulingAccessException { Message: "ModuleNotLicensed" } => (
                     "Este módulo não está ativo neste estabelecimento.",
                     "ModuleNotLicensed"

@@ -52,11 +52,17 @@ public sealed class ResendEmailGatewayTests
         ILogger<ResendEmailGateway>? logger = null
     ) => new(new StubHttpClientFactory(), config, clientFactory: (_, _) => resend.Object, logger: logger);
 
-    [Fact]
-    public async Task Send_builds_the_resend_message_with_tag_reply_to_and_idempotency_key()
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(" \t", null)]
+    [InlineData("<p>Lembrete de consulta</p>", "<p>Lembrete de consulta</p>")]
+    public async Task Send_builds_the_resend_message_with_tag_reply_to_and_idempotency_key(
+        string? html,
+        string? expectedHtml
+    )
     {
         var id = Guid.NewGuid();
-        var message = Message() with { MessageId = id };
+        var message = Message() with { MessageId = id, Html = html };
         EmailMessage? sent = null;
         string? idempotencyKey = null;
         var mock = new Mock<IResend>(MockBehavior.Strict);
@@ -89,6 +95,7 @@ public sealed class ResendEmailGatewayTests
         Assert.Equal("Ana Silva", sent.To[0].DisplayName);
         Assert.Equal("A sua consulta", sent.Subject);
         Assert.Equal(message.Text, sent.TextBody);
+        Assert.Equal(expectedHtml, sent.HtmlBody);
         Assert.Equal("apoio@exemplo.pt", sent.ReplyTo?[0].Email);
         var tag = Assert.Single(sent.Tags!);
         Assert.Equal("gf-message", tag.Name);
@@ -246,19 +253,21 @@ public sealed class ResendEmailGatewayTests
     [Fact]
     public async Task Logs_never_contain_the_token_recipient_or_message_content()
     {
+        const string linkToken = "synthetic-link-token";
+        const string html = $"<a href=\"https://example.invalid/conta#link={linkToken}\">Entrar</a>";
         var logger = new ListLogger<ResendEmailGateway>();
         var mock = ResendReturning(
             new ResendResponse<Guid>(
                 new ResendException(
                     HttpStatusCode.BadRequest,
                     ErrorType.InvalidParameter,
-                    "secret provider body"
+                    $"secret provider body {html}"
                 ),
                 null
             )
         );
         var gateway = Gateway(mock, Config(), logger);
-        var result = await gateway.SendAsync(Message(), default);
+        var result = await gateway.SendAsync(Message() with { Html = html }, default);
         Assert.Equal(DeliveryOutcome.Rejected, result.Outcome);
         var output = string.Join('\n', logger.Entries.Select(x => x.Message));
         Assert.DoesNotContain(ApiKey, output);
@@ -266,6 +275,8 @@ public sealed class ResendEmailGatewayTests
         Assert.DoesNotContain("example.invalid", output);
         Assert.DoesNotContain("A sua consulta", output);
         Assert.DoesNotContain("Lembrete", output);
+        Assert.DoesNotContain(linkToken, output);
+        Assert.DoesNotContain(html, output);
         Assert.DoesNotContain("secret provider body", output);
     }
 

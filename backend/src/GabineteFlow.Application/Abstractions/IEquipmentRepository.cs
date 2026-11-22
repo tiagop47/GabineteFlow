@@ -22,6 +22,7 @@ public interface IEquipmentRepository
         DateTimeOffset periodStartUtc,
         DateTimeOffset periodEndUtc,
         DateTimeOffset nowUtc,
+        IReadOnlyList<Guid>? publicEquipmentIds,
         CancellationToken ct
     );
 }

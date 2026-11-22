@@ -195,7 +195,8 @@ public static class CommunicationsModule
             sp.GetRequiredService<IEmailGateway>(),
             configuration,
             sp.GetService<SmsAccountConfiguration>(),
-            sp.GetService<IEmailAccountSource>()
+            sp.GetService<IEmailAccountSource>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<PatientPortalLinkDelivery>>()
         ));
         services.AddScoped<AppointmentNotificationInterceptor>();
         services.AddSingleton(sp => new OutboxProcessor(

@@ -1,4 +1,4 @@
-import { DOCUMENT, Location } from '@angular/common';
+import { DOCUMENT, Location, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -62,6 +62,7 @@ const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
   selector: 'gf-public-home',
   imports: [
     RouterLink,
+    NgTemplateOutlet,
     Icon,
     BookingPrivacy,
     PublicAvatar,
@@ -280,6 +281,7 @@ export class PublicHome {
     if (!h) return false;
     return (
       !(h.coverImageUrl && !this.coverFailed()) &&
+      !this.quickStartServices().length &&
       !this.hasHeroQuickInfo() &&
       !this.hasAboutSection() &&
       !this.newsItems().length &&

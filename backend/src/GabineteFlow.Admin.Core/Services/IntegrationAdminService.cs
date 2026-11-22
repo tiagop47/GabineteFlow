@@ -22,7 +22,8 @@ public sealed class IntegrationAdminService(
         string database,
         string user,
         int customerEntityType,
-        string providerDetail
+        string providerDetail,
+        bool hasResendWebhookSigningSecret
     ) ExtractConfigDetails(IntegrationConnection conn)
     {
         if (conn.Provider == IntegrationProvider.USendit)
@@ -43,7 +44,8 @@ public sealed class IntegrationAdminService(
                     "",
                     u.Username,
                     0,
-                    $"SMS uSendit · Modo: {u.Mode} · Remetente: {u.SenderName} · Conta: {u.Username}"
+                    $"SMS uSendit · Modo: {u.Mode} · Remetente: {u.SenderName} · Conta: {u.Username}",
+                    false
                 );
             }
         }
@@ -57,6 +59,7 @@ public sealed class IntegrationAdminService(
             );
             if (r is not null)
             {
+                var hasWebhookSigningSecret = !string.IsNullOrWhiteSpace(r.WebhookSigningSecret);
                 return (
                     string.IsNullOrWhiteSpace(r.BaseUrl) ? "https://api.resend.com" : r.BaseUrl,
                     0,
@@ -66,7 +69,8 @@ public sealed class IntegrationAdminService(
                     $"EMAIL Resend · De: {r.FromEmail}"
                         + (string.IsNullOrWhiteSpace(r.FromName) ? "" : $" ({r.FromName})")
                         + (string.IsNullOrWhiteSpace(r.ReplyTo) ? "" : $" · Responder: {r.ReplyTo}")
-                        + (string.IsNullOrWhiteSpace(r.WebhookSigningSecret) ? "" : " · webhooks assinados")
+                        + (hasWebhookSigningSecret ? " · webhooks assinados" : ""),
+                    hasWebhookSigningSecret
                 );
             }
         }
@@ -78,7 +82,8 @@ public sealed class IntegrationAdminService(
                 "",
                 "",
                 0,
-                "Configuração antiga por empresa, sem efeito: os envios de email usam a conta Resend da plataforma ou da empresa."
+                "Configuração antiga por empresa, sem efeito: os envios de email usam a conta Resend da plataforma ou da empresa.",
+                false
             );
 
         var xd = IntegrationConfigSerializer.DeserializeXd(
@@ -93,7 +98,8 @@ public sealed class IntegrationAdminService(
             xd?.User ?? "",
             xd?.CustomerEntityType ?? 0,
             $"{xd?.Host ?? "127.0.0.1"}:{xd?.Port ?? 3308} ({xd?.Database ?? "xd"})"
-                + (xd?.ContactWriteEnabled == true ? " · escreve telemóvel e email no XD" : "")
+                + (xd?.ContactWriteEnabled == true ? " · escreve telemóvel e email no XD" : ""),
+            false
         );
     }
 
@@ -113,9 +119,15 @@ public sealed class IntegrationAdminService(
             ).ToLookup(x => x.IntegrationId);
             foreach (var conn in connections)
             {
-                var (host, port, database, user, customerEntityType, providerDetail) = ExtractConfigDetails(
-                    conn
-                );
+                var (
+                    host,
+                    port,
+                    database,
+                    user,
+                    customerEntityType,
+                    providerDetail,
+                    hasResendWebhookSigningSecret
+                ) = ExtractConfigDetails(conn);
                 var estIds = assigned[conn.Id].Select(x => x.EstablishmentId).ToList();
                 var estNames = assigned[conn.Id].Select(x => x.Name).ToList();
 
@@ -137,7 +149,8 @@ public sealed class IntegrationAdminService(
                         conn.CreatedAt,
                         estIds,
                         estNames,
-                        providerDetail
+                        providerDetail,
+                        hasResendWebhookSigningSecret
                     )
                 );
             }
@@ -153,7 +166,8 @@ public sealed class IntegrationAdminService(
             return null;
 
         var org = await repository.GetOrganizationAsync(conn.OrganizationId, ct);
-        var (host, port, database, user, customerEntityType, providerDetail) = ExtractConfigDetails(conn);
+        var (host, port, database, user, customerEntityType, providerDetail, hasResendWebhookSigningSecret) =
+            ExtractConfigDetails(conn);
         var assigned = await repository.ListIntegrationEstablishmentsAsync([conn.Id], ct);
         var estIds = assigned.Select(x => x.EstablishmentId).ToList();
         var estNames = assigned.Select(x => x.Name).ToList();
@@ -175,7 +189,8 @@ public sealed class IntegrationAdminService(
             conn.CreatedAt,
             estIds,
             estNames,
-            providerDetail
+            providerDetail,
+            hasResendWebhookSigningSecret
         );
     }
 

@@ -3,6 +3,7 @@
 @model GabineteFlow.Admin.Api.Pages.Integrations.IndexModel
 @{
     ViewData["Title"] = "Integrações & Gateways";
+    ViewData["FocusPageError"] = true;
 }
 
 <div class="space-y-6 max-w-7xl mx-auto">
@@ -125,6 +126,13 @@
                                 {
                                     <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
                                         CONFIGURADA
+                                    </span>
+                                }
+                                @if (item.Provider == IntegrationProvider.Resend && item.Status != "Archived" && !item.HasResendWebhookSigningSecret)
+                                {
+                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-amber-400 text-black"
+                                          title="O envio de emails requer o segredo de assinatura de webhooks.">
+                                        FALTA WEBHOOK SECRET
                                     </span>
                                 }
                             </td>
@@ -468,26 +476,23 @@
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Responder Para (Reply-To, opcional)</label>
                                 <input asp-for="ResendReplyTo" type="email" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="resposta@dominio.pt" />
                             </div>
+                            <div>
+                                <label for="resend-whsec-input" class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Segredo de assinatura de webhooks (whsec_...) — obrigatório para enviar emails</label>
+                                <div class="relative">
+                                    <input asp-for="ResendWebhookSigningSecret" type="password" id="resend-whsec-input" aria-describedby="resend-whsec-hint" class="w-full px-3 py-2 pr-8 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="whsec_..." />
+                                    <button type="button" data-toggle-password="resend-whsec-input" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
+                                </div>
+                                <p id="resend-whsec-hint" class="text-[10px] text-zinc-500 mt-1 font-sans">Copiado do endpoint de webhooks no Resend (whsec_...). Ao guardar, deixe vazio para manter o atual.</p>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Webhooks e endpoint -->
                     <details class="border-t border-zinc-200 pt-5">
-                        <summary class="cursor-pointer font-semibold">Webhooks e endpoint personalizado</summary>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-                            <div>
-                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Segredo de assinatura (whsec_...) — opcional</label>
-                                <div class="relative">
-                                    <input asp-for="ResendWebhookSigningSecret" type="password" id="resend-whsec-input" class="w-full px-3 py-2 pr-8 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="whsec_..." />
-                                    <button type="button" data-toggle-password="resend-whsec-input" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
-                                </div>
-                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Secreto Svix do endpoint de webhooks desta conta. Ao guardar, deixe vazio para manter o atual.</p>
-                            </div>
-                            <div>
-                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint da API (opcional)</label>
-                                <input asp-for="ResendBaseUrl" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="https://api.resend.com" />
-                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Vazio usa https://api.resend.com. Tem de ser HTTPS.</p>
-                            </div>
+                        <summary class="cursor-pointer font-semibold">Endpoint personalizado (avançado)</summary>
+                        <div class="mt-4">
+                            <label asp-for="ResendBaseUrl" class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint da API Resend (avançado, opcional)</label>
+                            <input asp-for="ResendBaseUrl" aria-describedby="resend-endpoint-hint" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="https://api.resend.com" />
+                            <p id="resend-endpoint-hint" class="text-[10px] text-zinc-500 mt-1 font-sans">Deixe vazio para usar https://api.resend.com. Nunca coloque aqui o URL do seu webhook.</p>
                         </div>
                     </details>
 

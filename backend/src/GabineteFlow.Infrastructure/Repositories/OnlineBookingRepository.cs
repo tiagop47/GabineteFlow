@@ -212,6 +212,8 @@ public sealed class OnlineBookingRepository(
         await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
+            join clinic in db.Clinics.AsNoTracking() on settings.ClinicId equals clinic.Id into clinics
+            from clinic in clinics.DefaultIfEmpty()
             join profile in db.PublicProfiles.AsNoTracking()
                 on settings.ClinicId equals profile.ClinicId
                 into profiles
@@ -220,6 +222,9 @@ public sealed class OnlineBookingRepository(
                 settings.Slug == slug
                 && (settings.Enabled || (profile != null && profile.PagePublished == true))
             select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
+            {
+                ClinicName = clinic == null ? null : clinic.Name,
+            }
         ).SingleOrDefaultAsync(ct);
 
     public Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>

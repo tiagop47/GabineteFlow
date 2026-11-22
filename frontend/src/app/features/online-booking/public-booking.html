@@ -162,10 +162,14 @@
       }
     </ol>
   </nav>
-  <div class="grid items-start gap-6 lg:grid-cols-3">
+  <div
+    class="grid items-start gap-6"
+    [class]="step() === 3 ? 'lg:mx-auto lg:w-2/3' : 'lg:grid-cols-3'"
+  >
     <section
       gfCard
-      class="flex flex-col gap-5 p-4 shadow-card sm:p-6 lg:col-span-2"
+      class="flex flex-col gap-5 p-4 shadow-card sm:p-6"
+      [class]="step() === 3 ? '' : 'lg:col-span-2'"
       aria-labelledby="step-title"
       [attr.aria-busy]="sending()"
     >
@@ -178,7 +182,9 @@
         {{ labels[step()] }}
       </h2>
       @if (error()) {
-      <gf-alert tone="danger">{{ error() }}</gf-alert>
+      <gf-alert #submissionAlert tone="danger" tabindex="-1" class="scroll-mt-20">
+        {{ error() }}
+      </gf-alert>
       } @switch (step()) { @case (0) { @if (selectedPractitioner(); as preferred) {
       <div
         class="flex flex-wrap items-center gap-x-3 rounded-md border border-line bg-subtle px-3 py-1"
@@ -514,13 +520,6 @@
           <span class="text-sm text-danger">Indique um email válido ou deixe em branco.</span>
           }
         </label>
-        <input
-          class="sr-only"
-          formControlName="website"
-          tabindex="-1"
-          autocomplete="off"
-          aria-hidden="true"
-        />
         <label
           class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md bg-subtle p-3 text-sm"
         >
@@ -540,14 +539,26 @@
         }
         <button gfButton variant="primary" type="submit">Rever o meu pedido</button>
       </form>
-      } } @case (3) {
-      <p class="m-0">Confirme o horário e os seus dados antes de enviar.</p>
-      @if (chosen(); as slot) {
-      <div class="flex flex-col gap-1 rounded-sm border border-line bg-subtle p-4">
-        <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
-        <p class="m-0">{{ longDate(slot.startsAt) }}</p>
-        <p class="m-0">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }} · {{ p.timeZone }}</p>
-        <p class="m-0 text-sm wrap-anywhere text-muted">Com {{ slot.practitionerName }}</p>
+      } } @case (3) { @if (chosen(); as slot) {
+      <div class="flex flex-col gap-3 rounded-sm border border-line bg-subtle p-4">
+        <div class="flex flex-wrap items-center justify-between gap-x-3">
+          <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
+          <button gfButton variant="quiet" [disabled]="sending()" (click)="go(0)">
+            Alterar serviço
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-3">
+          <div class="min-w-0">
+            <p class="m-0">{{ longDate(slot.startsAt) }}</p>
+            <p class="m-0">
+              {{ time(slot.startsAt) }}–{{ time(slot.endsAt) }} · {{ timeZoneLabel() }}
+            </p>
+            <p class="m-0 text-sm wrap-anywhere text-muted">Com {{ slot.practitionerName }}</p>
+          </div>
+          <button gfButton variant="quiet" [disabled]="sending()" (click)="go(1)">
+            Alterar horário
+          </button>
+        </div>
       </div>
       }
       <dl class="m-0 flex flex-col gap-3">
@@ -572,7 +583,7 @@
       >
       <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
       <label
-        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md bg-subtle p-3 text-sm"
+        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-line bg-subtle p-3 text-sm"
       >
         <input
           type="checkbox"
@@ -601,6 +612,7 @@
       </button>
       } }
     </section>
+    @if (step() !== 3) {
     <aside gfCard class="flex flex-col gap-4 p-4 sm:p-6" aria-label="Resumo da marcação">
       <h2 class="m-0 text-lg font-semibold">O seu pedido</h2>
       @if (service(); as s) {
@@ -633,6 +645,7 @@
         O gabinete confirma o pedido por telefone.
       </p>
     </aside>
+    }
   </div>
   } }
 </main>

@@ -1,6 +1,5 @@
-/* Hero atmosphere and card motion use tokens; reduced motion stays still. */
 .public-home-hero {
-  background: var(--color-canvas);
+  background-image: linear-gradient(135deg, var(--color-brand-50), var(--color-surface) 75%);
 }
 
 @media (prefers-reduced-motion: no-preference) {

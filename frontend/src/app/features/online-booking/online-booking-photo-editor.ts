@@ -11,11 +11,15 @@ import {
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { OnlineBookingApi, OnlineBookingPhoto, PublicPractitioner } from './online-booking-api';
+import {
+  OnlineBookingApi,
+  OnlineBookingPhotoState,
+  PublicPractitioner,
+} from './online-booking-api';
 import { preparePublicPhoto } from './prepare-public-photo';
 
 @Component({
@@ -39,8 +43,12 @@ import { preparePublicPhoto } from './prepare-public-photo';
       } @else if (original()) {
         <div class="flex flex-col gap-4">
           <p class="m-0 text-sm text-muted">
-            A fotografia só fica visível após guardar com a publicação ativada. Os horários
-            publicados continuam a controlar a disponibilidade do profissional.
+            A fotografia só fica visível após guardar com a publicação ativada.
+            @if (kind() === 'equipment') {
+              O equipamento também tem de estar visível na página pública.
+            } @else {
+              Os horários publicados continuam a controlar a disponibilidade do profissional.
+            }
           </p>
           @if (preview(); as image) {
             <img
@@ -97,7 +105,11 @@ import { preparePublicPhoto } from './prepare-public-photo';
           </div>
         </div>
       } @else {
-        <button gfButton (click)="load()">Tentar carregar novamente</button>
+        @if (!equipmentUnavailable()) {
+          <button gfButton (click)="load()">Tentar carregar novamente</button>
+        } @else {
+          <button gfButton (click)="close()">Fechar</button>
+        }
       }
       @if (error()) {
         <gf-alert tone="danger">{{ error() }}</gf-alert>
@@ -113,11 +125,12 @@ import { preparePublicPhoto } from './prepare-public-photo';
 })
 export class OnlineBookingPhotoEditor implements OnInit {
   readonly person = input.required<PublicPractitioner>();
+  readonly kind = input<'practitioner' | 'equipment'>('practitioner');
   readonly closed = output<void>();
-  readonly saved = output<void>();
+  readonly saved = output<OnlineBookingPhotoState>();
   private readonly api = inject(OnlineBookingApi);
   private readonly destroy = inject(DestroyRef);
-  protected readonly original = signal<OnlineBookingPhoto | null>(null);
+  protected readonly original = signal<OnlineBookingPhotoState | null>(null);
   protected readonly image = signal<string | null>(null);
   protected readonly published = signal(false);
   protected readonly loading = signal(true);
@@ -126,6 +139,7 @@ export class OnlineBookingPhotoEditor implements OnInit {
   protected readonly stale = signal(false);
   protected readonly confirmDiscard = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly equipmentUnavailable = signal(false);
   protected readonly preview = computed(() =>
     this.image() ? 'data:image/png;base64,' + this.image() : null,
   );
@@ -142,16 +156,25 @@ export class OnlineBookingPhotoEditor implements OnInit {
   protected async load(): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
+    this.equipmentUnavailable.set(false);
     try {
-      const photo = await firstValueFrom(
-        this.api.photo(this.person().id).pipe(takeUntilDestroyed(this.destroy)),
-      );
+      const id = this.person().id;
+      const request: Observable<OnlineBookingPhotoState> =
+        this.kind() === 'equipment' ? this.api.equipmentPhoto(id) : this.api.photo(id);
+      const photo = await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroy)));
       if (this.destroy.destroyed) return;
       this.original.set(photo);
       this.image.set(photo.pngBase64);
       this.published.set(photo.published);
     } catch (error) {
-      if (!this.destroy.destroyed) this.error.set(errorMessage(error));
+      if (!this.destroy.destroyed) {
+        this.error.set(errorMessage(error));
+        this.equipmentUnavailable.set(
+          this.kind() === 'equipment' &&
+            error instanceof HttpErrorResponse &&
+            (error.status === 403 || error.status === 404),
+        );
+      }
     } finally {
       if (!this.destroy.destroyed) this.loading.set(false);
     }
@@ -190,21 +213,23 @@ export class OnlineBookingPhotoEditor implements OnInit {
     this.saving.set(true);
     this.error.set(null);
     try {
-      const photo = await firstValueFrom(
-        this.api
-          .savePhoto(this.person().id, {
-            pngBase64: this.image() === original.pngBase64 ? null : this.image(),
-            published: this.published(),
-            remove: !this.image(),
-            version: original.version,
-          })
-          .pipe(takeUntilDestroyed(this.destroy)),
-      );
+      const id = this.person().id;
+      const body = {
+        pngBase64: this.image() === original.pngBase64 ? null : this.image(),
+        published: this.published(),
+        remove: !this.image(),
+        version: original.version,
+      };
+      const request: Observable<OnlineBookingPhotoState> =
+        this.kind() === 'equipment'
+          ? this.api.saveEquipmentPhoto(id, body)
+          : this.api.savePhoto(id, body);
+      const photo = await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroy)));
       if (this.destroy.destroyed) return;
       this.original.set(photo);
       this.image.set(photo.pngBase64);
       this.published.set(photo.published);
-      this.saved.emit();
+      this.saved.emit(photo);
       this.closed.emit();
     } catch (error) {
       if (!this.destroy.destroyed) {

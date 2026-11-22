@@ -72,9 +72,11 @@ A informação sobre o navegador cobre o cookie de segurança dos formulários, 
 
 ### Utilização de máquinas na Área de cliente (Fitness)
 
-Contrato por implementar. Os indicadores de utilização de máquinas do módulo Fitness só estão disponíveis na Área de cliente, após autenticação e confirmação do endereço de email. O servidor exige sessão válida, email confirmado e acesso autorizado ao gabinete com o módulo ativo, incluindo nas leituras diretas da API. As respostas usam `Cache-Control: no-store`.
+O endpoint `GET /api/public/patient-portal/{slug}/equipment` exige uma sessão válida da Área de cliente, email confirmado e acesso ao gabinete com licença de marcação online ativa. A resposta usa `Cache-Control: no-store`.
 
-O cliente vê apenas indicadores agregados do seu ginásio, sem identificação de outros utilizadores ou registos individuais. Suprimir contagens baixas e indicar quando os dados não estão disponíveis ou estão desatualizados. Antes de disponibilizar o módulo, provar a negação a pedidos anónimos, contas sem email confirmado e contas de outro ginásio, e confirmar que a página pública não inclui os indicadores no HTML ou nos dados devolvidos.
+Em «Equipamentos do gabinete», a Área de cliente mostra fotografias, estado, utilização agregada e serviços com duração. «Marcar com esta máquina» abre a marcação com o serviço escolhido, quando existe, e fica indisponível durante a manutenção. Uma lista vazia ou indisponível por falta de acesso é omitida. Uma falha temporária permite repetir a consulta. «Terminar sessão» fica no cabeçalho e retira os equipamentos e a seleção de serviço da Área de cliente.
+
+A API lista máquinas ativas e publicadas do gabinete, com estado de manutenção, fotografia quando publicada e serviços associados disponíveis na marcação online. Calcula a percentagem agregada entre o início do sexto dia anterior e o momento do pedido, no fuso horário do gabinete. Os níveis são baixo (menos de 35%), moderado (35% a 70%) e alto (mais de 70%). Em manutenção ou sem horário disponível, a percentagem é nula e o nível é indisponível. A resposta indica quando os dados foram gerados e omite contagens, dados de pacientes e marcações individuais. A página pública só recebe informação de catálogo.
 
 Antes de iniciar a recolha, o aviso de privacidade da instalação deve descrever a finalidade de análise interna dos padrões de utilização do sistema. Se houver tratamento de dados pessoais, identificar as categorias recolhidas, a base legal aplicável, a conservação, os destinatários com acesso e os direitos dos titulares. Limitar a recolha ao necessário e privilegiar métricas agregadas. A confirmação do email serve para verificar o acesso à conta. A base legal da análise interna é definida separadamente pelo responsável pelo tratamento.
 
@@ -105,6 +107,8 @@ A capa de `/g/:slug` é uma imagem própria do gabinete, guardada em `OnlineBook
 `GET /api/public/booking/{slug}/cover` é anónimo, com o limite `public-booking`, e devolve `image/png` com `no-store` e `nosniff`. A capa só é servida quando a página está visível pela mesma regra da homepage (`PagePublished ?? Enabled`), revalidada na própria query do endereço: `PagePublished=false` oculta a capa mesmo com a marcação ativa, e uma página explicitamente publicada continua a servir a capa com a marcação pausada. Sem imagem ou página oculta: 404. `PublicHomePage.coverImageUrl` aponta para este endpoint apenas quando existe imagem; `/marcar/:slug` nunca a usa.
 
 Cartões e fotografias de máquinas (Lote 2) seguem as mesmas restrições de publicação e armazenamento interno; ver [critérios de aceitação](ESTADO-PRODUTO.md#épico-plataforma-multi-instância-e-presença-pública) e [Máquinas](SCHEDULING.md#máquinas).
+
+Em **Equipamentos**, «Fotografia» abre o editor partilhado para o Admin com licença de marcação online. O editor consulta a fotografia ao abrir e o cartão atualiza a miniatura após guardar. A visibilidade pública exige publicação da fotografia e da máquina.
 
 O ensaio com PostgreSQL 18.6 e fotos sintéticas confirmou que a reversão direta da migration de fotografias de máquinas pode ser recusada pela chave estrangeira antiga. O ensaio confirmou também que a recusa preserva o esquema, as fotografias e o histórico de migrations, e que uma cópia pós-migração repõe esses dados noutra base. Depois de gravar fotografias de máquinas, usar a revisão correspondente ao restauro ou corrigir para a frente. Seguir o [procedimento de recuperação da VPS](../deploy/vps/README.md).
 

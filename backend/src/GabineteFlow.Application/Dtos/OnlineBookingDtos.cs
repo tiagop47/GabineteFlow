@@ -35,7 +35,10 @@ public sealed record SaveOnlineBookingSettings(
 );
 
 /// <summary>Clinic and organization behind a public booking address. Resolved with system access only.</summary>
-public sealed record PublicBookingTarget(Guid ClinicId, Guid OrganizationId);
+public sealed record PublicBookingTarget(Guid ClinicId, Guid OrganizationId)
+{
+    public string? ClinicName { get; init; }
+}
 
 /// <summary>Contact of the caller's own unverified online request; never a shared or inferred patient.</summary>
 public sealed record PortalOwnContact(string Name, string? Phone);
