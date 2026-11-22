@@ -283,9 +283,32 @@ public static class DependencyInjection
 
     public static void AddApplicationServices(this WebApplicationBuilder builder)
     {
-        builder.Services.AddScoped<IClinicApplicationService, ClinicApplication>();
+        builder.Services.AddScoped<CashRegisterApplicationService>();
+        builder.Services.AddScoped<ClinicalRecordsApplicationService>();
+        builder.Services.AddScoped<XdCustomerSyncApplicationService>();
+        builder.Services.AddScoped<ClinicCatalogApplicationService>();
+        builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
+            sp.GetRequiredService<IClinicRepository>(),
+            sp.GetRequiredService<IXdIntegrationService>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<IOrganizationModules>(),
+            sp.GetRequiredService<CashRegisterApplicationService>(),
+            sp.GetRequiredService<ClinicalRecordsApplicationService>(),
+            sp.GetRequiredService<XdCustomerSyncApplicationService>(),
+            sp.GetRequiredService<ClinicCatalogApplicationService>()
+        ));
+        builder.Services.AddScoped<IClinicApplicationService>(sp =>
+            sp.GetRequiredService<ClinicApplication>()
+        );
         builder.Services.AddScoped<EquipmentService>();
-        builder.Services.AddScoped<OnlineBookingService>();
+        builder.Services.AddScoped<OnlineBookingConfigurationService>();
+        builder.Services.AddScoped<OnlineBookingRequestsService>();
+        builder.Services.AddScoped<OnlineBookingPublicCatalogService>();
+        builder.Services.AddScoped(sp => new OnlineBookingService(
+            sp.GetRequiredService<OnlineBookingConfigurationService>(),
+            sp.GetRequiredService<OnlineBookingRequestsService>(),
+            sp.GetRequiredService<OnlineBookingPublicCatalogService>()
+        ));
         builder.Services.AddScoped<OnlineBookingPhotoService>();
         builder.Services.AddScoped<OnlineBookingCoverPhotoService>();
         builder.Services.AddScoped<PublicNewsService>();
@@ -326,9 +349,6 @@ public static class DependencyInjection
             ISlotApplicationService,
             GabineteFlow.Application.Services.SlotApplicationService
         >();
-        builder.Services.AddScoped<ClinicApplication>(sp =>
-            (ClinicApplication)sp.GetRequiredService<IClinicApplicationService>()
-        );
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;

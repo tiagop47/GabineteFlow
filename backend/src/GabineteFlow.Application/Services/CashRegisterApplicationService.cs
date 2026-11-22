@@ -1,0 +1,221 @@
+using System.Globalization;
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Services;
+
+namespace GabineteFlow.Application.Services;
+
+public sealed class CashRegisterApplicationService(
+    IClinicRepository store,
+    IXdIntegrationService xd,
+    TimeProvider clock
+)
+{
+    public async Task<CashMovementView> AddCashMovementAsync(
+        ClinicContext context,
+        CreateCashMovement request,
+        CancellationToken ct
+    ) => (await AddCashMovementAsync(context, request, null, ct)).Movement;
+
+    public async Task<CreatedCashMovement> AddCashMovementAsync(
+        ClinicContext context,
+        CreateCashMovement request,
+        string? idempotencyKey,
+        CancellationToken ct
+    )
+    {
+        var movement = CashMovement.Create(
+            context.ClinicId,
+            request.Type,
+            request.Method,
+            request.Amount,
+            request.Description,
+            context.ActorId,
+            clock.GetUtcNow(),
+            request.AppointmentId,
+            request.PatientId,
+            idempotencyKey: idempotencyKey
+        );
+        return await store.AddCashMovementWithIdempotencyAsync(context, movement, ct);
+    }
+
+    private DateOnly CashDate(string? value, TimeZoneInfo zone) =>
+        CashRegisterCalculator.ParseOrToday(value, clock.GetUtcNow(), zone);
+
+    public async Task<CashRegisterSummary> GetDailyCashRegisterAsync(
+        Guid clinic,
+        string? dateString,
+        CancellationToken ct
+    )
+    {
+        var ws = await store.GetWorkspaceAsync(clinic, ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
+        var date = CashDate(dateString, tz);
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, tz);
+        var movements = await store.ListCashMovementsAsync(clinic, date, fromUtc, toUtc, ct);
+        return CashRegisterCalculator.Summarize(date, movements);
+    }
+
+    public async Task<CashReconciliationReport> GetCashReconciliationAsync(
+        Guid clinic,
+        string? dateString,
+        CancellationToken ct
+    )
+    {
+        var summary = await GetDailyCashRegisterAsync(clinic, dateString, ct);
+        return await ReconcileWithXdAsync(summary, ct);
+    }
+
+    private async Task<CashReconciliationReport> ReconcileWithXdAsync(
+        CashRegisterSummary summary,
+        CancellationToken ct
+    )
+    {
+        var date = DateOnly.ParseExact(summary.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        IReadOnlyList<XdMethodTotal> xdTotals = [];
+        IReadOnlyList<XdEmployeeDailyTotal> xdEmployeeTotals = [];
+        var xdConnected = false;
+        try
+        {
+            if (xd.Capabilities.Documents)
+            {
+                xdTotals = await xd.GetDailyTotalsAsync(date, ct);
+                xdEmployeeTotals = await xd.GetDailyTotalsByEmployeeAsync(date, ct);
+                xdConnected = true;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            xdConnected = false;
+        }
+
+        var xdTotal = xdTotals.Sum(x => x.Total);
+        var diff = summary.TotalIncome - xdTotal;
+
+        var discrepancies = new List<string>();
+        if (xdConnected)
+        {
+            if (diff > 0)
+                discrepancies.Add(
+                    $"Registado no GabineteFlow valor superior ao emitido no XD em {diff:N2} €."
+                );
+            else if (diff < 0)
+                discrepancies.Add(
+                    $"Emitido no XD valor superior ao registado no GabineteFlow em {Math.Abs(diff):N2} €."
+                );
+        }
+        else
+        {
+            discrepancies.Add("A ligação ao XD não está ativa ou não foi possível obter os totais emitidos.");
+        }
+
+        return new CashReconciliationReport(
+            summary.Date,
+            summary,
+            xdConnected,
+            xdTotal,
+            xdTotals,
+            diff,
+            discrepancies,
+            xdEmployeeTotals
+        );
+    }
+
+    public async Task<BlindCashCloseResult> PerformBlindCashCloseAsync(
+        ClinicContext context,
+        BlindCashCloseRequest request,
+        CancellationToken ct
+    )
+    {
+        CashRegisterCalculator.ValidateBlindCloseRequest(request);
+        // Totals are read and the closure is saved inside one CashDayLock transaction;
+        // external XD reconciliation runs only after commit so no lock/transaction spans MySQL I/O.
+        var (closure, summary) = await store.CloseCashDayAsync(
+            context,
+            request,
+            clock.GetUtcNow(),
+            CashClosureAlreadyClosed,
+            ct
+        );
+        var recon = await ReconcileWithXdAsync(summary, ct);
+        return ClosureResult(closure, recon);
+    }
+
+    private const string CashClosureAlreadyClosed =
+        "O fecho deste dia já foi registado. Para o corrigir, um administrador tem de o reabrir.";
+
+    public async Task<BlindCashCloseResult?> GetCashClosureAsync(
+        Guid clinic,
+        string date,
+        CancellationToken ct
+    )
+    {
+        var day = await ClosureDayAsync(clinic, date, ct);
+        var closure = await store.GetOpenCashClosureAsync(clinic, day, ct);
+        return closure is null
+            ? null
+            : ClosureResult(closure, await GetCashReconciliationAsync(clinic, date, ct));
+    }
+
+    public async Task ReopenCashClosureAsync(
+        ClinicContext context,
+        string date,
+        ReopenCashClosure request,
+        CancellationToken ct
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            throw new DomainException("Indique o motivo da reabertura.");
+        var day = await ClosureDayAsync(context.ClinicId, date, ct);
+        await store.ReopenCashClosureAsync(context, day, request.Reason.Trim(), clock.GetUtcNow(), ct);
+    }
+
+    private async Task<DateOnly> ClosureDayAsync(Guid clinic, string date, CancellationToken ct)
+    {
+        var workspace = await store.GetWorkspaceAsync(clinic, ct);
+        return CashDate(date, TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone));
+    }
+
+    // Always the saved figures, even if movements changed afterwards; the reconciliation is today's reading.
+    private static BlindCashCloseResult ClosureResult(CashClosure x, CashReconciliationReport reconciliation)
+    {
+        var counted = x.CountedCash + x.CountedCard + x.CountedMbWay;
+        var expected = x.ExpectedCash + x.ExpectedCard + x.ExpectedMbWay;
+        return new(
+            x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            x.ClosedBy,
+            x.ClosedAt,
+            x.CountedCash,
+            x.CountedCard,
+            x.CountedMbWay,
+            counted,
+            x.ExpectedCash,
+            x.ExpectedCard,
+            x.ExpectedMbWay,
+            expected,
+            x.CountedCash - x.ExpectedCash,
+            counted - expected,
+            x.Status,
+            x.Notes,
+            reconciliation
+        );
+    }
+
+    public async Task<ActivityReport> GetActivityReportAsync(
+        Guid clinic,
+        string from,
+        string to,
+        CancellationToken ct
+    )
+    {
+        var start = AppointmentApplication.ParseInstant(from);
+        var end = AppointmentApplication.ParseInstant(to);
+        if (end <= start || end - start > TimeSpan.FromDays(32))
+            throw new DomainException("Indique um intervalo positivo até 32 dias.");
+        var result = await store.GetActivityReportAsync(clinic, start, end, ct);
+        return result with { From = from, To = to };
+    }
+}
