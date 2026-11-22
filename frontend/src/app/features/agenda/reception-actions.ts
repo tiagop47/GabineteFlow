@@ -4,16 +4,26 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
 import { errorMessage } from '../../core/errors';
+import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 
 /** A colleague may receive a client without gaining access to clinical or financial management. */
 @Component({
   selector: 'gf-reception-actions',
-  imports: [...UI_PRIMITIVES],
+  imports: [Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (appointment().patientPhone; as phone) {
       <a class="block text-sm text-brand-700 underline" [href]="'tel:' + phone">{{ phone }}</a>
+    }
+    @if (whatsappUrl(); as url) {
+      <a gfButton variant="quiet" [href]="url" target="_blank" rel="noopener noreferrer">
+        <gf-icon name="message" /> WhatsApp
+        <span class="sr-only">
+          — confirmar consulta de {{ appointment().patientName }} (abre numa nova janela)</span
+        >
+      </a>
     }
     @if (appointment().status === 'Scheduled' || appointment().status === 'Confirmed') {
       @if (appointment().attendance === 'Arrived') {
@@ -40,6 +50,25 @@ export class ReceptionActions {
   protected readonly error = signal('');
   protected canReceive(): boolean {
     return this.session.can('Agenda.ReadBoard') || this.session.can('Agenda.ReadTeam');
+  }
+
+  protected whatsappUrl(): string | null {
+    const appointment = this.appointment();
+    if (appointment.pendingApproval) return null;
+    if (['Cancelled', 'Completed', 'NoShow'].includes(appointment.status)) return null;
+    if (appointment.attendance === 'Arrived' || appointment.attendance === 'InService') return null;
+    const startsAt = Date.parse(appointment.startsAt);
+    const endsAt = appointment.endsAt ? Date.parse(appointment.endsAt) : Number.NaN;
+    if (Number.isNaN(startsAt) || startsAt <= Date.now()) return null;
+    if (!Number.isNaN(endsAt) && endsAt <= Date.now()) return null;
+    return buildWhatsAppConfirmationUrl({
+      phone: appointment.patientPhone,
+      patientName: appointment.patientName,
+      startsAt: appointment.startsAt,
+      timeZone: this.session.timeZone(),
+      clinicName: this.session.user()?.clinicName,
+      kind: 'appointment',
+    });
   }
   protected async arrive(): Promise<void> {
     const original = this.appointment();

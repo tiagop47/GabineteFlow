@@ -26,8 +26,8 @@ public sealed class MvcValidationColdStartTests(ITestOutputHelper output)
         var probes = new (ParameterInfo Parameter, object Model)[]
         {
             (
-                Parameter<PublicBookingController, OnlineBookingRequest>(
-                    nameof(PublicBookingController.Submit)
+                Parameter<PatientPortalSessionController, OnlineBookingRequest>(
+                    nameof(PatientPortalSessionController.SubmitRequest)
                 ),
                 new OnlineBookingRequest(
                     id,

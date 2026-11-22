@@ -21,8 +21,17 @@ public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
 
     public async Task InvokeAsync(HttpContext context)
     {
+        var isPatientPortalSession =
+            context.Request.Path.StartsWithSegments("/api/patient-portal/session")
+            || context
+                .GetEndpoint()
+                ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
+                .Any(a =>
+                    a.AuthenticationSchemes == GabineteFlow.Api.PatientPortal.PatientPortalSession.Scheme
+                ) == true;
         if (
-            context.Request.Path.StartsWithSegments("/api")
+            !isPatientPortalSession
+            && context.Request.Path.StartsWithSegments("/api")
             && !(
                 context.Request.Path.StartsWithSegments("/api/public")
                 && context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null

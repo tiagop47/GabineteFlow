@@ -92,7 +92,13 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
                 )
                 : root.Client();
             if (endpoint.UsesPatientPortal)
+            {
                 client.DefaultRequestHeaders.Add("X-Test-Role", IPatientPortalIdentity.Role);
+                client.DefaultRequestHeaders.Add(
+                    "X-Test-Identity",
+                    $"portal-sweep-{endpoint.Method}-{endpoint.Path}"
+                );
+            }
             var token = await CsrfToken(client);
             foreach (var (name, body) in UnacceptableBodies)
             {

@@ -126,6 +126,7 @@ public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : Web
         builder.UseSetting("Clinic:Id", clinic.ToString());
         builder.UseSetting("ConnectionStrings:Clinic", connection);
         builder.UseSetting("DataProtection:Path", Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys"));
+        builder.UseSetting("Communications:RecipientHashKey", "test-only-portal-hmac-key-at-least-32-chars");
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IEstablishmentAccessService>();

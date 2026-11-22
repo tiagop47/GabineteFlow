@@ -210,7 +210,10 @@ public sealed class PatientPortalSessionTests
             HttpStatusCode.Unauthorized,
             (await client.PostAsJsonAsync(portal + "/redeem", new { token = tokenFromEmail })).StatusCode
         );
-        var token = Assert.IsType<string>((await client.GetFromJsonAsync<CsrfTokenView>(portal))?.Token);
+        var sessionView = await client.GetFromJsonAsync<PatientPortalSessionView>(portal);
+        var token = Assert.IsType<string>(sessionView?.Token);
+        Assert.Null(sessionView!.Contact?.Name);
+        Assert.Null(sessionView.Contact?.Phone);
         using var own = await client.GetAsync(portal + "/requests?ownerId=outra-conta");
         Assert.Equal(HttpStatusCode.OK, own.StatusCode);
         Assert.True(own.Headers.CacheControl?.NoStore);
@@ -224,6 +227,7 @@ public sealed class PatientPortalSessionTests
                 "id",
                 "practitionerId",
                 "practitionerName",
+                "preIntakeStatus",
                 "proposalExpiresAt",
                 "proposalStatus",
                 "proposalVersion",
@@ -281,7 +285,10 @@ public sealed class PatientPortalSessionTests
 
         async Task<HttpResponseMessage> Submit(string csrfToken)
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, portal + "/requests")
+            using var message = new HttpRequestMessage(
+                HttpMethod.Post,
+                "/api/public/booking/gabinete/requests"
+            )
             {
                 Content = JsonContent.Create(
                     new OnlineBookingRequest(
@@ -300,5 +307,622 @@ public sealed class PatientPortalSessionTests
                 message.Headers.Add("X-CSRF-TOKEN", csrfToken);
             return await client.SendAsync(message);
         }
+    }
+
+    [Fact]
+    public async Task Link_appends_booking_resume_and_rejects_invalid_values()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var identity = new Mock<IPatientPortalIdentity>();
+        var booking = new Mock<IOnlineBookingRepository>();
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync("gabinete", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var delivery = new Mock<IPatientPortalLinkDelivery>();
+        delivery.Setup(x => x.IsReady).Returns(true);
+        string? capturedFragment = null;
+        delivery
+            .Setup(x =>
+                x.SendAsync(
+                    root.ClinicId,
+                    "pessoa@example.invalid",
+                    It.IsAny<Uri>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<Guid, string, Uri, CancellationToken>(
+                (_, _, link, _) => capturedFragment = link.Fragment
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x =>
+                x.IssueLinkAsync(
+                    root.ClinicId,
+                    "pessoa@example.invalid",
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+
+        using var factory = root.WithWebHostBuilder(builder =>
+            builder
+                .UseSetting("PatientPortal:PublicOrigin", "https://example.invalid")
+                .ConfigureTestServices(services =>
+                {
+                    services.AddSingleton(identity.Object);
+                    services.AddSingleton(booking.Object);
+                    services.AddSingleton(modules.Object);
+                    services.AddSingleton(delivery.Object);
+                })
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+
+        using var valid = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/link",
+            new { email = "pessoa@example.invalid", bookingResume = "eyJzIjoiMSJ9" }
+        );
+        Assert.Equal(HttpStatusCode.Accepted, valid.StatusCode);
+        Assert.NotNull(capturedFragment);
+        Assert.Contains("resume=eyJzIjoiMSJ9", capturedFragment!);
+
+        using var tooLong = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/link",
+            new { email = "pessoa@example.invalid", bookingResume = new string('a', 321) }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+
+        using var urlLike = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/link",
+            new { email = "pessoa@example.invalid", bookingResume = "https://" }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, urlLike.StatusCode);
+
+        using var spaced = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/link",
+            new { email = "pessoa@example.invalid", bookingResume = "a b" }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, spaced.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("short")]
+    public async Task Request_link_returns_503_when_recipient_hash_key_is_missing_or_short(string hashKey)
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var identity = new Mock<IPatientPortalIdentity>();
+        var booking = new Mock<IOnlineBookingRepository>();
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync("gabinete", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var delivery = new Mock<IPatientPortalLinkDelivery>();
+        delivery.Setup(x => x.IsReady).Returns(true);
+
+        using var factory = root.WithWebHostBuilder(builder =>
+            builder
+                .UseSetting("PatientPortal:PublicOrigin", "https://example.invalid")
+                .UseSetting("Communications:RecipientHashKey", hashKey)
+                .ConfigureTestServices(services =>
+                {
+                    services.AddSingleton(identity.Object);
+                    services.AddSingleton(booking.Object);
+                    services.AddSingleton(modules.Object);
+                    services.AddSingleton(delivery.Object);
+                })
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/link",
+            new { email = "pessoa@example.invalid" }
+        );
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Session_returns_portal_view_with_own_contact()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var identity = new Mock<IPatientPortalIdentity>();
+        const string email = "pessoa@example.invalid";
+        const string slug = "gabinete";
+        var used = false;
+        var tokenFromEmail = "";
+        var booking = new Mock<IOnlineBookingRepository>();
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.GetPortalOwnContactAsync(target, "account", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PortalOwnContact("Ana Silva", "918000041"));
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var delivery = new Mock<IPatientPortalLinkDelivery>();
+        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery
+            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, string, Uri, CancellationToken>(
+                (_, _, link, _) =>
+                {
+                    tokenFromEmail = link.Fragment["#link=".Length..];
+                    if (tokenFromEmail.Contains('&'))
+                        tokenFromEmail = tokenFromEmail[..tokenFromEmail.IndexOf('&')];
+                }
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x =>
+                x.IssueLinkAsync(root.ClinicId, email, It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x => x.RedeemLinkAsync(root.ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (Guid clinicId, string token, CancellationToken ct) =>
+                {
+                    if (used || token != tokenFromEmail)
+                        return null;
+                    used = true;
+                    return new PatientPortalCredential("account", "stamp", email);
+                }
+            );
+        identity.Setup(x => x.IsCurrentAsync(root.ClinicId, "account", "stamp")).ReturnsAsync(true);
+
+        using var factory = root.WithWebHostBuilder(builder =>
+            builder
+                .UseSetting("PatientPortal:PublicOrigin", "https://example.invalid")
+                .ConfigureTestServices(services =>
+                {
+                    services.AddSingleton(identity.Object);
+                    services.AddSingleton(booking.Object);
+                    services.AddSingleton(modules.Object);
+                    services.AddSingleton(delivery.Object);
+                    services.PostConfigure<AuthenticationOptions>(o =>
+                    {
+                        o.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
+                        o.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
+                    });
+                })
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+        Assert.Equal(
+            HttpStatusCode.Accepted,
+            (
+                await client.PostAsJsonAsync("/api/patient-portal/session/gabinete/link", new { email })
+            ).StatusCode
+        );
+        var login = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/redeem",
+            new { token = tokenFromEmail }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        var view = await client.GetFromJsonAsync<PatientPortalSessionView>(
+            "/api/patient-portal/session/gabinete"
+        );
+        Assert.NotNull(view);
+        Assert.False(string.IsNullOrWhiteSpace(view!.Token));
+        Assert.NotNull(view.Contact);
+        Assert.Equal(email, view.Contact!.Email);
+        Assert.Equal("Ana Silva", view.Contact.Name);
+        Assert.Equal("918000041", view.Contact.Phone);
+    }
+
+    [Fact]
+    public async Task Session_returns_null_contact_fields_without_own_pending_request()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var identity = new Mock<IPatientPortalIdentity>();
+        const string email = "pessoa@example.invalid";
+        const string slug = "gabinete";
+        var used = false;
+        var tokenFromEmail = "";
+        var booking = new Mock<IOnlineBookingRepository>();
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.GetPortalOwnContactAsync(target, "account", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PortalOwnContact?)null);
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var delivery = new Mock<IPatientPortalLinkDelivery>();
+        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery
+            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, string, Uri, CancellationToken>(
+                (_, _, link, _) =>
+                {
+                    tokenFromEmail = link.Fragment["#link=".Length..];
+                    if (tokenFromEmail.Contains('&'))
+                        tokenFromEmail = tokenFromEmail[..tokenFromEmail.IndexOf('&')];
+                }
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x =>
+                x.IssueLinkAsync(root.ClinicId, email, It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x => x.RedeemLinkAsync(root.ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (Guid clinicId, string token, CancellationToken ct) =>
+                {
+                    if (used || token != tokenFromEmail)
+                        return null;
+                    used = true;
+                    return new PatientPortalCredential("account", "stamp", email);
+                }
+            );
+        identity.Setup(x => x.IsCurrentAsync(root.ClinicId, "account", "stamp")).ReturnsAsync(true);
+
+        using var factory = root.WithWebHostBuilder(builder =>
+            builder
+                .UseSetting("PatientPortal:PublicOrigin", "https://example.invalid")
+                .ConfigureTestServices(services =>
+                {
+                    services.AddSingleton(identity.Object);
+                    services.AddSingleton(booking.Object);
+                    services.AddSingleton(modules.Object);
+                    services.AddSingleton(delivery.Object);
+                    services.PostConfigure<AuthenticationOptions>(o =>
+                    {
+                        o.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
+                        o.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
+                    });
+                })
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+        Assert.Equal(
+            HttpStatusCode.Accepted,
+            (
+                await client.PostAsJsonAsync("/api/patient-portal/session/gabinete/link", new { email })
+            ).StatusCode
+        );
+        var login = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/redeem",
+            new { token = tokenFromEmail }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        var view = await client.GetFromJsonAsync<PatientPortalSessionView>(
+            "/api/patient-portal/session/gabinete"
+        );
+        Assert.NotNull(view);
+        Assert.Equal(email, view!.Contact!.Email);
+        Assert.Null(view.Contact.Name);
+        Assert.Null(view.Contact.Phone);
+    }
+
+    [Fact]
+    public async Task Public_booking_requests_alias_requires_portal_session()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var identity = new Mock<IPatientPortalIdentity>();
+        var booking = new Mock<IOnlineBookingRepository>();
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        var otherClinic = Guid.NewGuid();
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync("gabinete", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync("gabinete", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync("outro", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target with { ClinicId = otherClinic });
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync("outro", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target with { ClinicId = otherClinic });
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var receipt = new OnlineBookingReceipt(
+            "TESTE123",
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(30),
+            "Avaliação",
+            "Ana"
+        );
+        booking
+            .Setup(x =>
+                x.ExecuteRequestAsync(
+                    target.ClinicId,
+                    "portal-test",
+                    It.IsAny<string>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<Func<Task<It.IsAnyType>>>(),
+                    It.IsAny<Func<It.IsAnyType, Task<OnlineBookingReceipt>>>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(receipt);
+
+        using var factory = root.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton(identity.Object);
+                services.AddSingleton(booking.Object);
+                services.AddSingleton(modules.Object);
+            })
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+
+        // Missing CSRF -> 400
+        using var noCsrfReq = new HttpRequestMessage(HttpMethod.Post, "/api/public/booking/gabinete/requests")
+        {
+            Content = JsonContent.Create(
+                new OnlineBookingRequest(
+                    Guid.NewGuid(),
+                    null,
+                    DateTimeOffset.UtcNow.ToString("O"),
+                    "P",
+                    "918000041",
+                    null,
+                    true
+                )
+            ),
+        };
+        noCsrfReq.Headers.Add("Idempotency-Key", "k1");
+        using var noCsrf = await client.SendAsync(noCsrfReq);
+        Assert.Equal(HttpStatusCode.Unauthorized, noCsrf.StatusCode);
+
+        var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+
+        // Anonymous with CSRF -> 401
+        using var anonReq = new HttpRequestMessage(HttpMethod.Post, "/api/public/booking/gabinete/requests")
+        {
+            Content = JsonContent.Create(
+                new OnlineBookingRequest(
+                    Guid.NewGuid(),
+                    null,
+                    DateTimeOffset.UtcNow.ToString("O"),
+                    "P",
+                    "918000041",
+                    null,
+                    true
+                )
+            ),
+        };
+        anonReq.Headers.Add("Idempotency-Key", "k2");
+        using var anon = await client.SendAsync(anonReq);
+        Assert.Equal(HttpStatusCode.Unauthorized, anon.StatusCode);
+    }
+
+    [Fact]
+    public async Task Public_booking_requests_alias_returns_created_with_portal_session()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var identity = new Mock<IPatientPortalIdentity>();
+        const string email = "pessoa@example.invalid";
+        const string slug = "gabinete";
+        var used = false;
+        var tokenFromEmail = "";
+        var booking = new Mock<IOnlineBookingRepository>();
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        var otherClinic = Guid.NewGuid();
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        booking
+            .Setup(x => x.FindEnabledBySlugAsync("outro", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target with { ClinicId = otherClinic });
+        booking
+            .Setup(x => x.FindPublicAccessBySlugAsync("outro", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target with { ClinicId = otherClinic });
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(root.ClinicId, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        var receipt = new OnlineBookingReceipt(
+            "TESTE123",
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(30),
+            "Avaliação",
+            "Ana"
+        );
+        booking
+            .Setup(x =>
+                x.ExecuteRequestAsync(
+                    target.ClinicId,
+                    "kok",
+                    It.IsAny<string>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<Func<Task<It.IsAnyType>>>(),
+                    It.IsAny<Func<It.IsAnyType, Task<OnlineBookingReceipt>>>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(receipt);
+        var delivery = new Mock<IPatientPortalLinkDelivery>();
+        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery
+            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, string, Uri, CancellationToken>(
+                (_, _, link, _) =>
+                {
+                    tokenFromEmail = link.Fragment["#link=".Length..];
+                    if (tokenFromEmail.Contains('&'))
+                        tokenFromEmail = tokenFromEmail[..tokenFromEmail.IndexOf('&')];
+                }
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x =>
+                x.IssueLinkAsync(root.ClinicId, email, It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        identity
+            .Setup(x => x.RedeemLinkAsync(root.ClinicId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                (Guid clinicId, string token, CancellationToken ct) =>
+                {
+                    if (used || token != tokenFromEmail)
+                        return null;
+                    used = true;
+                    return new PatientPortalCredential("account", "stamp", email);
+                }
+            );
+        identity.Setup(x => x.IsCurrentAsync(root.ClinicId, "account", "stamp")).ReturnsAsync(true);
+
+        using var factory = root.WithWebHostBuilder(builder =>
+            builder
+                .UseSetting("PatientPortal:PublicOrigin", "https://example.invalid")
+                .ConfigureTestServices(services =>
+                {
+                    services.AddSingleton(identity.Object);
+                    services.AddSingleton(booking.Object);
+                    services.AddSingleton(modules.Object);
+                    services.AddSingleton(delivery.Object);
+                    services.PostConfigure<AuthenticationOptions>(o =>
+                    {
+                        o.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
+                        o.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
+                    });
+                })
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
+        Assert.Equal(
+            HttpStatusCode.Accepted,
+            (
+                await client.PostAsJsonAsync("/api/patient-portal/session/gabinete/link", new { email })
+            ).StatusCode
+        );
+        var login = await client.PostAsJsonAsync(
+            "/api/patient-portal/session/gabinete/redeem",
+            new { token = tokenFromEmail }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        var portalCsrf = (
+            await client.GetFromJsonAsync<PatientPortalSessionView>("/api/patient-portal/session/gabinete")
+        )!.Token;
+
+        // Portal cookie for a different clinic -> 401
+        using var diffReq = new HttpRequestMessage(HttpMethod.Post, "/api/public/booking/outro/requests")
+        {
+            Content = JsonContent.Create(
+                new OnlineBookingRequest(
+                    Guid.NewGuid(),
+                    null,
+                    DateTimeOffset.UtcNow.ToString("O"),
+                    "P",
+                    "918000041",
+                    null,
+                    true
+                )
+            ),
+        };
+        diffReq.Headers.Add("X-CSRF-TOKEN", portalCsrf!);
+        diffReq.Headers.Add("Idempotency-Key", "kdiff");
+        using var diff = await client.SendAsync(diffReq);
+        Assert.Equal(HttpStatusCode.Unauthorized, diff.StatusCode);
+
+        // Authenticated but missing CSRF -> 400
+        using var missingCsrfReq = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/public/booking/gabinete/requests"
+        )
+        {
+            Content = JsonContent.Create(
+                new OnlineBookingRequest(
+                    Guid.NewGuid(),
+                    null,
+                    DateTimeOffset.UtcNow.ToString("O"),
+                    "P",
+                    "918000041",
+                    null,
+                    true
+                )
+            ),
+        };
+        missingCsrfReq.Headers.Add("Idempotency-Key", "kmissing");
+        using var missingCsrf = await client.SendAsync(missingCsrfReq);
+        Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+
+        // Valid portal session -> 201
+        using var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/public/booking/gabinete/requests")
+        {
+            Content = JsonContent.Create(
+                new OnlineBookingRequest(
+                    Guid.NewGuid(),
+                    null,
+                    DateTimeOffset.UtcNow.ToString("O"),
+                    "P",
+                    "918000041",
+                    null,
+                    true
+                )
+            ),
+        };
+        okReq.Headers.Add("X-CSRF-TOKEN", portalCsrf!);
+        okReq.Headers.Add("Idempotency-Key", "kok");
+        using var ok = await client.SendAsync(okReq);
+        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+        Assert.Equal(receipt, await ok.Content.ReadFromJsonAsync<OnlineBookingReceipt>());
     }
 }

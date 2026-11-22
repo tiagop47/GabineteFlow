@@ -16,11 +16,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { addDays, dateLabel, localDate, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
+import { Session } from '../../core/auth';
+import { Icon } from '../../shared/icon';
 import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { BookingProposal } from '../online-booking/booking-proposal';
+import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 import {
   OnlineBookingApi,
   PendingOnlineRequest,
@@ -35,7 +38,7 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
  */
 @Component({
   selector: 'gf-online-requests',
-  imports: [ListPages, Dialog, BookingProposal, ...UI_PRIMITIVES],
+  imports: [ListPages, Dialog, BookingProposal, Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (requests().length > 0 || error()) {
@@ -133,6 +136,24 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
                       r.proposalStatus === 'Proposed' ? 'Alterar proposta' : 'Propor outro horário'
                     }}
                   </button>
+                }
+                @if (whatsappUrl(r); as url) {
+                  <a
+                    gfButton
+                    variant="quiet"
+                    [href]="url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    [class.pointer-events-none]="isBusy(r.id)"
+                    [class.opacity-50]="isBusy(r.id)"
+                    [attr.aria-disabled]="isBusy(r.id) ? 'true' : null"
+                    [attr.tabindex]="isBusy(r.id) ? -1 : null"
+                  >
+                    <gf-icon name="message" /> WhatsApp
+                    <span class="sr-only">
+                      — confirmar pedido de {{ r.patientName }} (abre numa nova janela)
+                    </span>
+                  </a>
                 }
                 <button gfButton variant="primary" [disabled]="isBusy(r.id)" (click)="approve(r)">
                   Aceitar
@@ -350,6 +371,7 @@ export class OnlineRequests implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly toast = inject(ToastService);
   private readonly destroy = inject(DestroyRef);
+  private readonly session = inject(Session);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
   protected readonly declining = signal<PendingOnlineRequest | null>(null);
   protected readonly proposing = signal<PendingOnlineRequest | null>(null);
@@ -391,6 +413,18 @@ export class OnlineRequests implements OnInit {
       day: 'numeric',
       month: 'short',
     }).format(new Date(instant));
+  }
+
+  protected whatsappUrl(request: PendingOnlineRequest): string | null {
+    const proposed = request.proposalStatus === 'Proposed' ? request.proposedStartsAt : null;
+    return buildWhatsAppConfirmationUrl({
+      phone: request.patientPhone,
+      patientName: request.patientName,
+      startsAt: proposed ?? request.startsAt,
+      timeZone: this.timeZone(),
+      clinicName: this.session.user()?.clinicName,
+      kind: proposed ? 'proposal' : 'pending-request',
+    });
   }
 
   protected choose(request: string, patient: string | null): void {

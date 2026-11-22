@@ -46,19 +46,4 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
     {
         return Ok(await booking.GetSlotsAsync(slug, serviceId, practitionerId, date, ct));
     }
-
-    [HttpPost("requests")]
-    [EnableRateLimiting("public-booking-request")]
-    public async Task<ActionResult<OnlineBookingReceipt>> Submit(
-        string slug,
-        [FromBody] OnlineBookingRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? key,
-        CancellationToken ct
-    )
-    {
-        if (string.IsNullOrWhiteSpace(key))
-            return Problem(statusCode: 400, title: "Falta o cabeçalho Idempotency-Key.");
-        Response.Headers.CacheControl = "no-store";
-        return StatusCode(201, await booking.RequestAsync(slug, request, key, ct));
-    }
 }

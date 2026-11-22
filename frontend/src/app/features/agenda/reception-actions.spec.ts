@@ -7,7 +7,11 @@ import { ReceptionActions } from './reception-actions';
 
 describe('Receção de cliente de um colega', () => {
   const api = { arrival: vi.fn() };
-  const session = { can: vi.fn() };
+  const session = {
+    can: vi.fn(),
+    timeZone: vi.fn(() => 'Europe/Lisbon'),
+    user: vi.fn(() => ({ clinicName: 'Gabinete' })),
+  };
   const appointment: Appointment = {
     id: 'booking',
     patientId: 'patient',
@@ -82,5 +86,49 @@ describe('Receção de cliente de um colega', () => {
     expect(api.arrival).toHaveBeenCalledOnce();
     expect(fixture.nativeElement.querySelector('gf-alert')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('button').disabled).toBe(false);
+  });
+
+  const whatsappLink = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('a')).find((a) => a.getAttribute('href')?.includes('wa.me'));
+
+  it('mostra link WhatsApp em consulta futura agendada ou confirmada', () => {
+    for (const status of ['Scheduled', 'Confirmed'] as const) {
+      const fixture = create({
+        ...appointment,
+        status,
+        serviceName: 'Serviço Sigiloso',
+        administrativeNotes: 'NOTA-CLINICA-SECRETA',
+      });
+      fixture.detectChanges();
+      const link = whatsappLink(fixture.nativeElement);
+      expect(link).toBeDefined();
+      expect(link!.getAttribute('target')).toBe('_blank');
+      expect(link!.getAttribute('rel')).toBe('noopener noreferrer');
+      const href = link!.getAttribute('href')!;
+      expect(href).toContain('https://wa.me/351912345678?text=');
+      const message = decodeURIComponent(href.split('text=')[1]);
+      expect(message).toContain('confirmamos a sua consulta');
+      expect(message).not.toContain('Serviço Sigiloso');
+      expect(message).not.toContain('NOTA-CLINICA-SECRETA');
+    }
+  });
+
+  it('oculta o link WhatsApp em estados terminais, pendentes, presentes ou passados', () => {
+    const cases: Appointment[] = [
+      { ...appointment, status: 'Cancelled' },
+      { ...appointment, status: 'Completed' },
+      { ...appointment, status: 'NoShow' },
+      { ...appointment, pendingApproval: true },
+      { ...appointment, attendance: 'Arrived' },
+      { ...appointment, attendance: 'InService' },
+      { ...appointment, startsAt: '2020-01-07T10:00:00Z', endsAt: '2020-01-07T11:00:00Z' },
+      { ...appointment, patientPhone: null },
+      { ...appointment, patientPhone: undefined },
+    ];
+    for (const value of cases) {
+      const fixture = create(value);
+      fixture.detectChanges();
+      expect(whatsappLink(fixture.nativeElement)).toBeUndefined();
+    }
   });
 });

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -25,7 +26,7 @@ public sealed class PatientPortalSessionController(
     IConfiguration configuration
 ) : ControllerBase
 {
-    public sealed record LinkRequest(string? Email);
+    public sealed record LinkRequest(string? Email, string? BookingResume = null);
 
     public sealed record RedeemRequest(string? Token);
 
@@ -41,6 +42,12 @@ public sealed class PatientPortalSessionController(
             || !string.Equals(address.Address, email, StringComparison.Ordinal)
         )
             return BadRequest();
+        var resume = request.BookingResume;
+        if (
+            !string.IsNullOrEmpty(resume)
+            && (resume.Length > 320 || !resume.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        )
+            return BadRequest();
 
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (
@@ -53,10 +60,17 @@ public sealed class PatientPortalSessionController(
         )
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
 
+        var hashKey = configuration["Communications:RecipientHashKey"];
+        if (string.IsNullOrWhiteSpace(hashKey) || hashKey.Length < 32)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var fragment = $"link={token}";
+        if (!string.IsNullOrEmpty(resume))
+            fragment += $"&resume={resume}";
         var link = new UriBuilder(new Uri(origin, $"/marcar/{slug.Trim().ToLowerInvariant()}/conta"))
         {
-            Fragment = $"link={token}",
+            Fragment = fragment,
         }.Uri;
         if (
             await identity.IssueLinkAsync(target.ClinicId, email, token, ct)
@@ -80,22 +94,26 @@ public sealed class PatientPortalSessionController(
         var credential = await identity.RedeemLinkAsync(target.ClinicId, token, ct);
         if (credential is null)
             return Unauthorized();
-        var claims = new ClaimsIdentity(
-            [
-                new Claim(ClaimTypes.NameIdentifier, credential.UserId),
-                new Claim(ClaimTypes.Role, IPatientPortalIdentity.Role),
-                new Claim(PatientPortalSession.Stamp, credential.SecurityStamp),
-                new Claim(PatientPortalSession.Clinic, target.ClinicId.ToString()),
-            ],
-            PatientPortalSession.Scheme
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, credential.UserId),
+            new(ClaimTypes.Role, IPatientPortalIdentity.Role),
+            new(PatientPortalSession.Stamp, credential.SecurityStamp),
+            new(PatientPortalSession.Clinic, target.ClinicId.ToString()),
+        };
+        // The redeemed mailbox stays inside the protected cookie, separate from the generated username.
+        if (!string.IsNullOrEmpty(credential.VerifiedEmail))
+            claims.Add(new(PatientPortalSession.VerifiedEmail, credential.VerifiedEmail));
+        await HttpContext.SignInAsync(
+            PatientPortalSession.Scheme,
+            new ClaimsPrincipal(new ClaimsIdentity(claims, PatientPortalSession.Scheme))
         );
-        await HttpContext.SignInAsync(PatientPortalSession.Scheme, new ClaimsPrincipal(claims));
         return NoContent();
     }
 
     [HttpGet("{slug}")]
     [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
-    public async Task<ActionResult<CsrfTokenView>> Session(
+    public async Task<ActionResult<PatientPortalSessionView>> Session(
         string slug,
         [FromServices] IAntiforgery antiforgery,
         CancellationToken ct
@@ -104,7 +122,13 @@ public sealed class PatientPortalSessionController(
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (User.FindFirstValue(PatientPortalSession.Clinic) != target.ClinicId.ToString())
             return Unauthorized();
-        return Ok(new CsrfTokenView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken));
+        var ownerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var own = ownerId is null ? null : await booking.GetPortalOwnContactAsync(target, ownerId, ct);
+        var email = User.FindFirstValue(PatientPortalSession.VerifiedEmail);
+        var contact = new PatientPortalContactView(own?.Name, own?.Phone, email);
+        return Ok(
+            new PatientPortalSessionView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken, contact)
+        );
     }
 
     [HttpPost("logout")]
@@ -133,6 +157,7 @@ public sealed class PatientPortalSessionController(
     }
 
     [HttpPost("{slug}/requests")]
+    [HttpPost("/api/public/booking/{slug}/requests")]
     [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
     [EnableRateLimiting("public-booking-request")]
     public async Task<ActionResult<OnlineBookingReceipt>> SubmitRequest(
@@ -148,6 +173,56 @@ public sealed class PatientPortalSessionController(
         if (PortalOwner(target) is not { } ownerId)
             return Unauthorized();
         return StatusCode(201, await booking.RequestAsync(target, request, key, ownerId, ct));
+    }
+
+    [HttpGet("{slug}/requests/{appointmentId:guid}/pre-intake")]
+    [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
+    [EnableRateLimiting("patient-portal-pre-intake")]
+    public async Task<ActionResult<PortalPreIntakeView>> GetPreIntake(
+        string slug,
+        Guid appointmentId,
+        CancellationToken ct
+    )
+    {
+        var target = await booking.ResolvePortalAccessAsync(slug, ct);
+        if (PortalOwner(target) is not { } ownerId)
+            return Unauthorized();
+        var view = await booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
+        return view is null ? NoContent() : Ok(view);
+    }
+
+    [HttpPut("{slug}/requests/{appointmentId:guid}/pre-intake")]
+    [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
+    [EnableRateLimiting("patient-portal-pre-intake")]
+    public async Task<ActionResult<PortalPreIntakeView>> SavePreIntake(
+        string slug,
+        Guid appointmentId,
+        SavePortalPreIntakeRequest request,
+        CancellationToken ct
+    )
+    {
+        var target = await booking.ResolvePortalAccessAsync(slug, ct);
+        if (PortalOwner(target) is not { } ownerId)
+            return Unauthorized();
+        return Ok(await booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct));
+    }
+
+    [HttpPost("{slug}/requests/{appointmentId:guid}/pre-intake/revoke")]
+    [Authorize(AuthenticationSchemes = PatientPortalSession.Scheme, Roles = IPatientPortalIdentity.Role)]
+    [EnableRateLimiting("patient-portal-pre-intake")]
+    public async Task<ActionResult<PortalPreIntakeView>> RevokePreIntake(
+        string slug,
+        Guid appointmentId,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RevokePortalPreIntakeRequest? request,
+        CancellationToken ct
+    )
+    {
+        var target = await booking.ResolvePortalAccessAsync(slug, ct);
+        if (PortalOwner(target) is not { } ownerId)
+            return Unauthorized();
+        return Ok(
+            await booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, request?.Version, ct)
+        );
     }
 
     [HttpPost("{slug}/requests/{id:guid}/proposal/accept")]

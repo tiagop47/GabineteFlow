@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { AvailabilityApi } from '../availability/availability-api';
@@ -35,6 +36,7 @@ describe('Preparar a marcação online', () => {
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
+        provideRouter([]),
         { provide: ClinicApi, useValue: { services: () => of([]) } },
         {
           provide: OnlineBookingApi,
@@ -85,8 +87,8 @@ describe('Preparar a marcação online', () => {
     expect(root.textContent).toContain('A página não tem profissionais disponíveis');
     const save = root.querySelector('button[type="submit"]') as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    const configure = Array.from(root.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Ana'),
+    const configure = Array.from(root.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Configurar disponibilidade'),
     )!;
     configure.click();
     fixture.detectChanges();
@@ -174,7 +176,9 @@ describe('Preparar a marcação online', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('O gabinete ainda não publicou um aviso de privacidade.');
+    expect(root.textContent).toContain(
+      'A pré-ficha clínica só pode ser ativada com um aviso de privacidade',
+    );
     const field = root.querySelector(
       'textarea[formcontrolname="privacyNotice"]',
     ) as HTMLTextAreaElement;
@@ -187,8 +191,147 @@ describe('Preparar a marcação online', () => {
       expect.objectContaining({ privacyNotice, version: 1 }),
     );
     expect(root.textContent).not.toContain(
-      'O gabinete ainda não publicou um aviso de privacidade.',
+      'A pré-ficha clínica só pode ser ativada com um aviso de privacidade',
     );
+    fixture.destroy();
+  });
+
+  it('bloqueia a pré-ficha sem aviso de privacidade e envia a escolha no save', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi.fn().mockReturnValue(
+      of({
+        enabled: true,
+        slug: 'teste',
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        serviceIds: [],
+        intro: null,
+        privacyNotice: null,
+        preIntakeEnabled: false,
+        version: 1,
+      }),
+    );
+    saveSettings.mockReturnValue(
+      of({
+        slug: 'teste',
+        enabled: true,
+        version: 2,
+        privacyNotice: 'Responsável: Gabinete de teste.',
+        preIntakeEnabled: true,
+      }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const checkbox = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="preIntakeEnabled"]',
+    )!;
+    expect(checkbox.disabled).toBe(true);
+    expect(root.textContent).toContain(
+      'A pré-ficha clínica só pode ser ativada com um aviso de privacidade',
+    );
+
+    const notice = root.querySelector<HTMLTextAreaElement>(
+      'textarea[formcontrolname="privacyNotice"]',
+    )!;
+    notice.value = 'Responsável: Gabinete de teste.';
+    notice.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(checkbox.disabled).toBe(false);
+    expect(root.textContent).not.toContain(
+      'A pré-ficha clínica só pode ser ativada com um aviso de privacidade',
+    );
+
+    checkbox.click();
+    fixture.detectChanges();
+    expect(checkbox.checked).toBe(true);
+
+    // Apagar o aviso desativa e desmarca a pré-ficha até haver novo texto.
+    notice.value = '';
+    notice.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(checkbox.disabled).toBe(true);
+    expect(checkbox.checked).toBe(false);
+
+    notice.value = 'Responsável: Gabinete de teste.';
+    notice.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    checkbox.click();
+    fixture.detectChanges();
+    expect(checkbox.checked).toBe(true);
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        privacyNotice: 'Responsável: Gabinete de teste.',
+        preIntakeEnabled: true,
+        version: 1,
+      }),
+    );
+    expect(fixture.componentInstance['form'].controls.preIntakeEnabled.value).toBe(true);
+    fixture.destroy();
+  });
+
+  it('sincroniza preIntakeEnabled com a resposta do save', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi.fn().mockReturnValue(
+      of({
+        enabled: true,
+        slug: 'teste',
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        serviceIds: [],
+        intro: null,
+        privacyNotice: 'Aviso já guardado.',
+        preIntakeEnabled: true,
+        version: 3,
+      }),
+    );
+    saveSettings.mockReturnValue(
+      of({
+        slug: 'teste',
+        enabled: true,
+        version: 4,
+        privacyNotice: 'Aviso já guardado.',
+        preIntakeEnabled: false,
+      }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const checkbox = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="preIntakeEnabled"]',
+    )!;
+    expect(checkbox.disabled).toBe(false);
+    expect(checkbox.checked).toBe(true);
+
+    checkbox.click();
+    fixture.detectChanges();
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ preIntakeEnabled: false, version: 3 }),
+    );
+    expect(fixture.componentInstance['form'].controls.preIntakeEnabled.value).toBe(false);
     fixture.destroy();
   });
 

@@ -53,22 +53,11 @@ public sealed class PublicBookingApplicationService(
         return await booking.GetSlotsAsync(target, serviceId, practitionerId, date, ct);
     }
 
-    public async Task<OnlineBookingReceipt> RequestAsync(
-        string slug,
-        OnlineBookingRequest request,
-        string key,
-        CancellationToken ct
-    )
-    {
-        var target = await ResolveAsync(slug, ct);
-        return await booking.RequestAsync(target, request, key, ct);
-    }
-
     public Task<OnlineBookingReceipt> RequestAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,
         string key,
-        string portalOwnerId,
+        string? portalOwnerId,
         CancellationToken ct
     ) => booking.RequestAsync(target, request, key, ct, portalOwnerId);
 
@@ -78,6 +67,12 @@ public sealed class PublicBookingApplicationService(
         int page,
         CancellationToken ct
     ) => booking.ListPortalRequestsAsync(target, ownerId, page, ct);
+
+    public Task<PortalOwnContact?> GetPortalOwnContactAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        CancellationToken ct
+    ) => repository.GetPortalOwnContactAsync(target, ownerId, ct);
 
     public Task<PortalBookingRequest> AcceptProposalAsync(
         PublicBookingTarget target,
@@ -113,6 +108,32 @@ public sealed class PublicBookingApplicationService(
 
     public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct) =>
         await ResolveEnabledAsync(NormalizeSlug(slug), ct);
+
+    public async Task<PublicBookingTarget> ResolvePortalAccessAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await repository.FindPortalAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
+
+    public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        CancellationToken ct
+    ) => booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
+
+    public Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        SavePortalPreIntakeRequest request,
+        CancellationToken ct
+    ) => booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct);
+
+    public Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int? version,
+        CancellationToken ct
+    ) => booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, ct);
 
     public async Task<PublicBookingTarget> ResolvePublicAccessAsync(string slug, CancellationToken ct) =>
         await RequireLicensedAsync(await repository.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct), ct);

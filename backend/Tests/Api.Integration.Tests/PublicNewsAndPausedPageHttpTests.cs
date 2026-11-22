@@ -530,6 +530,9 @@ public sealed class PublicNewsAndPausedPageHttpTests
                     false
                 )
             );
+        booking
+            .Setup(x => x.GetPortalOwnContactAsync(target, "portal-user", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PortalOwnContact?)null);
 
         var photos = new Mock<IOnlineBookingPhotoRepository>(MockBehavior.Strict);
         var photo = new OnlineBookingPhoto(root.ClinicId, practitionerId);
@@ -626,7 +629,7 @@ public sealed class PublicNewsAndPausedPageHttpTests
         };
         anonPost.Headers.Add("X-CSRF-TOKEN", csrf!.Token);
         anonPost.Headers.Add("Idempotency-Key", "paused-anon-1");
-        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(anonPost)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(anonPost)).StatusCode);
 
         // 5. Portal sign-in and historical requests work when paused + published, while portal POST request is 404
         using var redeemReq = new HttpRequestMessage(

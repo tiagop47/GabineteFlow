@@ -1,19 +1,25 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
+  ElementRef,
   inject,
   OnInit,
   signal,
+  viewChild,
+  viewChildren,
 } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormBuilder, Validators } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { Practitioner, Service } from '../../core/models';
-import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import {
@@ -24,719 +30,88 @@ import {
 } from './online-booking-api';
 import { OnlineBookingNewsEditor } from './online-booking-news-editor';
 import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
+import { OnlineBookingPublicProfileTab } from './online-booking-public-profile-tab';
+import { OnlineBookingRulesTab } from './online-booking-rules-tab';
+import { OnlineBookingServicesTeamTab } from './online-booking-services-team-tab';
+import {
+  DEFAULT_ONLINE_BOOKING_TAB,
+  HeaderStatusBadge,
+  ONLINE_BOOKING_TABS,
+  OnlineBookingSettingsForm,
+  OnlineBookingTab,
+  PagePublishedMode,
+  parseOnlineBookingTab,
+  PublicProfileForm,
+  QuickPublicLink,
+} from './online-booking-settings-types';
 
-type PagePublishedMode = 'auto' | 'published' | 'hidden';
+function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 /** Clinic configuration of the public booking page (/marcacao-online, Admin). */
 @Component({
   selector: 'gf-online-booking-settings',
   imports: [
-    ReactiveFormsModule,
     PageHeader,
-    AvailabilityEditor,
     OnlineBookingNewsEditor,
     OnlineBookingPhotoEditor,
+    OnlineBookingRulesTab,
+    OnlineBookingServicesTeamTab,
+    OnlineBookingPublicProfileTab,
     ...UI_PRIMITIVES,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <div class="mx-auto max-w-6xl space-y-6">
-      <gf-page-header
-        title="Marcação online"
-        description="Página pública onde os pacientes pedem marcação. Os pedidos expiram em 24 horas e só reservam horário após aprovação da receção."
-      />
-      @if (loading()) {
-        <p class="text-sm text-muted" role="status">A carregar…</p>
-      } @else {
-        <section gfCard class="flex flex-col gap-4 p-5 md:p-6" aria-labelledby="online-team-title">
-          <h2 id="online-team-title" class="m-0 text-lg font-semibold">
-            Equipa e horários para marcação online
-          </h2>
-          @if (readiness(); as status) {
-            @if (!status.bookablePractitioners.length) {
-              <gf-alert tone="warning"
-                >A página não tem profissionais disponíveis para marcação online. Configure o
-                horário de pelo menos um funcionário abaixo. As marcações manuais continuam a
-                permitir horas extra.</gf-alert
-              >
-            } @else {
-              <p class="m-0 text-sm text-muted">
-                {{ status.bookablePractitioners.length }} profissional(is) com disponibilidade
-                configurada. As vagas dependem também das consultas, ausências e duração do serviço.
-              </p>
-            }
-            <div class="flex flex-wrap gap-2">
-              @for (person of status.bookablePractitioners; track person.id) {
-                <button gfButton (click)="editHours(person)">
-                  {{ person.name }} · Editar horário
-                </button>
-                <button gfButton (click)="photoPerson.set(person)">
-                  {{ person.name }} · Fotografia pública
-                </button>
-              }
-              @for (person of status.unavailablePractitioners; track person.id) {
-                <button gfButton (click)="editHours(person)">
-                  {{ person.name }} · Configurar disponibilidade
-                </button>
-                <button gfButton (click)="photoPerson.set(person)">
-                  {{ person.name }} · Fotografia pública
-                </button>
-              }
-            </div>
-            @if (!status.bookablePractitioners.length && !status.unavailablePractitioners.length) {
-              <p class="m-0 text-sm text-muted">
-                Ainda não há perfis de agenda ativos neste gabinete. Crie ou associe um funcionário
-                em Funcionários.
-              </p>
-            }
-          } @else {
-            <gf-alert tone="warning"
-              >Não foi possível verificar a equipa. Atualize antes de ativar a página.</gf-alert
-            >
-            <button gfButton (click)="refreshReadiness()">Verificar disponibilidade</button>
-          }
-          @if (editing(); as person) {
-            <p class="m-0 text-sm text-muted">
-              Defina os intervalos que pretende abrir ao público e ative «Usar este horário nas
-              sugestões de vagas».
-            </p>
-            <gf-availability-editor
-              [practitioner]="person"
-              (saved)="refreshReadiness()"
-              (closed)="editing.set(null); refreshReadiness()"
-            />
-          }
-        </section>
-        @if (photoPerson(); as person) {
-          <gf-online-booking-photo-editor
-            [person]="person"
-            (closed)="photoPerson.set(null)"
-            (saved)="refreshReadiness()"
-          />
-        }
-        <form
-          [formGroup]="form"
-          (ngSubmit)="save()"
-          class="grid grid-cols-1 items-start gap-6 md:grid-cols-12"
-        >
-          <!-- Coluna Principal (Esquerda - 7 colunas) -->
-          <div class="flex min-w-0 flex-col gap-5 md:col-span-7">
-            <div gfCard class="flex flex-col gap-5 p-5 md:p-6">
-              <label
-                class="flex cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-              >
-                <input
-                  type="checkbox"
-                  formControlName="enabled"
-                  class="size-5 shrink-0 accent-brand-700"
-                />
-                <div class="flex flex-col">
-                  <span class="text-sm font-semibold text-ink">Página de marcação ativa</span>
-                  <span class="text-xs font-normal text-muted"
-                    >Permitir que os pacientes peçam marcações através do link público</span
-                  >
-                </div>
-              </label>
-
-              <label class="flex flex-col gap-1 text-sm font-medium">
-                Endereço da página
-                <span class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-                  <span class="font-mono text-xs break-all text-muted">{{ origin }}/marcar/</span>
-                  <input
-                    gfField
-                    class="min-w-0"
-                    formControlName="slug"
-                    autocomplete="off"
-                    aria-describedby="slug-help"
-                    placeholder="nome-da-clinica"
-                  />
-                </span>
-                <span id="slug-help" class="text-xs font-normal text-muted"
-                  >Letras minúsculas, números e hífenes. Use este link no site, no perfil Google e
-                  no Instagram.</span
-                >
-              </label>
-              @if (publicUrl(); as url) {
-                <div
-                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-subtle p-3 font-mono text-xs"
-                >
-                  <a
-                    [href]="url"
-                    target="_blank"
-                    rel="noopener"
-                    class="max-w-md truncate font-semibold text-ink underline"
-                    >{{ url }}</a
-                  >
-                  <div class="flex flex-wrap items-center gap-2">
-                    @if (publicHomeUrl(); as homeUrl) {
-                      <a
-                        gfButton
-                        variant="secondary"
-                        [href]="homeUrl"
-                        target="_blank"
-                        rel="noopener"
-                      >
-                        Ver página pública
-                      </a>
-                    }
-                    <button gfButton variant="secondary" type="button" (click)="copy(url)">
-                      {{ copied() ? 'Copiado!' : 'Copiar link' }}
-                    </button>
-                  </div>
-                </div>
-              }
-
-              <div class="grid gap-4 sm:grid-cols-2">
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Antecedência mínima (horas)
-                  <input gfField type="number" min="0" max="168" formControlName="minNoticeHours" />
-                  <span class="text-xs font-normal text-muted">Tempo mínimo antes da consulta</span>
-                </label>
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Marcação até (dias)
-                  <input gfField type="number" min="1" max="180" formControlName="maxDaysAhead" />
-                  <span class="text-xs font-normal text-muted">Janela máxima no futuro</span>
-                </label>
-              </div>
-
-              <label class="flex flex-col gap-1 text-sm font-medium">
-                Mensagem da marcação online (opcional)
-                <textarea
-                  gfField
-                  rows="3"
-                  maxlength="300"
-                  formControlName="intro"
-                  aria-describedby="booking-intro-help"
-                  placeholder="Ex.: Escolha o serviço e envie o seu pedido de marcação."
-                ></textarea>
-                <span id="booking-intro-help" class="text-sm font-normal text-muted">
-                  Aparece no início da marcação e na página pública do gabinete, abaixo da frase da
-                  página pública.
-                </span>
-              </label>
-              <figure
-                aria-labelledby="booking-intro-preview"
-                class="m-0 grid gap-2 rounded-md border border-line bg-subtle p-4"
-              >
-                <figcaption id="booking-intro-preview" class="text-xs font-medium text-muted">
-                  Pré-visualização · Formulário de marcação
-                </figcaption>
-                <p class="m-0 font-semibold text-ink">Marcação online</p>
-                <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">
-                  {{
-                    form.controls.intro.value.trim() ||
-                      'Escolha o serviço e a hora que lhe dão mais jeito.'
-                  }}
-                </p>
-              </figure>
-
-              <label class="flex flex-col gap-1 text-sm font-medium">
-                Aviso de privacidade
-                <textarea
-                  gfField
-                  rows="6"
-                  maxlength="6000"
-                  formControlName="privacyNotice"
-                  aria-describedby="online-booking-privacy-help"
-                ></textarea>
-                <span id="online-booking-privacy-help" class="text-sm font-normal text-muted">
-                  Este texto é público quando a página está ativa. Identifique a entidade
-                  responsável e o contacto de privacidade. Inclua finalidades, bases legais,
-                  destinatários e transferências, prazos de conservação, direitos e como reclamar à
-                  CNPD. Use texto simples e evite dados de pacientes.
-                </span>
-              </label>
-              @if (!savedPrivacyNotice()) {
-                <gf-alert tone="warning">
-                  O gabinete ainda não publicou um aviso de privacidade. Guarde o aviso do gabinete
-                  antes de divulgar a página aos clientes.
-                </gf-alert>
-              }
-
-              <gf-alert tone="info">
-                Só aparecem profissionais com horário configurado em Horários. Os pacientes não
-                recebem SMS nem email: a receção confirma cada pedido por telefone e aceita-o na
-                Agenda.
-              </gf-alert>
-              @if (error()) {
-                <gf-alert tone="danger">
-                  {{ error() }}
-                  @if (settingsStale()) {
-                    <p class="m-0 mt-1 text-xs">
-                      Atualizar carrega a versão mais recente e substitui as alterações por guardar.
-                    </p>
-                    <button
-                      gfButton
-                      variant="secondary"
-                      type="button"
-                      class="mt-2 block"
-                      [disabled]="saving()"
-                      (click)="loadSettingsAndServices()"
-                    >
-                      Atualizar dados
-                    </button>
-                  }
-                </gf-alert>
-              }
-              @if (notice()) {
-                <gf-alert tone="success">{{ notice() }}</gf-alert>
-              }
-
-              <div class="flex justify-end pt-2">
-                <button
-                  gfButton
-                  variant="primary"
-                  type="submit"
-                  [disabled]="
-                    form.invalid ||
-                    saving() ||
-                    (form.controls.enabled.value && !readiness()?.bookablePractitioners?.length)
-                  "
-                >
-                  {{ saving() ? 'A guardar…' : 'Guardar alterações' }}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Coluna Lateral (Direita - 5 colunas) - Serviços Disponíveis Online -->
-          <div class="flex min-w-0 flex-col gap-4 md:col-span-5">
-            <div gfCard class="flex flex-col gap-4 p-5 md:p-6">
-              <div class="flex items-center justify-between border-b border-line pb-3">
-                <div>
-                  <h3 class="m-0 text-sm font-bold tracking-wider text-ink uppercase">
-                    Serviços Online
-                  </h3>
-                  <p class="m-0 mt-0.5 text-xs text-muted">Disponíveis na página pública</p>
-                </div>
-                <gf-badge tone="neutral">{{ selected().size }} de {{ services().length }}</gf-badge>
-              </div>
-
-              <fieldset class="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
-                @for (service of services(); track service.id) {
-                  <label
-                    class="flex cursor-pointer flex-row items-center justify-between gap-3 rounded-md border bg-surface px-4 py-3 hover:bg-subtle"
-                    [class.border-brand-500]="selected().has(service.id)"
-                    [class.bg-brand-50]="selected().has(service.id)"
-                    [class.border-line]="!selected().has(service.id)"
-                  >
-                    <div class="flex min-w-0 items-center gap-3">
-                      <input
-                        type="checkbox"
-                        class="size-5 shrink-0 accent-brand-700"
-                        [checked]="selected().has(service.id)"
-                        (change)="toggle(service.id)"
-                      />
-                      <span class="truncate text-sm font-medium text-ink">{{ service.name }}</span>
-                    </div>
-                    <span
-                      class="shrink-0 rounded border border-line bg-subtle px-2 py-0.5 font-mono text-xs font-medium text-muted"
-                    >
-                      {{ service.durationMinutes }} min
-                    </span>
-                  </label>
-                } @empty {
-                  <gf-empty-state
-                    title="Ainda não há serviços ativos"
-                    description="Crie serviços em Configuração antes de abrir a marcação online."
-                  />
-                }
-              </fieldset>
-            </div>
-          </div>
-        </form>
-
-        <section
-          gfCard
-          class="flex flex-col gap-5 p-5 md:p-6"
-          aria-labelledby="public-profile-title"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
-            <div>
-              <h2 id="public-profile-title" class="m-0 text-lg font-semibold">
-                Página pública do gabinete
-              </h2>
-              <p class="m-0 mt-1 text-sm text-muted">
-                Informação apresentada aos visitantes em
-                <span class="font-mono text-xs">{{ publicHomePath() }}</span
-                >. Só são visíveis as secções ativas com conteúdo preenchido.
-              </p>
-            </div>
-            @if (publicHomeUrl(); as homeUrl) {
-              <a gfButton variant="secondary" [href]="homeUrl" target="_blank" rel="noopener">
-                Ver página pública
-              </a>
-            }
-          </div>
-
-          @if (profileLoading()) {
-            <p class="m-0 text-sm text-muted" role="status">A carregar perfil público…</p>
-          } @else if (!profileLoaded() && profileError()) {
-            <gf-alert tone="danger">
-              {{ profileError() }}
-              <button
-                gfButton
-                variant="secondary"
-                type="button"
-                class="mt-2 block"
-                (click)="loadProfile()"
-              >
-                Tentar novamente
-              </button>
-            </gf-alert>
-          } @else {
-            <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="flex flex-col gap-5">
-              <div class="grid gap-4 md:grid-cols-2">
-                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
-                  Frase da página pública (opcional)
-                  <input
-                    gfField
-                    maxlength="120"
-                    formControlName="tagline"
-                    aria-describedby="booking-tagline-help"
-                    placeholder="Ex.: Fisioterapia e reabilitação no centro do Porto"
-                  />
-                  <span id="booking-tagline-help" class="text-sm font-normal text-muted">
-                    Aparece logo abaixo do nome do gabinete, apenas na página pública. Até 120
-                    caracteres. A pré-visualização inclui a mensagem de marcação já guardada.
-                  </span>
-                </label>
-                <figure
-                  aria-labelledby="booking-tagline-preview"
-                  class="m-0 grid gap-2 rounded-md border border-line bg-subtle p-4 md:col-span-2"
-                >
-                  <figcaption id="booking-tagline-preview" class="text-xs font-medium text-muted">
-                    Pré-visualização · Página pública do gabinete
-                  </figcaption>
-                  <p class="m-0 font-semibold wrap-anywhere text-ink">{{ clinicName() }}</p>
-                  @if (profileForm.controls.tagline.value.trim(); as tagline) {
-                    <p class="m-0 text-base font-medium wrap-anywhere text-ink">{{ tagline }}</p>
-                  }
-                  @if (savedIntro(); as intro) {
-                    @if (intro !== profileForm.controls.tagline.value.trim()) {
-                      <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">
-                        {{ intro }}
-                      </p>
-                    }
-                  }
-                </figure>
-
-                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
-                  Sobre nós (opcional)
-                  <textarea
-                    gfField
-                    rows="4"
-                    maxlength="2000"
-                    formControlName="about"
-                    placeholder="Descreva a abordagem, especialidades e o ambiente do espaço…"
-                  ></textarea>
-                  <span class="text-xs font-normal text-muted">
-                    Texto simples com quebras de linha, até 2000 caracteres.
-                  </span>
-                </label>
-
-                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
-                  Morada (opcional)
-                  <input
-                    gfField
-                    maxlength="200"
-                    formControlName="addressLine"
-                    placeholder="Ex.: Rua das Flores, 120, 1.º Esq."
-                  />
-                </label>
-
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Código postal (opcional)
-                  <input
-                    gfField
-                    maxlength="20"
-                    formControlName="postalCode"
-                    placeholder="Ex.: 4050-262"
-                  />
-                </label>
-
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Localidade (opcional)
-                  <input gfField maxlength="100" formControlName="city" placeholder="Ex.: Porto" />
-                </label>
-
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Telefone público (opcional)
-                  <input
-                    gfField
-                    type="tel"
-                    maxlength="30"
-                    formControlName="phone"
-                    placeholder="Ex.: +351 220 000 000"
-                  />
-                  @if (profileForm.controls.phone.touched && profileForm.controls.phone.invalid) {
-                    <span class="text-xs text-danger">
-                      Indique pelo menos um algarismo. Use apenas algarismos, espaços e os símbolos
-                      +, -, ( ).
-                    </span>
-                  }
-                </label>
-
-                <label class="flex flex-col gap-1 text-sm font-medium">
-                  Email público (opcional)
-                  <input
-                    gfField
-                    type="email"
-                    maxlength="200"
-                    formControlName="email"
-                    placeholder="Ex.: contacto@exemplo.pt"
-                  />
-                  @if (profileForm.controls.email.touched && profileForm.controls.email.invalid) {
-                    <span class="text-xs text-danger">Indique um email válido ou deixe vazio.</span>
-                  }
-                </label>
-
-                <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
-                  Horário de funcionamento (opcional)
-                  <textarea
-                    gfField
-                    rows="3"
-                    maxlength="500"
-                    formControlName="openingHours"
-                    placeholder="Ex.: Segunda a sexta: 09:00–19:00&#10;Sábado: 09:00–13:00"
-                  ></textarea>
-                  <span class="text-xs font-normal text-muted">Até 500 caracteres.</span>
-                </label>
-              </div>
-
-              <!-- Destaques -->
-              <div class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-sm font-semibold text-ink">Destaques do gabinete</span>
-                  <gf-badge tone="neutral">{{ highlights().length }} / 6</gf-badge>
-                </div>
-                <div class="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    gfField
-                    type="text"
-                    maxlength="80"
-                    aria-label="Novo destaque"
-                    placeholder="Ex.: Estacionamento gratuito nas proximidades"
-                    [value]="newHighlight()"
-                    [disabled]="highlights().length >= 6 || profileSaving()"
-                    (input)="onHighlightInput($any($event.target).value)"
-                    (keydown.enter)="$event.preventDefault(); addHighlight()"
-                    class="min-w-0 flex-1"
-                  />
-                  <button
-                    gfButton
-                    variant="secondary"
-                    type="button"
-                    [disabled]="
-                      highlights().length >= 6 || !newHighlight().trim() || profileSaving()
-                    "
-                    (click)="addHighlight()"
-                  >
-                    Adicionar destaque
-                  </button>
-                </div>
-                @if (highlightError(); as hlErr) {
-                  <p class="m-0 text-xs text-danger" role="alert">{{ hlErr }}</p>
-                }
-                @if (highlights().length) {
-                  <ul class="m-0 flex list-none flex-col gap-2 p-0">
-                    @for (item of highlights(); track $index) {
-                      <li
-                        class="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-3 py-2 text-sm"
-                      >
-                        <span class="min-w-0 wrap-anywhere text-ink">{{ item }}</span>
-                        <button
-                          gfButton
-                          variant="quiet"
-                          type="button"
-                          [attr.aria-label]="'Remover destaque ' + item"
-                          [disabled]="profileSaving()"
-                          (click)="removeHighlight($index)"
-                        >
-                          Remover
-                        </button>
-                      </li>
-                    }
-                  </ul>
-                } @else {
-                  <p class="m-0 text-xs text-muted">
-                    Adicione até 6 pontos curtos (máximo 80 caracteres cada).
-                  </p>
-                }
-              </div>
-
-              <!-- Secções visíveis -->
-              <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
-                <legend class="mb-1 text-sm font-semibold text-ink">
-                  Secções visíveis na página pública
-                </legend>
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <label
-                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                  >
-                    <input
-                      type="checkbox"
-                      formControlName="showServices"
-                      class="size-5 shrink-0 accent-brand-700"
-                    />
-                    <span class="text-sm font-medium text-ink">Mostrar serviços</span>
-                  </label>
-                  <label
-                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                  >
-                    <input
-                      type="checkbox"
-                      formControlName="showTeam"
-                      class="size-5 shrink-0 accent-brand-700"
-                    />
-                    <span class="text-sm font-medium text-ink">Mostrar equipa</span>
-                  </label>
-                  <label
-                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                  >
-                    <input
-                      type="checkbox"
-                      formControlName="showEquipment"
-                      class="size-5 shrink-0 accent-brand-700"
-                    />
-                    <span class="text-sm font-medium text-ink">Mostrar equipamentos</span>
-                  </label>
-                  <label
-                    class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                  >
-                    <input
-                      type="checkbox"
-                      formControlName="showContacts"
-                      class="size-5 shrink-0 accent-brand-700"
-                    />
-                    <span class="text-sm font-medium text-ink">Mostrar contactos e horários</span>
-                  </label>
-                </div>
-                <p class="m-0 text-xs text-muted">
-                  A secção de equipamentos mostra apenas máquinas ativas marcadas como públicas em
-                  Configuração. Os preços nunca são publicados.
-                </p>
-              </fieldset>
-
-              <!-- Publicação da página pública -->
-              <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
-                <legend class="mb-1 text-sm font-semibold text-ink">
-                  Publicação da página pública
-                </legend>
-                <div class="grid gap-3">
-                  @if (savedPagePublished() === null) {
-                    <label
-                      class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                    >
-                      <input
-                        type="radio"
-                        formControlName="pagePublishedMode"
-                        value="auto"
-                        class="mt-0.5 size-5 shrink-0 accent-brand-700"
-                      />
-                      <span class="flex flex-col">
-                        <span class="text-sm font-medium text-ink">Automática (predefinição)</span>
-                        <span class="text-xs font-normal text-muted">
-                          A página pública fica visível apenas enquanto a marcação online estiver
-                          ativa.
-                        </span>
-                      </span>
-                    </label>
-                  }
-                  <label
-                    class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                  >
-                    <input
-                      type="radio"
-                      formControlName="pagePublishedMode"
-                      value="published"
-                      class="mt-0.5 size-5 shrink-0 accent-brand-700"
-                    />
-                    <span class="flex flex-col">
-                      <span class="text-sm font-medium text-ink">Publicada</span>
-                      <span class="text-xs font-normal text-muted">
-                        Mantém a página pública e as novidades visíveis mesmo quando a marcação
-                        online está em pausa.
-                      </span>
-                    </span>
-                  </label>
-                  <label
-                    class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-                  >
-                    <input
-                      type="radio"
-                      formControlName="pagePublishedMode"
-                      value="hidden"
-                      class="mt-0.5 size-5 shrink-0 accent-brand-700"
-                    />
-                    <span class="flex flex-col">
-                      <span class="text-sm font-medium text-ink">Oculta</span>
-                      <span class="text-xs font-normal text-muted">
-                        Retira a página pública, mesmo que a marcação online esteja configurada.
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              </fieldset>
-
-              @if (profileError()) {
-                <gf-alert tone="danger">
-                  {{ profileError() }}
-                  @if (profileStale()) {
-                    <button
-                      gfButton
-                      variant="secondary"
-                      type="button"
-                      class="mt-2 block"
-                      (click)="loadProfile()"
-                    >
-                      Atualizar dados da página pública
-                    </button>
-                  }
-                </gf-alert>
-              }
-              @if (profileNotice()) {
-                <gf-alert tone="success">{{ profileNotice() }}</gf-alert>
-              }
-
-              <div class="flex justify-end pt-1">
-                <button
-                  gfButton
-                  variant="secondary"
-                  type="submit"
-                  [disabled]="profileForm.invalid || profileSaving()"
-                >
-                  {{ profileSaving() ? 'A guardar…' : 'Guardar página pública' }}
-                </button>
-              </div>
-            </form>
-          }
-        </section>
-
-        <gf-online-booking-news-editor />
-      }
-    </div>
-  `,
+  templateUrl: './online-booking-settings.html',
 })
 export class OnlineBookingSettingsPage implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly clinic = inject(ClinicApi);
   private readonly fb = inject(FormBuilder);
   private readonly session = inject(Session);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
+  private readonly tabScroller = viewChild<ElementRef<HTMLDivElement>>('tabScroller');
+  private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
+  private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private destroyed = false;
+
+  protected readonly tabs = ONLINE_BOOKING_TABS;
+  protected readonly activeTab = signal<OnlineBookingTab>(
+    parseOnlineBookingTab(this.route.snapshot.queryParamMap.get('tab')),
+  );
+
   protected readonly clinicName = computed(
     () => this.session.user()?.clinicName || 'Nome do gabinete',
   );
   protected readonly origin = location.origin;
-  protected readonly form = this.fb.nonNullable.group({
+
+  protected readonly form: OnlineBookingSettingsForm = this.fb.nonNullable.group({
     enabled: [false],
     slug: ['', [Validators.required, Validators.pattern(/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/)]],
     minNoticeHours: [12, [Validators.required, Validators.min(0), Validators.max(168)]],
     maxDaysAhead: [30, [Validators.required, Validators.min(1), Validators.max(180)]],
     intro: [''],
     privacyNotice: ['', [Validators.maxLength(6000)]],
+    preIntakeEnabled: [false],
   });
   protected readonly savedIntro = signal('');
-  protected readonly profileForm = this.fb.nonNullable.group({
+
+  protected readonly profileForm: PublicProfileForm = this.fb.nonNullable.group({
     tagline: ['', [Validators.maxLength(120)]],
     about: ['', [Validators.maxLength(2000)]],
     addressLine: ['', [Validators.maxLength(200)]],
@@ -756,6 +131,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   });
   protected readonly savedPagePublished = signal<boolean | null>(null);
   protected readonly highlights = signal<string[]>([]);
+  private readonly savedHighlights = signal<string[]>([]);
   protected readonly newHighlight = signal('');
   protected readonly highlightError = signal<string | null>(null);
   protected readonly profileLoading = signal(true);
@@ -768,23 +144,74 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   protected readonly services = signal<Service[]>([]);
   protected readonly selected = signal(new Set<string>());
+  private readonly savedServiceIds = signal(new Set<string>());
   protected readonly loading = signal(true);
+  protected readonly settingsLoaded = signal(false);
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly settingsStale = signal(false);
   protected readonly notice = signal<string | null>(null);
   protected readonly copied = signal(false);
+  protected readonly copyError = signal<string | null>(null);
   protected readonly readiness = signal<OnlineBookingReadiness | null>(null);
   protected readonly editing = signal<Practitioner | null>(null);
   protected readonly photoPerson = signal<{ id: string; name: string } | null>(null);
-  protected readonly savedPrivacyNotice = signal(false);
   private readonly saved = signal<{ slug: string; enabled: boolean } | null>(null);
   private version = 0;
+
+  private readonly formTick = signal(0);
+  private readonly profileFormTick = signal(0);
+
+  protected readonly settingsFormInvalid = computed(() => {
+    this.formTick();
+    return this.form.invalid;
+  });
+  protected readonly settingsFormDirty = computed(() => {
+    this.formTick();
+    return this.form.dirty;
+  });
+  protected readonly servicesDirty = computed(
+    () => !sameStringSet(this.selected(), this.savedServiceIds()),
+  );
+  protected readonly activationBlocked = computed(() => {
+    this.formTick();
+    return this.form.controls.enabled.value && !this.readiness()?.bookablePractitioners?.length;
+  });
+  protected readonly preIntakeBlocked = computed(() => {
+    this.formTick();
+    return this.form.controls.privacyNotice.value.trim().length === 0;
+  });
+  protected readonly settingsSaveDisabled = computed(
+    () =>
+      !this.settingsLoaded() ||
+      this.settingsFormInvalid() ||
+      this.saving() ||
+      this.activationBlocked(),
+  );
+
+  protected readonly profileFormInvalid = computed(() => {
+    this.profileFormTick();
+    return this.profileForm.invalid;
+  });
+  protected readonly profileDirty = computed(() => {
+    this.profileFormTick();
+    return (
+      this.profileForm.dirty ||
+      !sameStringArray(this.highlights(), this.savedHighlights()) ||
+      this.newHighlight().trim().length > 0
+    );
+  });
+  protected readonly profileSaveDisabled = computed(
+    () => this.profileFormInvalid() || this.profileSaving(),
+  );
+
   protected readonly publicUrl = computed(() => {
+    if (!this.settingsLoaded()) return null;
     const value = this.saved();
-    return value?.enabled ? `${this.origin}/marcar/${value.slug}` : null;
+    return value?.enabled ? `${this.origin}/marcar/${encodeURIComponent(value.slug)}` : null;
   });
   protected readonly publicHomeUrl = computed(() => {
+    if (!this.settingsLoaded() || !this.profileLoaded()) return null;
     const value = this.saved();
     if (!value?.slug) return null;
     const override = this.savedPagePublished();
@@ -792,9 +219,105 @@ export class OnlineBookingSettingsPage implements OnInit {
     return visible ? `/g/${encodeURIComponent(value.slug)}` : null;
   });
   protected readonly publicHomePath = computed(() => {
+    this.formTick();
     const slug = this.saved()?.slug || this.form.controls.slug.value || 'endereco-do-gabinete';
     return `/g/${slug}`;
   });
+  protected readonly hasPublicAddress = computed(() => !!this.saved()?.slug);
+
+  protected readonly bookingStatus = computed<HeaderStatusBadge>(() => {
+    if (!this.settingsLoaded()) {
+      return { label: 'Marcação: Indisponível', tone: 'warning' };
+    }
+    const persisted = this.saved();
+    if (!persisted) {
+      return { label: 'Marcação: Por configurar', tone: 'neutral' };
+    }
+    return persisted.enabled
+      ? { label: 'Marcação: Ativa', tone: 'success' }
+      : { label: 'Marcação: Inativa', tone: 'neutral' };
+  });
+
+  protected readonly publicPageStatus = computed<HeaderStatusBadge>(() => {
+    if (this.profileLoading()) {
+      return { label: 'Página pública: A verificar…', tone: 'neutral' };
+    }
+    if (!this.settingsLoaded() || !this.profileLoaded()) {
+      return { label: 'Página pública: Indisponível', tone: 'warning' };
+    }
+    const persisted = this.saved();
+    if (!persisted?.slug) {
+      return { label: 'Página pública: Por configurar', tone: 'neutral' };
+    }
+    const override = this.savedPagePublished();
+    const visible = override === null ? persisted.enabled : override;
+    return visible
+      ? { label: 'Página pública: Publicada', tone: 'success' }
+      : { label: 'Página pública: Oculta', tone: 'neutral' };
+  });
+
+  protected readonly quickLink = computed<QuickPublicLink | null>(() => {
+    const bookingUrl = this.publicUrl();
+    if (bookingUrl) {
+      return {
+        label: 'Link de marcação',
+        href: bookingUrl,
+        displayUrl: bookingUrl,
+        copyUrl: bookingUrl,
+      };
+    }
+    const homeUrl = this.publicHomeUrl();
+    if (homeUrl) {
+      const fullHomeUrl = `${this.origin}${homeUrl}`;
+      return {
+        label: 'Link da página pública',
+        href: homeUrl,
+        displayUrl: fullHomeUrl,
+        copyUrl: fullHomeUrl,
+      };
+    }
+    return null;
+  });
+
+  constructor() {
+    this.form.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.formTick.update((n) => n + 1);
+    });
+    this.form.controls.privacyNotice.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.syncPreIntakeAvailability());
+    this.syncPreIntakeAvailability();
+    this.profileForm.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.profileFormTick.update((n) => n + 1);
+    });
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const current = this.activeTab();
+      const target = parseOnlineBookingTab(params.get('tab'));
+      this.activeTab.set(target);
+      const focused = document.activeElement;
+      if (
+        current !== target &&
+        (focused?.id === `online-booking-tab-${current}` ||
+          focused?.closest(`#online-booking-panel-${current}`))
+      ) {
+        this.focusTabButton(target);
+      }
+    });
+    afterRenderEffect(() => {
+      const tab = this.activeTab();
+      const scroller = this.tabScroller()?.nativeElement;
+      const buttons = this.tabButtons();
+      if (!scroller || !buttons.length) return;
+      const index = this.tabs.findIndex((item) => item.id === tab);
+      const button = buttons[index]?.nativeElement;
+      if (!button) return;
+      this.revealTabInScroller(scroller, button);
+    });
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.clearCopyResetTimer();
+    });
+  }
 
   async ngOnInit(): Promise<void> {
     await Promise.all([
@@ -802,6 +325,83 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.loadSettingsAndServices(),
       this.loadProfile(),
     ]);
+  }
+
+  protected hasTabUnsavedChanges(tab: OnlineBookingTab): boolean {
+    if (tab === 'marcacao') return this.settingsFormDirty();
+    if (tab === 'servicos-equipa') return this.servicesDirty();
+    if (tab === 'pagina-publica') return this.profileDirty();
+    return false;
+  }
+
+  protected selectTab(tab: OnlineBookingTab, focusButton = false): void {
+    if (focusButton) this.focusTabButton(tab);
+    if (tab !== this.activeTab()) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { tab },
+        queryParamsHandling: 'merge',
+      });
+    }
+  }
+
+  protected reviewInvalidRules(): void {
+    this.form.markAllAsTouched();
+    this.selectTab('marcacao', true);
+  }
+
+  protected onTabKeydown(event: KeyboardEvent, currentIndex: number): void {
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        nextIndex = (currentIndex + 1) % this.tabs.length;
+        break;
+      case 'ArrowLeft':
+        nextIndex = (currentIndex - 1 + this.tabs.length) % this.tabs.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = this.tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextTab = this.tabs[nextIndex]?.id ?? DEFAULT_ONLINE_BOOKING_TAB;
+    this.selectTab(nextTab, true);
+  }
+
+  private focusTabButton(tab: OnlineBookingTab): void {
+    const index = this.tabs.findIndex((item) => item.id === tab);
+    if (index < 0) return;
+    this.tabButtons()[index]?.nativeElement.focus();
+  }
+
+  private revealTabInScroller(scroller: HTMLElement, button: HTMLButtonElement): void {
+    const scrollerRect = scroller.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    if (buttonRect.width === 0 || scrollerRect.width === 0) return;
+
+    if (buttonRect.left < scrollerRect.left) {
+      scroller.scrollLeft += buttonRect.left - scrollerRect.left;
+    } else if (buttonRect.right > scrollerRect.right) {
+      scroller.scrollLeft += buttonRect.right - scrollerRect.right;
+    }
+  }
+
+  private clearCopyResetTimer(): void {
+    if (this.copyResetTimer !== null) {
+      clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = null;
+    }
+  }
+
+  private resetCopyFeedback(): void {
+    this.clearCopyResetTimer();
+    this.copied.set(false);
+    this.copyError.set(null);
   }
 
   protected async loadSettingsAndServices(): Promise<void> {
@@ -822,13 +422,24 @@ export class OnlineBookingSettingsPage implements OnInit {
           maxDaysAhead: settings.maxDaysAhead,
           intro: settings.intro ?? '',
           privacyNotice: settings.privacyNotice ?? '',
+          preIntakeEnabled: settings.preIntakeEnabled ?? false,
         });
-        this.selected.set(new Set(settings.serviceIds));
+        this.form.markAsPristine();
+        const serviceIds = new Set(settings.serviceIds ?? []);
+        this.selected.set(serviceIds);
+        this.savedServiceIds.set(new Set(serviceIds));
         this.saved.set({ slug: settings.slug, enabled: settings.enabled });
         this.savedIntro.set((settings.intro ?? '').trim());
-        this.savedPrivacyNotice.set(!!settings.privacyNotice);
+        this.syncPreIntakeAvailability();
+      } else {
+        this.saved.set(null);
+        this.savedServiceIds.set(new Set());
+        this.savedIntro.set('');
       }
+      this.settingsLoaded.set(true);
+      this.resetCopyFeedback();
     } catch (error) {
+      this.settingsLoaded.set(false);
       this.error.set(errorMessage(error));
     } finally {
       this.loading.set(false);
@@ -876,9 +487,12 @@ export class OnlineBookingSettingsPage implements OnInit {
       showContacts: profile.showContacts,
       pagePublishedMode,
     });
-    this.highlights.set([...(profile.highlights ?? [])]);
+    const nextHighlights = [...(profile.highlights ?? [])];
+    this.highlights.set(nextHighlights);
+    this.savedHighlights.set([...nextHighlights]);
     this.newHighlight.set('');
     this.highlightError.set(null);
+    this.resetCopyFeedback();
   }
 
   protected onHighlightInput(value: string): void {
@@ -952,6 +566,7 @@ export class OnlineBookingSettingsPage implements OnInit {
     try {
       const saved = await firstValueFrom(this.api.saveProfile(payload));
       this.applyProfile(saved);
+      this.profileLoaded.set(true);
       this.profileNotice.set('Página pública guardada.');
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 412) {
@@ -960,6 +575,18 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.profileError.set(errorMessage(error));
     } finally {
       this.profileSaving.set(false);
+    }
+  }
+
+  // Mirrors the backend invariant: pre-intake needs a privacy notice in the same save.
+  private syncPreIntakeAvailability(): void {
+    const control = this.form.controls.preIntakeEnabled;
+    const hasNotice = this.form.controls.privacyNotice.value.trim().length > 0;
+    if (!hasNotice) {
+      if (control.enabled) control.disable({ emitEvent: false });
+      if (control.value) control.setValue(false, { emitEvent: false });
+    } else if (control.disabled) {
+      control.enable({ emitEvent: false });
     }
   }
 
@@ -977,19 +604,37 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected async refreshReadiness(): Promise<void> {
     try {
       this.readiness.set(await firstValueFrom(this.api.readiness()));
-    } catch (error) {
+    } catch {
       this.readiness.set(null);
-      this.error.set(errorMessage(error));
     }
   }
 
   protected async copy(url: string): Promise<void> {
-    await navigator.clipboard?.writeText(url);
-    this.copied.set(true);
+    this.resetCopyFeedback();
+    if (!navigator.clipboard?.writeText) {
+      this.copyError.set(
+        'Não foi possível copiar automaticamente. Selecione e copie o link manualmente.',
+      );
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      this.copied.set(true);
+      this.copyResetTimer = setTimeout(() => {
+        if (this.destroyed) return;
+        this.copied.set(false);
+        this.copyResetTimer = null;
+      }, 4000);
+    } catch {
+      this.copyError.set(
+        'Não foi possível copiar o link. Selecione e copie o endereço manualmente.',
+      );
+    }
   }
 
   protected async save(): Promise<void> {
     if (
+      !this.settingsLoaded() ||
       this.form.invalid ||
       this.saving() ||
       (this.form.controls.enabled.value && !this.readiness()?.bookablePractitioners.length)
@@ -1000,24 +645,30 @@ export class OnlineBookingSettingsPage implements OnInit {
     this.settingsStale.set(false);
     this.notice.set(null);
     const value = this.form.getRawValue();
+    const submittedServiceIds = [...this.selected()];
     try {
       const result = await firstValueFrom(
         this.api.saveSettings({
           ...value,
           intro: value.intro.trim() || null,
           privacyNotice: value.privacyNotice.trim(),
-          serviceIds: [...this.selected()],
+          serviceIds: submittedServiceIds,
           version: this.version,
         }),
       );
       this.version = result.version;
       this.saved.set({ slug: result.slug, enabled: result.enabled });
       this.savedIntro.set((result.intro ?? '').trim());
-      this.savedPrivacyNotice.set(!!result.privacyNotice);
+      this.savedServiceIds.set(new Set(result.serviceIds ?? submittedServiceIds));
+      this.form.controls.preIntakeEnabled.setValue(result.preIntakeEnabled ?? false);
+      this.syncPreIntakeAvailability();
+      this.settingsLoaded.set(true);
+      this.form.markAsPristine();
+      this.resetCopyFeedback();
       this.notice.set(
         result.enabled
           ? 'Guardado. A página de marcação está ativa.'
-          : 'Guardado. A página está desativada.',
+          : 'Guardado. A marcação online está inativa.',
       );
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 412) {

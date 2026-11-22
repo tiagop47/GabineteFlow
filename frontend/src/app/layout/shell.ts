@@ -239,11 +239,19 @@ export class Shell implements OnInit {
         takeUntilDestroyed(inject(DestroyRef)),
       )
       .subscribe((event) => {
-        this.currentUrl.set((event as NavigationEnd).urlAfterRedirects);
+        const previousUrl = this.currentUrl();
+        const currentUrl = (event as NavigationEnd).urlAfterRedirects;
+        this.currentUrl.set(currentUrl);
         this.syncActiveGroup();
         this.navOpen.set(false);
-        this.focusMain();
-        this.announceRoute();
+        const bookingTabChanged =
+          previousUrl !== currentUrl &&
+          previousUrl.split('?')[0] === '/marcacao-online' &&
+          currentUrl.split('?')[0] === '/marcacao-online';
+        if (!bookingTabChanged) {
+          this.focusMain();
+          this.announceRoute();
+        }
       });
     this.syncActiveGroup();
   }

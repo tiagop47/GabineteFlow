@@ -1,0 +1,354 @@
+<section gfCard class="flex flex-col gap-6 p-5 md:p-6" aria-labelledby="public-profile-title">
+  <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+    <div>
+      <h2 id="public-profile-title" class="m-0 text-lg font-semibold">
+        Página pública do gabinete
+      </h2>
+      <p class="m-0 mt-1 text-sm text-muted">
+        Informação apresentada aos visitantes em
+        <span class="font-mono text-xs">{{ publicHomePath() }}</span>. Só são visíveis as secções
+        ativas com conteúdo preenchido.
+      </p>
+    </div>
+  </div>
+
+  @if (!hasPublicAddress()) {
+  <gf-alert tone="info">
+    Para disponibilizar a página pública, guarde primeiro um endereço em «Regras e privacidade».
+    <button gfButton variant="secondary" class="mt-2 block" (click)="openRulesTab.emit()">
+      Configurar endereço
+    </button>
+  </gf-alert>
+  } @if (profileLoading()) {
+  <p class="m-0 text-sm text-muted" role="status">A carregar perfil público…</p>
+  } @else if (!profileLoaded() && profileError()) {
+  <gf-alert tone="danger">
+    {{ profileError() }}
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      class="mt-2 block"
+      (click)="reloadRequested.emit()"
+    >
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else {
+  <form [formGroup]="form()" (ngSubmit)="saveRequested.emit()" class="flex flex-col gap-6">
+    <!-- Estado e visibilidade -->
+    <div class="flex flex-col gap-5 rounded-md border border-line bg-subtle p-4 md:p-5">
+      <h3 class="m-0 text-base font-semibold text-ink">Estado e visibilidade</h3>
+
+      <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
+        <legend class="mb-1 text-sm font-semibold text-ink">Publicação da página pública</legend>
+        <div class="grid gap-3">
+          @if (savedPagePublished() === null) {
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="radio"
+              formControlName="pagePublishedMode"
+              value="auto"
+              class="mt-0.5 size-5 shrink-0 accent-brand-700"
+            />
+            <span class="flex flex-col">
+              <span class="text-sm font-medium text-ink">Automática (predefinição)</span>
+              <span class="text-xs font-normal text-muted">
+                A página pública fica visível apenas enquanto a marcação online estiver ativa.
+              </span>
+            </span>
+          </label>
+          }
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="radio"
+              formControlName="pagePublishedMode"
+              value="published"
+              class="mt-0.5 size-5 shrink-0 accent-brand-700"
+            />
+            <span class="flex flex-col">
+              <span class="text-sm font-medium text-ink">Publicada</span>
+              <span class="text-xs font-normal text-muted">
+                Mantém a página pública e as novidades visíveis mesmo quando a marcação online está
+                em pausa.
+              </span>
+            </span>
+          </label>
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-start gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="radio"
+              formControlName="pagePublishedMode"
+              value="hidden"
+              class="mt-0.5 size-5 shrink-0 accent-brand-700"
+            />
+            <span class="flex flex-col">
+              <span class="text-sm font-medium text-ink">Oculta</span>
+              <span class="text-xs font-normal text-muted">
+                Retira a página pública, mesmo que a marcação online esteja configurada.
+              </span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="m-0 flex flex-col gap-3 border-0 p-0">
+        <legend class="mb-1 text-sm font-semibold text-ink">
+          Secções visíveis na página pública
+        </legend>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="checkbox"
+              formControlName="showServices"
+              class="size-5 shrink-0 accent-brand-700"
+            />
+            <span class="text-sm font-medium text-ink">Mostrar serviços</span>
+          </label>
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="checkbox"
+              formControlName="showTeam"
+              class="size-5 shrink-0 accent-brand-700"
+            />
+            <span class="text-sm font-medium text-ink">Mostrar equipa</span>
+          </label>
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="checkbox"
+              formControlName="showEquipment"
+              class="size-5 shrink-0 accent-brand-700"
+            />
+            <span class="text-sm font-medium text-ink">Mostrar equipamentos</span>
+          </label>
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="checkbox"
+              formControlName="showContacts"
+              class="size-5 shrink-0 accent-brand-700"
+            />
+            <span class="text-sm font-medium text-ink">Mostrar contactos e horários</span>
+          </label>
+        </div>
+        <p class="m-0 text-xs text-muted">
+          A secção de equipamentos mostra apenas máquinas ativas marcadas como públicas em
+          Configuração. Os preços nunca são publicados.
+        </p>
+      </fieldset>
+    </div>
+
+    <!-- Identidade -->
+    <div class="flex flex-col gap-4 rounded-md border border-line bg-surface p-4 md:p-5">
+      <h3 class="m-0 text-base font-semibold text-ink">Identidade</h3>
+
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Frase da página pública (opcional)
+        <input
+          gfField
+          maxlength="120"
+          formControlName="tagline"
+          aria-describedby="booking-tagline-help"
+          placeholder="Ex.: Fisioterapia e reabilitação no centro do Porto"
+        />
+        <span id="booking-tagline-help" class="text-sm font-normal text-muted">
+          Aparece logo abaixo do nome do gabinete, apenas na página pública. Até 120 caracteres. A
+          pré-visualização inclui a mensagem de marcação já guardada.
+        </span>
+      </label>
+
+      <figure
+        aria-labelledby="booking-tagline-preview"
+        class="m-0 grid gap-2 rounded-md border border-line bg-subtle p-4"
+      >
+        <figcaption id="booking-tagline-preview" class="text-xs font-medium text-muted">
+          Pré-visualização · Página pública do gabinete
+        </figcaption>
+        <p class="m-0 font-semibold wrap-anywhere text-ink">{{ clinicName() }}</p>
+        @if (form().controls.tagline.value.trim(); as tagline) {
+        <p class="m-0 text-base font-medium wrap-anywhere text-ink">{{ tagline }}</p>
+        } @if (savedIntro(); as intro) { @if (intro !== form().controls.tagline.value.trim()) {
+        <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">{{ intro }}</p>
+        } }
+      </figure>
+
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Sobre nós (opcional)
+        <textarea
+          gfField
+          rows="4"
+          maxlength="2000"
+          formControlName="about"
+          placeholder="Descreva a abordagem, especialidades e o ambiente do espaço…"
+        ></textarea>
+        <span class="text-xs font-normal text-muted">
+          Texto simples com quebras de linha, até 2000 caracteres.
+        </span>
+      </label>
+    </div>
+
+    <!-- Contactos e horário -->
+    <div class="flex flex-col gap-4 rounded-md border border-line bg-surface p-4 md:p-5">
+      <h3 class="m-0 text-base font-semibold text-ink">Contactos e horário</h3>
+
+      <div class="grid gap-4 md:grid-cols-2">
+        <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
+          Morada (opcional)
+          <input
+            gfField
+            maxlength="200"
+            formControlName="addressLine"
+            placeholder="Ex.: Rua das Flores, 120, 1.º Esq."
+          />
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm font-medium">
+          Código postal (opcional)
+          <input gfField maxlength="20" formControlName="postalCode" placeholder="Ex.: 4050-262" />
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm font-medium">
+          Localidade (opcional)
+          <input gfField maxlength="100" formControlName="city" placeholder="Ex.: Porto" />
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm font-medium">
+          Telefone público (opcional)
+          <input
+            gfField
+            type="tel"
+            maxlength="30"
+            formControlName="phone"
+            placeholder="Ex.: +351 220 000 000"
+          />
+          @if (form().controls.phone.touched && form().controls.phone.invalid) {
+          <span class="text-xs text-danger">
+            Indique pelo menos um algarismo. Use apenas algarismos, espaços e os símbolos +, -, ( ).
+          </span>
+          }
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm font-medium">
+          Email público (opcional)
+          <input
+            gfField
+            type="email"
+            maxlength="200"
+            formControlName="email"
+            placeholder="Ex.: contacto@exemplo.pt"
+          />
+          @if (form().controls.email.touched && form().controls.email.invalid) {
+          <span class="text-xs text-danger">Indique um email válido ou deixe vazio.</span>
+          }
+        </label>
+
+        <label class="flex flex-col gap-1 text-sm font-medium md:col-span-2">
+          Horário de funcionamento (opcional)
+          <textarea
+            gfField
+            rows="3"
+            maxlength="500"
+            formControlName="openingHours"
+            placeholder="Ex.: Segunda a sexta: 09:00–19:00&#10;Sábado: 09:00–13:00"
+          ></textarea>
+          <span class="text-xs font-normal text-muted">Até 500 caracteres.</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Destaques do gabinete -->
+    <div class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4 md:p-5">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="m-0 text-base font-semibold text-ink">Destaques do gabinete</h3>
+        <gf-badge tone="neutral" class="tabular-nums">{{ highlights().length }} / 6</gf-badge>
+      </div>
+      <div class="flex flex-col gap-2 sm:flex-row">
+        <input
+          gfField
+          type="text"
+          maxlength="80"
+          aria-label="Novo destaque"
+          placeholder="Ex.: Estacionamento gratuito nas proximidades"
+          [value]="newHighlight()"
+          [disabled]="highlights().length >= 6 || profileSaving()"
+          (input)="onHighlightInput($event)"
+          (keydown.enter)="$event.preventDefault(); addHighlightRequested.emit()"
+          class="min-w-0 flex-1"
+        />
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="highlights().length >= 6 || !newHighlight().trim() || profileSaving()"
+          (click)="addHighlightRequested.emit()"
+        >
+          Adicionar destaque
+        </button>
+      </div>
+      @if (highlightError(); as hlErr) {
+      <p class="m-0 text-xs text-danger" role="alert">{{ hlErr }}</p>
+      } @if (highlights().length) {
+      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+        @for (item of highlights(); track $index) {
+        <li
+          class="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-3 py-2 text-sm"
+        >
+          <span class="min-w-0 wrap-anywhere text-ink">{{ item }}</span>
+          <button
+            gfButton
+            variant="quiet"
+            type="button"
+            [attr.aria-label]="'Remover destaque ' + item"
+            [disabled]="profileSaving()"
+            (click)="removeHighlightRequested.emit($index)"
+          >
+            Remover
+          </button>
+        </li>
+        }
+      </ul>
+      } @else {
+      <p class="m-0 text-xs text-muted">
+        Adicione até 6 pontos curtos (máximo 80 caracteres cada).
+      </p>
+      }
+    </div>
+
+    @if (profileError()) {
+    <gf-alert tone="danger">
+      {{ profileError() }} @if (profileStale()) {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        (click)="reloadRequested.emit()"
+      >
+        Atualizar dados da página pública
+      </button>
+      }
+    </gf-alert>
+    } @if (profileNotice()) {
+    <gf-alert tone="success">{{ profileNotice() }}</gf-alert>
+    }
+
+    <div class="flex justify-end pt-1">
+      <button gfButton variant="primary" type="submit" [disabled]="profileSaveDisabled()">
+        {{ profileSaving() ? 'A guardar…' : 'Guardar página pública' }}
+      </button>
+    </div>
+  </form>
+  }
+</section>

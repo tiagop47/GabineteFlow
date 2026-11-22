@@ -119,6 +119,35 @@ public sealed class PatientPrivacyService(
         return practitioner;
     }
 
+    /// <summary>Clinical pre-intake of one appointment. Admin reads in the authorized clinic; a practitioner
+    /// (scope set by EmployeeAccessFilter) only their own non-pending, non-cancelled, clinically authorized
+    /// appointments. Every authorized read is audited; revoked/anonymized/purged states return null (204).</summary>
+    public async Task<ClinicalPreIntakeView?> AppointmentPreIntakeAsync(
+        ClinicContext context,
+        Guid appointmentId,
+        bool admin,
+        CancellationToken ct
+    )
+    {
+        var snapshot =
+            await store.GetPreIntakeSnapshotAsync(context.ClinicId, appointmentId, ct)
+            ?? throw new NotFoundException();
+        if (!admin)
+        {
+            if (!access.OwnAgendaOnly || access.PractitionerId is not { } practitioner)
+                throw new UnauthorizedAccessException();
+            if (
+                snapshot.PractitionerId != practitioner
+                || snapshot.PendingApproval
+                || snapshot.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
+                || !snapshot.ClinicalAccessAuthorized
+            )
+                throw new UnauthorizedAccessException();
+        }
+        await store.AuditAsync(context, "PreIntake.Viewed", snapshot.Intake?.Id ?? appointmentId, ct);
+        return snapshot.Intake;
+    }
+
     public async Task<PatientExport> ExportAsync(ClinicContext context, Guid patientId, CancellationToken ct)
     {
         var patient = await clinic.GetPatientAsync(context.ClinicId, patientId, ct);
@@ -141,7 +170,17 @@ public sealed class PatientPrivacyService(
         var authorizations = await preferences.GetAsync(patient.OrganizationId, patientId, ct);
         var purchases = await sales.ListPatientSalesAsync(context.ClinicId, patientId, ct);
         var xdContacts = await store.XdContactsAsync(context.ClinicId, patientId, ct);
-        return new(clock.GetUtcNow(), patient, appointments, records, authorizations, purchases, xdContacts);
+        var preIntakes = await clinic.ListPatientPreIntakesAsync(context.ClinicId, patientId, ct);
+        return new(
+            clock.GetUtcNow(),
+            patient,
+            appointments,
+            records,
+            authorizations,
+            purchases,
+            xdContacts,
+            preIntakes
+        );
     }
 
     public async Task AnonymizeAsync(

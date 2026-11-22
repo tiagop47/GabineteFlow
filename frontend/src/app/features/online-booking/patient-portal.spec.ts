@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { PatientPortal } from './patient-portal';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 
@@ -972,5 +972,673 @@ describe('Área de cliente', () => {
     http.expectNone(endpoint + '/requests?page=1');
     expect(root.querySelector('input#portal-email')).not.toBeNull();
     expect(root.textContent).not.toContain('Proposta recusada');
+  });
+
+  it('inclui bookingResume no pedido de link quando retomar é válido', async () => {
+    fixture.componentRef.setInput(
+      'retomar',
+      'eyJzIjoic2VydmljZSIsInAiOiJhbmEiLCJkIjoiMjA5OS0wNS0xMCIsInQiOiIyMDk5LTA1LTEwVDEwOjAwOjAwWiJ9',
+    );
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({
+      clinicName: 'Gabinete de teste',
+      timeZone: 'Europe/Lisbon',
+      services: [{ id: 'service', name: 'Avaliação inicial', durationMinutes: 30 }],
+      practitioners: [{ id: 'ana', name: 'Ana' }],
+    });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('A concluir o seu pedido de marcação');
+    expect(root.textContent).toContain('Avaliação inicial');
+
+    const form = root.querySelector('form') as HTMLFormElement;
+    const email = form.querySelector('input')!;
+    email.value = 'pessoa@example.invalid';
+    email.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+    await settle();
+    const request = http.expectOne(endpoint + '/link');
+    expect(request.request.body.email).toBe('pessoa@example.invalid');
+    expect(typeof request.request.body.bookingResume).toBe('string');
+    expect(request.request.body.bookingResume.length).toBeLessThanOrEqual(320);
+    request.flush(null, { status: 202, statusText: 'Accepted' });
+    await settle();
+  });
+
+  it('lê #link com &resume=, remove o segredo do URL e conserva o resume para o pedido de link', async () => {
+    history.replaceState(
+      null,
+      '',
+      '/marcar/gabinete/conta#link=tok123&resume=eyJzIjoic2VydmljZSIsInAiOm51bGwsImQiOiIyMDk5LTA1LTEwIiwidCI6IjIwOTktMDUtMTBUMTA6MDA6MDBaIn0',
+    );
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [PatientPortal],
+      providers: [
+        provideRouter([{ path: 'marcar/:slug', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    fixture = TestBed.createComponent(PatientPortal);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    http = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
+    await settle();
+    expect(location.hash).toBe('');
+    expect(location.pathname).toContain('/marcar/gabinete/conta');
+    const root = fixture.nativeElement as HTMLElement;
+    const enter = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Entrar'),
+    );
+    enter!.click();
+    http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+    await settle();
+    http.expectOne(endpoint + '/redeem').flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    expect(router.url).toContain('/marcar/gabinete');
+    expect(router.url).toContain('retomar=');
+  });
+
+  it('após restauro de sessão com retomar válido, devolve à marcação pela rota fixa', async () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [PatientPortal],
+      providers: [
+        provideRouter([{ path: 'marcar/:slug', children: [] }]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    fixture = TestBed.createComponent(PatientPortal);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput(
+      'retomar',
+      'eyJzIjoic2VydmljZSIsInAiOiJhbmEiLCJkIjoiMjA5OS0wNS0xMCIsInQiOiIyMDk5LTA1LTEwVDEwOjAwOjAwWiJ9',
+    );
+    http = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    expect(router.url).toContain('/marcar/gabinete');
+    expect(router.url).toContain('retomar=');
+    http.expectNone(endpoint + '/requests?page=1');
+  });
+
+  it('oferece calendário só em pedidos aceite futuros, com dados neutros e contexto acessível', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    const day = 24 * 60 * 60 * 1000;
+    const future = new Date(Date.now() + 2 * day).toISOString();
+    const futureEnd = new Date(Date.now() + 2 * day + 45 * 60 * 1000).toISOString();
+    const past = new Date(Date.now() - day).toISOString();
+    http.expectOne(endpoint + '/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      hasMore: false,
+      items: [
+        {
+          id: 'futuro-aceite',
+          startsAt: future,
+          endsAt: futureEnd,
+          serviceName: 'Serviço clínico secreto',
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+        {
+          id: 'futuro-pendente',
+          startsAt: future,
+          serviceName: 'Pendente',
+          practitionerName: 'Ana',
+          status: 'Pending',
+        },
+        {
+          id: 'futuro-proposto',
+          startsAt: future,
+          serviceName: 'Proposto',
+          practitionerName: 'Ana',
+          status: 'Proposed',
+          proposalStatus: 'Proposed',
+          proposalVersion: 1,
+          proposedStartsAt: future,
+          proposedEndsAt: futureEnd,
+          proposalExpiresAt: new Date(Date.now() + 3 * day).toISOString(),
+        },
+        {
+          id: 'futuro-cancelado',
+          startsAt: future,
+          serviceName: 'Cancelado',
+          practitionerName: 'Ana',
+          status: 'Cancelled',
+        },
+        {
+          id: 'futuro-concluido',
+          startsAt: future,
+          serviceName: 'Concluído',
+          practitionerName: 'Ana',
+          status: 'Completed',
+        },
+        {
+          id: 'futuro-noshow',
+          startsAt: future,
+          serviceName: 'Falta',
+          practitionerName: 'Ana',
+          status: 'NoShow',
+        },
+        {
+          id: 'futuro-expirado',
+          startsAt: future,
+          serviceName: 'Expirado',
+          practitionerName: 'Ana',
+          status: 'Expired',
+        },
+        {
+          id: 'passado-aceite',
+          startsAt: past,
+          serviceName: 'Passada',
+          practitionerName: 'Ana',
+          status: 'Accepted',
+        },
+      ],
+    });
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const upcoming = root.querySelector('section[aria-labelledby="portal-upcoming-title"]')!;
+    const pastSection = root.querySelector('section[aria-labelledby="portal-past-title"]')!;
+    const calendarButtons = (scope: ParentNode) =>
+      Array.from(scope.querySelectorAll('button')).filter((button) =>
+        button.textContent?.includes('Adicionar ao calendário'),
+      );
+    const googleLinks = (scope: ParentNode) =>
+      Array.from(scope.querySelectorAll('a')).filter((link) =>
+        link.textContent?.includes('Google Calendar'),
+      );
+
+    expect(calendarButtons(upcoming)).toHaveLength(1);
+    expect(googleLinks(upcoming)).toHaveLength(1);
+    expect(calendarButtons(pastSection)).toHaveLength(0);
+    expect(googleLinks(pastSection)).toHaveLength(0);
+
+    const button = calendarButtons(upcoming)[0];
+    const link = googleLinks(upcoming)[0];
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    const href = link.getAttribute('href')!;
+    expect(href).toContain('https://calendar.google.com/calendar/render');
+    const params = new URL(href).searchParams;
+    expect(params.get('text')).toBe('Consulta — Gabinete de teste');
+    expect(params.get('ctz')).toBeNull();
+    expect(params.get('details')).toContain('Profissional: Ana');
+    expect(params.get('details')).toContain('Área de cliente:');
+    expect(params.get('details')).not.toContain('Serviço clínico secreto');
+
+    const linkText = link.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    expect(linkText).toContain(' (abre numa nova janela)');
+    expect(linkText).toMatch(/Google Calendar — .+ \(abre numa nova janela\)/);
+
+    const buttonText = button.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    expect(buttonText).toMatch(/Adicionar ao calendário \(\.ics\) — .+/);
+    expect(buttonText).not.toContain('Serviço clínico secreto');
+
+    const temporalContext = linkText.match(/Google Calendar — (.+) \(abre numa nova janela\)/)?.[1];
+    expect(temporalContext).toBeTruthy();
+    expect(buttonText).toContain(`— ${temporalContext}`);
+  });
+
+  it('descarrega um .ics sem dados clínicos nem contactos e difere revogação', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Terapia secreta'));
+    await settle();
+
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:fake');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const root = fixture.nativeElement as HTMLElement;
+      const button = Array.from(root.querySelectorAll('button')).find((entry) =>
+        entry.textContent?.includes('Adicionar ao calendário'),
+      )!;
+      button.click();
+      expect(createObjectURL).toHaveBeenCalledOnce();
+      const blob = createObjectURL.mock.calls[0][0];
+      expect(blob.type).toBe('text/calendar;charset=utf-8');
+      const ics = (await blob.text()).replace(/\r\n /g, '');
+      expect(ics).toContain('SUMMARY:Consulta — Gabinete de teste');
+      expect(ics).toContain('UID:pedido-sintetico@gabineteflow');
+      expect(ics).toContain('Área de cliente:');
+      expect(ics).not.toContain('Terapia secreta');
+      expect(ics).not.toContain('pessoa@');
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:fake');
+      expect(revokeObjectURL).toHaveBeenCalledOnce();
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  describe('pré-ficha clínica', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const preIntakeUrl = (id: string) => `${endpoint}/requests/${id}/pre-intake`;
+
+    function upcomingItem(overrides: Record<string, unknown> = {}) {
+      return {
+        id: 'consulta-futura',
+        startsAt: new Date(Date.now() + 2 * day).toISOString(),
+        endsAt: new Date(Date.now() + 2 * day + 30 * 60 * 1000).toISOString(),
+        serviceName: 'Avaliação',
+        practitionerName: 'Ana',
+        status: 'Accepted',
+        preIntakeStatus: 'None',
+        ...overrides,
+      };
+    }
+
+    function preIntakeView(overrides: Record<string, unknown> = {}) {
+      return {
+        appointmentId: 'consulta-futura',
+        status: 'Submitted',
+        mainReason: 'Motivo de teste',
+        allergiesOrContraindications: null,
+        currentMedicationOrConditions: null,
+        additionalNotes: null,
+        consentAcceptedAtUtc: '2026-01-01T00:00:00Z',
+        consentVersion: 'pre-intake-art9-v1',
+        consentRevokedAtUtc: null,
+        updatedAtUtc: '2026-01-01T00:00:00Z',
+        version: 1,
+        canEdit: true,
+        canRevoke: true,
+        ...overrides,
+      };
+    }
+
+    async function openPortal(
+      items: unknown[],
+      options: { hasMore?: boolean; preIntakeEnabled?: boolean } = {},
+    ) {
+      fixture.detectChanges();
+      http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+      http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+      await settle();
+      http.expectOne(endpoint + '/requests?page=1').flush({
+        timeZone: 'Europe/Lisbon',
+        hasMore: options.hasMore ?? false,
+        preIntakeEnabled: options.preIntakeEnabled ?? true,
+        items,
+      });
+      await settle();
+    }
+
+    function clickButton(root: HTMLElement, label: string) {
+      return Array.from(root.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes(label),
+      ) as HTMLButtonElement;
+    }
+
+    function panel(root: HTMLElement) {
+      return root.querySelector('section[aria-labelledby="pre-intake-title"]') as HTMLElement;
+    }
+
+    function preIntakeForm(root: HTMLElement) {
+      return panel(root).querySelector('form') as HTMLFormElement;
+    }
+
+    function fillControl(control: HTMLTextAreaElement | HTMLInputElement, value: string) {
+      control.value = value;
+      control.dispatchEvent(new Event('input'));
+    }
+
+    it('cria a pré-ficha com consentimento, versão 0 e confirmação de sucesso', async () => {
+      await openPortal([upcomingItem()]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http.expectOne(preIntakeUrl('consulta-futura')).flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+
+      const form = preIntakeForm(root);
+      expect(form).not.toBeNull();
+      const textareas = form.querySelectorAll('textarea');
+      fillControl(textareas[0] as HTMLTextAreaElement, '  Dor no joelho  ');
+      fillControl(textareas[1] as HTMLTextAreaElement, 'Penicilina');
+      const consent = form.querySelector('input[type=checkbox]') as HTMLInputElement;
+      consent.click();
+      fixture.detectChanges();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+
+      const put = http.expectOne({ method: 'PUT', url: preIntakeUrl('consulta-futura') });
+      expect(put.request.body).toEqual({
+        mainReason: 'Dor no joelho',
+        allergiesOrContraindications: 'Penicilina',
+        currentMedicationOrConditions: null,
+        additionalNotes: null,
+        consentAccepted: true,
+        version: 0,
+      });
+      expect(put.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf');
+      put.flush(preIntakeView({ version: 2 }));
+      await settle();
+
+      expect(root.textContent).toContain('Pré-ficha guardada.');
+      expect(root.textContent).toContain('Pré-ficha preenchida');
+      expect(document.activeElement?.textContent).toContain('Pré-ficha antes da consulta');
+    });
+
+    it('bloqueia a gravação sem motivo válido e sem consentimento', async () => {
+      await openPortal([upcomingItem()]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http.expectOne(preIntakeUrl('consulta-futura')).flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+
+      const form = preIntakeForm(root);
+      const textareas = form.querySelectorAll('textarea');
+      const consent = form.querySelector('input[type=checkbox]') as HTMLInputElement;
+      consent.click();
+      fixture.detectChanges();
+
+      fillControl(textareas[0] as HTMLTextAreaElement, '   ');
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+      expect(
+        http.match(
+          (request) => request.method === 'PUT' && request.url === preIntakeUrl('consulta-futura'),
+        ),
+      ).toEqual([]);
+      expect(root.textContent).toContain('Preencha o motivo principal e confirme o consentimento.');
+
+      fillControl(textareas[0] as HTMLTextAreaElement, 'Motivo válido');
+      consent.click();
+      fixture.detectChanges();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+      expect(
+        http.match(
+          (request) => request.method === 'PUT' && request.url === preIntakeUrl('consulta-futura'),
+        ),
+      ).toEqual([]);
+      expect(root.textContent).toContain('Preencha o motivo principal e confirme o consentimento.');
+    });
+
+    it('edita uma pré-ficha submetida com a versão atual', async () => {
+      await openPortal([upcomingItem({ preIntakeStatus: 'Submitted' })]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Ver ou editar pré-ficha').click();
+      fixture.detectChanges();
+      http
+        .expectOne(preIntakeUrl('consulta-futura'))
+        .flush(preIntakeView({ version: 3, mainReason: 'Motivo existente' }));
+      await settle();
+
+      const form = preIntakeForm(root);
+      const textareas = form.querySelectorAll('textarea');
+      expect((textareas[0] as HTMLTextAreaElement).value).toBe('Motivo existente');
+      expect((form.querySelector('input[type=checkbox]') as HTMLInputElement).checked).toBe(true);
+
+      fillControl(textareas[0] as HTMLTextAreaElement, 'Motivo atualizado');
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+
+      const put = http.expectOne({ method: 'PUT', url: preIntakeUrl('consulta-futura') });
+      expect(put.request.body).toEqual(
+        expect.objectContaining({ mainReason: 'Motivo atualizado', version: 3 }),
+      );
+      put.flush(preIntakeView({ version: 4, mainReason: 'Motivo atualizado' }));
+      await settle();
+      expect(root.textContent).toContain('Pré-ficha guardada.');
+      expect(root.textContent).toContain('Atualizar pré-ficha');
+    });
+
+    it('ao receber 412 mostra erro e permite recarregar a pré-ficha', async () => {
+      await openPortal([upcomingItem()]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http.expectOne(preIntakeUrl('consulta-futura')).flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+
+      const form = preIntakeForm(root);
+      fillControl(form.querySelectorAll('textarea')[0] as HTMLTextAreaElement, 'Motivo');
+      (form.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+      fixture.detectChanges();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+      http
+        .expectOne({ method: 'PUT', url: preIntakeUrl('consulta-futura') })
+        .flush(null, { status: 412, statusText: 'Precondition Failed' });
+      await settle();
+
+      expect(root.textContent).toContain('alterada noutro local');
+      clickButton(root, 'Recarregar').click();
+      fixture.detectChanges();
+      http
+        .expectOne(preIntakeUrl('consulta-futura'))
+        .flush(preIntakeView({ mainReason: 'Motivo recarregado' }));
+      await settle();
+      expect(
+        (preIntakeForm(root).querySelectorAll('textarea')[0] as HTMLTextAreaElement).value,
+      ).toBe('Motivo recarregado');
+    });
+
+    it('trata 409 e 429 ao guardar e 409, 429 e sucesso ao revogar', async () => {
+      await openPortal([upcomingItem({ preIntakeStatus: 'Submitted' })]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Ver ou editar pré-ficha').click();
+      fixture.detectChanges();
+      http.expectOne(preIntakeUrl('consulta-futura')).flush(preIntakeView({ version: 5 }));
+      await settle();
+
+      const form = preIntakeForm(root);
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+      http
+        .expectOne({ method: 'PUT', url: preIntakeUrl('consulta-futura') })
+        .flush(null, { status: 409, statusText: 'Conflict' });
+      await settle();
+      expect(root.textContent).toContain('a pré-ficha já não pode ser alterada');
+
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await settle();
+      http
+        .expectOne({ method: 'PUT', url: preIntakeUrl('consulta-futura') })
+        .flush(null, { status: 429, statusText: 'Too Many Requests' });
+      await settle();
+      expect(root.textContent).toContain('Aguarde um minuto');
+
+      clickButton(root, 'Retirar consentimento e limpar pré-ficha').click();
+      fixture.detectChanges();
+      expect(root.textContent).toContain('limpa de forma permanente');
+      clickButton(root, 'Confirmar limpeza').click();
+      fixture.detectChanges();
+      await settle();
+      const revoke = http.expectOne({
+        method: 'POST',
+        url: preIntakeUrl('consulta-futura') + '/revoke',
+      });
+      expect(revoke.request.body).toEqual({ version: 5 });
+      revoke.flush(null, { status: 409, statusText: 'Conflict' });
+      await settle();
+      expect(root.textContent).toContain('Não foi possível retirar o consentimento');
+
+      clickButton(root, 'Retirar consentimento e limpar pré-ficha').click();
+      fixture.detectChanges();
+      clickButton(root, 'Confirmar limpeza').click();
+      fixture.detectChanges();
+      await settle();
+      http
+        .expectOne({ method: 'POST', url: preIntakeUrl('consulta-futura') + '/revoke' })
+        .flush(null, { status: 429, statusText: 'Too Many Requests' });
+      await settle();
+      expect(root.textContent).toContain('Aguarde um minuto');
+
+      clickButton(root, 'Retirar consentimento e limpar pré-ficha').click();
+      fixture.detectChanges();
+      clickButton(root, 'Confirmar limpeza').click();
+      fixture.detectChanges();
+      await settle();
+      http
+        .expectOne({ method: 'POST', url: preIntakeUrl('consulta-futura') + '/revoke' })
+        .flush(preIntakeView({ status: 'Revoked', version: 6, canRevoke: false, canEdit: false }));
+      await settle();
+      expect(root.textContent).toContain('Consentimento retirado e pré-ficha limpa.');
+    });
+
+    it('não abre o formulário quando o GET da pré-ficha falha e permite tentar novamente', async () => {
+      await openPortal([upcomingItem()]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http
+        .expectOne(preIntakeUrl('consulta-futura'))
+        .flush(null, { status: 503, statusText: 'Unavailable' });
+      await settle();
+
+      expect(panel(root).querySelector('form')).toBeNull();
+      expect(panel(root).querySelector('textarea')).toBeNull();
+      expect(root.textContent).toContain('Não foi possível carregar a pré-ficha');
+      clickButton(root, 'Tentar novamente').click();
+      fixture.detectChanges();
+      http.expectOne(preIntakeUrl('consulta-futura')).flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+      expect(preIntakeForm(root)).not.toBeNull();
+    });
+
+    it('mostra a pré-ficha submetida em só-leitura numa consulta passada e revoga com confirmação inline', async () => {
+      const confirmSpy = vi.fn(() => false);
+      vi.stubGlobal('confirm', confirmSpy);
+      try {
+        await openPortal([
+          upcomingItem({
+            id: 'consulta-passada',
+            startsAt: new Date(Date.now() - day).toISOString(),
+            status: 'Completed',
+            preIntakeStatus: 'Submitted',
+          }),
+        ]);
+        const root = fixture.nativeElement as HTMLElement;
+        const trigger = clickButton(root, 'Ver pré-ficha');
+        expect(trigger).toBeDefined();
+        expect(root.textContent).not.toContain('Ver ou editar pré-ficha');
+        trigger.click();
+        fixture.detectChanges();
+        http.expectOne(preIntakeUrl('consulta-passada')).flush(
+          preIntakeView({
+            appointmentId: 'consulta-passada',
+            version: 2,
+            mainReason: 'Dor crónica de teste',
+            allergiesOrContraindications: 'Penicilina',
+            additionalNotes: 'Nota fictícia',
+            canEdit: false,
+            canRevoke: true,
+          }),
+        );
+        await settle();
+
+        const section = panel(root);
+        expect(section.textContent).toContain('Avaliação');
+        expect(section.textContent).toContain('Dor crónica de teste');
+        expect(section.textContent).toContain('Penicilina');
+        expect(section.textContent).toContain('Nota fictícia');
+        expect(section.querySelector('textarea')).toBeNull();
+        expect(section.querySelector('form')).toBeNull();
+
+        clickButton(root, 'Retirar consentimento e limpar pré-ficha').click();
+        fixture.detectChanges();
+        expect(root.textContent).toContain('limpa de forma permanente');
+        expect(
+          http.match(
+            (request) =>
+              request.method === 'POST' &&
+              request.url === preIntakeUrl('consulta-passada') + '/revoke',
+          ),
+        ).toEqual([]);
+
+        clickButton(root, 'Cancelar').click();
+        fixture.detectChanges();
+        expect(root.textContent).not.toContain('Confirmar limpeza');
+
+        clickButton(root, 'Retirar consentimento e limpar pré-ficha').click();
+        fixture.detectChanges();
+        clickButton(root, 'Confirmar limpeza').click();
+        fixture.detectChanges();
+        await settle();
+        const revoke = http.expectOne({
+          method: 'POST',
+          url: preIntakeUrl('consulta-passada') + '/revoke',
+        });
+        expect(revoke.request.body).toEqual({ version: 2 });
+        expect(revoke.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf');
+        revoke.flush(
+          preIntakeView({
+            appointmentId: 'consulta-passada',
+            status: 'Revoked',
+            mainReason: null,
+            version: 3,
+            canEdit: false,
+            canRevoke: false,
+          }),
+        );
+        await settle();
+
+        expect(root.textContent).toContain('Consentimento retirado e pré-ficha limpa.');
+        expect(confirmSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('fecha o painel da pré-ficha ao mudar de página', async () => {
+      await openPortal([upcomingItem()], { hasMore: true });
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http.expectOne(preIntakeUrl('consulta-futura')).flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+      expect(panel(root)).not.toBeNull();
+
+      clickButton(root, 'Seguinte').click();
+      fixture.detectChanges();
+      expect(panel(root)).toBeNull();
+      http.expectOne(endpoint + '/requests?page=2').flush({
+        timeZone: 'Europe/Lisbon',
+        hasMore: false,
+        items: [],
+      });
+      await settle();
+    });
   });
 });

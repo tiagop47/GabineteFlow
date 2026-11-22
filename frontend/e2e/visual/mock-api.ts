@@ -259,6 +259,10 @@ export async function installMockApi(
       await route.fulfill({ json: state === 'empty' ? [] : own });
       return;
     }
+    if (method === 'GET' && /^\/api\/appointments\/[^/]+\/pre-intake$/.test(path)) {
+      await route.fulfill({ status: 204 });
+      return;
+    }
     if (method === 'GET' && /^\/api\/appointments\/[^/]+$/.test(path)) {
       await route.fulfill({ json: APPOINTMENT_DETAILS_FIXTURE });
       return;
@@ -606,7 +610,16 @@ export async function installMockApi(
     }
     if (method === 'GET' && options.portalSession) {
       if (path === '/api/patient-portal/session/clinica-tejo') {
-        await route.fulfill({ json: { token: 'visual-portal-token' } });
+        await route.fulfill({
+          json: {
+            token: 'visual-portal-token',
+            contact: {
+              name: 'Mariana Silva',
+              phone: '+351912345678',
+              email: 'mariana@exemplo.pt',
+            },
+          },
+        });
         return;
       }
       if (path === '/api/patient-portal/session/clinica-tejo/requests') {
@@ -614,7 +627,7 @@ export async function installMockApi(
         return;
       }
     }
-    if (method === 'GET' && /^\/api\/patient-portal\/session\/[^/]+\/requests$/.test(path)) {
+    if (method === 'GET' && /^\/api\/patient-portal\/session\/[^/]+(?:\/requests)?$/.test(path)) {
       await route.fulfill({ status: 401, json: { code: 'Unauthorized' } });
       return;
     }

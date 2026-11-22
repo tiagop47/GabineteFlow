@@ -34,8 +34,21 @@
         <span>Telefone não indicado</span>
         } @if (details.contact?.email; as email) {<a class="block" [href]="'mailto:' + email"
           >{{ email }}</a
-        >}
+        >} @if (whatsappConfirmationUrl(); as waUrl) {
+        <a
+          gfButton
+          variant="quiet"
+          class="mt-1"
+          [href]="waUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          ><gf-icon name="message" /> Confirmar por WhatsApp<span class="sr-only">
+            — {{ details.appointment.patientName }} (abre numa nova janela)</span
+          ></a
+        >
+        } @else {
         <gf-whatsapp-contact [phone]="details.contact?.phone" />
+        }
       </dd>
     </div>
     <div>
@@ -287,8 +300,10 @@
   <button class="text-button" [disabled]="busy()" (click)="reload()">
     Atualizar dados da marcação
   </button>
-  } @if (!loading() && data(); as own) { @if (!session.isAdmin() && (session.user()?.roles ??
-  []).includes('Practitioner') && own.appointment.clinicalAccessAuthorized) {
+  } @if (!loading() && data(); as own) { @if (canViewClinicalPreIntake()) {
+  <gf-appointment-pre-intake [appointmentId]="own.appointment.id" />
+  } @if ( !session.isAdmin() && (session.user()?.roles ?? []).includes('Practitioner') &&
+  own.appointment.clinicalAccessAuthorized ) {
   <gf-own-clinical-records
     [patientId]="own.appointment.patientId"
     [practitionerId]="own.appointment.practitionerId"

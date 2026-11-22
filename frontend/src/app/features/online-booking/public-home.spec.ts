@@ -136,7 +136,12 @@ describe('Página pública (/g/:slug)', () => {
     expect(primaries[0].getAttribute('href')).toBe('/marcar/gabinete-exemplo');
 
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.textContent).toContain('Marcação online disponível · Lisboa');
+    expect(hero.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent).toContain(
+      'Ver serviços',
+    );
     expect(hero.querySelector('aside')?.textContent).toContain('Rua Exemplo, 42, 1100-000 Lisboa');
+    expect(hero.querySelector('aside')?.textContent).toContain('Segunda a sexta: 09:00–19:00');
     expect(hero.querySelector('a[href="/marcar/gabinete-exemplo/conta"]')).toBeNull();
 
     // Header + footer client area links remain available.
@@ -154,7 +159,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().textContent).toContain('Outros serviços');
     expect(root().textContent).not.toContain('€');
     const serviceLink = root().querySelector<HTMLAnchorElement>(
-      'a[href="/marcar/gabinete-exemplo?servico=svc-1"]',
+      '#servicos a[href="/marcar/gabinete-exemplo?servico=svc-1"]',
     );
     expect(serviceLink?.textContent).toContain('Marcar este serviço');
 
@@ -171,7 +176,10 @@ describe('Página pública (/g/:slug)', () => {
     const practitionerLink = team.querySelector<HTMLAnchorElement>(
       'a[href="/marcar/gabinete-exemplo?profissional=p-1"]',
     );
-    expect(practitionerLink?.textContent).toContain('Marcar com Ana Silva');
+    expect(practitionerLink?.getAttribute('aria-label')).toBeNull();
+    expect(practitionerLink?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Marcar com Ana (Ana Silva)',
+    );
 
     img?.dispatchEvent(new Event('error'));
     fixture.detectChanges();
@@ -184,8 +192,10 @@ describe('Página pública (/g/:slug)', () => {
       'a[href^="https://www.openstreetmap.org/search?query="]',
     );
     expect(mapLink).not.toBeNull();
-    expect(mapLink?.textContent?.trim()).toBe('Ver no mapa');
-    expect(mapLink?.getAttribute('aria-label')).toContain('OpenStreetMap');
+    expect(mapLink?.getAttribute('aria-label')).toBeNull();
+    expect(mapLink?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Ver no mapa (abre no OpenStreetMap)',
+    );
     expect(mapLink?.getAttribute('target')).toBe('_blank');
     expect(mapLink?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(mapLink?.getAttribute('href')).toContain(
@@ -231,10 +241,136 @@ describe('Página pública (/g/:slug)', () => {
     root().querySelector<HTMLAnchorElement>('a[href$="#contactos"]')!.click();
     expect(contacts.tabIndex).toBe(-1);
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    const service = root().querySelector<HTMLAnchorElement>('a[href$="?servico=svc-3"]')!;
-    expect(service.closest('article')?.parentElement?.classList.contains('md:grid-cols-2')).toBe(
-      false,
+    const service = root().querySelector<HTMLAnchorElement>('#servicos a[href$="?servico=svc-3"]')!;
+    const loneGroup = service.closest('article')?.parentElement;
+    expect(loneGroup?.classList.contains('md:grid-cols-2')).toBe(false);
+    expect(loneGroup?.classList.contains('sm:grid-cols-2')).toBe(false);
+    expect(loneGroup?.classList.contains('lg:grid-cols-3')).toBe(false);
+
+    const paired = root().querySelector<HTMLAnchorElement>('#servicos a[href$="?servico=svc-1"]')!;
+    expect(paired.closest('article')?.parentElement?.classList.contains('sm:grid-cols-2')).toBe(
+      true,
     );
+  });
+
+  it('calcula o primeiro nome público ignorando títulos PT-PT', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance as unknown as {
+      publicFirstName: (name: string) => string;
+    };
+    expect(component.publicFirstName('Dr.ª Ana Silva')).toBe('Ana');
+    expect(component.publicFirstName('Enf. Rui')).toBe('Rui');
+    expect(component.publicFirstName('Enf.ª Sofia')).toBe('Sofia');
+  });
+
+  it('usa grelha de 3 colunas quando uma categoria tem 3 serviços', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      services: [
+        { id: 's-1', name: 'S1', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+        { id: 's-2', name: 'S2', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+        { id: 's-3', name: 'S3', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const grid = root().querySelector('#servicos article')?.parentElement;
+    expect(grid?.classList.contains('lg:grid-cols-3')).toBe(true);
+  });
+
+  it('usa 2 colunas (sem 3) com 4 serviços ou 4 membros da equipa', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      services: [
+        { id: 's-1', name: 'S1', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+        { id: 's-2', name: 'S2', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+        { id: 's-3', name: 'S3', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+        { id: 's-4', name: 'S4', durationMinutes: 30, description: null, category: 'Fisioterapia' },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const serviceGrid = root().querySelector('#servicos article')?.parentElement;
+    expect(serviceGrid?.classList.contains('sm:grid-cols-2')).toBe(true);
+    expect(serviceGrid?.classList.contains('lg:grid-cols-3')).toBe(false);
+  });
+
+  it('usa 2 colunas (sem 3) com 4 membros da equipa', () => {
+    fixture.detectChanges();
+    const fourTeam = Array.from({ length: 4 }, (_, i) => ({
+      id: `p-${i + 1}`,
+      name: `Pessoa ${i + 1}`,
+      imageUrl: null,
+    }));
+    http
+      .expectOne('/api/public/booking/gabinete-exemplo/home')
+      .flush({ ...fullHome, team: fourTeam });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const teamGrid = root().querySelector('#equipa article')?.parentElement;
+    expect(teamGrid?.classList.contains('sm:grid-cols-2')).toBe(true);
+    expect(teamGrid?.classList.contains('lg:grid-cols-3')).toBe(false);
+  });
+
+  it('usa sm:grid-cols-2 para equipamento único', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const grid = root().querySelector('#equipamentos article')?.parentElement;
+    expect(grid?.classList.contains('sm:grid-cols-2')).toBe(true);
+  });
+
+  it('em #contactos omite <dl> e md:grid-cols-2 quando só há horários', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      contacts: {
+        addressLine: null,
+        postalCode: null,
+        city: null,
+        phone: null,
+        email: null,
+        openingHours: 'Seg a Sex',
+      },
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    expect(root().querySelector('#contactos')).not.toBeNull();
+    expect(root().querySelector('#contactos dl')).toBeNull();
+    const card = root().querySelector('#contactos > div');
+    expect(card?.classList.contains('md:grid-cols-2')).toBe(false);
+  });
+
+  it('oculta o aside do hero quando só há email', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      contacts: {
+        addressLine: null,
+        postalCode: null,
+        city: null,
+        phone: null,
+        email: 'exemplo@exemplo.pt',
+        openingHours: null,
+      },
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.querySelector('aside')).toBeNull();
   });
 
   it('mostra h1 no estado 404 quando a página não existe ou está desativada', () => {
@@ -630,6 +766,97 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('quick-start: mostra até 4 chips e "Ver todos (N)" acima de 4; desaparece com ≤1 serviço ou bookingAvailable false', () => {
+    fixture.detectChanges();
+    const services = Array.from({ length: 5 }, (_, i) => ({
+      id: `s-${i + 1}`,
+      name: `Serviço ${i + 1}`,
+      durationMinutes: 30,
+      description: null,
+      category: null,
+    }));
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({ ...fullHome, services });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    const chips = hero.querySelectorAll('a[href*="?servico="]');
+    expect(chips).toHaveLength(4);
+    expect(hero.textContent).toContain('Ver todos (5)');
+  });
+
+  it('quick-start desaparece com ≤1 serviço', () => {
+    fixture.detectChanges();
+    http
+      .expectOne('/api/public/booking/gabinete-exemplo/home')
+      .flush({ ...fullHome, services: [fullHome.services[0]] });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.querySelectorAll('a[href*="?servico="]')).toHaveLength(0);
+  });
+
+  it('quick-start e 3 passos desaparecem com bookingAvailable false', () => {
+    fixture.detectChanges();
+    http
+      .expectOne('/api/public/booking/gabinete-exemplo/home')
+      .flush({ ...fullHome, bookingAvailable: false });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.querySelectorAll('a[href*="?servico="]')).toHaveLength(0);
+    expect(hero.querySelector('ol')).toBeNull();
+  });
+
+  it('faixa de 3 passos visível apenas com bookingAvailable e sem promessa de SMS', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.querySelectorAll('ol li')).toHaveLength(3);
+    expect(hero.textContent).toContain('Confirme o seu email');
+    expect(root().textContent).not.toContain('SMS');
+  });
+
+  it('pedido Proposed apresenta proposedStartsAt e alerta de novo horário', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    http.expectOne('/api/patient-portal/session/gabinete-exemplo/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      items: [
+        {
+          id: 'req-p',
+          startsAt: '2099-05-10T09:00:00Z',
+          proposedStartsAt: '2099-05-11T10:00:00Z',
+          serviceName: 'Avaliação inicial',
+          practitionerName: 'Ana Silva',
+          status: 'Proposed',
+        },
+      ],
+      hasMore: false,
+    });
+    fixture.detectChanges();
+
+    const own = root().querySelector('section[aria-labelledby="home-own-requests-title"]')!;
+    expect(own).not.toBeNull();
+    expect(own.textContent).toContain('Tem um novo horário proposto');
+    const time = own.querySelector('time')!;
+    expect(time.getAttribute('datetime')).toBe('2099-05-11T10:00:00Z');
+  });
+
+  it('sessão autenticada com 0 pedidos não renderiza cartão vazio', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    http.expectOne('/api/patient-portal/session/gabinete-exemplo/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      items: [],
+      hasMore: false,
+    });
+    fixture.detectChanges();
+    expect(root().querySelector('section[aria-labelledby="home-own-requests-title"]')).toBeNull();
+  });
+
   it('mostra fallback inesperado sem texto técnico quando ocorre um erro imprevisto', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
@@ -644,5 +871,53 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().textContent).not.toContain('TypeError');
     expect(root().textContent).not.toContain('stack');
     expect(root().textContent).not.toContain('Exception');
+  });
+
+  it('proposta Proposed expirada mostra badge Expirado e não dispara alerta de novo horário', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    http.expectOne('/api/patient-portal/session/gabinete-exemplo/requests?page=1').flush({
+      timeZone: 'Europe/Lisbon',
+      items: [
+        {
+          id: 'req-expired',
+          startsAt: '2099-05-10T09:00:00Z',
+          proposedStartsAt: '2099-05-11T10:00:00Z',
+          proposalExpiresAt: '2020-01-01T10:00:00Z',
+          serviceName: 'Avaliação inicial',
+          practitionerName: 'Ana Silva',
+          status: 'Proposed',
+        },
+      ],
+      hasMore: false,
+    });
+    fixture.detectChanges();
+
+    const own = root().querySelector('section[aria-labelledby="home-own-requests-title"]')!;
+    expect(own).not.toBeNull();
+    expect(own.textContent).not.toContain('Tem um novo horário proposto');
+    expect(own.textContent).toContain('Expirado');
+  });
+
+  it('apresenta openingHours multilinhas na barra do Hero separadas por " · "', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      contacts: {
+        ...fullHome.contacts,
+        openingHours: 'Seg–Sex: 09:00–18:00\nSáb: 09:00–13:00',
+      },
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const heroAside = root().querySelector(
+      'section[aria-labelledby="home-hero-title"] aside[aria-label="Resumo de contactos"]',
+    )!;
+    expect(heroAside).not.toBeNull();
+    expect(heroAside.textContent).toContain('Seg–Sex: 09:00–18:00 · Sáb: 09:00–13:00');
+    expect(root().querySelector('#contactos')?.textContent).toContain(
+      'Seg–Sex: 09:00–18:00\nSáb: 09:00–13:00',
+    );
   });
 });

@@ -1,0 +1,239 @@
+<form [formGroup]="form()" (ngSubmit)="saveRequested.emit()" class="flex flex-col gap-5">
+  <section gfCard class="flex flex-col gap-5 p-5 md:p-6" aria-labelledby="online-rules-title">
+    <div class="border-b border-line pb-4">
+      <h2 id="online-rules-title" class="m-0 text-lg font-semibold">Regras e privacidade</h2>
+      <p class="m-0 mt-1 text-sm text-muted">
+        Configure o endereço, a antecedência, a mensagem inicial e o aviso de privacidade da
+        marcação online.
+      </p>
+    </div>
+
+    <label
+      class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+    >
+      <input type="checkbox" formControlName="enabled" class="size-5 shrink-0 accent-brand-700" />
+      <span class="flex flex-col">
+        <span class="text-sm font-semibold text-ink">Página de marcação ativa</span>
+        <span class="text-xs font-normal text-muted">
+          Permitir que os pacientes peçam marcações através do link público
+        </span>
+      </span>
+    </label>
+
+    <label class="flex flex-col gap-1 text-sm font-medium">
+      Endereço da página
+      <span class="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+        <span class="font-mono text-xs break-all text-muted">{{ origin() }}/marcar/</span>
+        <input
+          gfField
+          class="min-w-0"
+          formControlName="slug"
+          autocomplete="off"
+          [attr.aria-invalid]="isInvalid('slug') ? 'true' : null"
+          [attr.aria-describedby]="describedBy('slug-help', 'slug-error', 'slug')"
+          placeholder="nome-da-clinica"
+        />
+      </span>
+      <span id="slug-help" class="text-xs font-normal text-muted">
+        Letras minúsculas, números e hífenes. Use este link no site, no perfil Google e no
+        Instagram.
+      </span>
+      @if (fieldError('slug'); as slugErr) {
+      <span id="slug-error" class="text-xs font-normal text-danger">{{ slugErr }}</span>
+      }
+    </label>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Antecedência mínima (horas)
+        <input
+          gfField
+          type="number"
+          min="0"
+          max="168"
+          formControlName="minNoticeHours"
+          [attr.aria-invalid]="isInvalid('minNoticeHours') ? 'true' : null"
+          [attr.aria-describedby]="
+            describedBy('min-notice-hours-help', 'min-notice-hours-error', 'minNoticeHours')
+          "
+        />
+        <span id="min-notice-hours-help" class="text-xs font-normal text-muted">
+          Tempo mínimo antes da consulta
+        </span>
+        @if (fieldError('minNoticeHours'); as minNoticeErr) {
+        <span id="min-notice-hours-error" class="text-xs font-normal text-danger">
+          {{ minNoticeErr }}
+        </span>
+        }
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Marcação até (dias)
+        <input
+          gfField
+          type="number"
+          min="1"
+          max="180"
+          formControlName="maxDaysAhead"
+          [attr.aria-invalid]="isInvalid('maxDaysAhead') ? 'true' : null"
+          [attr.aria-describedby]="
+            describedBy('max-days-ahead-help', 'max-days-ahead-error', 'maxDaysAhead')
+          "
+        />
+        <span id="max-days-ahead-help" class="text-xs font-normal text-muted">
+          Janela máxima no futuro
+        </span>
+        @if (fieldError('maxDaysAhead'); as maxDaysErr) {
+        <span id="max-days-ahead-error" class="text-xs font-normal text-danger">
+          {{ maxDaysErr }}
+        </span>
+        }
+      </label>
+    </div>
+
+    <label class="flex flex-col gap-1 text-sm font-medium">
+      Mensagem da marcação online (opcional)
+      <textarea
+        gfField
+        rows="3"
+        maxlength="300"
+        formControlName="intro"
+        aria-describedby="booking-intro-help"
+        placeholder="Ex.: Escolha o serviço e envie o seu pedido de marcação."
+      ></textarea>
+      <span id="booking-intro-help" class="text-sm font-normal text-muted">
+        Aparece no início da marcação e na página pública do gabinete, abaixo da frase da página
+        pública.
+      </span>
+    </label>
+
+    <figure
+      aria-labelledby="booking-intro-preview"
+      class="m-0 grid gap-2 rounded-md border border-line bg-subtle p-4"
+    >
+      <figcaption id="booking-intro-preview" class="text-xs font-medium text-muted">
+        Pré-visualização · Formulário de marcação
+      </figcaption>
+      <p class="m-0 font-semibold text-ink">Marcação online</p>
+      <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted">
+        {{ form().controls.intro.value.trim() || 'Escolha o serviço e a hora que lhe dão mais
+        jeito.' }}
+      </p>
+    </figure>
+
+    <label class="flex flex-col gap-1 text-sm font-medium">
+      Aviso de privacidade
+      <textarea
+        gfField
+        rows="6"
+        maxlength="6000"
+        formControlName="privacyNotice"
+        [attr.aria-invalid]="isInvalid('privacyNotice') ? 'true' : null"
+        [attr.aria-describedby]="
+          describedBy(
+            'online-booking-privacy-help',
+            'online-booking-privacy-error',
+            'privacyNotice'
+          )
+        "
+      ></textarea>
+      <span id="online-booking-privacy-help" class="text-sm font-normal text-muted">
+        Este texto é público quando a página está ativa. Identifique a entidade responsável e o
+        contacto de privacidade. Inclua finalidades, bases legais, destinatários e transferências,
+        prazos de conservação, direitos e como reclamar à CNPD. Use texto simples e evite dados de
+        pacientes.
+      </span>
+      @if (fieldError('privacyNotice'); as privacyErr) {
+      <span id="online-booking-privacy-error" class="text-xs font-normal text-danger">
+        {{ privacyErr }}
+      </span>
+      }
+    </label>
+
+    <label
+      class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+    >
+      <input
+        type="checkbox"
+        formControlName="preIntakeEnabled"
+        class="size-5 shrink-0 accent-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      />
+      <span class="flex flex-col">
+        <span class="text-sm font-semibold text-ink"
+          >Permitir pré-ficha clínica antes da consulta</span
+        >
+        <span class="text-xs font-normal text-muted">
+          Os clientes com consulta aceite podem preencher opcionalmente motivo, alergias e medicação
+          na Área de cliente. Apenas profissionais com acesso clínico autorizado podem ler o
+          conteúdo.
+        </span>
+      </span>
+    </label>
+    @if (preIntakeBlocked()) {
+    <gf-alert tone="warning">
+      A pré-ficha clínica só pode ser ativada com um aviso de privacidade. Preencha o campo «Aviso
+      de privacidade» acima, neste mesmo separador, e guarde as alterações.
+    </gf-alert>
+    } @if (activationBlocked()) {
+    <gf-alert tone="warning">
+      Para ativar a marcação online, configure primeiro o horário de pelo menos um profissional no
+      separador «Serviços e equipa».
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        (click)="openTeamTab.emit()"
+      >
+        Ir para Serviços e equipa
+      </button>
+    </gf-alert>
+    }
+
+    <gf-alert tone="info">
+      Só aparecem profissionais com horário configurado em Horários. Os pacientes não recebem SMS
+      nem email: a receção confirma cada pedido por telefone e aceita-o na Agenda.
+    </gf-alert>
+
+    @if (showFeedback()) { @if (error()) {
+    <gf-alert tone="danger">
+      {{ error() }} @if (settingsStale()) {
+      <p class="m-0 mt-1 text-xs">
+        Atualizar carrega a versão mais recente e substitui as alterações por guardar.
+      </p>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        [disabled]="saving()"
+        (click)="reloadRequested.emit()"
+      >
+        Atualizar dados
+      </button>
+      } @else if (!settingsLoaded()) {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        [disabled]="saving()"
+        (click)="reloadRequested.emit()"
+      >
+        Tentar novamente
+      </button>
+      }
+    </gf-alert>
+    } @if (notice()) {
+    <gf-alert tone="success">{{ notice() }}</gf-alert>
+    } }
+
+    <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
+      @if (servicesDirty()) {
+      <p class="m-0 mr-auto text-sm text-muted">Guarda também as alterações aos serviços online.</p>
+      }
+      <button gfButton variant="primary" type="submit" [disabled]="saveDisabled()">
+        {{ saving() ? 'A guardar…' : 'Guardar alterações' }}
+      </button>
+    </div>
+  </section>
+</form>

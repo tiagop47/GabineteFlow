@@ -331,4 +331,70 @@ describe('Online requests', () => {
     expect(api.proposalSlots).toHaveBeenCalledTimes(2);
     expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
   });
+
+  const whatsappLink = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('a')).find((a) => a.getAttribute('href')?.includes('wa.me'));
+
+  it('mostra link WhatsApp com texto de pedido sem dados clínicos', async () => {
+    const fixture = await start(request);
+    const link = whatsappLink(fixture.nativeElement);
+    expect(link).toBeDefined();
+    expect(link!.getAttribute('target')).toBe('_blank');
+    expect(link!.getAttribute('rel')).toBe('noopener noreferrer');
+    const href = link!.getAttribute('href')!;
+    expect(href).toContain('https://wa.me/351912000001?text=');
+    const message = decodeURIComponent(href.split('text=')[1]);
+    expect(message).toContain('Olá Maria,');
+    expect(message).toContain('recebemos o seu pedido de marcação');
+    expect(message).not.toContain('Avaliação');
+  });
+
+  it('oculta o link WhatsApp sem telefone', async () => {
+    const fixture = await start({ ...request, patientPhone: null });
+    fixture.detectChanges();
+    expect(whatsappLink(fixture.nativeElement)).toBeUndefined();
+  });
+
+  it('usa o horário proposto quando há contraproposta ativa', async () => {
+    const proposed: PendingOnlineRequest = {
+      ...request,
+      proposalStatus: 'Proposed',
+      proposedStartsAt: '2099-05-12T10:00:00Z',
+      proposedEndsAt: '2099-05-12T10:30:00Z',
+    };
+    const fixture = await start(proposed);
+    const link = whatsappLink(fixture.nativeElement);
+    expect(link).toBeDefined();
+    const message = decodeURIComponent(link!.getAttribute('href')!.split('text=')[1]);
+    expect(message).toContain('propusemos um novo horário');
+    expect(message).toContain('Área de Cliente');
+    expect(message).toContain('12 de maio');
+    expect(message).not.toContain('9 de novembro');
+  });
+
+  it('desativa visualmente o link WhatsApp enquanto uma ação está em curso', async () => {
+    const pending = new Subject<unknown>();
+    api.pending.mockReturnValue(of([request]));
+    api.approve.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    buttons(fixture.nativeElement, 'Aceitar')[0].click();
+    fixture.detectChanges();
+
+    const link = whatsappLink(fixture.nativeElement)!;
+    expect(link.getAttribute('aria-disabled')).toBe('true');
+    expect(link.getAttribute('tabindex')).toBe('-1');
+    expect(link.classList.contains('pointer-events-none')).toBe(true);
+    expect(link.classList.contains('opacity-50')).toBe(true);
+
+    pending.next({});
+    pending.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(whatsappLink(fixture.nativeElement)!.getAttribute('aria-disabled')).toBeNull();
+  });
 });

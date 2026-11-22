@@ -14,6 +14,10 @@ public interface IOnlineBookingRepository
     /// <summary>Public address lookup for shared public resources and portal reads (Enabled || PagePublished == true).</summary>
     Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct);
 
+    /// <summary>Portal address lookup needing only settings and license, so pre-intake stays reachable while
+    /// booking is paused.</summary>
+    Task<PublicBookingTarget?> FindPortalAccessBySlugAsync(string slug, CancellationToken ct);
+
     Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct);
 
     /// <summary>Reads the enabled homepage and its publication data from a single snapshot of this address.</summary>
@@ -90,6 +94,14 @@ public interface IOnlineBookingRepository
         CancellationToken ct
     );
 
+    /// <summary>Name and phone of the caller's own still-unverified online request, in this exact clinic
+    /// and organization. Never associates by contact and excludes inactive or anonymized patients.</summary>
+    Task<PortalOwnContact?> GetPortalOwnContactAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        CancellationToken ct
+    );
+
     Task<OnlineRequestSlotTarget?> GetProposalSlotTargetAsync(
         Guid clinic,
         Guid appointmentId,
@@ -122,6 +134,37 @@ public interface IOnlineBookingRepository
         int proposalVersion,
         DateTimeOffset now,
         Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    );
+
+    /// <summary>Reads the caller's own pre-intake; null when none exists (the appointment must still be theirs).</summary>
+    Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
+
+    /// <summary>Creates or edits the caller's own pre-intake under the patient lock; stale versions are 412,
+    /// unique races 409, ineligible states 409.</summary>
+    Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        SavePortalPreIntakeRequest request,
+        DateTimeOffset now,
+        CancellationToken ct
+    );
+
+    /// <summary>Withdraws consent (art. 7(3)) even when booking is paused or the appointment is closed; a null
+    /// version skips the concurrency check (revoke stays exercisable without a body).</summary>
+    Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int? version,
+        DateTimeOffset now,
         CancellationToken ct
     );
 }
