@@ -33,7 +33,7 @@ Este inventário compara método e rota; não mede cobertura de código nem prov
 | GET | `/api/catalog-types` | 1 |
 | POST | `/api/catalog-types` | 1 |
 | PUT | `/api/catalog-types/{id:guid}` | 1 |
-| POST | `/webhooks/communications/mailgun` | 1 |
+| POST | `/webhooks/communications/resend` | 1 |
 | GET | `/api/communications/settings` | 1 |
 | PUT | `/api/communications/settings` | 1 |
 | GET | `/api/communications/templates` | 1 |

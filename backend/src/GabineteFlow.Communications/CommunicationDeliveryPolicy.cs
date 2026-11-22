@@ -26,9 +26,30 @@ internal sealed record ChannelReadiness(
 internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDeliveryGate
 {
     public const string UsenditProductionEndpoint = "https://api.usendit.pt/v2/remoteusendit.asmx";
-    private const string MailgunDefaultBaseUrl = "https://api.mailgun.net/v3";
 
     public DeliveryMode Mode => ReadMode(configuration);
+
+    /// <summary>Hosts the email transport may reach, decided only by host configuration: api.resend.com
+    /// plus the platform Resend:BaseUrl host. A stored per-organization BaseUrl never widens this
+    /// list: <see cref="ExternalHttpSafety"/> relies on it so an Admin-entered endpoint cannot
+    /// redirect patient email to an arbitrary host.</summary>
+    public IReadOnlyList<string> EmailAllowedHosts
+    {
+        get
+        {
+            var platform = configuration is SmsAccountConfiguration accounts
+                ? accounts.Baseline
+                : configuration;
+            var hosts = new List<string>(2) { "api.resend.com" };
+            if (
+                Uri.TryCreate(platform["Resend:BaseUrl"], UriKind.Absolute, out var uri)
+                && uri.Scheme == Uri.UriSchemeHttps
+                && !hosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
+            )
+                hosts.Add(uri.Host);
+            return hosts;
+        }
+    }
 
     public bool SendingEnabled => Sms.Ready || Email.Ready;
 
@@ -87,35 +108,41 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
     {
         get
         {
-            if (configuration is SmsAccountConfiguration runtime)
-                return new DeliveryConfiguration(runtime.Baseline).Email;
             var missing = new List<string>();
             Require(
                 missing,
-                Has("Mailgun:ApiKey") && Has("Mailgun:Domain"),
-                "Credenciais Mailgun (Mailgun__ApiKey, Mailgun__Domain)"
+                Has("Resend:ApiKey") && Has("Resend:FromEmail"),
+                "Credenciais Resend (Resend__ApiKey, Resend__FromEmail)"
             );
+            // Same decode as the webhook receiver: a malformed whsec_ secret fails readiness here
+            // instead of passing the check and returning 503 on every delivery report.
             Require(
                 missing,
-                Has("Mailgun:WebhookSigningKey"),
-                "Assinatura dos relatórios de entrega (Mailgun__WebhookSigningKey; diferente da API key)"
+                ResendDeliveryReports.TryDecodeSvixSecret(
+                    configuration["Resend:WebhookSigningSecret"],
+                    out _
+                ),
+                "Assinatura Svix dos relatórios de entrega (Resend__WebhookSigningSecret; diferente da API key)"
             );
-            var domain = configuration["Mailgun:Domain"];
-            Require(
-                missing,
-                Uri.CheckHostName(domain ?? "") == UriHostNameType.Dns && domain!.Contains('.'),
-                "Domínio de envio Mailgun válido (Mailgun__Domain)"
-            );
-            var sender = configuration["Mailgun:FromEmail"];
+            var sender = configuration["Resend:FromEmail"];
             Require(
                 missing,
                 string.IsNullOrWhiteSpace(sender)
                     || (
                         System.Net.Mail.MailAddress.TryCreate(sender, out var address)
                         && address.Address == sender
-                        && address.Host.Equals(domain, StringComparison.OrdinalIgnoreCase)
                     ),
-                "Remetente do domínio Mailgun (Mailgun__FromEmail; vazio usa no-reply@domínio)"
+                "Remetente Resend válido (Resend__FromEmail)"
+            );
+            var replyTo = configuration["Resend:ReplyTo"]?.Trim();
+            Require(
+                missing,
+                string.IsNullOrWhiteSpace(replyTo)
+                    || (
+                        System.Net.Mail.MailAddress.TryCreate(replyTo, out var replyAddress)
+                        && replyAddress.Address == replyTo
+                    ),
+                "Resposta Resend válida (Resend__ReplyTo)"
             );
             Require(
                 missing,
@@ -123,17 +150,17 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
                     && Positive("Communications:Limits:EmailsPlatformPerDay"),
                 "Limites diários de email (Communications__Limits__EmailsPerOrganizationPerDay, Communications__Limits__EmailsPlatformPerDay)"
             );
-            var baseUrl = configuration["Mailgun:BaseUrl"];
+            var baseUrl = configuration["Resend:BaseUrl"];
             Require(
                 missing,
                 string.IsNullOrWhiteSpace(baseUrl) || Https(baseUrl),
-                "Mailgun__BaseUrl tem de ser HTTPS (ex.: https://api.eu.mailgun.net/v3 para domínios na UE)"
+                "Resend__BaseUrl tem de ser HTTPS (ex.: https://api.resend.com)"
             );
             Common(missing, "email");
             return Result(
                 "email",
                 missing,
-                Host(string.IsNullOrWhiteSpace(baseUrl) ? MailgunDefaultBaseUrl : baseUrl)
+                Host(string.IsNullOrWhiteSpace(baseUrl) ? EmailAccountSettings.ResendDefaultBaseUrl : baseUrl)
             );
         }
     }

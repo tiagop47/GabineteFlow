@@ -2,6 +2,7 @@
     <!-- Communications module (email, SMS, marketing). Depends only on Domain; hosts compose it through
          CommunicationsModule (AddCommunications / ApplyCommunications / UseCommunications). -->
     <ItemGroup>
+        <PackageReference Include="Resend" Version="0.27.0" />
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />

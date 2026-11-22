@@ -56,10 +56,16 @@
                                         SMS · USENDIT
                                     </span>
                                 }
+                                else if (item.Provider == IntegrationProvider.Resend)
+                                {
+                                    <span class="inline-flex items-center px-2 py-0.5 border border-zinc-300 text-[11px] font-bold uppercase bg-zinc-100 text-black">
+                                        EMAIL · RESEND
+                                    </span>
+                                }
                                 else if (item.Provider == IntegrationProvider.Mailgun)
                                 {
                                     <span class="inline-flex items-center px-2 py-0.5 border border-zinc-300 text-[11px] font-bold uppercase bg-zinc-100 text-black">
-                                        EMAIL · MAILGUN
+                                        EMAIL · MAILGUN (LEGADO)
                                     </span>
                                 }
                                 else if (item.Provider == IntegrationProvider.Xd)
@@ -149,6 +155,9 @@
                 </button>
                 <button type="button" data-tab="usendit" id="tab-btn-usendit" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "usendit" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
                     SMS · USENDIT POR EMPRESA
+                </button>
+                <button type="button" data-tab="resend" id="tab-btn-resend" class="px-4 py-2 text-xs font-mono font-semibold transition border @(Model.ActiveTab == "resend" ? "border-black bg-black text-white" : "border-zinc-300 bg-white text-zinc-700 hover:text-black hover:bg-zinc-100")">
+                    EMAIL · RESEND POR EMPRESA
                 </button>
             </div>
         </div>
@@ -403,13 +412,99 @@
                     </div>
                 </form>
             </div>
+
+            <!-- RESEND EMAIL FORM -->
+            <div id="tab-content-resend" class="space-y-6 @(Model.ActiveTab != "resend" ? "hidden" : "")">
+                <div class="flex items-start justify-between pb-4 border-b border-zinc-100">
+                    <div>
+                        <h3 class="font-mono text-sm font-bold text-black uppercase">Resend — Conta de email da empresa</h3>
+                        <p class="text-xs text-zinc-500 mt-1 font-sans">
+                            Selecione a empresa e indique a chave da API Resend e o domínio verificado. Sem conta própria, os envios usam a conta Resend da plataforma.
+                        </p>
+                    </div>
+                    <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">HTTPS API</span>
+                </div>
+
+                <form method="post" asp-page-handler="SaveResend" class="space-y-6 font-mono text-xs">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" asp-for="ResendIntegrationId" />
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa *</label>
+                            <input type="hidden" asp-for="ResendOrganizationId" />
+                            <p class="py-2">@(Model.Organizations.SingleOrDefault()?.Organization.LegalName ?? "Configure primeiro a empresa desta instalação.")</p>
+                            <p class="text-[10px] text-zinc-500 mt-1 font-sans">Escolha primeiro a empresa para carregar a sua configuração guardada.</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome da Ligação *</label>
+                            <input asp-for="ResendName" class="w-full px-3 py-2 border border-zinc-300 text-xs focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: Resend Email" required />
+                        </div>
+                    </div>
+
+                    <!-- Credenciais Resend -->
+                    <div class="border-t border-zinc-200 pt-5">
+                        <h4 class="text-[10px] font-bold uppercase tracking-wider text-black mb-4">Credenciais e remetente</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Chave da API (re_...) *</label>
+                                <div class="relative">
+                                    <input asp-for="ResendApiKey" type="password" id="resend-apikey-input" class="w-full px-3 py-2 pr-8 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="re_..." />
+                                    <button type="button" data-toggle-password="resend-apikey-input" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
+                                </div>
+                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Ao guardar, deixe vazio para manter a chave atual.</p>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Remetente (From) *</label>
+                                <input asp-for="ResendFromEmail" type="email" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="nao-responda@dominio.pt" required />
+                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Tem de pertencer a um domínio verificado na conta Resend.</p>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Nome de Exibição (opcional)</label>
+                                <input asp-for="ResendFromName" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="GabineteFlow" />
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Responder Para (Reply-To, opcional)</label>
+                                <input asp-for="ResendReplyTo" type="email" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="resposta@dominio.pt" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Webhooks e endpoint -->
+                    <details class="border-t border-zinc-200 pt-5">
+                        <summary class="cursor-pointer font-semibold">Webhooks e endpoint personalizado</summary>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Segredo de assinatura (whsec_...) — opcional</label>
+                                <div class="relative">
+                                    <input asp-for="ResendWebhookSigningSecret" type="password" id="resend-whsec-input" class="w-full px-3 py-2 pr-8 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="whsec_..." />
+                                    <button type="button" data-toggle-password="resend-whsec-input" class="absolute inset-y-0 right-2 flex items-center text-zinc-400 hover:text-black text-xs" title="Alternar visibilidade">👁</button>
+                                </div>
+                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Secreto Svix do endpoint de webhooks desta conta. Ao guardar, deixe vazio para manter o atual.</p>
+                            </div>
+                            <div>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint da API (opcional)</label>
+                                <input asp-for="ResendBaseUrl" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="https://api.resend.com" />
+                                <p class="text-[10px] text-zinc-500 mt-1 font-sans">Vazio usa https://api.resend.com. Tem de ser HTTPS.</p>
+                            </div>
+                        </div>
+                    </details>
+
+                    <div class="border-t border-zinc-200 pt-5 flex items-center justify-end flex-wrap gap-3">
+                        <button type="submit" asp-page-handler="SaveResend" class="px-6 py-2.5 bg-black hover:bg-zinc-800 text-white font-mono text-xs font-semibold transition">
+                            GUARDAR CONTA RESEND
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>
 
 <script nonce="@ViewContext.HttpContext.Items["CspNonce"]">
     function switchTab(tab) {
-        const tabs = ['xd', 'usendit'];
+        const tabs = ['xd', 'usendit', 'resend'];
         tabs.forEach(t => {
             const content = document.getElementById('tab-content-' + t);
             const btn = document.getElementById('tab-btn-' + t);

@@ -33,6 +33,9 @@ public enum IntegrationProvider
 {
     Xd = 1,
     USendit = 2,
+
+    // Historical rows only: email moved from Mailgun to Resend; kept so stored "Mailgun" values still load.
     Mailgun = 3,
-    Custom = 4,
+    Resend = 4,
+    Custom = 5,
 }

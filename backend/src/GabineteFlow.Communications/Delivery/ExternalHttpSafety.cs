@@ -7,7 +7,7 @@ namespace GabineteFlow.Communications;
 
 /// <summary>Second barrier against paid requests: every IHttpClientFactory client of the host (named, typed, default,
 /// any method) refuses before reaching the transport, except HTTPS requests to the provider of a channel that
-/// <see cref="DeliveryConfiguration"/> reports ready (uSendit for SMS, Mailgun for email). With the mode Off or a channel
+/// <see cref="DeliveryConfiguration"/> reports ready (uSendit for SMS, Resend for email). With the mode Off or a channel
 /// incomplete, nothing leaves. Does not cover new HttpClient(), SMTP, sockets or SQL; do not add such paths.</summary>
 internal static class ExternalHttpSafety
 {
@@ -43,12 +43,22 @@ internal static class ExternalHttpSafety
         )
         {
             // Decided per request, so a configuration change never leaves an old client allowed.
+            // Email is pinned to the platform allowlist: a stored Resend:BaseUrl (Admin → Integrações)
+            // proves readiness but can never authorize its own host.
             var uri = request.RequestUri;
             var allowed =
                 uri is { Scheme: "https" }
                 && new[] { delivery.Sms, delivery.Email }.Any(channel =>
                     channel.Ready
-                    && string.Equals(channel.ProviderHost, uri.Host, StringComparison.OrdinalIgnoreCase)
+                    && (
+                        channel.Channel == "email"
+                            ? delivery.EmailAllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
+                            : string.Equals(
+                                channel.ProviderHost,
+                                uri.Host,
+                                StringComparison.OrdinalIgnoreCase
+                            )
+                    )
                 );
             allowed |=
                 clientName == "USenditCredentials"

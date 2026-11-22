@@ -394,7 +394,7 @@ public sealed class IndexModel(
             ),
             new(
                 "Motor de Comunicações & Outbox",
-                "Fila transacional, gateways SMS Usendit e Email Mailgun",
+                "Fila transacional, gateways SMS Usendit e Email Resend",
                 99.95,
                 "Operacional",
                 commsDays
@@ -700,7 +700,7 @@ public sealed class IndexModel(
                                     "workers"
                                 ),
                                 new FlameNode(
-                                    "Mailgun.EmailGateway.Dispatch",
+                                    "Resend.EmailGateway.Dispatch",
                                     0.8,
                                     (int)(baseSamples * 0.008),
                                     1.9,

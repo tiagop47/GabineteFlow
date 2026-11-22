@@ -55,8 +55,12 @@ public sealed class PatientPortalSessionTests
             configuration
         );
         Assert.False(await delivery.SendAsync(organization, allowed, link, default));
+        // The Mailgun-era key must never silently authorize links on the Resend transport.
         configuration["PatientPortal:MailgunTrackingDisabled"] = "true";
-        Assert.True(await delivery.SendAsync(organization, "outra@example.invalid", link, default));
+        Assert.False(delivery.IsReady);
+        Assert.False(await delivery.SendAsync(organization, "outra@example.invalid", link, default));
+        configuration["PatientPortal:EmailTrackingDisabled"] = "true";
+        Assert.True(delivery.IsReady);
         gateway.VerifyNoOtherCalls();
         Assert.True(await delivery.SendAsync(organization, allowed, link, default));
         gateway.Verify(

@@ -12,18 +12,47 @@ internal sealed class PatientPortalLinkDelivery(
     IDeliveryGate gate,
     ISendSafeguards safeguards,
     IEmailGateway gateway,
-    IConfiguration configuration
+    IConfiguration configuration,
+    SmsAccountConfiguration? accountConfiguration = null,
+    IEmailAccountSource? accountSource = null
 ) : IPatientPortalLinkDelivery
 {
-    public bool IsReady =>
-        bool.TryParse(configuration["PatientPortal:MailgunTrackingDisabled"], out var disabled)
-        && disabled
-        && gate.ChannelReady("email");
+    // Only the explicit Resend-era flag authorizes magic links: the Mailgun-era key must never
+    // silently enable them on a domain whose tracking configuration was never verified.
+    private bool TrackingConfirmed =>
+        bool.TryParse(configuration["PatientPortal:EmailTrackingDisabled"], out var disabled) && disabled;
+
+    public bool IsReady
+    {
+        get
+        {
+            if (!TrackingConfirmed)
+                return false;
+            // With stored per-organization accounts the real check runs inside SendAsync; without
+            // them the platform Resend:* configuration decides, as before.
+            return gate.ChannelReady("email") || accountConfiguration?.StoredAccounts == true;
+        }
+    }
 
     public async Task<bool> SendAsync(Guid organizationId, string email, Uri link, CancellationToken ct)
     {
         const string channel = "email";
-        if (!IsReady)
+        EmailAccount? account = null;
+        if (accountSource is not null && organizationId != Guid.Empty)
+        {
+            try
+            {
+                account = await accountSource.LoadAsync(organizationId, ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+        using var scope = accountConfiguration?.Begin(
+            EmailAccountSettings.For(account, configuration["Communications:Delivery:Mode"])
+        );
+        if (!TrackingConfirmed || !gate.ChannelReady("email"))
             return false;
         if (!safeguards.RecipientAllowed(channel, email))
             return true;
@@ -42,7 +71,8 @@ internal sealed class PatientPortalLinkDelivery(
                 null,
                 "O teu link de acesso",
                 $"Para entrar, abre este link:\n{link.AbsoluteUri}\n\nO link expira em 15 minutos e só pode ser usado uma vez. Se não o pediste, ignora este email.",
-                "GabineteFlow"
+                "GabineteFlow",
+                organizationId
             ),
             ct
         );

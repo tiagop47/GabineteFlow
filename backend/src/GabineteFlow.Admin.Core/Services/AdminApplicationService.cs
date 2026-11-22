@@ -364,6 +364,14 @@ public sealed class AdminApplicationService(
         CancellationToken ct
     ) => integrations.TestUSenditIntegrationAsync(request, ct);
 
+    public Task<IntegrationConnectionView> ConfigureResendIntegrationAsync(
+        string actorId,
+        Guid organizationId,
+        Guid? integrationId,
+        ConfigureResendIntegrationRequest request,
+        CancellationToken ct
+    ) => integrations.ConfigureResendIntegrationAsync(actorId, organizationId, integrationId, request, ct);
+
     public Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct) =>
         integrations.DeleteIntegrationAsync(actorId, integrationId, ct);
 

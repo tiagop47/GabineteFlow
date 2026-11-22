@@ -136,7 +136,7 @@ describe('Comunicações: só dados da base de dados', () => {
         {
           channel: 'email',
           ready: false,
-          missing: ['Credenciais Mailgun (Mailgun__ApiKey, Mailgun__Domain)'],
+          missing: ['Credenciais Resend (Resend__ApiKey, Resend__FromEmail)'],
         },
       ],
     });
@@ -148,7 +148,7 @@ describe('Comunicações: só dados da base de dados', () => {
     const email = page.querySelector('[data-channel="email"]')!.textContent!;
     expect(email).toContain('A aguardar ativação');
     expect(email).toContain('equipa da plataforma');
-    expect(page.textContent).not.toContain('Mailgun');
+    expect(page.textContent).not.toContain('Resend');
     expect(page.textContent).not.toContain('ApiKey');
   });
 

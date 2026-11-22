@@ -42,11 +42,6 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
         ),
     ];
 
-    // The provider's payload is free-form JSON by contract, authenticated by its HMAC signature and already
-    // limited to 64 KB: any well-formed JSON is read there, and refused by the signature check instead.
-    private static readonly string[] FreeFormBodies = ["webhooks/communications/mailgun"];
-    private static readonly string[] WellFormed = ["texto em vez de objeto", "campo desconhecido"];
-
     [Fact]
     public async Task Every_write_endpoint_refuses_a_body_above_the_limit_before_reading_it()
     {
@@ -102,11 +97,6 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
             var token = await CsrfToken(client);
             foreach (var (name, body) in UnacceptableBodies)
             {
-                if (
-                    WellFormed.Contains(name)
-                    && FreeFormBodies.Any(x => endpoint.Path.EndsWith(x, StringComparison.Ordinal))
-                )
-                    continue;
                 using var response = await Send(client, token, endpoint, body);
                 if (response.StatusCode != HttpStatusCode.BadRequest)
                     failures.Add($"{endpoint} ({name}): {(int)response.StatusCode}");

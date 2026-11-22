@@ -27,10 +27,10 @@ public sealed class DeliveryConfigurationTests
 
     private static readonly Dictionary<string, string?> EmailReady = new()
     {
-        ["Mailgun:ApiKey"] = Secret,
-        ["Mailgun:WebhookSigningKey"] = Secret,
-        ["Mailgun:Domain"] = "mg.exemplo.pt",
-        ["Mailgun:BaseUrl"] = "https://api.eu.mailgun.net/v3",
+        ["Resend:ApiKey"] = Secret,
+        ["Resend:FromEmail"] = "no-reply@exemplo.pt",
+        ["Resend:WebhookSigningSecret"] = "whsec_c2VjcmV0bw==",
+        ["Resend:BaseUrl"] = "https://api.resend.com",
         ["Communications:Limits:EmailsPerOrganizationPerDay"] = "100",
         ["Communications:Limits:EmailsPlatformPerDay"] = "500",
     };
@@ -53,14 +53,14 @@ public sealed class DeliveryConfigurationTests
         Assert.Equal(0, CommunicationsModule.CheckDeliveryConfiguration(configuration, output, "sms"));
         Assert.Equal(2, CommunicationsModule.CheckDeliveryConfiguration(configuration, output, "email"));
         Assert.DoesNotContain(Secret, output.ToString());
-        Assert.Contains("Mailgun__WebhookSigningKey", output.ToString());
+        Assert.Contains("Resend__WebhookSigningSecret", output.ToString());
     }
 
     [Theory]
-    [InlineData("Mailgun:WebhookSigningKey", "")]
-    [InlineData("Mailgun:Domain", "https://mg.exemplo.pt")]
-    [InlineData("Mailgun:FromEmail", "no-reply@another.invalid")]
-    public void Email_requires_a_verified_domain_sender_and_delivery_signing_key(string key, string value)
+    [InlineData("Resend:WebhookSigningSecret", "")]
+    [InlineData("Resend:ApiKey", "")]
+    [InlineData("Resend:FromEmail", "not-an-email")]
+    public void Email_requires_a_valid_sender_and_delivery_signing_key(string key, string value)
     {
         var values = new Dictionary<string, string?>(EmailReady) { [key] = value };
         Assert.False(new DeliveryConfiguration(Config("Sandbox", SmsReady, values)).ChannelReady("email"));
@@ -101,7 +101,7 @@ public sealed class DeliveryConfigurationTests
         Assert.True(delivery.ChannelReady("sms"));
         Assert.Equal("apitest.usendit.pt", delivery.Sms.ProviderHost);
         Assert.False(delivery.ChannelReady("email"));
-        Assert.Contains(delivery.Email.Missing, m => m.Contains("Mailgun__ApiKey"));
+        Assert.Contains(delivery.Email.Missing, m => m.Contains("Resend__ApiKey"));
         Assert.Contains(delivery.Email.Missing, m => m.Contains("EmailsPerOrganizationPerDay"));
         // Settings are named, values never shown.
         Assert.DoesNotContain(delivery.Sms.Missing.Concat(delivery.Email.Missing), m => m.Contains(Secret));
@@ -140,14 +140,22 @@ public sealed class DeliveryConfigurationTests
     }
 
     [Fact]
-    public void Email_uses_the_configured_region()
+    public void Email_uses_the_configured_base_url()
     {
         var delivery = new DeliveryConfiguration(Config("Sandbox", SmsReady, EmailReady));
         Assert.True(delivery.ChannelReady("email"));
-        Assert.Equal("api.eu.mailgun.net", delivery.Email.ProviderHost);
+        Assert.Equal("api.resend.com", delivery.Email.ProviderHost);
+        var custom = new Dictionary<string, string?>(EmailReady)
+        {
+            ["Resend:BaseUrl"] = "https://email.eu.example.invalid",
+        };
+        Assert.Equal(
+            "email.eu.example.invalid",
+            new DeliveryConfiguration(Config("Sandbox", SmsReady, custom)).Email.ProviderHost
+        );
         var plainHttp = new Dictionary<string, string?>(EmailReady)
         {
-            ["Mailgun:BaseUrl"] = "http://api.eu.mailgun.net/v3",
+            ["Resend:BaseUrl"] = "http://api.resend.com",
         };
         Assert.False(new DeliveryConfiguration(Config("Sandbox", SmsReady, plainHttp)).ChannelReady("email"));
     }
@@ -173,7 +181,7 @@ public sealed class DeliveryConfigurationTests
         foreach (
             var blocked in new[]
             {
-                "https://api.mailgun.net/v3/x/messages", // email is not ready
+                "https://api.resend.com/emails", // email is not ready
                 "http://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage", // not HTTPS
                 "https://exemplo.invalid/", // any other host
             }
@@ -196,6 +204,44 @@ public sealed class DeliveryConfigurationTests
                 )
         );
         Assert.Equal(0, off.Calls);
+    }
+
+    [Fact]
+    public async Task Stored_account_base_url_proves_readiness_but_never_authorizes_its_host()
+    {
+        // A stored Resend.BaseUrl (Admin → Integrações) may point the SDK anywhere the Admin form
+        // accepts, but ExternalHttpSafety only lets through api.resend.com and the platform
+        // Resend:BaseUrl host — the stored value must not widen that list.
+        var accounts = new SmsAccountConfiguration(
+            Config("Sandbox", SmsReady, EmailReady),
+            storedAccounts: true
+        );
+        var probe = new Probe();
+        using var provider = Services(accounts, probe);
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+
+        using var scope = accounts.Begin(
+            new Dictionary<string, string?>
+            {
+                ["Communications:Delivery:Mode"] = "Sandbox",
+                ["Resend:BaseUrl"] = "https://evil.example.com",
+            }
+        );
+        var delivery = new DeliveryConfiguration(accounts);
+        Assert.True(delivery.ChannelReady("email"));
+        Assert.Equal("evil.example.com", delivery.Email.ProviderHost);
+        Assert.DoesNotContain("evil.example.com", delivery.EmailAllowedHosts);
+        Assert.Contains("api.resend.com", delivery.EmailAllowedHosts);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            factory.CreateClient().PostAsync("https://evil.example.com/emails", new StringContent(""))
+        );
+        Assert.Equal(0, probe.Calls);
+        using var ok = await factory
+            .CreateClient()
+            .PostAsync("https://api.resend.com/emails", new StringContent(""));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal(1, probe.Calls);
     }
 
     [Fact]

@@ -161,23 +161,26 @@ public sealed class OutboxCommunicationsTests
                 {
                     ["USendit:Username"] = configured ? "test-user-never-used" : "",
                     ["USendit:Password"] = configured ? "test-password-never-used" : "",
-                    ["Mailgun:ApiKey"] = configured ? "test-key-never-used" : "",
-                    ["Mailgun:Domain"] = "example.invalid",
+                    ["Resend:ApiKey"] = configured ? "test-key-never-used" : "",
+                    ["Resend:FromEmail"] = "no-reply@example.invalid",
                 }
             )
             .Build();
         // The real HTTP safety barrier of both APIs: every IHttpClientFactory client refuses before sending.
         var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(config);
         services.AddExternalHttpSafety();
+        services.AddHttpClient(GabineteFlow.Communications.ResendEmailGateway.HttpClientName);
         using var provider = services.BuildServiceProvider();
         var factory = provider.GetRequiredService<IHttpClientFactory>();
         var sms = new UsenditSmsGateway(factory, config, NullLogger<UsenditSmsGateway>.Instance);
-        var email = new MailgunEmailGateway(factory, config, NullLogger<MailgunEmailGateway>.Instance);
+        var email = new ResendEmailGateway(factory, config, logger: NullLogger<ResendEmailGateway>.Instance);
         var id = Guid.NewGuid();
 
         var smsResult = await sms.SendAsync(new(id, "+351900000000", "Never send", "Gabinete"), default);
         var emailResult = await email.SendAsync(
-            new(id, "nobody@example.invalid", null, "Never send", "Never send", "Gabinete"),
+            new(id, "nobody@example.invalid", null, "Never send", "Never send", "Gabinete", Guid.NewGuid()),
             default
         );
         var reconciled = await sms.ReconcileAsync(id, default);
@@ -188,7 +191,7 @@ public sealed class OutboxCommunicationsTests
         Assert.Null(smsResult.MessageId);
         Assert.Null(emailResult.MessageId);
         Assert.Equal(expected ?? "usendit_not_configured", smsResult.ErrorCode);
-        Assert.Equal(expected ?? "mailgun_not_configured", emailResult.ErrorCode);
+        Assert.Equal(expected ?? "resend_not_configured", emailResult.ErrorCode);
         // Reconciliation never turns "could not ask" into a verdict.
         Assert.Equal(GabineteFlow.Communications.DeliveryOutcome.Unknown, reconciled.Outcome);
     }

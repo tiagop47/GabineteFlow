@@ -139,7 +139,38 @@ internal sealed class AppointmentNotificationInterceptor(
             smsAccountUnavailable = true;
             logger.LogWarning("Configuração SMS indisponível ao planear notificações; canal SMS bloqueado.");
         }
-        using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
+        EmailAccount? emailAccount = null;
+        var emailAccountUnavailable = false;
+        try
+        {
+            if (services.GetService<IEmailAccountSource>() is { } emailAccountSource)
+                emailAccount = await emailAccountSource.LoadAsync(appointment.OrganizationId, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // A stored Resend account that cannot be read blocks email planning for this save; the
+            // platform credentials are never substituted silently.
+            emailAccountUnavailable = true;
+            logger.LogWarning(
+                "Configuração Resend indisponível ao planear notificações; canal email bloqueado."
+            );
+        }
+        var smsConfiguration = services.GetService<SmsAccountConfiguration>();
+        var platformMode = smsConfiguration?.Baseline["Communications:Delivery:Mode"];
+        // Readiness is resolved per channel under its own account overlay: a Live SMS account
+        // never moves email planning out of the global mode, and an SMS account in Off never
+        // blocks email. The overlay lives only for the synchronous readiness check.
+        bool ChannelReadyNow(string channel)
+        {
+            var overlay =
+                channel == "sms" ? accountSettings : EmailAccountSettings.For(emailAccount, platformMode);
+            using var scope = smsConfiguration?.Begin(overlay);
+            return gate.ChannelReady(channel);
+        }
+
+        var smsReady = !smsAccountUnavailable && ChannelReadyNow("sms");
+        var emailReady = !emailAccountUnavailable && ChannelReadyNow("email");
+        var sendingEnabled = smsReady || emailReady;
 
         var settings = await db.Set<CommunicationSettings>()
             .AsNoTracking()
@@ -223,15 +254,14 @@ internal sealed class AppointmentNotificationInterceptor(
                 practitioner,
                 TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone),
                 now,
-                gate.SendingEnabled,
+                sendingEnabled,
                 await LicensedAsync(appointment.OrganizationId, ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
             )
         );
 
-        bool ChannelReady(string channel) =>
-            !(smsAccountUnavailable && channel == "sms") && gate.ChannelReady(channel);
+        bool ChannelReady(string channel) => channel == "sms" ? smsReady : emailReady;
 
         foreach (var reason in plan.Skipped)
             logger.LogInformation(

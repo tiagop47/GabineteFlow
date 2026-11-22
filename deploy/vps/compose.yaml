@@ -14,7 +14,7 @@ x-application: &application
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
     PatientPortal__PublicOrigin: https://${DOMAIN:?Defina DOMAIN}
-    PatientPortal__MailgunTrackingDisabled: ${PatientPortal__MailgunTrackingDisabled:-false}
+    PatientPortal__EmailTrackingDisabled: ${PatientPortal__EmailTrackingDisabled:-}
     Deployment__Revision: ${DEPLOY_REVISION:-development}
     # One company per installation, configured once in the Admin panel.
     # Owner account: only migrate uses it. The running API overrides it below.
@@ -35,11 +35,12 @@ x-application: &application
     Communications__Limits__SmsCreditsPlatformPerDay: ${Communications__Limits__SmsCreditsPlatformPerDay:-0}
     Communications__Limits__EmailsPerOrganizationPerDay: ${Communications__Limits__EmailsPerOrganizationPerDay:-0}
     Communications__Limits__EmailsPlatformPerDay: ${Communications__Limits__EmailsPlatformPerDay:-0}
-    Mailgun__ApiKey: ${Mailgun__ApiKey:-}
-    Mailgun__Domain: ${Mailgun__Domain:-}
-    Mailgun__FromEmail: ${Mailgun__FromEmail:-}
-    Mailgun__BaseUrl: ${Mailgun__BaseUrl:-https://api.mailgun.net/v3}
-    Mailgun__WebhookSigningKey: ${Mailgun__WebhookSigningKey:-}
+    Resend__ApiKey: ${Resend__ApiKey:-}
+    Resend__FromEmail: ${Resend__FromEmail:-}
+    Resend__FromName: ${Resend__FromName:-}
+    Resend__ReplyTo: ${Resend__ReplyTo:-}
+    Resend__BaseUrl: ${Resend__BaseUrl:-https://api.resend.com}
+    Resend__WebhookSigningSecret: ${Resend__WebhookSigningSecret:-}
   volumes:
     - app-keys:/data/keys
     - ./secrets/data-protection.pfx:/run/secrets/data-protection.pfx:ro

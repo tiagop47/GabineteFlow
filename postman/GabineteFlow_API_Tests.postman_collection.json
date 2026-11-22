@@ -11418,7 +11418,7 @@
       "name": "Webhooks de comunicações (envios desligados)",
       "item": [
         {
-          "name": "[Mailgun not configured] Sem signing key recusa callback",
+          "name": "[Resend not configured] Sem signing key recusa callback",
           "request": {
             "method": "POST",
             "header": [
@@ -11437,14 +11437,14 @@
               }
             },
             "url": {
-              "raw": "{{baseUrl}}/webhooks/communications/mailgun",
+              "raw": "{{baseUrl}}/webhooks/communications/resend",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "webhooks",
                 "communications",
-                "mailgun"
+                "resend"
               ]
             }
           },
@@ -11473,7 +11473,7 @@
           "  const fields = [pm.request.url.toString(), ...pm.request.headers.all().map(h => h.value)];",
           "  fields.forEach(v => pm.expect(pm.variables.replaceIn(v)).not.to.match(/\\{\\{[^}]+\\}\\}/));",
           "});",
-          "if (!pm.info.requestName.includes('[XD not configured]') && !pm.info.requestName.includes('[Mailgun not configured]')) {",
+          "if (!pm.info.requestName.includes('[XD not configured]') && !pm.info.requestName.includes('[Resend not configured]')) {",
           "  pm.test(\"Sem falha interna\", () => pm.expect(pm.response.code).to.be.below(500));",
           "}",
           "if (pm.response.code >= 400 && pm.response.headers.get('Content-Type')?.includes('json')) {",

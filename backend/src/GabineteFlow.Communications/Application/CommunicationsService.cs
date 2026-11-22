@@ -12,7 +12,8 @@ internal sealed class CommunicationsService(
     ISmsCredits? credits = null,
     DeliveryConfiguration? delivery = null,
     SmsAccountConfiguration? accountConfiguration = null,
-    ISmsAccountSource? accountSource = null
+    ISmsAccountSource? accountSource = null,
+    IEmailAccountSource? emailAccountSource = null
 ) : ICommunicationsService
 {
     private DbContext Db => database.Context;
@@ -84,7 +85,10 @@ internal sealed class CommunicationsService(
             clinicName
         );
         var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
-        using var account = accountConfiguration?.Begin(accountSettings);
+        var emailAccount = await LoadEmailAccountAsync(orgId, ct);
+        using var account = accountConfiguration?.Begin(
+            EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
+        );
         var sendingEnabled = gate.SendingEnabled;
         var providerBalance = accountConfiguration is { ProviderBalance: true };
         var reading = providerBalance
@@ -134,7 +138,10 @@ internal sealed class CommunicationsService(
     {
         var orgId = await OrganizationAsync(clinicId, ct);
         var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
-        using var account = accountConfiguration?.Begin(accountSettings);
+        var emailAccount = await LoadEmailAccountAsync(orgId, ct);
+        using var account = accountConfiguration?.Begin(
+            EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
+        );
         var now = DateTimeOffset.UtcNow;
         var messages = Db.Set<OutboxMessage>().Where(m => m.OrganizationId == orgId);
         var overdueBefore = now - OverdueAfter;
@@ -215,6 +222,28 @@ internal sealed class CommunicationsService(
             warnings
         );
     }
+
+    // A stored Resend account that cannot be read must never fall back to the platform credentials:
+    // the overlay blanks the Resend keys so the email channel reports itself not ready.
+    private async Task<EmailAccount?> LoadEmailAccountAsync(Guid orgId, CancellationToken ct)
+    {
+        if (emailAccountSource is null)
+            return null;
+        try
+        {
+            return await emailAccountSource.LoadAsync(orgId, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return new EmailAccount("", "", null, null, null, null);
+        }
+    }
+
+    private IReadOnlyDictionary<string, string?> EmailOverlay(EmailAccount? emailAccount) =>
+        EmailAccountSettings.For(
+            emailAccount,
+            accountConfiguration?.Baseline["Communications:Delivery:Mode"]
+        );
 
     private const int DefaultLowCredits = 100;
     private static readonly TimeSpan OverdueAfter = TimeSpan.FromMinutes(15);

@@ -107,6 +107,16 @@ public sealed record ConfigureUSenditIntegrationRequest(
     string? Endpoint = null
 );
 
+public sealed record ConfigureResendIntegrationRequest(
+    string Name,
+    string ApiKey,
+    string FromEmail,
+    string? FromName = null,
+    string? ReplyTo = null,
+    string? BaseUrl = null,
+    string? WebhookSigningSecret = null
+);
+
 public sealed record IntegrationConnectionView(
     Guid Id,
     Guid OrganizationId,

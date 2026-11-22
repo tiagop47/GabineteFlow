@@ -18,7 +18,7 @@ using Npgsql;
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 // The communications module end to end on PostgreSQL, with delivery opened only through a test gate and
-// providers replaced by local fakes: nothing reaches uSendit or Mailgun.
+// providers replaced by local fakes: nothing reaches uSendit or Resend.
 public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private sealed class OpenGate : IDeliveryGate
@@ -637,6 +637,130 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
             .SingleAsync(x => x.AppointmentId == appointment && x.MessageType == "appointment.confirmation");
         Assert.Equal(0, message.AttemptCount);
         Assert.True(message.NextAttemptAt > DateTimeOffset.UtcNow.AddMinutes(10));
+    }
+
+    private sealed class LiveSmsAccount(Guid organizationId) : ISmsAccountSource
+    {
+        public readonly List<Guid> Requests = [];
+
+        public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(Guid requested, CancellationToken ct)
+        {
+            Requests.Add(requested);
+            return Task.FromResult<IReadOnlyDictionary<string, string?>?>(
+                requested != organizationId
+                    ? null
+                    : new Dictionary<string, string?>
+                    {
+                        ["USendit:Username"] = "live-company",
+                        ["USendit:Password"] = "live-password",
+                        ["USendit:Sender"] = "EMPRESA",
+                        ["USendit:Endpoint"] = DeliveryConfiguration.UsenditProductionEndpoint,
+                        ["USendit:CreditsPerSegmentPortugal"] = "1",
+                        ["USendit:CreditsPerSegmentInternational"] = "4",
+                        ["Communications:Delivery:Mode"] = "Live",
+                    }
+            );
+        }
+    }
+
+    private sealed class NoStoredEmail : IEmailAccountSource
+    {
+        public readonly List<Guid> Requests = [];
+
+        public Task<EmailAccount?> LoadAsync(Guid organizationId, CancellationToken ct)
+        {
+            Requests.Add(organizationId);
+            return Task.FromResult<EmailAccount?>(null);
+        }
+    }
+
+    private sealed class FakeEmail : IEmailGateway
+    {
+        public readonly List<EmailSubmission> Sent = [];
+
+        public Task<GatewayResult> SendAsync(EmailSubmission message, CancellationToken ct)
+        {
+            lock (Sent)
+                Sent.Add(message);
+            return Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "fake-" + message.MessageId));
+        }
+    }
+
+    [PostgresFact]
+    public async Task Live_sms_account_never_moves_queued_email_out_of_the_global_sandbox_mode()
+    {
+        var organization = await OrganizationAsync(null);
+        var smsAccount = new LiveSmsAccount(organization);
+        var emailAccount = new NoStoredEmail();
+        var email = new FakeEmail();
+        var factory = fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Communications:Delivery:Mode", "Sandbox");
+            builder.UseSetting("Resend:ApiKey", "re_test_never_used");
+            builder.UseSetting("Resend:FromEmail", "no-reply@example.invalid");
+            builder.UseSetting(
+                "Resend:WebhookSigningSecret",
+                "whsec_" + Convert.ToBase64String(new byte[32])
+            );
+            builder.UseSetting("Communications:Limits:EmailsPerOrganizationPerDay", "100");
+            builder.UseSetting("Communications:Limits:EmailsPlatformPerDay", "500");
+            // Sandbox always demands the allowed-recipient list; Live unrestricted would not. With
+            // no allowed email recipient the channel must stay not-ready — unless the Live mode of
+            // the stored SMS account leaks into the email overlay.
+            builder.UseSetting("Communications:RestrictRecipients", "false");
+            builder.ConfigureTestServices(collection =>
+            {
+                collection.AddSingleton<StoredSmsAccounts>();
+                collection.AddSingleton<ISmsAccountSource>(smsAccount);
+                collection.AddSingleton<IEmailAccountSource>(emailAccount);
+                collection.RemoveAll<ISmsGateway>();
+                collection.AddSingleton<ISmsGateway>(new FakeSms());
+                collection.RemoveAll<IEmailGateway>();
+                collection.AddSingleton<IEmailGateway>(email);
+                collection.RemoveAll<IDeliveryGate>();
+                collection.AddSingleton<IDeliveryGate>(provider =>
+                    provider.GetRequiredService<DeliveryConfiguration>()
+                );
+            });
+        });
+        await using var owned = factory;
+
+        Guid messageId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var message = OutboxMessage.Create(
+                fixture.ClinicId,
+                organization,
+                "email",
+                "patient@example.invalid",
+                null,
+                "Assunto",
+                "Corpo",
+                Guid.NewGuid().ToString("N")
+            );
+            db.Set<OutboxMessage>().Add(message);
+            await db.SaveChangesAsync();
+            messageId = message.Id;
+        }
+
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var stored = await scope
+                .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                .Set<OutboxMessage>()
+                .AsNoTracking()
+                .SingleAsync(x => x.Id == messageId);
+            Assert.Equal(OutboxMessageStatus.Pending, stored.Status);
+            Assert.Equal(0, stored.AttemptCount);
+        }
+        Assert.Empty(email.Sent);
+        // Each channel resolves only its own account source.
+        Assert.Empty(smsAccount.Requests);
+        Assert.Equal([organization], emailAccount.Requests);
     }
 
     [PostgresFact]
