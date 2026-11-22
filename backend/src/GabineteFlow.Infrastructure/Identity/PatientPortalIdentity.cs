@@ -131,7 +131,7 @@ public sealed class PatientPortalIdentity(
             return null;
 
         await transaction.CommitAsync(ct);
-        return new(user.Id, user.SecurityStamp!);
+        return new(user.Id, user.SecurityStamp!, CanonicalEmail(email));
     }
 
     public async Task<bool> IsCurrentAsync(Guid clinicId, string userId, string securityStamp)
@@ -148,10 +148,15 @@ public sealed class PatientPortalIdentity(
     private static string TokenHash(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    internal static string AccountName(Guid clinicId, string email, string key)
+    internal static string CanonicalEmail(string email)
     {
         var separator = email.LastIndexOf('@');
-        var mailbox = email[..(separator + 1)] + email[(separator + 1)..].ToLowerInvariant();
+        return separator < 0 ? email : email[..(separator + 1)] + email[(separator + 1)..].ToLowerInvariant();
+    }
+
+    internal static string AccountName(Guid clinicId, string email, string key)
+    {
+        var mailbox = CanonicalEmail(email);
         var hash = HMACSHA256.HashData(
             Encoding.UTF8.GetBytes(key),
             Encoding.UTF8.GetBytes($"account:{clinicId:N}:{mailbox}")

@@ -1,5 +1,6 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { map } from 'rxjs';
 import { PUBLIC_ANONYMOUS } from '../../core/auth';
 import { Appointment } from '../../core/models';
 
@@ -11,6 +12,7 @@ export interface OnlineBookingSettings {
   serviceIds: string[];
   intro: string | null;
   privacyNotice?: string | null;
+  preIntakeEnabled?: boolean;
   version: number;
 }
 
@@ -175,12 +177,45 @@ export interface PortalRequestItem {
   proposedStartsAt?: string | null;
   proposedEndsAt?: string | null;
   proposalExpiresAt?: string | null;
+  preIntakeStatus?: 'None' | 'Submitted' | 'Revoked';
 }
 
 export interface PortalRequests {
   timeZone: string;
   items: PortalRequestItem[];
   hasMore: boolean;
+  preIntakeEnabled?: boolean;
+}
+
+export type PortalPreIntakeStatus = 'Submitted' | 'Revoked' | 'Purged' | 'Anonymized';
+
+export interface PortalPreIntakeView {
+  appointmentId: string;
+  status: PortalPreIntakeStatus;
+  mainReason: string | null;
+  allergiesOrContraindications: string | null;
+  currentMedicationOrConditions: string | null;
+  additionalNotes: string | null;
+  consentAcceptedAtUtc: string | null;
+  consentVersion: string | null;
+  consentRevokedAtUtc: string | null;
+  updatedAtUtc: string;
+  version: number;
+  canEdit: boolean;
+  canRevoke: boolean;
+}
+
+export interface SavePortalPreIntakeRequest {
+  mainReason: string;
+  allergiesOrContraindications: string | null;
+  currentMedicationOrConditions: string | null;
+  additionalNotes: string | null;
+  consentAccepted: boolean;
+  version: number;
+}
+
+export interface RevokePortalPreIntakeRequest {
+  version: number;
 }
 
 export interface PublicHomeContacts {
@@ -292,6 +327,49 @@ export class OnlineBookingApi {
       `/api/patient-portal/session/${encodeURIComponent(slug)}/requests`,
       {
         params: { page },
+        context: this.anonymousContext(),
+      },
+    );
+  }
+
+  portalPreIntake(slug: string, appointmentId: string) {
+    return this.http
+      .get<PortalPreIntakeView>(
+        `/api/patient-portal/session/${encodeURIComponent(slug)}/requests/${encodeURIComponent(appointmentId)}/pre-intake`,
+        {
+          context: this.anonymousContext(),
+          observe: 'response',
+        },
+      )
+      .pipe(
+        map((response) =>
+          response.status === 204 ? null : (response.body as PortalPreIntakeView),
+        ),
+      );
+  }
+
+  savePortalPreIntake(
+    slug: string,
+    appointmentId: string,
+    body: SavePortalPreIntakeRequest,
+    csrfToken: string,
+  ) {
+    return this.http.put<PortalPreIntakeView>(
+      `/api/patient-portal/session/${encodeURIComponent(slug)}/requests/${encodeURIComponent(appointmentId)}/pre-intake`,
+      body,
+      {
+        headers: { 'X-CSRF-TOKEN': csrfToken },
+        context: this.anonymousContext(),
+      },
+    );
+  }
+
+  revokePortalPreIntake(slug: string, appointmentId: string, version: number, csrfToken: string) {
+    return this.http.post<PortalPreIntakeView>(
+      `/api/patient-portal/session/${encodeURIComponent(slug)}/requests/${encodeURIComponent(appointmentId)}/pre-intake/revoke`,
+      { version },
+      {
+        headers: { 'X-CSRF-TOKEN': csrfToken },
         context: this.anonymousContext(),
       },
     );

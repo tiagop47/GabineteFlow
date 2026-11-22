@@ -108,29 +108,72 @@ export class PublicHome {
 
   protected readonly newsItems = computed(() => this.home()?.news ?? []);
 
+  protected readonly quickStartServices = computed(() => {
+    const h = this.home();
+    if (!h?.bookingAvailable || h.services.length < 2) return [];
+    return h.services.slice(0, 4);
+  });
+
+  protected readonly hasMoreQuickStartServices = computed(
+    () => (this.home()?.services.length ?? 0) > 4,
+  );
+
+  protected readonly hasProposedRequest = computed(() =>
+    this.summaryRequests().some((r) => this.isProposalActive(r)),
+  );
+
+  protected readonly hasActivePortalSummary = computed(() => this.summaryRequests().length > 0);
+
+  protected effectiveRequestStartsAt(item: PortalRequestItem): string {
+    return item.status === 'Proposed' && item.proposedStartsAt
+      ? item.proposedStartsAt
+      : item.startsAt;
+  }
+
+  protected isProposalActive(item: PortalRequestItem, now = Date.now()): boolean {
+    return (
+      item.status === 'Proposed' &&
+      Boolean(item.proposedStartsAt) &&
+      Date.parse(item.proposedStartsAt!) >= now &&
+      (!item.proposalExpiresAt || Date.parse(item.proposalExpiresAt) > now)
+    );
+  }
+
+  protected statusBadge(item: PortalRequestItem) {
+    if (item.status === 'Proposed' && !this.isProposalActive(item)) {
+      return PORTAL_REQUEST_STATUSES.Expired;
+    }
+    return PORTAL_REQUEST_STATUSES[item.status];
+  }
+
   protected readonly summaryRequests = computed<PortalRequestItem[]>(() => {
     const result = this.portalRequests();
     if (!result?.items.length) return [];
     const now = Date.now();
     const upcoming: PortalRequestItem[] = [];
     const past: PortalRequestItem[] = [];
-    const effectiveStartsAt = (item: PortalRequestItem) =>
-      item.status === 'Proposed' && item.proposedStartsAt ? item.proposedStartsAt : item.startsAt;
     for (const item of result.items) {
+      const effective = this.effectiveRequestStartsAt(item);
+      const isProposed = item.status === 'Proposed';
+      const activeProposal = isProposed && this.isProposalActive(item, now);
       if (
         PAST_REQUEST_STATUSES.has(item.status) ||
-        Date.parse(effectiveStartsAt(item)) < now ||
-        (item.status === 'Proposed' &&
-          item.proposalExpiresAt != null &&
-          Date.parse(item.proposalExpiresAt) <= now)
+        Date.parse(effective) < now ||
+        (isProposed && !activeProposal)
       ) {
         past.push(item);
       } else {
         upcoming.push(item);
       }
     }
-    upcoming.sort((a, b) => Date.parse(effectiveStartsAt(a)) - Date.parse(effectiveStartsAt(b)));
-    past.sort((a, b) => Date.parse(effectiveStartsAt(b)) - Date.parse(effectiveStartsAt(a)));
+    upcoming.sort(
+      (a, b) =>
+        Date.parse(this.effectiveRequestStartsAt(a)) - Date.parse(this.effectiveRequestStartsAt(b)),
+    );
+    past.sort(
+      (a, b) =>
+        Date.parse(this.effectiveRequestStartsAt(b)) - Date.parse(this.effectiveRequestStartsAt(a)),
+    );
     return [...upcoming, ...past].slice(0, 3);
   });
 
@@ -198,7 +241,37 @@ export class PublicHome {
     );
   });
 
-  protected readonly hasHeroQuickInfo = computed(() => this.hasContacts());
+  protected readonly heroOpeningHours = computed(() => {
+    const raw = this.home()?.contacts?.openingHours?.trim();
+    if (!raw) return null;
+    return raw
+      .split(/\r?\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join(' · ');
+  });
+
+  /** Hero aside only shows phone, address and opening hours — not email alone. */
+  protected readonly hasHeroQuickInfo = computed(() => {
+    const c = this.home()?.contacts;
+    if (!c) return false;
+    return !!(c.phone?.trim() || this.formattedAddress() || c.openingHours?.trim());
+  });
+
+  /** Address / phone / email for the contacts `<dl>` column (hours are separate). */
+  protected readonly hasContactDetails = computed(() => {
+    const c = this.home()?.contacts;
+    return !!(this.formattedAddress() || c?.phone?.trim() || c?.email?.trim());
+  });
+
+  protected readonly heroLocality = computed(() => this.home()?.contacts?.city?.trim() || null);
+
+  protected readonly heroBadge = computed(() => {
+    const h = this.home();
+    if (!h?.bookingAvailable) return null;
+    const city = this.heroLocality();
+    return city ? `Marcação online disponível · ${city}` : 'Marcação online disponível';
+  });
 
   protected readonly isSparse = computed(() => {
     const h = this.home();
@@ -216,19 +289,50 @@ export class PublicHome {
 
   protected readonly teamGridClass = computed(() => {
     const count = this.home()?.team.length ?? 0;
-    if (count <= 1) return 'grid-cols-1';
-    if (count === 2 || this.isSparse()) return 'grid-cols-1 sm:grid-cols-2';
+    if (this.isSparse() && count > 1) return 'grid-cols-1 sm:grid-cols-2';
+    return this.compactGridClass(count);
+  });
+
+  /** Equipment never stretches a single card across the full desktop width. */
+  protected readonly equipmentGridClass = computed(() => {
+    const count = this.home()?.equipment.length ?? 0;
+    if (count <= 2 || count === 4) return 'grid-cols-1 sm:grid-cols-2';
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
   });
 
-  protected readonly equipmentGridClass = computed(() =>
-    this.highlightsGridClass(this.home()?.equipment.length ?? 0),
-  );
+  /** 1 stays full-width; 2/4 use two columns; 3+ use three on desktop to limit orphans. */
+  protected serviceGridClass(count: number): string {
+    return this.compactGridClass(count);
+  }
 
-  protected highlightsGridClass(count: number): string {
+  protected compactGridClass(count: number): string {
     if (count <= 1) return 'grid-cols-1';
     if (count === 2 || count === 4) return 'grid-cols-1 sm:grid-cols-2';
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+  }
+
+  /** Visible CTA uses the given name; PT-PT titles (Dr.ª, Enf., …) are skipped. */
+  protected publicFirstName(fullName: string): string {
+    const titles = new Set([
+      'dr',
+      'dra',
+      'doutor',
+      'doutora',
+      'prof',
+      'profa',
+      'eng',
+      'enga',
+      'enf',
+      'enfa',
+      'sr',
+      'sra',
+    ]);
+    const parts = fullName.trim().split(/\s+/).filter(Boolean);
+    for (const part of parts) {
+      const normalized = part.replace(/[.\u00aa\u00ba]+$/g, '').toLocaleLowerCase('pt-PT');
+      if (!titles.has(normalized)) return part;
+    }
+    return parts[0] ?? fullName;
   }
 
   constructor() {

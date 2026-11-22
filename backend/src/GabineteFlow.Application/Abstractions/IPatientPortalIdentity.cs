@@ -1,6 +1,11 @@
 namespace GabineteFlow.Application.Abstractions;
 
-public sealed record PatientPortalCredential(string UserId, string SecurityStamp);
+/// <summary>The verified mailbox comes from the redeemed link only; it is never read from the account row.</summary>
+public sealed record PatientPortalCredential(
+    string UserId,
+    string SecurityStamp,
+    string? VerifiedEmail = null
+);
 
 public interface IPatientPortalIdentity
 {

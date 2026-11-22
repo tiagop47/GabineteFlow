@@ -13,6 +13,16 @@
 
 ## Reservas e pedidos
 
+### 2026-11-21 — OpenCode / Cursor — Login na marcação e página pública (em curso)
+
+UX-MO-02. Pedido explícito do utilizador para /g/:slug e /marcar/:slug e a Área de cliente necessária à retoma, incluindo contrato HTTP e regressões. Três worktrees de API, fluxo cliente e homepage. Só o coordenador integra e corre o gate. Preservar a refatoração local de /marcacao-online e as reservas da configuração de máquinas e serviços.
+
+
+### 2026-11-21 — Codex / Neon — Separadores da configuração de marcação online (concluído)
+
+UX-MO-01. Quatro separadores na configuração interna, ligação direta, estado central dos formulários e atalhos públicos. Revisão Neon e Argon. Gate rápido aprovado com 659 testes Angular, build, lint e contraste. Sete cenários Edge com API simulada a 390/1024/1440 px, incluindo teclado, rascunhos, gravações e validação. Gate integral e E2E com PostgreSQL pendentes. Reserva libertada.
+
+
 ### 2026-11-21 — Neon — Regressões PostgreSQL das contrapropostas (concluído)
 
 Neon reproduziu as duas falhas do gate de `ea513f9`. Os testes passaram a usar um contexto por pedido e intervalos independentes, com sincronização explícita dos concorrentes. PostgreSQL descartável: 1/3 antes, 3/3 depois. CSharpier aprovado. Reserva libertada. Gate da revisão integrada antes do push.

@@ -15,6 +15,7 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class AppointmentsController(
     IClinicApplicationService service,
     ClinicContext context,
+    PatientPrivacyService privacy,
     GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null
 ) : ControllerBase
 {
@@ -114,6 +115,17 @@ public sealed class AppointmentsController(
             item.ClinicalAccessAuthorized,
             item.PaymentRecorded
         );
+
+    /// <summary>Clinical pre-intake of one appointment: reception is refused by role, practitioners only for
+    /// their own authorized appointments. Every authorized read is audited; non-submitted states return 204.</summary>
+    [HttpGet("{id:guid}/pre-intake")]
+    [Authorize(Roles = "Admin,Practitioner")]
+    [EmployeeAccess(EmployeeOperation.OwnPatientsClinical)]
+    public async Task<ActionResult<ClinicalPreIntakeView>> PreIntake(Guid id, CancellationToken ct)
+    {
+        var view = await privacy.AppointmentPreIntakeAsync(context, id, User.IsInRole("Admin"), ct);
+        return view is null ? NoContent() : Ok(view);
+    }
 
     [HttpPost("{id:guid}/authorize-clinical-access")]
     [Authorize(Roles = "Admin,Reception")]

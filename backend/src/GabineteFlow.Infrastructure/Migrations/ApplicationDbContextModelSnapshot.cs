@@ -721,6 +721,85 @@ namespace GabineteFlow.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.AppointmentPreIntake", b =>
+                {
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AdditionalNotes")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<string>("AllergiesOrContraindications")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ConsentAcceptedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ConsentRevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ConsentVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("CurrentMedicationOrConditions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("MainReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PortalRequestOwnerId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "AppointmentId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AppointmentPreIntakes_ClinicId_AppointmentId");
+
+                    b.HasIndex("ClinicId", "PortalRequestOwnerId")
+                        .HasFilter("\"PortalRequestOwnerId\" IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "PatientId");
+
+                    b.ToTable("AppointmentPreIntakes", null, t =>
+                        {
+                            t.HasCheckConstraint("pre_intake_state", "(\"Status\" = 'Submitted' AND \"MainReason\" IS NOT NULL AND \"ConsentAcceptedAtUtc\" IS NOT NULL AND \"ConsentVersion\" IS NOT NULL) OR (\"Status\" IN ('Revoked','Anonymized','Purged') AND \"MainReason\" IS NULL AND \"AllergiesOrContraindications\" IS NULL AND \"CurrentMedicationOrConditions\" IS NULL AND \"AdditionalNotes\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Article", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1454,6 +1533,9 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<int>("MinNoticeHours")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("PreIntakeEnabled")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("PrivacyNotice")
                         .HasMaxLength(6000)
@@ -2574,6 +2656,29 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Navigation("Patient");
 
                     b.Navigation("Practitioner");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.AppointmentPreIntake", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "AppointmentId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "PatientId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.Article", b =>

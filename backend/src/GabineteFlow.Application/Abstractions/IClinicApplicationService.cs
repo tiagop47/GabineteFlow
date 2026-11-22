@@ -533,4 +533,13 @@ public interface IClinicApplicationService
         Guid patientId,
         CancellationToken ct
     );
+
+    /// <summary>
+    /// Lista as pré-fichas clínicas do paciente nos gabinetes autorizados para leitura clínica.
+    /// </summary>
+    Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
+        Guid clinic,
+        Guid patientId,
+        CancellationToken ct
+    );
 }

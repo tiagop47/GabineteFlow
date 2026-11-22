@@ -21,7 +21,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -35,8 +35,11 @@ import {
   COUNTRY_DIAL_CODES,
   DEFAULT_COUNTRY_CODE,
   formatInternationalPhone,
+  isValidNationalPhone,
   splitPhone,
 } from '../../core/phone';
+import { decodeBookingResume, encodeBookingResume, type BookingResume } from './booking-resume';
+import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import {
   OnlineBookingApi,
   OnlineBookingReceipt,
@@ -47,10 +50,29 @@ import {
 type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
 type ReferenceCopyState = 'idle' | 'copied' | 'failed';
 
-/** 9 digits, or + and 9–15 digits, ignoring spaces, brackets, dots and hyphens. */
+class BookingSessionTransientError extends Error {
+  constructor() {
+    super('Transient portal session failure');
+  }
+}
+
+/**
+ * National numbers are validated against the selected dial code (9 digits for +351,
+ * 6–14 for the others); a pasted "+…" international number is checked on its own.
+ */
 function phoneNumber(control: AbstractControl<string>): ValidationErrors | null {
   const value = (control.value ?? '').replace(/[\s().-]/g, '');
-  return !value || /^(\+\d{9,15}|\d{9})$/.test(value) ? null : { phone: true };
+  if (!value) return null;
+  if (value.startsWith('+')) {
+    return /^\+\d{9,15}$/.test(value) ? null : { phone: true };
+  }
+  if (value.startsWith('00')) {
+    return /^\+\d{9,15}$/.test(`+${value.slice(2)}`) ? null : { phone: true };
+  }
+  const code = control.parent?.get('countryCode')?.value;
+  return isValidNationalPhone(typeof code === 'string' ? code : DEFAULT_COUNTRY_CODE, value)
+    ? null
+    : { phone: true };
 }
 
 @Component({
@@ -74,15 +96,30 @@ export class PublicBooking implements OnInit {
   readonly conta = input<string>();
   readonly servico = input<string>();
   readonly profissional = input<string>();
+  readonly retomar = input<string>();
   private readonly api = inject(OnlineBookingApi);
   private readonly portalHttp = new HttpClient(inject(HttpBackend));
+  private readonly portalSync = inject(PatientPortalSessionSync);
   private readonly destroy = inject(DestroyRef);
   protected readonly crash = inject(PublicCrashState);
+  private readonly router = inject(Router);
   private readonly cancelSlots = new Subject<void>();
   private revision = 0;
   private copyRevision = 0;
   private requestKey = crypto.randomUUID();
   private requestBody = '';
+  private pendingResume: BookingResume | null = null;
+  private resumeConsumed = false;
+  protected readonly sessionToken = signal<string | null>(null);
+  protected readonly sessionContact = signal<{
+    name: string | null;
+    phone: string | null;
+    email: string | null;
+  } | null>(null);
+  protected readonly sessionState = signal<
+    'unknown' | 'checking' | 'authenticated' | 'anonymous' | 'transient'
+  >('unknown');
+  protected readonly authGateError = signal<string | null>(null);
   protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
   private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
   private readonly injector = inject(Injector);
@@ -187,6 +224,24 @@ export class PublicBooking implements OnInit {
 
   async ngOnInit(): Promise<void> {
     this.crash.reset();
+    const unsubscribePortalSync = this.portalSync.onEvent((event) => {
+      if (event.type === 'logout') {
+        this.sessionToken.set(null);
+        this.sessionContact.set(null);
+        this.sessionState.set('anonymous');
+        if (this.step() === 3) this.move(2);
+        return;
+      }
+      if (event.type === 'changed' && (!event.slug || event.slug === this.slug())) {
+        // A sibling tab signed in or out: drop the cached session and re-check.
+        this.sessionToken.set(null);
+        this.sessionContact.set(null);
+        this.sessionState.set('unknown');
+        if (this.step() === 2) void this.enterIdentificationStep(true);
+      }
+    });
+    this.destroy.onDestroy(() => unsubscribePortalSync());
+    this.captureResume(this.retomar());
     await this.loadPage();
   }
 
@@ -215,10 +270,12 @@ export class PublicBooking implements OnInit {
         this.practitionerId.set(preselectedPractitioner);
       }
       if (!page.practitioners.length) {
+        this.clearResumeUrl();
         this.pageState.set('booking-unavailable');
         return;
       }
       this.pageState.set('ready');
+      if (await this.tryApplyResume()) return;
       const preselectedService = this.servico()?.trim();
       if (preselectedService && page.services.some((s) => s.id === preselectedService)) {
         this.chooseService(preselectedService);
@@ -235,6 +292,184 @@ export class PublicBooking implements OnInit {
 
   protected reloadPage(): void {
     void this.loadPage();
+  }
+
+  private sessionEndpoint(): string {
+    return `/api/patient-portal/session/${encodeURIComponent(this.slug())}`;
+  }
+
+  protected async refreshSession(
+    force = false,
+  ): Promise<'authenticated' | 'anonymous' | 'transient'> {
+    if (!force && this.sessionState() === 'authenticated' && this.sessionToken()) {
+      return 'authenticated';
+    }
+    if (!force && this.sessionState() === 'anonymous') return 'anonymous';
+    this.sessionState.set('checking');
+    this.authGateError.set(null);
+    try {
+      const response = await firstValueFrom(
+        this.portalHttp
+          .get<{
+            token: string;
+            contact?: { name: string | null; phone: string | null; email: string | null } | null;
+          }>(this.sessionEndpoint())
+          .pipe(takeUntilDestroyed(this.destroy)),
+      );
+      if (this.destroy.destroyed) return 'transient';
+      this.sessionToken.set(response?.token ?? null);
+      this.sessionContact.set(response?.contact ?? null);
+      this.sessionState.set(response?.token ? 'authenticated' : 'anonymous');
+      return this.sessionState() === 'authenticated' ? 'authenticated' : 'anonymous';
+    } catch (error) {
+      if (this.destroy.destroyed) return 'transient';
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.sessionToken.set(null);
+        this.sessionContact.set(null);
+        this.sessionState.set('anonymous');
+        return 'anonymous';
+      }
+      this.sessionState.set('transient');
+      return 'transient';
+    }
+  }
+
+  private captureResume(value: string | null | undefined): void {
+    if (this.resumeConsumed) return;
+    const decoded = decodeBookingResume(value);
+    if (decoded) this.pendingResume = decoded;
+  }
+
+  private clearResumeUrl(): void {
+    if (this.resumeConsumed) return;
+    this.resumeConsumed = true;
+    this.pendingResume = null;
+    void this.router.navigate([], {
+      queryParams: { retomar: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  private async tryApplyResume(): Promise<boolean> {
+    const resume = this.pendingResume;
+    if (!resume) return false;
+    const page = this.page();
+    if (!page) return false;
+    const service = page.services.find((s) => s.id === resume.serviceId);
+    if (!service) {
+      this.clearResumeUrl();
+      this.searchNotice.set(
+        'O pedido anterior já não está disponível. Escolha novamente o horário.',
+      );
+      return false;
+    }
+    if (resume.practitionerId && !page.practitioners.some((p) => p.id === resume.practitionerId)) {
+      this.clearResumeUrl();
+      this.searchNotice.set(
+        'O profissional do pedido anterior já não está disponível. Escolha novamente.',
+      );
+      return false;
+    }
+    const day = resume.visitDate;
+    if (day < this.firstDay() || day > this.lastDay()) {
+      this.clearResumeUrl();
+      this.searchNotice.set('O horário anterior já não está disponível. Escolha novamente.');
+      return false;
+    }
+
+    this.serviceId.set(resume.serviceId);
+    this.practitionerId.set(resume.practitionerId);
+    this.date.set(day);
+    this.step.set(1);
+    await this.loadSlots(false);
+    if (this.destroy.destroyed) return true;
+    // A transient slots failure keeps the resume so the user can retry on Step 1.
+    if (this.slotError()) return true;
+
+    const exact = this.slots().find(
+      (slot) =>
+        (slot.startsAt === resume.selectedStartInstant ||
+          Date.parse(slot.startsAt) === Date.parse(resume.selectedStartInstant)) &&
+        (!resume.practitionerId || slot.practitionerId === resume.practitionerId),
+    );
+    if (!exact) {
+      this.clearResumeUrl();
+      this.searchNotice.set(
+        'O horário que tinha escolhido já não está disponível. Escolha outro horário.',
+      );
+      return false;
+    }
+
+    this.chosen.set(exact);
+    this.clearResumeUrl();
+    this.move(2);
+    await this.enterIdentificationStep();
+    return true;
+  }
+
+  protected async enterIdentificationStep(force = false): Promise<void> {
+    const status = await this.refreshSession(force);
+    if (this.destroy.destroyed || this.step() !== 2) return;
+    this.authGateError.set(null);
+    if (status === 'authenticated') {
+      this.prefillFromContact();
+      if (this.canAutoAdvanceToReview()) {
+        this.move(3);
+      }
+      return;
+    }
+    if (status === 'transient') {
+      this.authGateError.set(
+        'Não foi possível confirmar a sua sessão. Tente novamente dentro de momentos.',
+      );
+    }
+  }
+
+  private prefillFromContact(): void {
+    const contact = this.sessionContact();
+    if (!contact) return;
+    const name = this.form.controls.name;
+    if (!name.value.trim() && contact.name?.trim()) name.setValue(contact.name.trim());
+    const email = this.form.controls.email;
+    if (!email.value.trim() && contact.email?.trim()) email.setValue(contact.email.trim());
+    const phone = this.form.controls.phone;
+    if (!phone.value.trim() && contact.phone?.trim()) {
+      const { code, number } = splitPhone(contact.phone.trim());
+      this.form.controls.countryCode.setValue(code);
+      phone.setValue(number);
+    }
+  }
+
+  private canAutoAdvanceToReview(): boolean {
+    const name = this.form.controls.name;
+    const phone = this.form.controls.phone;
+    const email = this.form.controls.email;
+    return (
+      !!this.chosen() &&
+      name.valid &&
+      !!name.value.trim() &&
+      phone.valid &&
+      !!phone.value.replace(/[\s().-]/g, '') &&
+      email.valid
+    );
+  }
+
+  protected bookingResumeValue(): string | null {
+    const slot = this.chosen();
+    const serviceId = this.serviceId();
+    if (!slot || !serviceId || !this.date()) return null;
+    return encodeBookingResume({
+      serviceId,
+      practitionerId: slot.practitionerId,
+      visitDate: this.date(),
+      selectedStartInstant: slot.startsAt,
+    });
+  }
+
+  protected portalQueryParams(): Record<string, string> {
+    const resume = this.bookingResumeValue();
+    return resume ? { retomar: resume } : {};
   }
   protected go(step: number): void {
     if (this.sending() || step > this.step()) return;
@@ -295,6 +530,7 @@ export class PublicBooking implements OnInit {
     this.chosen.set(slot);
     this.error.set(null);
     this.move(2);
+    void this.enterIdentificationStep();
   }
   protected review(): void {
     const raw = this.form.controls.phone.value.replace(/[\s().-]/g, '');
@@ -385,42 +621,84 @@ export class PublicBooking implements OnInit {
     this.requestBody = signature;
     this.sending.set(true);
     this.error.set(null);
+    this.authGateError.set(null);
     try {
-      const request = this.portalBooking()
-        ? await this.requestFromPortal(body)
-        : this.api.request(this.slug(), body, this.requestKey);
+      const receipt = await this.submitThroughPortal(body);
+      if (this.destroy.destroyed) return;
       this.copyRevision++;
       this.referenceCopyState.set('idle');
-      this.receipt.set(await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroy))));
+      this.receipt.set(receipt);
       afterNextRender(() => this.receiptHeading()?.nativeElement.focus(), {
         injector: this.injector,
       });
     } catch (error) {
       if (this.destroy.destroyed) return;
-      const sessionExpired =
-        this.portalBooking() && error instanceof HttpErrorResponse && error.status === 401;
-      this.error.set(
-        sessionExpired
-          ? 'A sessão terminou. Volte à Área de cliente para entrar.'
-          : errorMessage(error),
-      );
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.sessionToken.set(null);
+        this.sessionContact.set(null);
+        this.sessionState.set('anonymous');
+        this.error.set(
+          'A sessão terminou. Entre novamente para concluir o pedido sem perder o horário escolhido.',
+        );
+        this.move(2);
+        void this.enterIdentificationStep();
+        return;
+      }
       if (error instanceof HttpErrorResponse && error.status === 409) {
+        this.error.set(errorMessage(error));
         this.move(1);
         await this.loadSlots();
+        return;
       }
+      if (error instanceof BookingSessionTransientError) {
+        this.error.set(
+          'Não foi possível confirmar a sua sessão neste momento. O pedido não foi enviado; tente novamente.',
+        );
+        return;
+      }
+      this.error.set(errorMessage(error));
     } finally {
       this.sending.set(false);
     }
   }
 
-  private async requestFromPortal(body: Parameters<OnlineBookingApi['request']>[1]) {
-    const endpoint = `/api/patient-portal/session/${encodeURIComponent(this.slug())}`;
-    const { token } = await firstValueFrom(
-      this.portalHttp.get<{ token: string }>(endpoint).pipe(takeUntilDestroyed(this.destroy)),
-    );
-    return this.portalHttp.post<OnlineBookingReceipt>(endpoint + '/requests', body, {
-      headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': this.requestKey },
-    });
+  private async submitThroughPortal(
+    body: Parameters<OnlineBookingApi['request']>[1],
+  ): Promise<OnlineBookingReceipt> {
+    const status = await this.refreshSession(true);
+    if (status === 'transient') throw new BookingSessionTransientError();
+    if (status !== 'authenticated' || !this.sessionToken()) {
+      this.sessionState.set('anonymous');
+      throw new HttpErrorResponse({ status: 401, statusText: 'Unauthorized' });
+    }
+    const token = this.sessionToken()!;
+    try {
+      return await firstValueFrom(
+        this.portalHttp
+          .post<OnlineBookingReceipt>(this.sessionEndpoint() + '/requests', body, {
+            headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': this.requestKey },
+          })
+          .pipe(takeUntilDestroyed(this.destroy)),
+      );
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        // Token may have rotated/stale. Retry once with a fresh session check.
+        const retryStatus = await this.refreshSession(true);
+        if (retryStatus === 'transient') throw new BookingSessionTransientError();
+        if (retryStatus !== 'authenticated' || !this.sessionToken()) throw error;
+        return await firstValueFrom(
+          this.portalHttp
+            .post<OnlineBookingReceipt>(this.sessionEndpoint() + '/requests', body, {
+              headers: {
+                'X-CSRF-TOKEN': this.sessionToken()!,
+                'Idempotency-Key': this.requestKey,
+              },
+            })
+            .pipe(takeUntilDestroyed(this.destroy)),
+        );
+      }
+      throw error;
+    }
   }
 
   protected async copyReference(): Promise<void> {

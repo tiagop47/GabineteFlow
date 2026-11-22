@@ -10,6 +10,9 @@ public static class PatientPortalSession
     public const string Stamp = "portal_stamp_v2";
     public const string Clinic = "portal_clinic";
 
+    /// <summary>Mailbox proven by the redeemed link, kept only inside the protected session cookie.</summary>
+    public const string VerifiedEmail = "portal_email_v1";
+
     public static void Configure(CookieAuthenticationOptions options)
     {
         options.Cookie.Name = "__Host-GabineteFlow-Patient";

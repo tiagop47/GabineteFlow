@@ -51,7 +51,8 @@ public sealed partial class OnlineBookingService(
                 s.ServiceIds,
                 s.Intro,
                 s.Version,
-                s.PrivacyNotice
+                s.PrivacyNotice,
+                s.PreIntakeEnabled
             )
             : null;
 
@@ -89,7 +90,8 @@ public sealed partial class OnlineBookingService(
             request.MaxDaysAhead,
             services,
             request.Intro,
-            request.PrivacyNotice
+            request.PrivacyNotice,
+            request.PreIntakeEnabled
         );
         await booking.SaveSettingsAsync(settings, isNew, context, ct);
         return (await GetSettingsAsync(context.ClinicId, ct))!;
@@ -157,6 +159,29 @@ public sealed partial class OnlineBookingService(
         int page,
         CancellationToken ct
     ) => booking.ListPortalRequestsAsync(target, ownerId, page, clock.GetUtcNow(), ct);
+
+    public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        CancellationToken ct
+    ) => booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, clock.GetUtcNow(), ct);
+
+    public Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        SavePortalPreIntakeRequest request,
+        CancellationToken ct
+    ) => booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, clock.GetUtcNow(), ct);
+
+    public Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int? version,
+        CancellationToken ct
+    ) => booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, clock.GetUtcNow(), ct);
 
     public async Task<IReadOnlyList<PublicSlot>> GetProposalSlotsAsync(
         Guid clinic,

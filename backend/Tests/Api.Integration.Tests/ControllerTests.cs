@@ -524,6 +524,10 @@ public sealed class ControllerTests
                 "DataProtection:Path",
                 Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys")
             );
+            builder.UseSetting(
+                "Communications:RecipientHashKey",
+                "test-only-portal-hmac-key-at-least-32-chars"
+            );
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IHttpContextAccessor>(_requestContext);

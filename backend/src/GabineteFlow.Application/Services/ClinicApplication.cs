@@ -1208,4 +1208,16 @@ public sealed class ClinicApplication(
             ct
         );
     }
+
+    public async Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
+        Guid clinic,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        Rules.Identifier(patientId, "Paciente");
+        if (await store.GetPatientAsync(clinic, patientId, ct) is null)
+            throw new NotFoundException();
+        return await store.ListPatientPreIntakesAsync(clinic, patientId, ct);
+    }
 }

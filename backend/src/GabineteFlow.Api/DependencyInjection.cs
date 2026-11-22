@@ -235,10 +235,11 @@ public static class DependencyInjection
             o.AddFixedWindowPolicy("communications", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             // Public booking page: browsing slots, and the much rarer request submission.
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
-            o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10));
+            o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10), UserOrAddress);
             o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-link", 5, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-redeem", 10, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("patient-portal-pre-intake", 30, TimeSpan.FromMinutes(1), UserOrAddress);
         });
     }
 

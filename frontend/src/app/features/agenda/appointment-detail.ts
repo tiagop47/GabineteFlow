@@ -3,6 +3,7 @@ import { WhatsappContact } from '../../shared/whatsapp-contact';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   input,
@@ -35,7 +36,10 @@ import {
   PAYMENT_METHOD_OPTIONS,
 } from '../../core/models';
 import { OwnClinicalRecords } from './own-clinical-records';
+import { AppointmentPreIntake } from './appointment-pre-intake';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { Icon } from '../../shared/icon';
+import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
@@ -61,7 +65,9 @@ function definitivePaymentRejection(error: unknown): boolean {
     ReactiveFormsModule,
     ThermalTicket,
     OwnClinicalRecords,
+    AppointmentPreIntake,
     WhatsappContact,
+    Icon,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './appointment-detail.html',
@@ -96,6 +102,38 @@ export class AppointmentDetail {
   } | null>(null);
   protected readonly paymentMethodOptions = PAYMENT_METHOD_OPTIONS;
   protected readonly euros = euros;
+  protected readonly whatsappConfirmationUrl = computed<string | null>(() => {
+    const details = this.data();
+    const a = details?.appointment;
+    const phone = details?.contact?.phone ?? a?.patientPhone;
+    if (!a || !phone || a.pendingApproval) return null;
+    if (['Cancelled', 'Completed', 'NoShow'].includes(a.status)) return null;
+    if (a.attendance === 'Arrived' || a.attendance === 'InService') return null;
+    if (!(Date.parse(a.endsAt ?? a.startsAt) > Date.now())) return null;
+    if (!(Date.parse(a.startsAt) > Date.now())) return null;
+    return buildWhatsAppConfirmationUrl({
+      phone,
+      patientName: a.patientName,
+      startsAt: a.startsAt,
+      timeZone: this.session.timeZone(),
+      clinicName: this.session.user()?.clinicName ?? null,
+      kind: 'appointment',
+    });
+  });
+  protected readonly canViewClinicalPreIntake = computed(() => {
+    if (this.session.isAdmin()) return true;
+    const user = this.session.user();
+    const roles = user?.roles ?? [];
+    if (!roles.includes('Practitioner') || roles.includes('Reception')) return false;
+    const appointment = this.data()?.appointment;
+    if (!appointment) return false;
+    return (
+      appointment.practitionerId === user?.practitionerId &&
+      !appointment.pendingApproval &&
+      appointment.status !== 'Cancelled' &&
+      appointment.clinicalAccessAuthorized === true
+    );
+  });
   protected readonly dateLabel = dateLabel;
   protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;

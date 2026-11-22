@@ -1690,6 +1690,36 @@ public sealed class ClinicRepository(
             .ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
+        Guid clinic,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        var allowed = await AuthorizedHistoryClinics(clinic, ct, clinical: true);
+        return await db
+            .AppointmentPreIntakes.AsNoTracking()
+            .Where(x => allowed.Contains(x.ClinicId) && x.PatientId == patientId)
+            .OrderByDescending(x => x.UpdatedAtUtc)
+            .Select(x => new PatientPreIntakeExport(
+                x.Id,
+                x.ClinicId,
+                x.AppointmentId,
+                x.Status,
+                x.MainReason,
+                x.AllergiesOrContraindications,
+                x.CurrentMedicationOrConditions,
+                x.AdditionalNotes,
+                x.ConsentAcceptedAtUtc,
+                x.ConsentVersion,
+                x.ConsentRevokedAtUtc,
+                x.SubmittedAtUtc,
+                x.UpdatedAtUtc,
+                x.PortalRequestOwnerId
+            ))
+            .ToListAsync(ct);
+    }
+
     public async Task<ClinicalRecord> AddClinicalRecordAsync(
         ClinicalRecord record,
         string actor,

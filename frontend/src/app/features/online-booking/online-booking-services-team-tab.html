@@ -1,0 +1,227 @@
+<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+  <!-- Serviços online -->
+  <section
+    gfCard
+    class="flex flex-col gap-4 p-5 md:p-6 lg:col-span-5"
+    aria-labelledby="online-services-title"
+  >
+    <div class="flex items-center justify-between gap-3 border-b border-line pb-3">
+      <div>
+        <h2 id="online-services-title" class="m-0 text-lg font-semibold text-ink">
+          Serviços online
+        </h2>
+        <p class="m-0 mt-0.5 text-xs text-muted">Disponíveis na página pública</p>
+      </div>
+      <gf-badge tone="neutral" class="tabular-nums">
+        {{ selectedVisibleCount() }} de {{ services().length }}
+      </gf-badge>
+    </div>
+
+    <fieldset class="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
+      <legend class="sr-only">Serviços disponíveis na marcação online</legend>
+      @for (service of services(); track service.id) {
+      <label
+        class="flex min-h-11 cursor-pointer flex-row items-center justify-between gap-3 rounded-md border bg-surface px-4 py-3 hover:bg-subtle"
+        [class.border-brand-500]="selectedServiceIds().has(service.id)"
+        [class.bg-brand-50]="selectedServiceIds().has(service.id)"
+        [class.border-line]="!selectedServiceIds().has(service.id)"
+      >
+        <span class="flex min-w-0 items-center gap-3">
+          <input
+            type="checkbox"
+            class="size-5 shrink-0 accent-brand-700"
+            [checked]="selectedServiceIds().has(service.id)"
+            (change)="serviceToggled.emit(service.id)"
+          />
+          <span class="min-w-0 text-sm leading-snug font-medium wrap-anywhere text-ink">
+            {{ service.name }}
+          </span>
+        </span>
+        <span
+          class="shrink-0 rounded border border-line bg-subtle px-2 py-0.5 font-mono text-xs font-medium text-muted tabular-nums"
+        >
+          {{ service.durationMinutes }} min
+        </span>
+      </label>
+      } @empty {
+      <gf-empty-state
+        title="Ainda não há serviços ativos"
+        description="Crie serviços em Configuração antes de abrir a marcação online."
+      />
+      }
+    </fieldset>
+
+    @if (settingsInvalid()) {
+    <gf-alert tone="warning">
+      Existem campos por corrigir em «Regras e privacidade» antes de guardar.
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        (click)="openRulesTab.emit()"
+      >
+        Rever regras e privacidade
+      </button>
+    </gf-alert>
+    } @else if (activationBlocked()) {
+    <gf-alert tone="warning">
+      A marcação online está marcada como ativa, mas não há profissionais com horário publicado.
+      Configure um horário ao lado ou desative a página em «Regras e privacidade».
+    </gf-alert>
+    } @if (showFeedback()) { @if (error()) {
+    <gf-alert tone="danger">
+      {{ error() }} @if (settingsStale()) {
+      <p class="m-0 mt-1 text-xs">
+        Atualizar carrega a versão mais recente e substitui as alterações por guardar.
+      </p>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        [disabled]="saving()"
+        (click)="reloadSettingsRequested.emit()"
+      >
+        Atualizar dados
+      </button>
+      } @else if (!settingsLoaded()) {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        [disabled]="saving()"
+        (click)="reloadSettingsRequested.emit()"
+      >
+        Tentar novamente
+      </button>
+      }
+    </gf-alert>
+    } @if (notice()) {
+    <gf-alert tone="success">{{ notice() }}</gf-alert>
+    } }
+
+    <div class="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
+      <p class="m-0 mr-auto text-sm text-muted">Guarda também as regras de marcação em edição.</p>
+      <button
+        gfButton
+        variant="primary"
+        type="button"
+        [disabled]="saveDisabled()"
+        (click)="saveRequested.emit()"
+      >
+        {{ saving() ? 'A guardar…' : 'Guardar alterações' }}
+      </button>
+    </div>
+  </section>
+
+  <!-- Equipa e horários -->
+  <section
+    gfCard
+    class="flex flex-col gap-4 p-5 md:p-6 lg:col-span-7"
+    aria-labelledby="online-team-title"
+  >
+    <div class="border-b border-line pb-3">
+      <h2 id="online-team-title" class="m-0 text-lg font-semibold">
+        Equipa e horários para marcação online
+      </h2>
+    </div>
+
+    @if (readiness(); as status) { @if (!status.bookablePractitioners.length) {
+    <gf-alert tone="warning">
+      A página não tem profissionais disponíveis para marcação online. Configure o horário de pelo
+      menos um funcionário abaixo. As marcações manuais continuam a permitir horas extra.
+    </gf-alert>
+    } @else {
+    <p class="m-0 text-sm text-muted">
+      {{ status.bookablePractitioners.length }} profissional(is) com disponibilidade configurada. As
+      vagas dependem também das consultas, ausências e duração do serviço.
+    </p>
+    } @if (status.bookablePractitioners.length || status.unavailablePractitioners.length) {
+    <ul class="m-0 flex list-none flex-col gap-2.5 p-0">
+      @for (person of status.bookablePractitioners; track person.id) {
+      <li
+        class="flex flex-col gap-3 rounded-md border border-line bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="min-w-0 font-medium wrap-anywhere text-ink">{{ person.name }}</span>
+          <gf-badge tone="success">Disponível</gf-badge>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <button
+            gfButton
+            type="button"
+            [attr.aria-label]="'Editar horário de ' + person.name"
+            (click)="editHoursRequested.emit(person)"
+          >
+            Editar horário
+          </button>
+          <button
+            gfButton
+            type="button"
+            [attr.aria-label]="'Fotografia pública de ' + person.name"
+            (click)="editPhotoRequested.emit(person)"
+          >
+            Fotografia pública
+          </button>
+        </div>
+      </li>
+      } @for (person of status.unavailablePractitioners; track person.id) {
+      <li
+        class="flex flex-col gap-3 rounded-md border border-line bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="min-w-0 font-medium wrap-anywhere text-ink">{{ person.name }}</span>
+          <gf-badge tone="warning">Sem horário</gf-badge>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <button
+            gfButton
+            type="button"
+            [attr.aria-label]="'Configurar disponibilidade de ' + person.name"
+            (click)="editHoursRequested.emit(person)"
+          >
+            Configurar disponibilidade
+          </button>
+          <button
+            gfButton
+            type="button"
+            [attr.aria-label]="'Fotografia pública de ' + person.name"
+            (click)="editPhotoRequested.emit(person)"
+          >
+            Fotografia pública
+          </button>
+        </div>
+      </li>
+      }
+    </ul>
+    } @else {
+    <p class="m-0 text-sm text-muted">
+      Ainda não há perfis de agenda ativos neste gabinete. Crie ou associe um funcionário em
+      Funcionários.
+    </p>
+    } } @else {
+    <gf-alert tone="warning">
+      Não foi possível verificar a equipa. Atualize antes de ativar a página.
+    </gf-alert>
+    <div class="flex">
+      <button gfButton type="button" (click)="refreshReadinessRequested.emit()">
+        Verificar disponibilidade
+      </button>
+    </div>
+    } @if (editingPractitioner(); as person) {
+    <div class="flex flex-col gap-3 border-t border-line pt-4">
+      <p class="m-0 text-sm text-muted">
+        Defina os intervalos que pretende abrir ao público e ative «Usar este horário nas sugestões
+        de vagas».
+      </p>
+      <gf-availability-editor
+        [practitioner]="person"
+        (saved)="refreshReadinessRequested.emit()"
+        (closed)="closeAvailabilityEditor.emit()"
+      />
+    </div>
+    }
+  </section>
+</div>

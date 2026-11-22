@@ -2,7 +2,9 @@
 
 `OnlineBooking` é licenciado à empresa. Cada gabinete configura página, serviços, antecedência e janela. As permissões da equipa são independentes da licença. `/g/:slug` e `/marcar/:slug` funcionam fora da sessão operacional.
 
-A Área de cliente autentica por link de email. O mesmo formulário aceita pedidos anónimos ou associados à conta autenticada. «Os meus pedidos» mostra serviço, profissional, data no fuso do gabinete e estado. [Contrato da sessão](PACIENTES-ORGANIZACAO-API.md#sessão-da-área-do-paciente).
+A Área de cliente autentica por link de email. Os percursos públicos de leitura — `/g/:slug` e `/marcar/:slug` com serviços, equipa, horários e o texto de privacidade — continuam acessíveis a visitantes anónimos, mas o envio do pedido exige sessão autenticada: `POST /api/patient-portal/session/{slug}/requests` e o alias `POST /api/public/booking/{slug}/requests` devolvem 401 a anónimos. «Os meus pedidos» mostra serviço, profissional, data no fuso do gabinete e estado. [Contrato da sessão](PACIENTES-ORGANIZACAO-API.md#sessão-da-área-do-paciente).
+
+Quem começa a marcação sem sessão pode entrar ou criar conta na Área de cliente e retomar o pedido: o formulário transporta um `bookingResume` opaco — base64url, até 320 caracteres, sem dados pessoais nem tokens — preservado em `?retomar=` na marcação e em `#link=...&resume=...` no link do email. Com sessão, `GET /api/patient-portal/session/{slug}` devolve `{ token, contact }`; `contact` traz `{ name, phone, email }`, com o email verificado da conta e, só enquanto houver pedido pendente por verificar do próprio titular, o nome e telefone desse pedido. O pré-preenchimento do formulário é opcional.
 
 ## Página pública do gabinete
 
@@ -13,6 +15,8 @@ A Área de cliente autentica por link de email. O mesmo formulário aceita pedid
 Os endereços `/g/:slug` e `/marcar/:slug` são servidos pela API com o `index.html` da SPA; os crawlers não executam JavaScript, por isso a API injeta no HTML, no servidor, `<title>` com o nome público do gabinete, `meta description` com a introdução pública e as etiquetas Open Graph/Twitter (`og:image` e `twitter:image` apenas se houver fotografia pública publicada). Todos os valores são codificados em HTML e o HTML resultante fica em cache por 30 segundos, por origem. Só entram dados do contrato público; um endereço desconhecido, desativado ou sem licença devolve HTTP 404 com uma página amigável em PT-PT e sem dados do gabinete. O HTML da página pública, da marcação e da Área de cliente é servido sem o manifesto de instalação. As páginas públicas não registam o service worker nem oferecem instalar a aplicação. Se o navegador já tiver o worker da aplicação interna, as navegações públicas seguem diretamente para a rede.
 
 ### Perfil público e publicação
+
+Em **Marcação online**, os separadores «Regras e privacidade», «Serviços e equipa», «Página pública» e «Novidades» mantêm o contexto na ligação do ecrã. As alterações em edição ficam disponíveis enquanto se alterna entre separadores. «Guardar alterações» grava em conjunto as regras e os serviços selecionados. «Guardar página pública» grava o perfil separadamente.
 
 Em **Marcação online → Página pública do gabinete**, o Admin edita o perfil e escolhe as secções visíveis. `GET/PUT /api/online-booking/profile` exigem política `Admin`, gabinete autorizado e licença `OnlineBooking` e respondem com `Cache-Control: no-store`. O PUT exige CSRF e os campos `showServices`, `showTeam`, `showEquipment`, `showContacts` e `version`. A leitura inicial devolve versão 0, textos nulos, destaques vazios e as secções de serviços, equipa e contactos ligadas. O primeiro PUT usa versão 0. Versão obsoleta ou criação concorrente devolve 412. Campos obrigatórios em falta ou valores inválidos devolvem 400.
 
@@ -48,7 +52,7 @@ O servidor devolve listas vazias para secções ocultas e `contacts: null` se os
 
 1. Serviço e duração do catálogo público, pesquisáveis por nome sem acentos quando há mais de cinco serviços.
 2. Profissional ou toda a equipa e seleção de dia e hora no fuso do gabinete. Pessoas diferentes podem ter vagas à mesma hora.
-3. Nome, telemóvel, email opcional e consentimento para gerir e contactar sobre o pedido. O percurso anónimo não cria conta.
+3. Identificação na Área de cliente por link de email, sem palavra-passe; sem sessão, o passo de identificação oferece entrar ou criar conta e preserva o pedido em `retomar`. Nome, telemóvel, email opcional e consentimento para gerir e contactar sobre o pedido; o pedido fica associado à conta autenticada.
 4. Revisão dos dados atuais de serviço, horário e contacto, com possibilidade de voltar e corrigir.
 5. Comprovativo «Aguarda confirmação» com referência, exportável como texto sem contactos.
 
@@ -116,7 +120,7 @@ As fronteiras do dia são calculadas no fuso do gabinete e convertidas para UTC 
 
 ## Aprovação, expiração e repetição
 
-O POST público devolve 201 como pedido por verificar. `POST /api/online-booking/requests/{id}/approve` exige CSRF e `If-Match` válido (428 se faltar ou for inválido). A aprovação está reservada a Admin ou Reception do gabinete. Devolve 200 com a consulta e o ETag atualizado. Aceita corpo opcional com `{ existingPatientId? }`. A receção confirma o contacto e revê duplicados. Só a aprovação reserva o horário (409 se ocupado).
+O POST de pedido — `POST /api/patient-portal/session/{slug}/requests` ou o alias `POST /api/public/booking/{slug}/requests` — exige sessão autenticada da Área de cliente (401 para anónimos) e devolve 201 como pedido por verificar. `POST /api/online-booking/requests/{id}/approve` exige CSRF e `If-Match` válido (428 se faltar ou for inválido). A aprovação está reservada a Admin ou Reception do gabinete. Devolve 200 com a consulta e o ETag atualizado. Aceita corpo opcional com `{ existingPatientId? }`. A receção confirma o contacto e revê duplicados. Só a aprovação reserva o horário (409 se ocupado).
 
 Pedidos expiram ao fim de 24 horas ou no início pedido, se anterior; aprovação expirada devolve 409. A expiração cancela e audita sem enviar comunicações para contactos não verificados. Há no máximo dois pedidos ativos por telefone e 200 por gabinete, além dos limites por IP; verificação e criação são serializadas por gabinete. O limite considera equivalentes os formatos portugueses nacional e `+351`, incluindo os formatos antigos guardados com `351`/`00351`; números estrangeiros não são associados apenas por partilharem os últimos nove dígitos. A API rejeita dígitos Unicode e indicativos iniciados por zero. A representação dos pedidos válidos já existentes e o seu hash de idempotência mantêm-se estáveis.
 
@@ -124,7 +128,7 @@ Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclus
 
 ## Contrapropostas de horário (Lote 4)
 
-A receção pode propor outro horário num pedido associado a uma conta da Área de cliente. Só o titular autenticado desse pedido pode aceitar ou recusar a proposta. Pedidos anónimos seguem o percurso de aprovação ou recusa pela receção.
+A receção pode propor outro horário num pedido associado a uma conta da Área de cliente. Só o titular autenticado desse pedido pode aceitar ou recusar a proposta. Pedidos sem conta associada seguem o percurso de aprovação ou recusa pela receção.
 
 ### Estados e reserva
 
@@ -147,7 +151,7 @@ Os percursos usam `Cache-Control: no-store`, licença `OnlineBooking` ativa e CS
 | --- | --- |
 | `GET /api/online-booking/requests` | Líder ou receção com acesso ao gabinete. Acrescenta estado, versão, horário, prazo e `canProposeInPortal`. A identidade da conta fica apenas no servidor. |
 | `GET /api/online-booking/requests/{id}/proposal-slots?date=AAAA-MM-DD` | Líder ou receção com acesso ao gabinete. Devolve vagas publicadas para o dia, usando o serviço e o profissional do pedido. |
-| `POST /api/online-booking/requests/{id}/propose` | Líder ou receção do gabinete. Recebe início ISO 8601 com offset e `If-Match`. 200 com pedido e ETag. 428 sem precondição válida, 412 para versão obsoleta, 409 para pedido anónimo, encerrado ou horário indisponível. |
+| `POST /api/online-booking/requests/{id}/propose` | Líder ou receção do gabinete. Recebe início ISO 8601 com offset e `If-Match`. 200 com pedido e ETag. 428 sem precondição válida, 412 para versão obsoleta, 409 para pedido sem conta associada, encerrado ou horário indisponível. |
 | `GET /api/patient-portal/session/{slug}/requests` | Titular. A lista paginada representa `Proposed` e `Expired`, com horário e prazo aplicáveis e versão da proposta. |
 | `POST /api/patient-portal/session/{slug}/requests/{id}/proposal/accept` ou `/decline` | Titular. Recebe `proposalVersion`. 200 com o estado confirmado. A mesma ação já concluída pelo titular na mesma versão devolve o resultado original. 409 para versão substituída, expirada, encerrada, transição incompatível ou vaga perdida. |
 
@@ -162,7 +166,7 @@ A aceitação é uma transação. Volta a validar titularidade, estado, prazo e 
 
 ### Regressões obrigatórias
 
-- Isolamento de contas, pedidos anónimos, gabinetes, sessão e licença revogadas e ficha anonimizada. Verificar ausência de autorização clínica após aceitação.
+- Isolamento de contas, pedidos de outras contas e de gabinetes, sessão e licença revogadas, ficha anonimizada e a recusa 401 a submissões anónimas. Verificar ausência de autorização clínica após aceitação.
 - Validar vaga livre ao propor e vaga ainda livre ao aceitar. Testar alterações de prazo, horário, duração, profissional e máquina, repetição da mesma versão e ações sobre versão substituída.
 - Em PostgreSQL, com duas ligações, fazer concorrer aceitação com outra marcação, dupla aceitação, expiração, recusa, encerramento e substituição. Provar reserva única, rejeição consistente em conflito e auditoria atómica. Verificar que propor, recusar, encerrar e expirar não criam mensagens na outbox e que a marcação confirmada conserva as comunicações existentes.
 - Na UI, verificar a fila e a Área de cliente quando o horário original já passou, com uma proposta válida, em conflito 409 e após expiração. Cobrir navegação por teclado e ativação repetida.

@@ -454,4 +454,13 @@ public interface IClinicRepository : IAppointmentRepository
     /// Atualiza uma nota clínica existente e regista auditoria da alteração.
     /// </summary>
     Task<ClinicalRecord> UpdateClinicalRecordAsync(ClinicalRecord record, string actor, CancellationToken ct);
+
+    /// <summary>
+    /// Lista as pré-fichas clínicas do paciente nos gabinetes que o operador pode ler clinicamente.
+    /// </summary>
+    Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
+        Guid clinic,
+        Guid patientId,
+        CancellationToken ct
+    );
 }

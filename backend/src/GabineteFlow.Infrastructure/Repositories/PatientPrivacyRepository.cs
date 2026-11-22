@@ -45,6 +45,57 @@ public sealed class PatientPrivacyRepository(
                 .ToListAsync(ct)
         ).Select(x => new XdContactExport(x.CustomerId, x.Field.ToString(), x.Synced, x.Issue.ToString(), x.IssueXdValue, x.WrittenValue, x.PreviousXdValue)).ToList();
 
+    public async Task<PreIntakeAppointmentSnapshot?> GetPreIntakeSnapshotAsync(
+        Guid clinicId,
+        Guid appointmentId,
+        CancellationToken ct
+    )
+    {
+        var appointment = await db
+            .Appointments.AsNoTracking()
+            .Where(x => x.ClinicId == clinicId && x.Id == appointmentId)
+            .Select(x => new
+            {
+                x.PatientId,
+                x.PractitionerId,
+                x.Status,
+                x.PendingApproval,
+                x.ClinicalAccessAuthorized,
+            })
+            .SingleOrDefaultAsync(ct);
+        if (appointment is null)
+            return null;
+        var intake = await db
+            .AppointmentPreIntakes.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && x.AppointmentId == appointmentId
+                && x.Status == PreIntakeStatus.Submitted
+            )
+            .Select(x => new ClinicalPreIntakeView(
+                x.Id,
+                x.AppointmentId,
+                x.PatientId,
+                x.MainReason ?? "",
+                x.AllergiesOrContraindications,
+                x.CurrentMedicationOrConditions,
+                x.AdditionalNotes,
+                x.ConsentAcceptedAtUtc ?? x.UpdatedAtUtc,
+                x.ConsentVersion ?? "",
+                x.SubmittedAtUtc ?? x.UpdatedAtUtc,
+                x.UpdatedAtUtc
+            ))
+            .SingleOrDefaultAsync(ct);
+        return new(
+            appointment.PatientId,
+            appointment.PractitionerId,
+            appointment.Status,
+            appointment.PendingApproval,
+            appointment.ClinicalAccessAuthorized,
+            intake
+        );
+    }
+
     public Task<bool> PractitionerTreatsPatientAsync(
         Guid clinicId,
         Guid practitionerId,
@@ -124,6 +175,18 @@ public sealed class PatientPrivacyRepository(
                 && x.PortalRequestOwnerId != null
             )
             .ExecuteUpdateAsync(x => x.SetProperty(a => a.PortalRequestOwnerId, (string?)null), ct);
+        // Pre-intakes hold art. 9 data: anonymize every row of this patient in the organization, in place.
+        var preIntakeNow = clock.GetUtcNow();
+        foreach (
+            var preIntake in await db
+                .AppointmentPreIntakes.Where(x =>
+                    x.OrganizationId == organizationId
+                    && x.PatientId == patientId
+                    && x.Status != PreIntakeStatus.Anonymized
+                )
+                .ToListAsync(ct)
+        )
+            preIntake.Anonymize(preIntakeNow);
         // The XD keeps this person's data: remember which customers not to import again, unlinked from the patient.
         var customers = await db
             .CustomerReferences.Where(x =>

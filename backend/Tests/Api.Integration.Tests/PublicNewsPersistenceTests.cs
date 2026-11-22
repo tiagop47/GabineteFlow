@@ -204,7 +204,7 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             ),
             key: $"paused-pg-{Guid.NewGuid():N}"
         );
-        Assert.Equal(HttpStatusCode.NotFound, blockedRequest.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, blockedRequest.StatusCode);
 
         // Explicitly unpublishing hides both home and privacy again.
         using var unpublishProfile = await OnlineBookingTests.Send(

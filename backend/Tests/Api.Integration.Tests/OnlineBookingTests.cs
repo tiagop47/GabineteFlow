@@ -1,7 +1,10 @@
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Enums;
@@ -69,13 +72,14 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
             default
         );
         await booking.RequestAsync(
-            s.Slug,
+            target,
             request with
             {
                 StartsAt = slots[2].ToString("O"),
                 Phone = "918000083",
             },
             Guid.NewGuid().ToString("N"),
+            null,
             default
         );
 
@@ -86,6 +90,11 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.NotEqual(first.Id, second.Id);
         Assert.Equal(slots[1], second.StartsAt);
         Assert.Empty((await booking.ListPortalRequestsAsync(target, owner, 2, default)).Items);
+        Assert.Equal(
+            new PortalOwnContact("Pessoa de teste", "918000081"),
+            await booking.GetPortalOwnContactAsync(target, owner, default)
+        );
+        Assert.Null(await booking.GetPortalOwnContactAsync(target, "unknown-owner", default));
         var queued = Assert.Single(await PendingFrom(s, "918000081"));
         using var approval = await Send(
             staff,
@@ -99,13 +108,14 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
             (await booking.ListPortalRequestsAsync(target, owner, 1, default)).Items
         );
         Assert.Equal(first with { Status = PortalBookingStatus.Accepted }, accepted);
+        Assert.Null(await booking.GetPortalOwnContactAsync(target, owner, default));
     }
 
     [PostgresFact]
     public async Task Equivalent_phone_formats_share_one_pending_limit_under_concurrency()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null))[0];
         using var initial = await Request(visitor, s, slot, null, "918000071");
         Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
@@ -130,7 +140,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Foreign_contacts_with_the_same_suffix_do_not_share_a_limit_or_duplicate_suggestion()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         await NewPatient(s.Staff, "Contacto estrangeiro fictício", "+33918000072");
         var slot = (await Slots(visitor, s, null))[0];
         using var first = await Request(visitor, s, slot, null, "+33918000072");
@@ -147,7 +157,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Page_offers_working_hours_and_only_approval_reserves_the_slot()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var page = await visitor.GetFromJsonAsync<JsonElement>($"/api/public/booking/{s.Slug}");
         Assert.Single(page.GetProperty("services").EnumerateArray());
         Assert.False(page.TryGetProperty("price", out _));
@@ -192,7 +202,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Bots_missing_consent_and_unknown_or_disabled_pages_are_refused_without_writing()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null))[0];
         using var bot = await Request(visitor, s, slot, null, "912000002", website: "http://spam");
         Assert.Equal(HttpStatusCode.BadRequest, bot.StatusCode);
@@ -233,11 +243,14 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Unverified_parallel_requests_do_not_consume_capacity_and_only_one_can_be_approved()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
+        using var otherVisitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         await visitor.GetAsync("/api/auth/csrf");
         var results = await Task.WhenAll(
-            Enumerable.Range(0, 5).Select(i => Request(visitor, s, slot, null, $"91300000{i}"))
+            Enumerable
+                .Range(0, 5)
+                .Select(i => Request(i < 3 ? visitor : otherVisitor, s, slot, null, $"91300000{i}"))
         );
         Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
         foreach (var result in results)
@@ -274,7 +287,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Public_receipt_replays_after_approval_and_rejects_changed_payload_without_creating_patients()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         var key = Guid.NewGuid().ToString();
         var body = new OnlineBookingRequest(
@@ -337,7 +350,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     {
         var s = await Configure(practitioners: 1);
         using var staff = s.Staff;
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var start = (await Slots(visitor, s, null))[0];
         const string phone = "918000089";
         using var created = await Send(
@@ -399,7 +412,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Expired_requests_cannot_be_approved_and_public_contacts_never_reuse_a_verified_patient()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         var phone = "915000001";
         var patientId = await Created(
@@ -613,7 +626,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Concurrent_retries_create_only_one_public_patient_and_receipt()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         var key = Guid.NewGuid().ToString();
         var body = new OnlineBookingRequest(
@@ -1117,7 +1130,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task The_reception_chooses_the_existing_record_and_nothing_merges_by_itself()
     {
         var s = await Configure(practitioners: 1);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var existing = await NewPatient(s.Staff, "Cliente Habitual", "+351917000001");
         var slot = (await Slots(visitor, s, null))[0];
 
@@ -1172,7 +1185,7 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     public async Task Choosing_a_record_that_is_busy_at_that_time_is_refused_and_keeps_the_request()
     {
         var s = await Configure(practitioners: 2);
-        using var visitor = Anonymous();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var existing = await NewPatient(s.Staff, "Cliente Ocupado", "+351917000002");
         var slot = (await Slots(visitor, s, null))[0];
         using (var first = await Request(visitor, s, slot, s.Practitioners[0], "917000002"))
@@ -1204,6 +1217,170 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.Single(await PendingFrom(s, "917000002"));
     }
 
+    [PostgresFact]
+    public async Task Anonymous_visitors_read_the_page_but_cannot_submit_requests()
+    {
+        var s = await Configure(practitioners: 1);
+        using var visitor = Anonymous();
+        var slot = (await Slots(visitor, s, null))[0];
+        var body = new OnlineBookingRequest(
+            s.Service,
+            null,
+            slot.ToString("O"),
+            "Visitante Sem Conta",
+            "919000099",
+            null,
+            true
+        );
+        foreach (
+            var url in new[]
+            {
+                $"/api/public/booking/{s.Slug}/requests",
+                $"/api/patient-portal/session/{s.Slug}/requests",
+            }
+        )
+        {
+            using var response = await Send(visitor, HttpMethod.Post, url, body, Guid.NewGuid().ToString());
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await visitor.GetAsync($"/api/patient-portal/session/{s.Slug}")).StatusCode
+        );
+        Assert.Empty(await PendingFrom(s, "919000099"));
+    }
+
+    [PostgresFact]
+    public async Task Portal_session_contact_only_describes_the_owners_pending_request()
+    {
+        var s = await Configure(practitioners: 1);
+        var email = PortalEmail();
+        using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, email);
+        var slots = await Slots(visitor, s, null);
+
+        async Task<(string? Name, string? Phone, string? Email)> ContactAsync(HttpClient client, string slug)
+        {
+            var session = await client.GetFromJsonAsync<JsonElement>($"/api/patient-portal/session/{slug}");
+            var contact = session.GetProperty("contact");
+            return (
+                contact.GetProperty("name").ValueKind == JsonValueKind.Null
+                    ? null
+                    : contact.GetProperty("name").GetString(),
+                contact.GetProperty("phone").ValueKind == JsonValueKind.Null
+                    ? null
+                    : contact.GetProperty("phone").GetString(),
+                contact.GetProperty("email").ValueKind == JsonValueKind.Null
+                    ? null
+                    : contact.GetProperty("email").GetString()
+            );
+        }
+
+        async Task AssertContactAsync(HttpClient client, string slug, string? name, string? phone)
+        {
+            var contact = await ContactAsync(client, slug);
+            Assert.Equal(name, contact.Name);
+            Assert.Equal(phone, contact.Phone);
+            Assert.Equal(email, contact.Email);
+        }
+
+        await AssertContactAsync(visitor, s.Slug, null, null);
+
+        const string approvedPhone = "912000030";
+        using (var created = await Request(visitor, s, slots[0], null, approvedPhone))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        await AssertContactAsync(visitor, s.Slug, $"Paciente Online {approvedPhone}", approvedPhone);
+
+        // A second clinic of the same company never sees this account's pending contact.
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var otherSlug = "outro-" + marker;
+        Guid otherClinic;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var other = new Domain.Entities.Clinic(Guid.NewGuid(), $"Outro gabinete {marker}");
+            var service = new Domain.Entities.Service(other.Id, $"Serviço {marker}", 30, 10);
+            var settings = new Domain.Entities.OnlineBookingSettings(other.Id, otherSlug);
+            settings.Update(true, otherSlug, 0, 180, [service.Id], null);
+            db.AddRange(
+                other,
+                new Domain.Entities.ClinicOrganization(other.Id, organization),
+                service,
+                settings
+            );
+            await db.SaveChangesAsync();
+            otherClinic = other.Id;
+        }
+        using var foreign = await AuthenticatePortalVisitorAsync(Anonymous(), otherSlug, email, otherClinic);
+        await AssertContactAsync(foreign, otherSlug, null, null);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await visitor.GetAsync($"/api/patient-portal/session/{otherSlug}")).StatusCode
+        );
+
+        var queued = Assert.Single(await PendingFrom(s, approvedPhone));
+        using var approved = await Send(
+            s.Staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{queued.GetProperty("id").GetGuid()}/approve",
+            null,
+            version: queued.GetProperty("version").GetInt32()
+        );
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        await AssertContactAsync(visitor, s.Slug, null, null);
+
+        // The approved request holds its slot for the whole service duration; pending ones do not.
+        const string expiredPhone = "912000031";
+        var expiredSlot = slots.First(x => x >= slots[0].AddMinutes(30));
+        using (var created = await Request(visitor, s, expiredSlot, null, expiredPhone))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        await AssertContactAsync(visitor, s.Slug, $"Paciente Online {expiredPhone}", expiredPhone);
+        var expiring = Assert.Single(await PendingFrom(s, expiredPhone));
+        var expiringId = expiring.GetProperty("id").GetGuid();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"Appointments\" SET \"OnlineRequestExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {expiringId}"
+            );
+        }
+        await AssertContactAsync(visitor, s.Slug, null, null);
+
+        const string inactivePhone = "912000032";
+        using (var created = await Request(visitor, s, slots[2], null, inactivePhone))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var inactive = Assert.Single(await PendingFrom(s, inactivePhone));
+        var inactivePatient = inactive.GetProperty("patientId").GetGuid();
+        var record = await s.Staff.GetFromJsonAsync<PatientView>($"/api/patients/{inactivePatient}");
+        using var archive = await Send(
+            s.Staff,
+            HttpMethod.Put,
+            $"/api/patients/{inactivePatient}/active",
+            new ChangeActive(false, record!.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, archive.StatusCode);
+        await AssertContactAsync(visitor, s.Slug, null, null);
+
+        const string anonymizedPhone = "912000033";
+        using (var created = await Request(visitor, s, slots[3], null, anonymizedPhone))
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var anonymized = Assert.Single(await PendingFrom(s, anonymizedPhone));
+        var anonymizedPatient = anonymized.GetProperty("patientId").GetGuid();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            // Erasure through the API is refused while the request still holds a future slot;
+            // the test isolates the contact filter, not the erasure workflow.
+            var patient = await db.Patients.SingleAsync(x => x.Id == anonymizedPatient);
+            patient.Anonymize("Paciente anonimizado");
+            await db.SaveChangesAsync();
+        }
+        await AssertContactAsync(visitor, s.Slug, null, null);
+    }
+
     private static async Task<Guid> NewPatient(HttpClient staff, string name, string phone)
     {
         using var created = await Send(staff, HttpMethod.Post, "/api/patients", new { name, phone });
@@ -1212,6 +1389,36 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
     }
 
     private HttpClient Anonymous() => fixture.Client();
+
+    private static string PortalEmail() => $"portal-{Guid.NewGuid():N}@example.invalid";
+
+    // Mints the sign-in link through the real identity store, then redeems it over HTTP.
+    private async Task<HttpClient> AuthenticatePortalVisitorAsync(
+        HttpClient visitor,
+        string slug,
+        string email,
+        Guid? clinicId = null
+    )
+    {
+        var token = Convert
+            .ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .Replace('+', '-')
+            .Replace('/', '_')
+            .TrimEnd('=');
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var identity = scope.ServiceProvider.GetRequiredService<IPatientPortalIdentity>();
+            Assert.True(await identity.IssueLinkAsync(clinicId ?? fixture.ClinicId, email, token, default));
+        }
+        using var redeem = await Send(
+            visitor,
+            HttpMethod.Post,
+            $"/api/patient-portal/session/{slug}/redeem",
+            new { token }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, redeem.StatusCode);
+        return visitor;
+    }
 
     // The fixture is shared and test order is not fixed: other scenarios may leave requests pending.
     private static async Task<JsonElement[]> PendingFrom(Setup s, params string[] phones)
@@ -1269,17 +1476,62 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         int? version = null
     )
     {
-        var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         var request = new HttpRequestMessage(method, url)
         {
             Content = body is null ? null : JsonContent.Create(body),
         };
-        request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        request.Headers.Add("X-CSRF-TOKEN", await CsrfTokenAsync(client, url));
         if (key is not null)
             request.Headers.Add("Idempotency-Key", key);
         if (version is not null)
             request.Headers.Add("If-Match", $"\"{version}\"");
         return await client.SendAsync(request);
+    }
+
+    // Portal endpoints authenticate with their own scheme and the antiforgery token is bound to that
+    // user, so /api/auth/csrf (staff or anonymous) is rejected there; the portal session issues its own.
+    // The token is not slug-bound: when the session endpoint is unreachable (booking paused and page
+    // unpublished) the last token issued to this client is still valid.
+    private static readonly ConditionalWeakTable<HttpClient, PortalCsrf> PortalTokens = new();
+
+    private sealed class PortalCsrf
+    {
+        public string? Token { get; set; }
+    }
+
+    private static async Task<string?> CsrfTokenAsync(HttpClient client, string url)
+    {
+        if (PortalSlug(url) is { } slug)
+        {
+            var cache = PortalTokens.GetValue(client, _ => new PortalCsrf());
+            using var session = await client.GetAsync($"/api/patient-portal/session/{slug}");
+            if (session.IsSuccessStatusCode)
+            {
+                var view = await session.Content.ReadFromJsonAsync<PatientPortalSessionView>();
+                if (!string.IsNullOrEmpty(view?.Token))
+                {
+                    cache.Token = view.Token;
+                    return view.Token;
+                }
+            }
+            if (cache.Token is { } cached)
+                return cached;
+        }
+        var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
+        return csrf.GetProperty("token").GetString();
+    }
+
+    private static string? PortalSlug(string url)
+    {
+        var segments = url.Split('?', '#')[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 4 || segments[0] != "api")
+            return null;
+        return segments[1] switch
+        {
+            "patient-portal" when segments[2] == "session" => segments[3],
+            "public" when segments[2] == "booking" && segments.Length > 4 => segments[3],
+            _ => null,
+        };
     }
 
     private static async Task<Guid> Created(HttpResponseMessage response)

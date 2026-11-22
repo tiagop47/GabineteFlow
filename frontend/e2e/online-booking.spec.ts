@@ -1,8 +1,7 @@
 import { test, expect, APIRequestContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { readFile } from 'node:fs/promises';
 
-test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido real pendente', async ({
+test('cliente anónimo escolhe serviço e profissional e é direcionado para a Área de Cliente no passo de identificação', async ({
   page,
   playwright,
 }, testInfo) => {
@@ -104,6 +103,7 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
     // A leader can repair the setup in the module itself, without guessing dates in the public page.
     await page.context().addCookies((await staff.storageState()).cookies);
     await page.goto('/marcacao-online');
+    await page.getByRole('tab', { name: 'Serviços e equipa' }).click();
     await expect(
       page.getByText(/A página não tem profissionais disponíveis para marcação online/),
     ).toBeVisible();
@@ -111,7 +111,7 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
       page.getByRole('button', { name: 'Guardar alterações', exact: true }),
     ).toBeDisabled();
     await page
-      .getByRole('button', { name: `${people[1].name} · Configurar disponibilidade`, exact: true })
+      .getByRole('button', { name: `Configurar disponibilidade de ${people[1].name}`, exact: true })
       .click();
     await page
       .getByRole('button', { name: 'Preencher dias úteis, 09–13 e 14–18', exact: true })
@@ -159,34 +159,16 @@ test('cliente anónimo escolhe serviço e profissional, revê e guarda pedido re
       .getByRole('button', { name: /09:00–09:30/ })
       .first()
       .click();
-    await page.getByLabel('Nome completo', { exact: true }).fill('Cliente E2E Online');
-    await page.getByLabel('Telemóvel', { exact: true }).fill('912 789 456');
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Rever o meu pedido', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Rever pedido', exact: true })).toBeVisible();
-    await expect(page.getByText('+351912789456', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Enviar pedido de marcação', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'O seu pedido foi recebido' })).toBeVisible();
-    await expect(page.getByText('Aguarda confirmação', { exact: true })).toBeVisible();
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Guardar comprovativo do pedido' }).click();
-    const download = await downloadPromise;
-    const receipt = await readFile((await download.path())!, 'utf8');
-    expect(receipt).toContain('aguarda confirmação');
-    expect(receipt).toContain(people[1].name);
-    expect(receipt).toContain('não confirma a consulta');
-    const pending = await (await staff.get('/api/online-booking/requests')).json();
-    expect(
-      pending.filter((item: { patientName: string }) => item.patientName === 'Cliente E2E Online'),
-    ).toHaveLength(1);
+    await expect(
+      page.getByRole('heading', { name: 'Entre na sua Área de Cliente para concluir o pedido' }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Entrar', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Criar conta', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Nome completo', { exact: true })).toHaveCount(0);
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
     ).toEqual([]);
-    await page.screenshot({
-      path: testInfo.outputPath('online-booking-receipt.png'),
-      fullPage: true,
-    });
     expect(errors).toEqual([]);
   } finally {
     await staff.dispose();

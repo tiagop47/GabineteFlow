@@ -1,0 +1,201 @@
+<div class="mx-auto max-w-6xl space-y-6">
+  <gf-page-header
+    title="Marcação online"
+    description="Página pública onde os pacientes pedem marcação. Os pedidos expiram em 24 horas e só reservam horário após aprovação da receção."
+  />
+
+  @if (loading()) {
+  <p class="text-sm text-muted" role="status">A carregar…</p>
+  } @else {
+  <!-- Barra persistente de estado e ações rápidas -->
+  <section
+    gfCard
+    class="flex flex-col gap-3 p-4 md:p-5"
+    aria-label="Estado e acesso rápido da marcação online"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <gf-badge [tone]="bookingStatus().tone">{{ bookingStatus().label }}</gf-badge>
+        <gf-badge [tone]="publicPageStatus().tone">{{ publicPageStatus().label }}</gf-badge>
+      </div>
+
+      @if (publicHomeUrl() || quickLink()) {
+      <div class="flex flex-wrap items-center gap-2">
+        @if (publicHomeUrl(); as homeUrl) {
+        <a gfButton variant="secondary" [href]="homeUrl" target="_blank" rel="noopener">
+          Ver página pública
+        </a>
+        } @if (quickLink(); as link) {
+        <button gfButton variant="secondary" type="button" (click)="copy(link.copyUrl)">
+          {{ copied() ? 'Copiado!' : 'Copiar link' }}
+        </button>
+        }
+      </div>
+      }
+    </div>
+
+    @if (quickLink(); as link) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-xs"
+    >
+      <span class="font-medium text-muted">{{ link.label }}</span>
+      <a
+        [href]="link.href"
+        target="_blank"
+        rel="noopener"
+        class="min-w-0 font-mono font-semibold break-all text-ink underline"
+      >
+        {{ link.displayUrl }}
+      </a>
+    </div>
+    } @if (copyError(); as copyErr) {
+    <gf-alert tone="warning">{{ copyErr }}</gf-alert>
+    }
+  </section>
+
+  <!-- Barra horizontal de separadores -->
+  <div #tabScroller class="overflow-x-auto px-1 pt-1">
+    <div
+      role="tablist"
+      aria-label="Secções da marcação online"
+      class="flex min-w-max gap-1 border-b border-line"
+    >
+      @for (tab of tabs; track tab.id; let index = $index) {
+      <button
+        #tabButton
+        type="button"
+        role="tab"
+        [id]="'online-booking-tab-' + tab.id"
+        [attr.aria-selected]="activeTab() === tab.id"
+        [attr.aria-controls]="'online-booking-panel-' + tab.id"
+        [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
+        class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-md border-b-2 px-4 py-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        [class.border-brand-700]="activeTab() === tab.id"
+        [class.bg-brand-50]="activeTab() === tab.id"
+        [class.font-semibold]="activeTab() === tab.id"
+        [class.text-brand-800]="activeTab() === tab.id"
+        [class.border-transparent]="activeTab() !== tab.id"
+        [class.bg-transparent]="activeTab() !== tab.id"
+        [class.font-medium]="activeTab() !== tab.id"
+        [class.text-muted]="activeTab() !== tab.id"
+        [class.hover:bg-subtle]="activeTab() !== tab.id"
+        [class.hover:text-ink]="activeTab() !== tab.id"
+        (click)="selectTab(tab.id, true)"
+        (keydown)="onTabKeydown($event, index)"
+      >
+        <span>{{ tab.label }}</span>
+        @if (hasTabUnsavedChanges(tab.id)) {
+        <span class="size-2 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
+        <span class="sr-only">(alterações por guardar)</span>
+        }
+      </button>
+      }
+    </div>
+  </div>
+
+  <!-- Painéis dos separadores (wrappers sem classes de display para preservar [hidden]) -->
+  <div
+    id="online-booking-panel-marcacao"
+    role="tabpanel"
+    aria-labelledby="online-booking-tab-marcacao"
+    [hidden]="activeTab() !== 'marcacao'"
+  >
+    <gf-online-booking-rules-tab
+      [form]="form"
+      [origin]="origin"
+      [preIntakeBlocked]="preIntakeBlocked()"
+      [activationBlocked]="activationBlocked()"
+      [settingsLoaded]="settingsLoaded()"
+      [servicesDirty]="servicesDirty()"
+      [saving]="saving()"
+      [saveDisabled]="settingsSaveDisabled()"
+      [showFeedback]="activeTab() === 'marcacao'"
+      [error]="error()"
+      [settingsStale]="settingsStale()"
+      [notice]="notice()"
+      (saveRequested)="save()"
+      (reloadRequested)="loadSettingsAndServices()"
+      (openTeamTab)="selectTab('servicos-equipa', true)"
+    />
+  </div>
+
+  <div
+    id="online-booking-panel-servicos-equipa"
+    role="tabpanel"
+    aria-labelledby="online-booking-tab-servicos-equipa"
+    [hidden]="activeTab() !== 'servicos-equipa'"
+  >
+    <gf-online-booking-services-team-tab
+      [services]="services()"
+      [selectedServiceIds]="selected()"
+      [readiness]="readiness()"
+      [editingPractitioner]="editing()"
+      [settingsLoaded]="settingsLoaded()"
+      [saving]="saving()"
+      [saveDisabled]="settingsSaveDisabled()"
+      [settingsInvalid]="settingsFormInvalid()"
+      [activationBlocked]="activationBlocked()"
+      [showFeedback]="activeTab() === 'servicos-equipa'"
+      [error]="error()"
+      [settingsStale]="settingsStale()"
+      [notice]="notice()"
+      (serviceToggled)="toggle($event)"
+      (saveRequested)="save()"
+      (reloadSettingsRequested)="loadSettingsAndServices()"
+      (editHoursRequested)="editHours($event)"
+      (editPhotoRequested)="photoPerson.set($event)"
+      (refreshReadinessRequested)="refreshReadiness()"
+      (closeAvailabilityEditor)="editing.set(null); refreshReadiness()"
+      (openRulesTab)="reviewInvalidRules()"
+    />
+  </div>
+
+  <div
+    id="online-booking-panel-pagina-publica"
+    role="tabpanel"
+    aria-labelledby="online-booking-tab-pagina-publica"
+    [hidden]="activeTab() !== 'pagina-publica'"
+  >
+    <gf-online-booking-public-profile-tab
+      [form]="profileForm"
+      [clinicName]="clinicName()"
+      [publicHomePath]="publicHomePath()"
+      [hasPublicAddress]="hasPublicAddress()"
+      [savedIntro]="savedIntro()"
+      [savedPagePublished]="savedPagePublished()"
+      [highlights]="highlights()"
+      [newHighlight]="newHighlight()"
+      [highlightError]="highlightError()"
+      [profileLoading]="profileLoading()"
+      [profileLoaded]="profileLoaded()"
+      [profileSaving]="profileSaving()"
+      [profileSaveDisabled]="profileSaveDisabled()"
+      [profileError]="profileError()"
+      [profileNotice]="profileNotice()"
+      [profileStale]="profileStale()"
+      (saveRequested)="saveProfile()"
+      (reloadRequested)="loadProfile()"
+      (highlightInputChanged)="onHighlightInput($event)"
+      (addHighlightRequested)="addHighlight()"
+      (removeHighlightRequested)="removeHighlight($event)"
+      (openRulesTab)="selectTab('marcacao', true)"
+    />
+  </div>
+
+  <div
+    id="online-booking-panel-novidades"
+    role="tabpanel"
+    aria-labelledby="online-booking-tab-novidades"
+    [hidden]="activeTab() !== 'novidades'"
+  >
+    <gf-online-booking-news-editor />
+  </div>
+
+  @if (photoPerson(); as person) {
+  <gf-online-booking-photo-editor
+    [person]="person"
+    (closed)="photoPerson.set(null)"
+    (saved)="refreshReadiness()"
+  />
+  } }
+</div>

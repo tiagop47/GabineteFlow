@@ -1,4 +1,6 @@
 using GabineteFlow.Admin.Core.Safety;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +26,9 @@ public sealed class DataRetentionService(
 
     /// <summary>0 = keep audit entries forever (default).</summary>
     public int AuditDays => Days("Retention:AuditDays", 0);
+
+    /// <summary>Days after a cancelled/no-show appointment ends before its clinical pre-intake is purged.</summary>
+    public int PreIntakeDays => Days("Retention:PreIntakeDays", 30);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -100,7 +105,44 @@ public sealed class DataRetentionService(
                     () => db.AuditEntries.Where(x => x.At < auditCutoff).OrderBy(x => x.At),
                     ct
                 );
-        return (idempotency, audit, idempotency + audit);
+        var purged = await PurgePreIntakesAsync(db, now, ct);
+        return (idempotency, audit + purged, idempotency + audit + purged);
+    }
+
+    // Clinical pre-intake on dead appointments: purge content in place, in batches, idempotently.
+    private async Task<int> PurgePreIntakesAsync(
+        ApplicationDbContext db,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        var cutoff = now.AddDays(-PreIntakeDays);
+        var total = 0;
+        while (true)
+        {
+            var batch = await db
+                .AppointmentPreIntakes.Where(x =>
+                    x.Status == PreIntakeStatus.Submitted
+                    && db.Appointments.Any(a =>
+                        a.ClinicId == x.ClinicId
+                        && a.Id == x.AppointmentId
+                        && a.EndsAt <= cutoff
+                        && (a.Status == AppointmentStatus.Cancelled || a.Status == AppointmentStatus.NoShow)
+                    )
+                )
+                .OrderBy(x => x.Id)
+                .Take(Batch)
+                .ToListAsync(ct);
+            if (batch.Count == 0)
+                break;
+            foreach (var preIntake in batch)
+                preIntake.Purge(now);
+            await db.SaveChangesAsync(ct);
+            total += batch.Count;
+            if (batch.Count < Batch)
+                break;
+        }
+        return total;
     }
 
     // Small batches keep locks and WAL bursts short on a busy database.

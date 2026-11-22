@@ -18,7 +18,8 @@ public sealed record OnlineBookingSettingsView(
     IReadOnlyList<Guid> ServiceIds,
     string? Intro,
     int Version,
-    string? PrivacyNotice = null
+    string? PrivacyNotice = null,
+    bool PreIntakeEnabled = false
 );
 
 public sealed record SaveOnlineBookingSettings(
@@ -29,11 +30,15 @@ public sealed record SaveOnlineBookingSettings(
     IReadOnlyList<Guid> ServiceIds,
     string? Intro,
     int Version,
-    string? PrivacyNotice = null
+    string? PrivacyNotice = null,
+    bool? PreIntakeEnabled = null
 );
 
 /// <summary>Clinic and organization behind a public booking address. Resolved with system access only.</summary>
 public sealed record PublicBookingTarget(Guid ClinicId, Guid OrganizationId);
+
+/// <summary>Contact of the caller's own unverified online request; never a shared or inferred patient.</summary>
+public sealed record PortalOwnContact(string Name, string? Phone);
 
 public sealed record PublicHomeContent(
     string ClinicName,
@@ -245,11 +250,51 @@ public sealed record PortalBookingRequest(
     int ProposalVersion = 0,
     DateTimeOffset? ProposedStartsAt = null,
     DateTimeOffset? ProposedEndsAt = null,
-    DateTimeOffset? ProposalExpiresAt = null
+    DateTimeOffset? ProposalExpiresAt = null,
+    PortalPreIntakeStatus PreIntakeStatus = PortalPreIntakeStatus.None
 );
+
+/// <summary>Pre-intake state shown in the portal list; only Submitted and Revoked are ever reported
+/// (Anonymized/Purged rows expose no portal state).</summary>
+public enum PortalPreIntakeStatus
+{
+    None,
+    Submitted,
+    Revoked,
+}
 
 public sealed record PortalBookingRequests(
     string TimeZone,
     IReadOnlyList<PortalBookingRequest> Items,
-    bool HasMore
+    bool HasMore,
+    bool PreIntakeEnabled = false
 );
+
+/// <summary>Patient-facing view of the clinical pre-intake of one own online request. Clinical fields are
+/// populated only while Status is Submitted.</summary>
+public sealed record PortalPreIntakeView(
+    Guid AppointmentId,
+    string Status,
+    string? MainReason,
+    string? AllergiesOrContraindications,
+    string? CurrentMedicationOrConditions,
+    string? AdditionalNotes,
+    DateTimeOffset? ConsentAcceptedAtUtc,
+    string? ConsentVersion,
+    DateTimeOffset? ConsentRevokedAtUtc,
+    DateTimeOffset UpdatedAtUtc,
+    int Version,
+    bool CanEdit,
+    bool CanRevoke
+);
+
+public sealed record SavePortalPreIntakeRequest(
+    string? MainReason,
+    string? AllergiesOrContraindications,
+    string? CurrentMedicationOrConditions,
+    string? AdditionalNotes,
+    bool ConsentAccepted,
+    int Version
+);
+
+public sealed record RevokePortalPreIntakeRequest(int Version);

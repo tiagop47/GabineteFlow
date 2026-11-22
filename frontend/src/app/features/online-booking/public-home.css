@@ -1,3 +1,23 @@
+/* Hero atmosphere and card motion use tokens; reduced motion stays still. */
+.public-home-hero {
+  background: var(--color-canvas);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .public-home-card {
+    transition:
+      border-color var(--duration-micro) var(--ease-motion),
+      box-shadow var(--duration-micro) var(--ease-motion),
+      transform var(--duration-micro) var(--ease-motion);
+  }
+
+  /* Lift only when the card itself has a link/button (not decorative equipment cards). */
+  .public-home-card:has(a, button):hover {
+    border-color: var(--color-brand-200);
+    transform: translateY(-1px);
+  }
+}
+
 .sticky-cta-bar {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }

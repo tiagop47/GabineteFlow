@@ -1,10 +1,11 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { AppointmentDetails } from '../../core/models';
+import { Appointment, AppointmentDetails } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { AppointmentDetail } from './appointment-detail';
 
@@ -29,8 +30,10 @@ describe('Autorização clínica e recebimento integral', () => {
     xd: { status: 'NotConfigured', customer: null, lastVerifiedAt: null },
   };
   const api = { appointment: vi.fn(), authorizeClinicalAccess: vi.fn(), transition: vi.fn() };
+  let http: HttpTestingController;
 
   afterEach(() => {
+    http?.verify();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -44,8 +47,14 @@ describe('Autorização clínica e recebimento integral', () => {
     );
     TestBed.configureTestingModule({
       imports: [AppointmentDetail],
-      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        { provide: ClinicApi, useValue: api },
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
     });
+    http = TestBed.inject(HttpTestingController);
     TestBed.inject(Session).user.set({
       id: 'admin',
       name: 'Admin',
@@ -56,12 +65,23 @@ describe('Autorização clínica e recebimento integral', () => {
     });
   });
 
-  async function render() {
+  function flushPreIntake(status = 204) {
+    for (const req of http.match((r) => r.url.includes('/pre-intake'))) {
+      req.flush(null, { status, statusText: status === 204 ? 'No Content' : 'Error' });
+    }
+  }
+
+  async function render(options?: { flushPreIntake?: boolean }) {
     const fixture = TestBed.createComponent(AppointmentDetail);
     fixture.componentRef.setInput('id', 'appointment');
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    if (options?.flushPreIntake !== false) {
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
     return fixture;
   }
 
@@ -184,11 +204,16 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Terminar agora e libertar agenda');
   });
 
-  it('disponibiliza a conclusão quando chega a hora de início sem reabrir o diálogo', () => {
+  it('disponibiliza a conclusão quando chega a hora de início sem reabrir o diálogo', async () => {
     vi.useFakeTimers();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T09:59:00Z'));
     const active = TestBed.createComponent(AppointmentDetail);
     active.componentRef.setInput('id', 'appointment');
+    active.detectChanges();
+    await active.whenStable();
+    active.detectChanges();
+    flushPreIntake();
+    await active.whenStable();
     active.detectChanges();
     expect(active.nativeElement.textContent).not.toContain('Terminar agora e libertar agenda');
     expect(active.nativeElement.textContent).toContain('depois da hora de início');
@@ -236,5 +261,219 @@ describe('Autorização clínica e recebimento integral', () => {
 
     await fixture.componentInstance.action('confirm');
     expect(api.transition).toHaveBeenLastCalledWith(updatedAppointment, 'confirm');
+  });
+
+  function whatsappLink(fixture: { nativeElement: HTMLElement }) {
+    return Array.from(
+      fixture.nativeElement.querySelectorAll('a') as NodeListOf<HTMLAnchorElement>,
+    ).find((a) => a.textContent?.includes('Confirmar por WhatsApp'));
+  }
+
+  it('oferece «Confirmar por WhatsApp» com link wa.me para uma consulta futura', async () => {
+    api.appointment.mockReturnValue(
+      of({
+        ...details,
+        contact: { phone: '912 345 678', email: null },
+        appointment: {
+          ...appointment,
+          serviceName: 'Serviço Sigiloso X',
+          administrativeNotes: 'Nota clínica confidencial',
+        },
+      }),
+    );
+    const fixture = await render();
+    const link = whatsappLink(fixture)!;
+    expect(link).toBeTruthy();
+    const href = link.getAttribute('href')!;
+    expect(href).toMatch(/^https:\/\/wa\.me\/351912345678\?text=/);
+    expect(link.target).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    expect(link.getAttribute('rel')).toContain('noreferrer');
+    const message = decodeURIComponent(href.split('text=')[1]);
+    expect(message).toContain('Paciente');
+    expect(message).not.toContain('Serviço Sigiloso X');
+    expect(message).not.toContain('Nota clínica confidencial');
+    // O botão de confirmação substitui o atalho genérico: nunca dois WhatsApp lado a lado.
+    expect(fixture.nativeElement.querySelector('gf-whatsapp-contact')).toBeNull();
+  });
+
+  it('não oferece «Confirmar por WhatsApp» em consultas canceladas, concluídas, passadas ou já na receção', async () => {
+    const cases: [string, Partial<Appointment>][] = [
+      ['Cancelled', { status: 'Cancelled' as const }],
+      ['Completed', { status: 'Completed' as const }],
+      ['NoShow', { status: 'NoShow' as const }],
+      ['passada', { startsAt: '2020-01-07T10:00:00Z', endsAt: '2020-01-07T10:45:00Z' }],
+      ['Arrived', { attendance: 'Arrived' as const }],
+      ['InService', { attendance: 'InService' as const }],
+      ['pendingApproval', { pendingApproval: true }],
+    ];
+    for (const [label, patch] of cases) {
+      api.appointment.mockReturnValue(
+        of({
+          ...details,
+          contact: { phone: '912 345 678', email: null },
+          appointment: { ...appointment, ...patch },
+        }),
+      );
+      const fixture = await render();
+      expect(whatsappLink(fixture), label).toBeUndefined();
+      fixture.destroy();
+    }
+  });
+
+  it('Reception nunca dispara GET /api/appointments/{id}/pre-intake', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'reception',
+      name: 'Receção',
+      roles: ['Reception'],
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Slots.Search'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    const fixture = await render({ flushPreIntake: false });
+    expect(http.match((r) => r.url.includes('/pre-intake')).length).toBe(0);
+    expect(fixture.nativeElement.querySelector('gf-appointment-pre-intake')).toBeNull();
+  });
+
+  it('Admin e Practitioner com clinicalAccessAuthorized disparam e exibem o painel', async () => {
+    const preIntake = {
+      id: 'pre-1',
+      appointmentId: 'appointment',
+      patientId: 'patient',
+      mainReason: 'Dor lombar',
+      allergiesOrContraindications: null,
+      currentMedicationOrConditions: null,
+      additionalNotes: null,
+      consentAcceptedAtUtc: '2030-01-01T09:00:00Z',
+      consentVersion: 'pre-intake-art9-v1',
+      submittedAtUtc: '2030-01-01T09:00:00Z',
+      updatedAtUtc: '2030-01-01T10:30:00Z',
+    };
+
+    const adminFixture = await render({ flushPreIntake: false });
+    const adminReq = http.expectOne('/api/appointments/appointment/pre-intake');
+    expect(adminReq.request.method).toBe('GET');
+    adminReq.flush(preIntake);
+    await adminFixture.whenStable();
+    adminFixture.detectChanges();
+    expect(adminFixture.nativeElement.textContent).toContain('Pré-ficha preenchida pelo cliente');
+    expect(adminFixture.nativeElement.textContent).toContain('Dor lombar');
+
+    adminFixture.destroy();
+    TestBed.resetTestingModule();
+
+    vi.clearAllMocks();
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...appointment, clinicalAccessAuthorized: true } }),
+    );
+    TestBed.configureTestingModule({
+      imports: [AppointmentDetail],
+      providers: [
+        provideRouter([]),
+        { provide: ClinicApi, useValue: api },
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    TestBed.inject(Session).user.set({
+      id: 'practitioner',
+      name: 'Profissional',
+      roles: ['Practitioner'],
+      capabilities: ['Appointments.Manage', 'Agenda.ReadOwn'],
+      practitionerId: 'practitioner',
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    const practitionerFixture = TestBed.createComponent(AppointmentDetail);
+    practitionerFixture.componentRef.setInput('id', 'appointment');
+    practitionerFixture.detectChanges();
+    await practitionerFixture.whenStable();
+    practitionerFixture.detectChanges();
+    const practitionerReq = http.expectOne('/api/appointments/appointment/pre-intake');
+    practitionerReq.flush(preIntake);
+    await practitionerFixture.whenStable();
+    practitionerFixture.detectChanges();
+    expect(practitionerFixture.nativeElement.textContent).toContain(
+      'Pré-ficha preenchida pelo cliente',
+    );
+    expect(practitionerFixture.nativeElement.textContent).toContain('Dor lombar');
+  });
+
+  it('Reception com clinicalAccessAuthorized true não dispara GET /pre-intake', async () => {
+    api.appointment.mockReturnValue(
+      of({
+        ...details,
+        appointment: { ...appointment, clinicalAccessAuthorized: true },
+      }),
+    );
+    TestBed.inject(Session).user.set({
+      id: 'reception',
+      name: 'Receção',
+      roles: ['Reception'],
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Slots.Search'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    const fixture = await render({ flushPreIntake: false });
+    expect(http.match((r) => r.url.includes('/pre-intake')).length).toBe(0);
+    expect(fixture.nativeElement.querySelector('gf-appointment-pre-intake')).toBeNull();
+  });
+
+  it('Practitioner sem acesso clínico efetivo não dispara GET /pre-intake', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'practitioner',
+      name: 'Profissional',
+      roles: ['Practitioner'],
+      capabilities: ['Appointments.Manage', 'Agenda.ReadOwn'],
+      practitionerId: 'practitioner',
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    const cases: [string, Partial<Appointment>][] = [
+      ['clinicalAccessAuthorized false', { clinicalAccessAuthorized: false }],
+      [
+        'consulta de colega',
+        { clinicalAccessAuthorized: true, practitionerId: 'other-practitioner' },
+      ],
+      ['Cancelled', { clinicalAccessAuthorized: true, status: 'Cancelled' as const }],
+      ['pendingApproval', { clinicalAccessAuthorized: true, pendingApproval: true }],
+    ];
+    for (const [label, patch] of cases) {
+      api.appointment.mockReturnValue(
+        of({ ...details, appointment: { ...appointment, ...patch } }),
+      );
+      const fixture = await render({ flushPreIntake: false });
+      expect(http.match((r) => r.url.includes('/pre-intake')).length, label).toBe(0);
+      expect(fixture.nativeElement.querySelector('gf-appointment-pre-intake'), label).toBeNull();
+      fixture.destroy();
+    }
+  });
+
+  it('Papel misto Reception e Practitioner não dispara GET /pre-intake', async () => {
+    api.appointment.mockReturnValue(
+      of({
+        ...details,
+        appointment: { ...appointment, clinicalAccessAuthorized: true },
+      }),
+    );
+    TestBed.inject(Session).user.set({
+      id: 'mixed',
+      name: 'Misto',
+      roles: ['Reception', 'Practitioner'],
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Slots.Search'],
+      practitionerId: 'practitioner',
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    const fixture = await render({ flushPreIntake: false });
+    expect(http.match((r) => r.url.includes('/pre-intake')).length).toBe(0);
+    expect(fixture.nativeElement.querySelector('gf-appointment-pre-intake')).toBeNull();
   });
 });

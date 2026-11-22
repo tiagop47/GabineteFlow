@@ -31,14 +31,17 @@
   @if (pageState() === 'loading') {
   <p class="m-0 text-sm text-muted" role="status">A carregar página de marcação…</p>
   } @else if (page(); as p) {
-  <header gfCard class="flex flex-wrap items-start justify-between gap-3 p-4 shadow-card sm:p-6">
+  <header
+    gfCard
+    class="flex flex-wrap items-start justify-between gap-3 border-brand-100 bg-brand-50/40 p-4 shadow-card sm:p-6"
+  >
     <div class="min-w-0">
       <h1 class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">Marcação online</h1>
       <p class="m-0 mt-1 max-w-lg text-sm leading-relaxed wrap-anywhere text-muted">
         {{ p.intro || 'Escolha o serviço e a hora que lhe dão mais jeito.' }}
       </p>
       @if (!portalBooking()) {
-      <p class="m-0 mt-1 text-sm text-muted">Pode fazer um pedido sem criar conta.</p>
+      <p class="m-0 mt-1 text-sm text-muted">Entre na Área de Cliente para concluir o pedido.</p>
       }
     </div>
     <a
@@ -46,6 +49,7 @@
       variant="secondary"
       class="shrink-0 self-start"
       [routerLink]="['/marcar', slug(), 'conta']"
+      [queryParams]="portalQueryParams()"
     >
       {{ portalBooking() ? 'Os meus pedidos' : 'Área de cliente' }}
     </a>
@@ -64,14 +68,12 @@
       Guarde a referência <strong>{{ r.reference }}</strong>. O gabinete irá contactá-lo por
       telefone para confirmar a consulta.
     </p>
-    @if (portalBooking()) {
     <p class="m-0">
       Acompanhe o estado em
       <a class="font-medium text-brand-700 underline" [routerLink]="['/marcar', slug(), 'conta']">
         Os meus pedidos</a
       >.
     </p>
-    }
     <dl class="m-0 grid gap-4 rounded-sm bg-subtle p-4 sm:grid-cols-2">
       <div>
         <dt class="text-sm text-muted">Serviço</dt>
@@ -209,7 +211,9 @@
         />
         }
       </div>
-      } @case (1) { @if (service(); as selectedService) {
+      @if (searchNotice()) {
+      <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
+      } } @case (1) { @if (service(); as selectedService) {
       <div
         class="flex flex-wrap items-center gap-x-3 rounded-md border border-line bg-subtle px-3 py-1 lg:hidden"
       >
@@ -350,6 +354,67 @@
         Precisamos apenas destes dados para gerir o pedido e o contactar.
       </p>
       <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
+      @if (authGateError()) {
+      <gf-alert tone="warning">{{ authGateError() }}</gf-alert>
+      } @if (sessionState() === 'checking' || sessionState() === 'unknown') {
+      <p class="m-0 text-sm text-muted" role="status">A verificar a sua sessão…</p>
+      } @else if (sessionState() === 'transient') {
+      <section
+        class="flex flex-col gap-4 rounded-md border border-line bg-subtle p-4 sm:p-5"
+        aria-labelledby="booking-auth-title"
+      >
+        <div class="flex flex-col gap-1">
+          <h3 id="booking-auth-title" class="m-0 text-base font-semibold">
+            Não foi possível confirmar a sua sessão
+          </h3>
+          <p class="m-0 text-sm text-muted">
+            O horário escolhido continua guardado. Tente novamente dentro de momentos.
+          </p>
+        </div>
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="self-start"
+          (click)="enterIdentificationStep(true)"
+        >
+          Voltar a verificar sessão
+        </button>
+      </section>
+      } @else if (sessionState() === 'anonymous') {
+      <section
+        class="flex flex-col gap-4 rounded-md border border-brand-100 bg-brand-50 p-4 sm:p-5"
+        aria-labelledby="booking-auth-title"
+      >
+        <div class="flex flex-col gap-1">
+          <h3 id="booking-auth-title" class="m-0 text-base font-semibold">
+            Entre na sua Área de Cliente para concluir o pedido
+          </h3>
+          <p class="m-0 text-sm text-muted">
+            Para evitar pedidos anónimos, a marcação é concluída com a sua Área de Cliente. O
+            horário escolhido fica guardado enquanto entra ou cria conta.
+          </p>
+        </div>
+        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <a
+            gfButton
+            variant="primary"
+            [routerLink]="['/marcar', slug(), 'conta']"
+            [queryParams]="portalQueryParams()"
+          >
+            Entrar
+          </a>
+          <a
+            gfButton
+            variant="secondary"
+            [routerLink]="['/marcar', slug(), 'conta']"
+            [queryParams]="portalQueryParams()"
+          >
+            Criar conta
+          </a>
+        </div>
+      </section>
+      } @else {
       <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="review()">
         <label class="flex flex-col gap-1 text-sm font-medium"
           >Nome completo
@@ -435,7 +500,7 @@
         }
         <button gfButton variant="primary" type="submit">Rever o meu pedido</button>
       </form>
-      } @case (3) {
+      } } @case (3) {
       <p class="m-0">Confirme o horário e os seus dados antes de enviar.</p>
       @if (chosen(); as slot) {
       <div class="flex flex-col gap-1 rounded-sm border border-line bg-subtle p-4">
@@ -465,7 +530,30 @@
         >Este é um pedido de marcação. O gabinete confirma a consulta por telefone. Não é necessário
         pagar online.</gf-alert
       >
-      <button gfButton variant="primary" [disabled]="sending()" (click)="submit()">
+      <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
+      <label
+        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-md bg-subtle p-3 text-sm"
+      >
+        <input
+          type="checkbox"
+          [formControl]="form.controls.consent"
+          class="mt-1 size-4 shrink-0 accent-brand-700"
+          required
+        />
+        <span
+          >Autorizo {{ p.clinicName }} a usar estes dados para gerir esta marcação e me contactar
+          sobre ela.</span
+        >
+      </label>
+      @if (form.controls.consent.touched && form.controls.consent.invalid) {
+      <p class="m-0 text-sm text-danger">É necessário autorizar o contacto para continuar.</p>
+      }
+      <button
+        gfButton
+        variant="primary"
+        [disabled]="sending() || form.controls.consent.invalid"
+        (click)="submit()"
+      >
         {{ sending() ? 'A enviar pedido…' : 'Enviar pedido de marcação' }}
       </button>
       <button gfButton variant="quiet" [disabled]="sending()" (click)="go(2)">

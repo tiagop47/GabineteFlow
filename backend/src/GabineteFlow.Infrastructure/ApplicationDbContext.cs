@@ -23,6 +23,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<Service> Services => Set<Service>();
     public DbSet<Practitioner> Practitioners => Set<Practitioner>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
+    public DbSet<AppointmentPreIntake> AppointmentPreIntakes => Set<AppointmentPreIntake>();
     public DbSet<ExternalCustomerReference> CustomerReferences => Set<ExternalCustomerReference>();
     public DbSet<ErasedXdCustomer> ErasedXdCustomers => Set<ErasedXdCustomer>();
     public DbSet<XdContactState> XdContactStates => Set<XdContactState>();
@@ -145,6 +146,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new PractitionerAvailabilityConfiguration());
         model.ApplyConfiguration(new PatientConfiguration());
         model.ApplyConfiguration(new AppointmentConfiguration());
+        model.ApplyConfiguration(new AppointmentPreIntakeConfiguration());
         model.ApplyConfiguration(new CatalogTypeConfiguration());
         model.ApplyConfiguration(new EquipmentConfiguration());
         model.ApplyConfiguration(new ClinicalRecordConfiguration());

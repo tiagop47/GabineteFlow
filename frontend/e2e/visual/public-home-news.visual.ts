@@ -114,6 +114,20 @@ const HOME_PRIMARY_FIXTURE: PublicHomeWithNewsFixture = {
       category: 'Fisioterapia',
     },
     {
+      id: 'srv-fisio-aurora-2',
+      name: 'Fisioterapia Desportiva',
+      durationMinutes: 40,
+      description: 'Recuperação funcional orientada para desporto.',
+      category: 'Fisioterapia',
+    },
+    {
+      id: 'srv-fisio-aurora-3',
+      name: 'Fisioterapia Neurológica',
+      durationMinutes: 50,
+      description: 'Reabilitação motora e neurológica individualizada.',
+      category: 'Fisioterapia',
+    },
+    {
       id: 'srv-pilates-aurora',
       name: 'Pilates Clínico',
       durationMinutes: 50,
@@ -133,7 +147,18 @@ const HOME_PRIMARY_FIXTURE: PublicHomeWithNewsFixture = {
       imageUrl: null,
     },
   ],
-  equipment: [],
+  equipment: [
+    {
+      id: 'eq-aurora-1',
+      name: 'Ondas de Choque',
+      description: 'Equipamento clínico de reabilitação.',
+    },
+    {
+      id: 'eq-aurora-2',
+      name: 'Laser Terapêutico',
+      description: 'Terapia por laser de baixa intensidade.',
+    },
+  ],
   news: PUBLISHED_NEWS_FIXTURE,
   bookingAvailable: true,
   bookingPaused: false,
@@ -427,6 +452,14 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
     await expect(
       page.getByRole('heading', { level: 1, name: HOME_PRIMARY_FIXTURE.clinicName }),
     ).toBeVisible();
+
+    const hero = page.locator('section[aria-labelledby="home-hero-title"]');
+    await expect(hero.getByText('Marcação online disponível · Aveiro')).toBeVisible();
+    await expect(hero.getByRole('link', { name: 'Marcar consulta' })).toBeVisible();
+    await expect(hero.getByRole('link', { name: 'Ver serviços' })).toBeVisible();
+    const teamCta = page.getByRole('link', { name: /Marcar com Inês.*Dra\. Inês Peixoto/ });
+    await expect(teamCta).toBeVisible();
+    await expect(teamCta).toHaveText(/Marcar com Inês/);
 
     const newsHeading = page.getByRole('heading', { name: 'Novidades' });
     await expect(newsHeading).toBeVisible();
