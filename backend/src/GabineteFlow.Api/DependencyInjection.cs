@@ -301,6 +301,7 @@ public static class DependencyInjection
             sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<EquipmentService>();
+        builder.Services.AddScoped<EquipmentUtilizationService>();
         builder.Services.AddScoped<OnlineBookingConfigurationService>();
         builder.Services.AddScoped<OnlineBookingRequestsService>();
         builder.Services.AddScoped<OnlineBookingPublicCatalogService>();

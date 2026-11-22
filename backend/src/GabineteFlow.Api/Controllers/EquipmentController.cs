@@ -9,7 +9,11 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/equipment")]
 [Authorize(Policy = "Clinic")]
-public sealed class EquipmentController(EquipmentService equipment, ClinicContext context) : ControllerBase
+public sealed class EquipmentController(
+    EquipmentService equipment,
+    EquipmentUtilizationService utilization,
+    ClinicContext context
+) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = "Admin")]
@@ -31,4 +35,13 @@ public sealed class EquipmentController(EquipmentService equipment, ClinicContex
         UpdateEquipment request,
         CancellationToken ct
     ) => Ok(await equipment.UpdateAsync(context, id, request, ct));
+
+    [HttpGet("utilization")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<EquipmentUtilizationReport>> Utilization(CancellationToken ct)
+    {
+        // Read the raw query so ?period= (blank) stays distinguishable from an omitted parameter.
+        var period = Request.Query.TryGetValue("period", out var values) ? values.ToString() : null;
+        return Ok(await utilization.GetAsync(context.ClinicId, period, ct));
+    }
 }

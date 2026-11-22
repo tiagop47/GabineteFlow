@@ -84,6 +84,7 @@ describe('Navegação da shell', () => {
     expect(hrefs).toContain('/agenda-inteligente');
     expect(hrefs).toContain('/vendas');
     expect(hrefs).toContain('/caixa');
+    expect(hrefs).toContain('/equipamentos');
     expect(hrefs).toContain('/artigos');
     expect(hrefs).toContain('/relatorios');
     expect(hrefs).toContain('/comunicacoes');
@@ -121,6 +122,7 @@ describe('Navegação da shell', () => {
 
     expect(html.querySelector('a[href="/vendas"]')).toBeNull();
     expect(html.querySelector('a[href="/caixa"]')).toBeNull();
+    expect(html.querySelector('a[href="/equipamentos"]')).toBeNull();
     expect(html.querySelector('a[href="/funcionarios"]')).toBeNull();
   });
 

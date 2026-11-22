@@ -187,7 +187,9 @@ public sealed class SmartSchedulingService(
                 && patient.Active
                 && (
                     service.EquipmentId == null
-                    || db.Equipment.Any(e => e.ClinicId == clinic && e.Id == service.EquipmentId && e.Active)
+                    || db.Equipment.Any(e =>
+                        e.ClinicId == clinic && e.Id == service.EquipmentId && e.Active && !e.InMaintenance
+                    )
                 )
                 && entry.EarliestStart < vacancy.EndsAt
                 && entry.LatestEnd > vacancy.StartsAt

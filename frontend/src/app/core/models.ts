@@ -61,9 +61,35 @@ export interface Equipment {
   id: string;
   name: string;
   active: boolean;
+  /** Only meaningful while active; the API rejects active=false with inMaintenance=true. */
+  inMaintenance?: boolean;
   published?: boolean;
   publicDescription?: string | null;
   version: number;
+}
+export type EquipmentUtilizationPeriod = '7d' | '30d' | 'month';
+export interface EquipmentUtilizationItem {
+  id: string;
+  name: string;
+  active: boolean;
+  inMaintenance: boolean;
+  published: boolean;
+  publicDescription: string | null;
+  version: number;
+  completedSessions: number;
+  scheduledSessions: number;
+  bookedHours: number;
+  availableHours: number;
+  utilizationPercent: number | null;
+  nextAppointmentStartsAtUtc: string | null;
+  futureScheduledCount: number;
+}
+export interface EquipmentUtilizationReport {
+  period: EquipmentUtilizationPeriod;
+  fromDate: string;
+  toDate: string;
+  timeZone: string;
+  items: EquipmentUtilizationItem[];
 }
 export interface Service {
   version?: number;

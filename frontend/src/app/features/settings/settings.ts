@@ -338,6 +338,8 @@ export class Settings {
     const payload = {
       name: raw.name,
       active: original?.active ?? true,
+      // This editor has no maintenance control: keep the flag instead of clobbering it.
+      inMaintenance: original?.inMaintenance ?? false,
       published: raw.published,
       publicDescription: raw.publicDescription.trim() || null,
     };
@@ -356,6 +358,8 @@ export class Settings {
       {
         name: item.name,
         active: !item.active,
+        // Deactivating always exits maintenance; the API rejects inactive + inMaintenance.
+        inMaintenance: !item.active && (item.inMaintenance ?? false),
         published: item.published ?? false,
         publicDescription: item.publicDescription ?? null,
       },
@@ -369,6 +373,7 @@ export class Settings {
     value: {
       name: string;
       active: boolean;
+      inMaintenance?: boolean;
       published?: boolean;
       publicDescription?: string | null;
     },

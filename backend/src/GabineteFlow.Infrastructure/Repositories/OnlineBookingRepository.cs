@@ -933,16 +933,7 @@ public sealed class OnlineBookingRepository(
             throw new ConflictException("A máquina associada a este serviço foi alterada.");
         var utcEnd = utcStart.AddMinutes(service.DurationMinutes);
 
-        if (
-            appointment.EquipmentId.HasValue
-            && !await db.Equipment.AnyAsync(
-                x => x.ClinicId == context.ClinicId && x.Id == appointment.EquipmentId && x.Active,
-                ct
-            )
-        )
-            throw new ConflictException(
-                "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
-            );
+        await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
         if (
             !await TeamPractitioners
                 .Active(db, context.ClinicId)
@@ -1137,16 +1128,7 @@ public sealed class OnlineBookingRepository(
             throw new ConflictException("As condições do serviço foram alteradas. Escolha outro horário.");
         if (proposedEnd - proposedStart != TimeSpan.FromMinutes(service.DurationMinutes))
             throw new ConflictException("A duração do serviço foi alterada. Escolha outro horário.");
-        if (
-            appointment.EquipmentId.HasValue
-            && !await db.Equipment.AnyAsync(
-                x => x.ClinicId == target.ClinicId && x.Id == appointment.EquipmentId && x.Active,
-                ct
-            )
-        )
-            throw new ConflictException(
-                "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
-            );
+        await EnsureBookableEquipmentAsync(target.ClinicId, appointment.EquipmentId, ct);
         if (
             !await TeamPractitioners
                 .Active(db, target.ClinicId)
@@ -1354,6 +1336,25 @@ public sealed class OnlineBookingRepository(
         var declined = await ProjectPortalRequestAsync(target, ownerId, appointmentId, now, ct);
         await transaction.CommitAsync(ct);
         return declined;
+    }
+
+    private async Task EnsureBookableEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
+    {
+        if (!equipment.HasValue)
+            return;
+        var state = await db
+            .Equipment.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Id == equipment)
+            .Select(x => new { x.Active, x.InMaintenance })
+            .SingleOrDefaultAsync(ct);
+        if (state is null || !state.Active)
+            throw new ConflictException(
+                "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
+            );
+        if (state.InMaintenance)
+            throw new ConflictException(
+                "Este equipamento encontra-se em manutenção e não aceita novas marcações."
+            );
     }
 
     private async Task EnsurePublishedSlotAvailableAsync(

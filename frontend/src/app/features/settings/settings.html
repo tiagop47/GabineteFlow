@@ -291,8 +291,8 @@
         }
       </div>
       <small>
-        {{ m.active ? 'Ativa' : 'Desativada' }}@if (!m.active && m.published) { · Oculta na página
-        pública }
+        {{ m.active ? (m.inMaintenance ? 'Em manutenção' : 'Ativa') : 'Desativada' }}@if (!m.active
+        && m.published) { · Oculta na página pública }
       </small>
       @if (m.publicDescription) {
       <small class="wrap-anywhere">{{ m.publicDescription }}</small>

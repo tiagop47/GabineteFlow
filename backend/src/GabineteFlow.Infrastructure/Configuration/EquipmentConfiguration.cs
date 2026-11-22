@@ -11,6 +11,7 @@ public sealed class EquipmentConfiguration : IEntityTypeConfiguration<Equipment>
         ClinicEntityConfiguration.Configure(builder);
         builder.ToTable("Equipment");
         builder.Property(x => x.Name).HasMaxLength(100);
+        builder.Property(x => x.InMaintenance).HasDefaultValue(false);
         builder.Property(x => x.PublicDescription).HasMaxLength(Equipment.PublicDescriptionMaxLength);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.HasIndex(x => new { x.ClinicId, x.Name }).IsUnique();

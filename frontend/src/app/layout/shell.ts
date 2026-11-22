@@ -117,6 +117,12 @@ export class Shell implements OnInit {
         icon: 'wallet',
         visible: () => this.session.can('Finance.Read'),
       },
+      {
+        path: '/equipamentos',
+        label: 'Equipamentos',
+        icon: 'tag',
+        visible: () => this.session.isAdmin(),
+      },
     ];
     return items.filter((item) => item.visible());
   });

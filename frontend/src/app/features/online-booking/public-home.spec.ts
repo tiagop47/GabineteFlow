@@ -221,15 +221,19 @@ describe('Página pública (/g/:slug)', () => {
       'Fisioterapia e bem-estar clínico',
     );
 
-    // Strictly one primary button in the hero, labelled "Marcar consulta", without duplicate hero "Área de cliente".
-    const primaries = Array.from(root().querySelectorAll<HTMLElement>('[gfButton]')).filter((el) =>
-      el.classList.contains('bg-brand-700'),
+    const header = root().querySelector('gf-public-header')!;
+    const headerBooking = header.querySelector<HTMLAnchorElement>(
+      'a[gfButton][href="/marcar/gabinete-exemplo"]',
     );
-    expect(primaries).toHaveLength(1);
-    expect(primaries[0].textContent?.trim()).toContain('Marcar consulta');
-    expect(primaries[0].getAttribute('href')).toBe('/marcar/gabinete-exemplo');
+    expect(headerBooking?.textContent?.trim()).toBe('Marcar consulta');
+    expect(headerBooking?.classList.contains('bg-brand-700')).toBe(true);
+    expect(headerBooking?.classList.contains('min-h-10')).toBe(true);
+    expect(headerBooking?.classList.contains('sm:min-h-9')).toBe(true);
 
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    const heroPrimaries = hero.querySelectorAll('a[gfButton].bg-brand-700');
+    expect(heroPrimaries).toHaveLength(1);
+    expect(heroPrimaries[0].getAttribute('href')).toBe('/marcar/gabinete-exemplo');
     expect(hero.textContent).toContain('Marcação online disponível · Lisboa');
     expect(hero.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent).toContain(
       'Ver serviços',
@@ -243,6 +247,9 @@ describe('Página pública (/g/:slug)', () => {
       (a) => a.getAttribute('href') === '/marcar/gabinete-exemplo/conta',
     );
     expect(portalLinks).toHaveLength(2);
+    expect(header.querySelector('a[href$="/conta"]')?.getAttribute('aria-label')).toBe(
+      'Área de cliente',
+    );
 
     // Section copy uses "Sobre nós" and never exposes raw IANA "Europe/Lisbon".
     expect(root().querySelector('#home-about-title')?.textContent?.trim()).toBe('Sobre nós');
@@ -280,20 +287,22 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('#equipa img')).toBeNull();
     expect(root().querySelector('#equipa')?.textContent).toContain('AS');
 
-    // Equipment and OpenStreetMap link with concise visible label + accessible name.
-    expect(root().querySelector('#equipamentos')?.textContent).toContain('Ondas de Choque');
-    const mapLink = root().querySelector<HTMLAnchorElement>(
-      'a[href^="https://www.openstreetmap.org/search?query="]',
+    const equipmentLink = header.querySelector<HTMLAnchorElement>(
+      'nav a[href="/g/gabinete-exemplo#equipamentos"]',
     );
+    expect(equipmentLink?.textContent?.trim()).toBe('Equipamentos');
+    expect(root().querySelector('#equipamentos')?.textContent).toContain('Ondas de Choque');
+    const mapLink = root().querySelector<HTMLAnchorElement>('#contactos a[target="_blank"]');
     expect(mapLink).not.toBeNull();
     expect(mapLink?.getAttribute('aria-label')).toBeNull();
     expect(mapLink?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Ver no mapa (abre no OpenStreetMap)',
+      'Ver no mapa (abre no Google Maps)',
     );
     expect(mapLink?.getAttribute('target')).toBe('_blank');
     expect(mapLink?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(mapLink?.getAttribute('href')).toContain(
-      encodeURIComponent('Rua Exemplo, 42, 1100-000 Lisboa'),
+    expect(mapLink?.getAttribute('href')).toBe(
+      'https://www.google.com/maps/search/?api=1&query=' +
+        encodeURIComponent('Rua Exemplo, 42, 1100-000 Lisboa'),
     );
 
     // Next route sets title before destroy; destroying PublicHome must keep incoming title and clean meta only.
@@ -525,6 +534,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('#servicos')).toBeNull();
     expect(root().querySelector('#equipa')).toBeNull();
     expect(root().querySelector('#equipamentos')).toBeNull();
+    expect(root().querySelector('gf-public-header nav a[href$="#equipamentos"]')).toBeNull();
     expect(root().querySelector('#contactos')).toBeNull();
   });
 
@@ -935,6 +945,9 @@ describe('Página pública (/g/:slug)', () => {
     const own = root().querySelector('section[aria-labelledby="home-own-requests-title"]')!;
     expect(own).not.toBeNull();
     expect(own.textContent).toContain('Tem um novo horário proposto');
+    expect(
+      root().querySelector('gf-public-header a[href$="/conta"]')?.getAttribute('aria-label'),
+    ).toBe('Os meus pedidos');
     const time = own.querySelector('time')!;
     expect(time.getAttribute('datetime')).toBe('2099-05-11T10:00:00Z');
   });

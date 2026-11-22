@@ -160,6 +160,13 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/sales-history').then((m) => m.SalesHistory),
       },
       {
+        path: 'equipamentos',
+        title: 'Equipamentos · GabineteFlow',
+        canActivate: [administrator],
+        runGuardsAndResolvers: 'always',
+        loadComponent: () => import('./features/equipment/equipment').then((m) => m.EquipmentPage),
+      },
+      {
         path: 'artigos',
         canActivate: [administrator],
         title: 'Artigos · GabineteFlow',
