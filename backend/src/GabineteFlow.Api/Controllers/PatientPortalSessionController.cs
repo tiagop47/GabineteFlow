@@ -52,7 +52,7 @@ public sealed class PatientPortalSessionController(
 
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (
-            !delivery.IsReady
+            !delivery.IsReady(target.OrganizationId)
             || !Uri.TryCreate(configuration["PatientPortal:PublicOrigin"], UriKind.Absolute, out var origin)
             || origin.Scheme != Uri.UriSchemeHttps
             || origin.PathAndQuery != "/"
@@ -75,7 +75,7 @@ public sealed class PatientPortalSessionController(
         }.Uri;
         if (
             await identity.IssueLinkAsync(target.ClinicId, email, token, ct)
-            && !await delivery.SendAsync(target.OrganizationId, email, link, ct)
+            && !await delivery.SendAsync(target.OrganizationId, email, link, ct, target.ClinicName)
         )
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         return Accepted();

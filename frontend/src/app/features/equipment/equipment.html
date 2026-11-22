@@ -149,17 +149,35 @@
   @for (item of report.items; track item.id) {
   <article gfCard class="flex flex-col gap-4 p-4 md:p-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h2 class="m-0 text-lg font-semibold text-ink">{{ item.name }}</h2>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <gf-badge [tone]="stateBadge(item).tone">{{ stateBadge(item).label }}</gf-badge>
-          <gf-badge [tone]="item.active && item.published ? 'info' : 'neutral'">
-            {{ item.active && item.published ? 'Visível na página pública' : 'Oculto na página
-            pública' }}
-          </gf-badge>
+      <div class="flex min-w-0 items-start gap-3">
+        @if (canManagePhotos()) {
+        <div
+          class="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-subtle text-muted"
+        >
+          @if (photoPreviews()[item.id]; as photo) {
+          <img [src]="photo" alt="" class="size-full object-cover" />
+          } @else {
+          <gf-icon name="sparkles" />
+          }
+        </div>
+        }
+        <div class="min-w-0">
+          <h2 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.name }}</h2>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <gf-badge [tone]="stateBadge(item).tone">{{ stateBadge(item).label }}</gf-badge>
+            <gf-badge [tone]="item.active && item.published ? 'info' : 'neutral'">
+              {{ item.active && item.published ? 'Visível na página pública' : 'Oculto na página
+              pública' }}
+            </gf-badge>
+          </div>
         </div>
       </div>
-      <button gfButton type="button" (click)="edit(item)">Editar</button>
+      <div class="flex flex-wrap gap-2">
+        <button gfButton type="button" (click)="edit(item)">Editar</button>
+        @if (canManagePhotos()) {
+        <button gfButton type="button" (click)="photoEquipment.set(item)">Fotografia</button>
+        }
+      </div>
     </div>
 
     @if (item.inMaintenance && item.futureScheduledCount > 0) {
@@ -218,4 +236,11 @@
   </article>
   }
 </div>
+} } @if (canManagePhotos()) { @if (photoEquipment(); as item) {
+<gf-online-booking-photo-editor
+  kind="equipment"
+  [person]="item"
+  (closed)="photoEquipment.set(null)"
+  (saved)="photoSaved(item.id, $event.pngBase64)"
+/>
 } }

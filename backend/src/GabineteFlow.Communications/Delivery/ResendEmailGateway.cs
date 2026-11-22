@@ -81,6 +81,8 @@ internal sealed class ResendEmailGateway(
             // Echoed in webhooks: lets an unknown outcome be traced back to the outbox row.
             Tags = [new EmailTag { Name = "gf-message", Value = message.MessageId.ToString("N") }],
         };
+        if (!string.IsNullOrWhiteSpace(message.Html))
+            email.HtmlBody = message.Html;
         if (!string.IsNullOrEmpty(replyTo))
             email.ReplyTo = replyTo;
 

@@ -177,22 +177,33 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const hero = root().querySelector('.public-home-hero')!;
-    const grid = hero.querySelector('[class*="lg:grid-cols-2"]')!;
+    const grid = hero.querySelector('[class*="lg:grid-cols-12"]')!;
     expect(grid).not.toBeNull();
     expect(grid.querySelector('img')?.getAttribute('src')).toBe(
       '/api/public/booking/gabinete-exemplo/cover',
     );
     expect(grid.querySelector('#home-hero-title')).not.toBeNull();
-    // Chips, passos e quick-info ficam fora da grelha, em largura total.
+    // Com a capa presente, a faixa e os atalhos continuam acessíveis fora do hero.
     expect(grid.querySelector('a[href*="?servico="]')).toBeNull();
     expect(grid.querySelector('ol')).toBeNull();
     expect(grid.querySelector('aside')).toBeNull();
+    const access = root().querySelector('section[aria-labelledby="home-quick-access-title"]')!;
+    expect(access.querySelector('a[href="/marcar/gabinete-exemplo?servico=svc-1"]')).not.toBeNull();
+    expect(access.querySelector('aside a[href^="tel:"]')).not.toBeNull();
 
-    // Sem capa visível o hero volta a uma só coluna.
+    // Uma falha da capa move os atalhos e contactos para a coluna lateral.
     grid.querySelector('img')!.dispatchEvent(new Event('error'));
     fixture.detectChanges();
-    expect(hero.querySelector('[class*="lg:grid-cols-2"]')).toBeNull();
     expect(hero.querySelector('img')).toBeNull();
+    const sideCard = grid.querySelector('[class*="lg:col-span-5"]')!;
+    expect(sideCard.querySelector('#home-quick-access-title')?.textContent).toContain(
+      'Acesso rápido',
+    );
+    expect(
+      sideCard.querySelector('a[href="/marcar/gabinete-exemplo?servico=svc-1"]'),
+    ).not.toBeNull();
+    expect(sideCard.querySelector('aside a[href^="tel:"]')).not.toBeNull();
+    expect(root().querySelectorAll('#home-quick-access-title')).toHaveLength(1);
 
     // Novidades fica depois de Serviços/Equipamentos e antes de Contactos.
     const servicos = root().querySelector('#servicos')!;
@@ -228,7 +239,6 @@ describe('Página pública (/g/:slug)', () => {
     expect(headerBooking?.textContent?.trim()).toBe('Marcar consulta');
     expect(headerBooking?.classList.contains('bg-brand-700')).toBe(true);
     expect(headerBooking?.classList.contains('min-h-10')).toBe(true);
-    expect(headerBooking?.classList.contains('sm:min-h-9')).toBe(true);
 
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
     const heroPrimaries = hero.querySelectorAll('a[gfButton].bg-brand-700');
@@ -1000,7 +1010,7 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
     expect(hero.querySelectorAll('a[href*="?servico="]')).toHaveLength(0);
-    expect(hero.querySelector('ol')).toBeNull();
+    expect(root().querySelector('#home-steps-title')).toBeNull();
   });
 
   it('faixa de 3 passos visível apenas com bookingAvailable e sem promessa de SMS', () => {
@@ -1009,9 +1019,48 @@ describe('Página pública (/g/:slug)', () => {
     flushAnonymousPortal();
     fixture.detectChanges();
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    expect(hero.querySelectorAll('ol li')).toHaveLength(3);
-    expect(hero.textContent).toContain('Confirme o seu email');
+    const steps = hero.nextElementSibling!;
+    expect(steps.getAttribute('aria-labelledby')).toBe('home-steps-title');
+    expect(steps.querySelectorAll('ol li')).toHaveLength(3);
+    expect(steps.textContent).toContain('Confirme o seu email');
     expect(root().textContent).not.toContain('SMS');
+  });
+
+  it('mostra apenas contagens publicadas e usa singular e plural em PT-PT', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      services: [],
+      team: [fullHome.team[0]],
+      equipment: [fullHome.equipment[0], { ...fullHome.equipment[0], id: 'eq-2' }],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const counts = root().querySelectorAll('[aria-label="Oferta publicada do gabinete"] li');
+    expect(Array.from(counts, (count) => count.textContent?.trim())).toEqual([
+      '1 especialista',
+      '2 equipamentos',
+    ]);
+    expect(root().querySelector('.public-home-hero a[href$="/conta"]')).not.toBeNull();
+  });
+
+  it('abre a localização no Google Maps sem incorporar iframe de terceiros', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    expect(root().querySelector('#contactos iframe')).toBeNull();
+    const link = Array.from(root().querySelectorAll<HTMLAnchorElement>('#contactos a')).find((a) =>
+      a.textContent?.includes('Abrir no Google Maps'),
+    );
+    expect(link).toBeDefined();
+    expect(link!.getAttribute('target')).toBe('_blank');
+    expect(link!.getAttribute('rel')).toBe('noopener noreferrer');
+    const url = new URL(link!.href);
+    expect(url.origin).toBe('https://www.google.com');
+    expect(url.searchParams.get('query')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
   });
 
   it('pedido Proposed apresenta proposedStartsAt e alerta de novo horário', () => {

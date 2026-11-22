@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { EquipmentPage } from './equipment';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -46,6 +47,9 @@ function report(
 }
 
 describe('Equipamentos', () => {
+  const photoEndpoint = '/api/online-booking/equipment/eq-1/photo';
+  const pngBase64 = 'cGhvdG8=';
+  const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
   const api = {
     equipmentUtilization: vi.fn<
       (period?: EquipmentUtilizationPeriod) => Observable<EquipmentUtilizationReport>
@@ -63,7 +67,12 @@ describe('Equipamentos', () => {
     );
     TestBed.configureTestingModule({
       imports: [EquipmentPage],
-      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ClinicApi, useValue: api },
+      ],
     });
     TestBed.inject(Session).user.set({
       id: 'user',
@@ -75,6 +84,14 @@ describe('Equipamentos', () => {
       capabilities: [],
       activeModules: ['Core'],
     });
+  });
+
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
   });
 
   async function render() {
@@ -92,6 +109,89 @@ describe('Equipamentos', () => {
     if (!found) throw new Error(`Sem botão «${text}»`);
     return found as HTMLButtonElement;
   }
+
+  function enablePhotos(): void {
+    TestBed.inject(Session).user.update((user) => ({
+      ...user!,
+      activeModules: ['Core', 'OnlineBooking'],
+    }));
+    HTMLDialogElement.prototype.showModal = vi.fn();
+  }
+
+  it('abre o editor do equipamento, guarda uma fotografia e atualiza o cartão', async () => {
+    enablePhotos();
+    const { fixture, el } = await render();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectNone(photoEndpoint);
+    button(el.querySelector('article')!, 'Fotografia').click();
+    fixture.detectChanges();
+    http.expectOne({ method: 'GET', url: photoEndpoint }).flush({
+      equipmentId: 'eq-1',
+      pngBase64: null,
+      published: false,
+      version: 0,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editor = el.querySelector<HTMLElement>('gf-online-booking-photo-editor')!;
+    expect(editor.querySelector('dialog h2')?.textContent).toBe('Fotografia de Laser 1');
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width: 1, height: 1, close: vi.fn() }),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,' + pngBase64,
+    );
+    const file = editor.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(file, 'files', {
+      value: [new File(['synthetic'], 'machine.png', { type: 'image/png' })],
+    });
+    file.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    editor.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    fixture.detectChanges();
+    button(editor, 'Guardar fotografia').click();
+    const save = http.expectOne({ method: 'PUT', url: photoEndpoint });
+    expect(save.request.body).toEqual({ pngBase64, published: true, remove: false, version: 0 });
+    save.flush({ equipmentId: 'eq-1', pngBase64, published: true, version: 1 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('gf-online-booking-photo-editor')).toBeNull();
+    expect(el.querySelector('article img')?.getAttribute('src')).toBe(
+      'data:image/png;base64,' + pngBase64,
+    );
+  });
+
+  it('omite a gestão de fotografias sem licença de Marcação online', async () => {
+    const { el } = await render();
+    expect(el.querySelector('article')?.textContent).not.toContain('Fotografia');
+    TestBed.inject(HttpTestingController).expectNone(photoEndpoint);
+  });
+
+  it.each([
+    [403, 'Não tem permissão para esta ação.'],
+    [404, 'O registo pedido não está disponível.'],
+  ])('permite fechar o editor quando o acesso à fotografia devolve %i', async (status, message) => {
+    enablePhotos();
+    const { fixture, el } = await render();
+    button(el, 'Fotografia').click();
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController)
+      .expectOne(photoEndpoint)
+      .flush(null, { status, statusText: 'Unavailable' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editor = el.querySelector<HTMLElement>('gf-online-booking-photo-editor')!;
+    expect(editor.querySelector('gf-alert')?.textContent).toContain(message);
+    button(editor, 'Fechar').click();
+    fixture.detectChanges();
+    expect(el.querySelector('gf-online-booking-photo-editor')).toBeNull();
+    expect(button(el, 'Editar')).toBeDefined();
+  });
 
   it('mostra os cartões com estado, taxa de utilização e próxima marcação', async () => {
     const { el } = await render();

@@ -151,6 +151,13 @@ describe('Marcação online para o cliente', () => {
     expect(summary.parentElement?.textContent).toContain('Cookies e armazenamento');
   });
 
+  it('omite o campo website dos dados de contacto', async () => {
+    await openIdentification();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('input[formcontrolname="email"]')).not.toBeNull();
+    expect(root.querySelector('input[formcontrolname="website"]')).toBeNull();
+  });
+
   it('aceita o telemóvel escrito com espaços sem acusar erro ao sair do campo', () => {
     const phone = fixture.componentInstance['form'].controls.phone;
     for (const valid of ['912 789 456', '912789456', '+351 912 789 456', '(+44) 20-7946-0958'])
@@ -200,6 +207,7 @@ describe('Marcação online para o cliente', () => {
         phone: '+351912345678',
         practitionerId: 'ana',
         consent: true,
+        website: '',
       }),
     );
     req.flush(receipt);
@@ -415,6 +423,7 @@ describe('Marcação online para o cliente', () => {
     const first = http.expectOne('/api/patient-portal/session/gabinete/requests');
     first.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
     await settle();
+    http.verify();
     expect(text()).toContain('Verifique a ligação');
 
     click('Enviar pedido de marcação');
@@ -426,6 +435,58 @@ describe('Marcação online para o cliente', () => {
     );
     second.flush(receipt);
     await settle();
+  });
+  it.each([true, false])(
+    'repete uma única vez com o token renovado após CsrfInvalid (segunda tentativa aceite: %s)',
+    async (accepted) => {
+      await review();
+      const http = TestBed.inject(HttpTestingController);
+      const session = '/api/patient-portal/session/gabinete';
+      const csrfError = { code: 'CsrfInvalid', title: 'Pedido inválido.' };
+      const badRequest = { status: 400, statusText: 'Bad Request' };
+
+      click('Enviar pedido de marcação');
+      http.expectOne(session).flush({ token: 'stale-csrf' });
+      await settle();
+      const first = http.expectOne(session + '/requests');
+      expect(first.request.headers.get('X-CSRF-TOKEN')).toBe('stale-csrf');
+      first.flush(csrfError, badRequest);
+      await settle();
+
+      http.expectOne(session).flush({ token: 'renewed-csrf' });
+      await settle();
+      const retry = http.expectOne(session + '/requests');
+      expect(retry.request.headers.get('X-CSRF-TOKEN')).toBe('renewed-csrf');
+      expect(retry.request.headers.get('Idempotency-Key')).toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      expect(retry.request.body).toEqual(first.request.body);
+
+      if (accepted) retry.flush(receipt);
+      else retry.flush(csrfError, badRequest);
+      await settle();
+      http.verify();
+      expect(text()).toContain(accepted ? receipt.reference : 'Verifique os dados do pedido');
+    },
+  );
+  it.each([
+    [400, 'Verifique os dados do pedido'],
+    [503, 'O serviço está temporariamente indisponível'],
+  ])('apresenta e foca o erro HTTP %s sem repetir o envio', async (status, message) => {
+    await review();
+    const http = TestBed.inject(HttpTestingController);
+    const session = '/api/patient-portal/session/gabinete';
+    click('Enviar pedido de marcação');
+    http.expectOne(session).flush({ token: 'portal-csrf' });
+    await settle();
+    http
+      .expectOne(session + '/requests')
+      .flush({ code: 'OtherError' }, { status, statusText: 'Error' });
+    await settle();
+    http.verify();
+    const alert = fixture.nativeElement.querySelector('gf-alert:has([role="alert"])');
+    expect(alert?.textContent).toContain(message);
+    expect(document.activeElement).toBe(alert);
   });
   it('bloqueia cliques repetidos enquanto envia', async () => {
     await review();
@@ -678,7 +739,7 @@ describe('Marcação online para o cliente', () => {
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
   });
 
-  it('pré-preenche apenas campos vazios com contacto da sessão e auto-avança para revisão sem consentimento automático', async () => {
+  it('mostra os contactos da sessão na revisão e permite enviar após aceitar o consentimento', async () => {
     click('Avaliação');
     await settle();
     click('09:00');
@@ -695,6 +756,7 @@ describe('Marcação online para o cliente', () => {
     );
     expect(text()).toContain('Maria Silva');
     expect(text()).toContain('+351912345678');
+    expect(text()).toContain('maria@example.test');
     const submit = buttons().find((b) => b.textContent?.includes('Enviar pedido de marcação'));
     expect(submit?.disabled).toBe(true);
     const consent = fixture.nativeElement.querySelector(
@@ -710,6 +772,41 @@ describe('Marcação online para o cliente', () => {
         ) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
+  });
+
+  it.each([
+    ['Alterar serviço', 'Serviço'],
+    ['Alterar horário', 'Horário'],
+  ])('concentra o resumo na revisão e permite voltar com «%s»', async (action, heading) => {
+    const root = fixture.nativeElement as HTMLElement;
+    const summary = () => root.querySelector('aside[aria-label="Resumo da marcação"]');
+    expect(summary()).not.toBeNull();
+    click('Avaliação');
+    await settle();
+    expect(summary()).not.toBeNull();
+    click('09:00');
+    await settle();
+    expect(summary()).not.toBeNull();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/patient-portal/session/gabinete')
+      .flush({
+        token: 'portal-csrf',
+        contact: { name: 'Maria Silva', phone: '+351912345678', email: 'maria@example.test' },
+      });
+    await settle();
+    expect(root.querySelector('#step-title')?.textContent?.trim()).toBe('Rever pedido');
+    expect(summary()).toBeNull();
+    const review = root.querySelector('section[aria-labelledby="step-title"]')!;
+    expect(review.textContent).toContain('Hora de Lisboa');
+    expect(review.textContent).not.toContain('Europe/Lisbon');
+    const edit = Array.from(review.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === action,
+    );
+    expect(edit).toBeDefined();
+    edit!.click();
+    await settle();
+    expect(root.querySelector('#step-title')?.textContent?.trim()).toBe(heading);
+    expect(summary()).not.toBeNull();
   });
 
   it('mantém na identificação quando faltam dados obrigatórios, sem consentimento automático', async () => {
@@ -841,7 +938,9 @@ describe('Marcação online para o cliente', () => {
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain(
       'Rever pedido',
     );
-    expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('09:00');
+    expect(
+      fixture.nativeElement.querySelector('section[aria-labelledby="step-title"]')?.textContent,
+    ).toContain('09:00');
   });
 
   it('guarda só a seleção em sessionStorage, sem dados pessoais, e repõe o estado após um refresh', async () => {

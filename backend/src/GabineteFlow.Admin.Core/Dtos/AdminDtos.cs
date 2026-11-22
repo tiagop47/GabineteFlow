@@ -134,7 +134,8 @@ public sealed record IntegrationConnectionView(
     DateTimeOffset CreatedAt,
     IReadOnlyList<Guid> AssignedEstablishmentIds,
     IReadOnlyList<string> AssignedEstablishmentNames,
-    string? ProviderDetail = null
+    string? ProviderDetail = null,
+    bool HasResendWebhookSigningSecret = false
 );
 
 public sealed record TestIntegrationResult(

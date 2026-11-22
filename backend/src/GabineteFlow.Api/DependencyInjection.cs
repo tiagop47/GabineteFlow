@@ -317,6 +317,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<PublicNewsService>();
         builder.Services.AddScoped<PublicBookingApplicationService>();
         builder.Services.AddScoped<PatientPortalPacksService>();
+        builder.Services.AddScoped<PatientPortalEquipmentService>();
         builder.Services.AddScoped<PublicPageMetadata>();
         builder.Services.AddSingleton<IPublicPageTemplate, WwwrootPublicPageTemplate>();
         builder.Services.AddMemoryCache(o =>

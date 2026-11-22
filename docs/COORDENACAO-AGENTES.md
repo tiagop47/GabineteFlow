@@ -13,6 +13,22 @@
 
 ## Reservas e pedidos
 
+### 2026-11-22 — Codex — Descrição e ordenação de equipamentos no portal (concluído)
+
+Track 7A. DTO `PatientPortalEquipmentDto.cs`, serviço `PatientPortalEquipmentService.cs` e testes `PatientPortalEquipmentTests.cs`. Regressão HTTP falhou na ordem antes da alteração. Filtro `PatientPortalEquipment` aprovado (9/9, sem ignorados) com PostgreSQL local e base descartável. CSharpier aprovado nos três ficheiros. Reserva libertada. Gate integral a cargo do coordenador da integração, em árvore estável e com autorização para contentores.
+
+### 2026-11-22 — Codex — Email de acesso à Área de cliente (concluído)
+
+Track 5. Contrato e envio Resend, composição em `PatientPortalLinkDelivery`, nome do gabinete na projeção de acesso público, passagem em `RequestLink` e contrato de sessão. Filtros `PatientPortalLinkDelivery|ResendEmail` na integração 10/10, `ResendEmail` na aplicação 10/10 e `PatientPortalSessionTests` 14/14. CSharpier aprovado em 9 ficheiros. Reservas libertadas. Entrega real e validação nos clientes de email pendentes. Gate integral a cargo do coordenador da integração, em árvore estável e com autorização para contentores.
+
+### 2026-11-22 — Codex — Fotografias de equipamentos e Área de cliente (concluído)
+
+Track 4. Equipamentos, Área de cliente, editor partilhado e cliente HTTP. Vitest filtrado: Equipamentos 16/16, Área de cliente 48/48, editor 5/5. ESLint, lint:ui e Prettier aprovados. Edge a 390 e 1024 px com API simulada: upload, miniatura, grelha, pré-seleção de serviço na marcação e logout. Reservas libertadas. Gate integral a cargo do coordenador da integração, em árvore estável e com autorização para contentores.
+
+### 2026-11-22 — Codex — Equipamento na Área de cliente (concluído)
+
+Track 3. DTO, serviço, controlador, DI, cálculo partilhado e consulta em `EquipmentRepository.GetUtilizationAsync`, regressões HTTP e contrato de marcação online. Reservas libertadas. Filtro `PatientPortalEquipment`: 9/9. Filtro de utilização e persistência da página pública: 15/15. PostgreSQL local já em execução, bases descartáveis e dados sintéticos. CSharpier: 9 ficheiros. Gate integral a cargo do coordenador da integração, em árvore estável e com autorização para contentores.
+
 ### 2026-11-21 — OpenCode / Cursor — Login na marcação e página pública (em curso)
 
 UX-MO-02. Pedido explícito do utilizador para /g/:slug e /marcar/:slug e a Área de cliente necessária à retoma, incluindo contrato HTTP e regressões. Três worktrees de API, fluxo cliente e homepage. Só o coordenador integra e corre o gate. Preservar a refatoração local de /marcacao-online e as reservas da configuração de máquinas e serviços.

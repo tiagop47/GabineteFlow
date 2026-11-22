@@ -677,6 +677,13 @@ export async function installMockApi(
       await route.fulfill({ json: [] });
       return;
     }
+    if (method === 'GET' && /^\/api\/public\/patient-portal\/[^/]+\/equipment$/.test(path)) {
+      await route.fulfill({
+        headers: { 'Cache-Control': 'no-store' },
+        json: { items: [], generatedAt: '2026-11-22T12:00:00Z' },
+      });
+      return;
+    }
     if (method === 'GET' && options.portalSession) {
       if (path === '/api/patient-portal/session/clinica-tejo') {
         await route.fulfill({

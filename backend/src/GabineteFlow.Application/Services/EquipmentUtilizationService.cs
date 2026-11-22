@@ -11,9 +11,21 @@ public sealed class EquipmentUtilizationService(
     TimeProvider clock
 )
 {
-    public async Task<EquipmentUtilizationReport> GetAsync(
+    public Task<EquipmentUtilizationReport> GetAsync(Guid clinicId, string? period, CancellationToken ct) =>
+        GetAsync(clinicId, period, clock.GetUtcNow(), publicEquipmentIds: null, ct);
+
+    internal Task<EquipmentUtilizationReport> GetForPortalAsync(
+        Guid clinicId,
+        IReadOnlyList<Guid> publicEquipmentIds,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => GetAsync(clinicId, "7d", now, publicEquipmentIds, ct);
+
+    private async Task<EquipmentUtilizationReport> GetAsync(
         Guid clinicId,
         string? period,
+        DateTimeOffset now,
+        IReadOnlyList<Guid>? publicEquipmentIds,
         CancellationToken ct
     )
     {
@@ -23,7 +35,7 @@ public sealed class EquipmentUtilizationService(
         var key = period ?? "30d";
         var workspace = await clinicStore.GetWorkspaceAsync(clinicId, ct);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var (fromDate, toDate) = key switch
         {
             "7d" => (today.AddDays(-6), today),
@@ -32,14 +44,15 @@ public sealed class EquipmentUtilizationService(
             _ => throw new DomainException("Período inválido. Use 7d, 30d ou month."),
         };
         var periodStartUtc = ToUtc(fromDate, zone);
-        var periodEndUtc = ToUtc(toDate.AddDays(1), zone);
+        var periodEndUtc = publicEquipmentIds is null ? ToUtc(toDate.AddDays(1), zone) : now;
         var items = await store.GetUtilizationAsync(
             clinicId,
             fromDate,
             toDate,
             periodStartUtc,
             periodEndUtc,
-            clock.GetUtcNow(),
+            now,
+            publicEquipmentIds,
             ct
         );
         return new(key, fromDate, toDate, workspace.TimeZone, items);

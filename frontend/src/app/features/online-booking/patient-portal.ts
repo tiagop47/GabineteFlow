@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DecimalPipe, DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -25,7 +25,7 @@ import {
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
-import { catchError, firstValueFrom, map, of, switchMap } from 'rxjs';
+import { catchError, firstValueFrom, map, of, switchMap, takeWhile, timer } from 'rxjs';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
@@ -42,6 +42,7 @@ import { BookingProposal } from './booking-proposal';
 import { decodeBookingResume, encodeBookingResume } from './booking-resume';
 import {
   OnlineBookingApi,
+  PatientPortalEquipmentItem,
   PortalPreIntakeView,
   PortalSessionPack,
   PortalRequestItem,
@@ -67,6 +68,13 @@ const requestStatuses = {
   { label: string; tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info' }
 >;
 
+const equipmentDemand = {
+  low: 'Procura baixa · Boa altura para marcar',
+  moderate: 'Procura moderada',
+  high: 'Muito procurada',
+  unavailable: null,
+} as const satisfies Record<PatientPortalEquipmentItem['demandLevel'], string | null>;
+
 interface ProposalFeedback {
   tone: 'info' | 'success' | 'warning' | 'danger';
   message: string;
@@ -86,6 +94,8 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
   selector: 'gf-patient-portal',
   imports: [
     ReactiveFormsModule,
+    DecimalPipe,
+    NgTemplateOutlet,
     RouterLink,
     BookingPrivacy,
     BookingProposal,
@@ -110,7 +120,20 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
         [clinicName]="clinicName()"
         [backToHome]="true"
         [compact]="true"
-      />
+      >
+        @if (session()) {
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            class="ml-auto shrink-0 whitespace-nowrap"
+            [disabled]="busy()"
+            (click)="logout()"
+          >
+            Terminar sessão
+          </button>
+        }
+      </gf-public-header>
       <main
         id="main"
         tabindex="-1"
@@ -118,138 +141,116 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
         [class.max-w-lg]="!session()"
         [class.max-w-3xl]="session()"
       >
-        <section
-          gfCard
-          class="flex flex-col gap-6 p-5 shadow-card sm:p-8"
-          aria-labelledby="portal-title"
-        >
-          <header class="flex flex-wrap items-center justify-between gap-3">
-            <h1 id="portal-title" class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
-              Área de cliente
-            </h1>
-            @if (!session() && bookingAvailable()) {
-              <a
-                gfButton
-                variant="quiet"
-                [routerLink]="['/marcar', slug()]"
-                [queryParams]="pendingResume() ? { retomar: pendingResume() } : {}"
-                >Marcação online</a
-              >
+        @if (session() && !checking()) {
+          <header class="flex flex-col gap-1">
+            <h1 class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">Área de cliente</h1>
+            @if (sessionEmail(); as email) {
+              <p class="m-0 text-sm wrap-anywhere text-muted">Sessão com {{ email }}</p>
             }
           </header>
-          @if (resumingBooking() && !session()) {
-            @if (resumingSummary(); as summary) {
-              <div class="rounded-md border border-brand-100 bg-brand-50 p-4 text-sm">
-                <p class="m-0 font-semibold text-ink">A concluir o seu pedido de marcação</p>
-                <p class="m-0 mt-1 text-ink">
-                  @if (summary.serviceName) {
-                    {{ summary.serviceName }}
-                    @if (summary.practitionerName) {
-                      · {{ summary.practitionerName }}
-                    }
-                    @if (summary.formattedDateAndTime) {
-                      · {{ summary.formattedDateAndTime }}
-                    }
-                  } @else {
-                    {{ summary.formattedDateAndTime || summary.visitDate }}
-                  }
-                </p>
-                <p class="m-0 mt-1 text-muted">
-                  O horário escolhido está guardado. Assim que confirmar o seu email, regressa
-                  automaticamente à revisão do pedido.
-                </p>
-              </div>
-            }
-          }
-          @if (error(); as message) {
-            <p
-              id="portal-error"
-              role="alert"
-              class="m-0 rounded-md bg-danger-soft p-3 text-sm text-danger"
-            >
-              {{ message }}
-            </p>
-          }
-          @if (checking()) {
-            <p role="status" class="m-0">A verificar o acesso…</p>
-          } @else if (sessionCheckFailed()) {
-            <button gfButton variant="primary" type="button" (click)="retrySession()">
-              Voltar a verificar sessão
-            </button>
-          } @else if (session()) {
-            @if (packs().length > 0 || packsError()) {
-              <section gfCard class="flex flex-col gap-4 p-4" aria-labelledby="portal-packs-title">
-                <h2 id="portal-packs-title" class="m-0 text-lg font-semibold">
-                  Os meus packs de sessões
-                </h2>
-                @if (packsError()) {
-                  <gf-alert tone="warning">
-                    <div class="flex flex-wrap items-center justify-between gap-3">
-                      <p class="m-0">
-                        Não foi possível carregar os seus packs de sessões. Os pedidos e a pré-ficha
-                        continuam disponíveis.
-                      </p>
-                      <button
-                        gfButton
-                        variant="secondary"
-                        type="button"
-                        [disabled]="packsLoading()"
-                        (click)="retryPacks()"
-                      >
-                        Tentar novamente
-                      </button>
-                    </div>
-                  </gf-alert>
-                }
-                @if (packs().length) {
-                  <ul class="m-0 flex list-none flex-col gap-4 p-0">
-                    @for (pack of packs(); track pack.id) {
-                      <li
-                        class="flex flex-col gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <p class="m-0 font-semibold wrap-anywhere">{{ pack.packName }}</p>
-                            @if (pack.expiringSoon) {
-                              <gf-badge tone="warning">Expira em breve</gf-badge>
-                            }
-                          </div>
-                          @if (pack.serviceName; as serviceName) {
-                            <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
-                              {{ serviceName }}
-                            </p>
-                          }
-                          <p class="m-0 mt-1 text-sm tabular-nums">
-                            @if (pack.remainingSessions === 1) {
-                              1 sessão disponível
-                            } @else {
-                              {{ pack.remainingSessions }} de {{ pack.totalSessions }} sessões
-                              disponíveis
-                            }
-                          </p>
-                          @if (packExpiryLabel(pack); as expiry) {
-                            <p class="m-0 mt-1 text-sm text-muted">{{ expiry }}</p>
+          <ng-container [ngTemplateOutlet]="portalError" />
+          @if (packsLoading() || packs().length > 0 || packsError()) {
+            <section gfCard class="flex flex-col gap-4 p-4" aria-labelledby="portal-packs-title">
+              <h2 id="portal-packs-title" class="m-0 text-lg font-semibold">
+                Os meus packs de sessões
+              </h2>
+              @if (packsLoading()) {
+                <p class="sr-only" role="status">A carregar os packs de sessões…</p>
+                <div class="flex flex-col gap-2">
+                  <gf-skeleton width="half" />
+                  <gf-skeleton width="quarter" />
+                  <gf-skeleton width="half" />
+                </div>
+              } @else if (packsError()) {
+                <gf-alert tone="warning">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <p class="m-0">
+                      Não foi possível carregar os seus packs de sessões. Os pedidos e a pré-ficha
+                      continuam disponíveis.
+                    </p>
+                    <button
+                      gfButton
+                      variant="secondary"
+                      type="button"
+                      [disabled]="packsLoading()"
+                      (click)="retryPacks()"
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                </gf-alert>
+              } @else {
+                <ul class="m-0 flex list-none flex-col gap-4 p-0">
+                  @for (pack of packs(); track pack.id) {
+                    <li
+                      class="flex flex-col gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <p class="m-0 font-semibold wrap-anywhere">{{ pack.packName }}</p>
+                          @if (pack.expiringSoon) {
+                            <gf-badge tone="warning">Expira em breve</gf-badge>
                           }
                         </div>
+                        @if (pack.serviceName; as serviceName) {
+                          <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
+                            {{ serviceName }}
+                          </p>
+                        }
+                        <p class="m-0 mt-1 text-sm tabular-nums">
+                          @if (pack.remainingSessions === 1) {
+                            1 de {{ pack.totalSessions }} sessões disponível
+                          } @else {
+                            {{ pack.remainingSessions }} de {{ pack.totalSessions }} sessões
+                            disponíveis
+                          }
+                        </p>
+                        <div
+                          class="mt-2 h-2 w-full overflow-hidden rounded-full bg-subtle"
+                          role="progressbar"
+                          aria-valuemin="0"
+                          [attr.aria-valuenow]="pack.remainingSessions"
+                          [attr.aria-valuemax]="pack.totalSessions"
+                          [attr.aria-label]="'Sessões disponíveis no pack ' + pack.packName"
+                        >
+                          <div
+                            class="h-full rounded-full"
+                            [class.bg-warning]="pack.expiringSoon"
+                            [class.bg-brand-700]="!pack.expiringSoon"
+                            [style.width.%]="(100 * pack.remainingSessions) / pack.totalSessions"
+                          ></div>
+                        </div>
+                        @if (packExpiryLabel(pack); as expiry) {
+                          <p class="m-0 mt-1 text-sm text-muted">{{ expiry }}</p>
+                        }
+                      </div>
+                      @if (bookingAvailable()) {
                         <a
                           gfButton
                           variant="secondary"
                           class="shrink-0 self-start"
                           [routerLink]="['/marcar', slug()]"
-                          [queryParams]="pack.serviceId ? { servico: pack.serviceId } : {}"
+                          [queryParams]="{ conta: '1', servico: pack.serviceId }"
                           >Marcar próxima sessão</a
                         >
-                      </li>
-                    }
-                  </ul>
-                }
-              </section>
-            }
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+            </section>
+          }
+          <section
+            gfCard
+            class="flex flex-col gap-4 p-4 sm:p-6"
+            aria-labelledby="portal-requests-title"
+          >
             <div
               class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4"
             >
               <h2
                 #requestsHeading
+                id="portal-requests-title"
                 tabindex="-1"
                 class="m-0 text-xl font-semibold tracking-tight focus-visible:outline-brand-700"
               >
@@ -268,7 +269,9 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 @if (bookingAvailable()) {
                   <a
                     gfButton
-                    [variant]="hasActionableProposal() ? 'secondary' : 'primary'"
+                    [variant]="
+                      hasActionableProposal() || preIntakeFormVisible() ? 'secondary' : 'primary'
+                    "
                     [routerLink]="['/marcar', slug()]"
                     [queryParams]="{ conta: '1' }"
                     >Fazer um pedido</a
@@ -441,51 +444,6 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                       </ul>
                     </section>
                   }
-                  @if (groupedRequests().past.length) {
-                    <section class="flex flex-col gap-2" aria-labelledby="portal-past-title">
-                      <h3 id="portal-past-title" class="m-0 text-sm font-semibold text-muted">
-                        Anteriores
-                      </h3>
-                      <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-                        @for (item of groupedRequests().past; track item.id) {
-                          <li
-                            class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
-                          >
-                            <div class="min-w-0">
-                              <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
-                              <time
-                                class="mt-1 block text-sm tabular-nums"
-                                [attr.datetime]="displayStartsAt(item)"
-                              >
-                                {{ appointmentRange(item, result.timeZone) }}
-                              </time>
-                              <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
-                                {{ item.practitionerName }}
-                              </p>
-                              @if (item.preIntakeStatus === 'Submitted') {
-                                <div class="mt-2 flex flex-wrap items-center gap-2">
-                                  <gf-badge tone="info">Pré-ficha preenchida</gf-badge>
-                                  <button
-                                    gfButton
-                                    variant="quiet"
-                                    type="button"
-                                    (click)="openPreIntake(item)"
-                                  >
-                                    Ver pré-ficha<span class="sr-only">
-                                      — {{ appointmentRange(item, result.timeZone) }}</span
-                                    >
-                                  </button>
-                                </div>
-                              }
-                            </div>
-                            <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
-                              {{ statusBadge(item).label }}
-                            </gf-badge>
-                          </li>
-                        }
-                      </ul>
-                    </section>
-                  }
                 } @else if (requestedPage() === 1) {
                   <gf-empty-state
                     title="Ainda não tem pedidos"
@@ -513,261 +471,150 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 Tentar novamente
               </button>
             }
-            @if (showRequestsPagination()) {
-              <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
-                <button
-                  gfButton
-                  variant="secondary"
-                  [disabled]="loadingRequests() || requestedPage() === 1"
-                  (click)="selectRequestsPage(requestedPage() - 1)"
+          </section>
+          @if (preIntakeFor()) {
+            <section gfCard class="flex flex-col gap-4 p-5" aria-labelledby="pre-intake-title">
+              <div class="flex flex-col gap-1">
+                <h2
+                  #preIntakeHeading
+                  id="pre-intake-title"
+                  tabindex="-1"
+                  class="m-0 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                 >
-                  Anterior
-                </button>
-                <span class="text-sm">Página {{ requestedPage() }}</span>
-                <button
-                  gfButton
-                  variant="secondary"
-                  [disabled]="loadingRequests() || !currentPageRequests()?.hasMore"
-                  (click)="selectRequestsPage(requestedPage() + 1)"
-                >
-                  Seguinte
-                </button>
-              </nav>
-            }
-            @if (preIntakeFor()) {
-              <section gfCard class="flex flex-col gap-4 p-5" aria-labelledby="pre-intake-title">
-                <div class="flex flex-col gap-1">
-                  <h2
-                    #preIntakeHeading
-                    id="pre-intake-title"
-                    tabindex="-1"
-                    class="m-0 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-                  >
-                    Pré-ficha antes da consulta
-                  </h2>
-                  @if (preIntakeTargetLabel(); as target) {
-                    <p class="m-0 text-sm text-muted">{{ target }}</p>
-                  }
-                </div>
-                <p class="m-0 text-sm text-muted">
-                  Opcional — ajuda o profissional a preparar a sua consulta.
-                </p>
-                @if (preIntakeNotice(); as notice) {
-                  <gf-alert tone="success">{{ notice }}</gf-alert>
+                  Pré-ficha antes da consulta
+                </h2>
+                @if (preIntakeTargetLabel(); as target) {
+                  <p class="m-0 text-sm text-muted">{{ target }}</p>
                 }
-                @if (preIntakeLoading()) {
-                  <p role="status" class="m-0">A carregar a pré-ficha…</p>
-                } @else {
-                  @if (preIntakeError()) {
-                    <gf-alert tone="danger">{{ preIntakeError() }}</gf-alert>
-                    @if (preIntakeLoadFailed()) {
-                      <div class="flex flex-wrap items-center gap-2">
-                        <button
-                          gfButton
-                          variant="secondary"
-                          type="button"
-                          (click)="reloadPreIntake()"
-                        >
-                          Tentar novamente
-                        </button>
-                        <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
-                          Fechar
-                        </button>
-                      </div>
-                    }
-                  }
-                  @if (preIntakeStale()) {
-                    <button gfButton variant="secondary" type="button" (click)="reloadPreIntake()">
-                      Recarregar
-                    </button>
-                  }
-                  @if (preIntakeFormVisible()) {
-                    <form
-                      class="flex flex-col gap-4"
-                      (submit)="$event.preventDefault(); savePreIntake()"
-                    >
-                      <label class="flex flex-col gap-1 text-sm font-medium">
-                        Motivo principal da consulta
-                        <textarea
-                          gfField
-                          rows="3"
-                          maxlength="1000"
-                          required
-                          [formControl]="preIntakeMainReason"
-                          [attr.aria-invalid]="
-                            preIntakeMainReason.touched && preIntakeMainReason.invalid
-                              ? 'true'
-                              : null
-                          "
-                          [attr.aria-describedby]="
-                            preIntakeMainReason.touched && preIntakeMainReason.invalid
-                              ? 'pre-intake-main-reason-help pre-intake-main-reason-error'
-                              : 'pre-intake-main-reason-help'
-                          "
-                        ></textarea>
-                        <span
-                          id="pre-intake-main-reason-help"
-                          class="text-xs font-normal text-muted"
-                          >Campo obrigatório.</span
-                        >
-                        @if (preIntakeMainReason.touched && preIntakeMainReason.invalid) {
-                          <span
-                            id="pre-intake-main-reason-error"
-                            class="text-xs font-normal text-danger"
-                            >Indique o motivo principal da consulta.</span
-                          >
-                        }
-                      </label>
-                      <label class="flex flex-col gap-1 text-sm font-medium">
-                        Alergias ou contraindicações relevantes
-                        <textarea
-                          gfField
-                          rows="3"
-                          maxlength="1000"
-                          [formControl]="preIntakeAllergies"
-                          [attr.aria-invalid]="
-                            preIntakeAllergies.touched && preIntakeAllergies.invalid ? 'true' : null
-                          "
-                        ></textarea>
-                      </label>
-                      <label class="flex flex-col gap-1 text-sm font-medium">
-                        Medicação atual ou condições relevantes
-                        <textarea
-                          gfField
-                          rows="3"
-                          maxlength="1000"
-                          [formControl]="preIntakeMedication"
-                          [attr.aria-invalid]="
-                            preIntakeMedication.touched && preIntakeMedication.invalid
-                              ? 'true'
-                              : null
-                          "
-                        ></textarea>
-                      </label>
-                      <label class="flex flex-col gap-1 text-sm font-medium">
-                        Observações para o profissional
-                        <textarea
-                          gfField
-                          rows="4"
-                          maxlength="1500"
-                          [formControl]="preIntakeNotes"
-                          [attr.aria-invalid]="
-                            preIntakeNotes.touched && preIntakeNotes.invalid ? 'true' : null
-                          "
-                        ></textarea>
-                      </label>
-                      <label class="flex min-h-10 cursor-pointer items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          [formControl]="preIntakeConsent"
-                          class="mt-1 size-4 accent-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-                        />
-                        <span
-                          >Confirmo que sou o titular ou representante legal autorizado e consinto
-                          expressamente o tratamento destes dados de saúde para preparação da minha
-                          consulta. Posso retirar este consentimento e limpar a pré-ficha a qualquer
-                          momento antes da incorporação clínica.</span
-                        >
-                      </label>
-                      <div class="flex flex-wrap items-center gap-2">
-                        <button
-                          gfButton
-                          variant="primary"
-                          type="submit"
-                          [disabled]="preIntakeBusy()"
-                        >
-                          {{
-                            preIntake()?.status === 'Submitted'
-                              ? 'Atualizar pré-ficha'
-                              : 'Guardar pré-ficha'
-                          }}
-                        </button>
-                        @if (preIntake()?.canRevoke) {
-                          @if (preIntakeConfirmRevoke()) {
-                            <div
-                              class="flex w-full flex-col gap-2 rounded-md border border-danger bg-danger-soft p-3"
-                              role="group"
-                              aria-label="Confirmar retirada do consentimento"
-                            >
-                              <p class="m-0 text-sm">
-                                Ao retirar o consentimento, a pré-ficha é limpa de forma permanente
-                                e os dados enviados não podem ser recuperados.
-                              </p>
-                              <div class="flex flex-wrap items-center gap-2">
-                                <button
-                                  gfButton
-                                  variant="danger"
-                                  type="button"
-                                  [disabled]="preIntakeBusy()"
-                                  (click)="confirmRevokePreIntake()"
-                                >
-                                  Confirmar limpeza
-                                </button>
-                                <button
-                                  gfButton
-                                  variant="quiet"
-                                  type="button"
-                                  [disabled]="preIntakeBusy()"
-                                  (click)="cancelRevokePreIntake()"
-                                >
-                                  Cancelar
-                                </button>
-                              </div>
-                            </div>
-                          } @else {
-                            <button
-                              gfButton
-                              variant="danger"
-                              type="button"
-                              [disabled]="preIntakeBusy()"
-                              (click)="preIntakeConfirmRevoke.set(true)"
-                            >
-                              Retirar consentimento e limpar pré-ficha
-                            </button>
-                          }
-                        }
-                        <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
-                          Fechar
-                        </button>
-                      </div>
-                    </form>
-                  } @else if (preIntakeReadOnly(); as view) {
-                    <dl class="m-0 flex flex-col gap-3 text-sm">
-                      <div>
-                        <dt class="font-medium text-ink">Motivo principal da consulta</dt>
-                        <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
-                          {{ view.mainReason }}
-                        </dd>
-                      </div>
-                      @if (view.allergiesOrContraindications; as allergies) {
-                        <div>
-                          <dt class="font-medium text-ink">
-                            Alergias ou contraindicações relevantes
-                          </dt>
-                          <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
-                            {{ allergies }}
-                          </dd>
-                        </div>
-                      }
-                      @if (view.currentMedicationOrConditions; as medication) {
-                        <div>
-                          <dt class="font-medium text-ink">
-                            Medicação atual ou condições relevantes
-                          </dt>
-                          <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
-                            {{ medication }}
-                          </dd>
-                        </div>
-                      }
-                      @if (view.additionalNotes; as notes) {
-                        <div>
-                          <dt class="font-medium text-ink">Observações para o profissional</dt>
-                          <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">{{ notes }}</dd>
-                        </div>
-                      }
-                    </dl>
+              </div>
+              <p class="m-0 text-sm text-muted">
+                Opcional — ajuda o profissional a preparar a sua consulta.
+              </p>
+              @if (preIntakeNotice(); as notice) {
+                <gf-alert tone="success">{{ notice }}</gf-alert>
+              }
+              @if (preIntakeLoading()) {
+                <p role="status" class="m-0">A carregar a pré-ficha…</p>
+              } @else {
+                @if (preIntakeError()) {
+                  <gf-alert tone="danger">{{ preIntakeError() }}</gf-alert>
+                  @if (preIntakeLoadFailed()) {
                     <div class="flex flex-wrap items-center gap-2">
-                      @if (view.canRevoke) {
+                      <button
+                        gfButton
+                        variant="secondary"
+                        type="button"
+                        (click)="reloadPreIntake()"
+                      >
+                        Tentar novamente
+                      </button>
+                      <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
+                        Fechar
+                      </button>
+                    </div>
+                  }
+                }
+                @if (preIntakeStale()) {
+                  <button gfButton variant="secondary" type="button" (click)="reloadPreIntake()">
+                    Recarregar
+                  </button>
+                }
+                @if (preIntakeFormVisible()) {
+                  <form
+                    class="flex flex-col gap-4"
+                    (submit)="$event.preventDefault(); savePreIntake()"
+                  >
+                    <label class="flex flex-col gap-1 text-sm font-medium">
+                      Motivo principal da consulta
+                      <textarea
+                        gfField
+                        rows="3"
+                        maxlength="1000"
+                        required
+                        [formControl]="preIntakeMainReason"
+                        [attr.aria-invalid]="
+                          preIntakeMainReason.touched && preIntakeMainReason.invalid ? 'true' : null
+                        "
+                        [attr.aria-describedby]="
+                          preIntakeMainReason.touched && preIntakeMainReason.invalid
+                            ? 'pre-intake-main-reason-help pre-intake-main-reason-error'
+                            : 'pre-intake-main-reason-help'
+                        "
+                      ></textarea>
+                      <span id="pre-intake-main-reason-help" class="text-xs font-normal text-muted"
+                        >Campo obrigatório.</span
+                      >
+                      @if (preIntakeMainReason.touched && preIntakeMainReason.invalid) {
+                        <span
+                          id="pre-intake-main-reason-error"
+                          class="text-xs font-normal text-danger"
+                          >Indique o motivo principal da consulta.</span
+                        >
+                      }
+                    </label>
+                    <label class="flex flex-col gap-1 text-sm font-medium">
+                      Alergias ou contraindicações relevantes
+                      <textarea
+                        gfField
+                        rows="3"
+                        maxlength="1000"
+                        [formControl]="preIntakeAllergies"
+                        [attr.aria-invalid]="
+                          preIntakeAllergies.touched && preIntakeAllergies.invalid ? 'true' : null
+                        "
+                      ></textarea>
+                    </label>
+                    <label class="flex flex-col gap-1 text-sm font-medium">
+                      Medicação atual ou condições relevantes
+                      <textarea
+                        gfField
+                        rows="3"
+                        maxlength="1000"
+                        [formControl]="preIntakeMedication"
+                        [attr.aria-invalid]="
+                          preIntakeMedication.touched && preIntakeMedication.invalid ? 'true' : null
+                        "
+                      ></textarea>
+                    </label>
+                    <label class="flex flex-col gap-1 text-sm font-medium">
+                      Observações para o profissional
+                      <textarea
+                        gfField
+                        rows="4"
+                        maxlength="1500"
+                        [formControl]="preIntakeNotes"
+                        [attr.aria-invalid]="
+                          preIntakeNotes.touched && preIntakeNotes.invalid ? 'true' : null
+                        "
+                      ></textarea>
+                    </label>
+                    <label class="flex min-h-10 cursor-pointer items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        [formControl]="preIntakeConsent"
+                        class="mt-1 size-4 accent-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                      />
+                      <span
+                        >Confirmo que sou o titular ou representante legal autorizado e consinto
+                        expressamente o tratamento destes dados de saúde para preparação da minha
+                        consulta. Posso retirar este consentimento e limpar a pré-ficha a qualquer
+                        momento antes da incorporação clínica.</span
+                      >
+                    </label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button
+                        gfButton
+                        [variant]="hasActionableProposal() ? 'secondary' : 'primary'"
+                        type="submit"
+                        [disabled]="preIntakeBusy()"
+                      >
+                        {{
+                          preIntake()?.status === 'Submitted'
+                            ? 'Atualizar pré-ficha'
+                            : 'Guardar pré-ficha'
+                        }}
+                      </button>
+                      @if (preIntake()?.canRevoke) {
                         @if (preIntakeConfirmRevoke()) {
                           <div
                             class="flex w-full flex-col gap-2 rounded-md border border-danger bg-danger-soft p-3"
@@ -815,94 +662,460 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                         Fechar
                       </button>
                     </div>
-                  } @else if (preIntake(); as view) {
-                    @if (!preIntakeNotice()) {
-                      <p class="m-0 text-sm text-muted">
-                        @if (view.status === 'Revoked') {
-                          Consentimento retirado e pré-ficha limpa.
-                        } @else {
-                          A pré-ficha já não está disponível para consulta.
-                        }
-                      </p>
-                    }
-                    <div class="flex flex-wrap items-center gap-2">
-                      <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
-                        Fechar
-                      </button>
+                  </form>
+                } @else if (preIntakeReadOnly(); as view) {
+                  <dl class="m-0 flex flex-col gap-3 text-sm">
+                    <div>
+                      <dt class="font-medium text-ink">Motivo principal da consulta</dt>
+                      <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
+                        {{ view.mainReason }}
+                      </dd>
                     </div>
+                    @if (view.allergiesOrContraindications; as allergies) {
+                      <div>
+                        <dt class="font-medium text-ink">
+                          Alergias ou contraindicações relevantes
+                        </dt>
+                        <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
+                          {{ allergies }}
+                        </dd>
+                      </div>
+                    }
+                    @if (view.currentMedicationOrConditions; as medication) {
+                      <div>
+                        <dt class="font-medium text-ink">
+                          Medicação atual ou condições relevantes
+                        </dt>
+                        <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
+                          {{ medication }}
+                        </dd>
+                      </div>
+                    }
+                    @if (view.additionalNotes; as notes) {
+                      <div>
+                        <dt class="font-medium text-ink">Observações para o profissional</dt>
+                        <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">{{ notes }}</dd>
+                      </div>
+                    }
+                  </dl>
+                  <div class="flex flex-wrap items-center gap-2">
+                    @if (view.canRevoke) {
+                      @if (preIntakeConfirmRevoke()) {
+                        <div
+                          class="flex w-full flex-col gap-2 rounded-md border border-danger bg-danger-soft p-3"
+                          role="group"
+                          aria-label="Confirmar retirada do consentimento"
+                        >
+                          <p class="m-0 text-sm">
+                            Ao retirar o consentimento, a pré-ficha é limpa de forma permanente e os
+                            dados enviados não podem ser recuperados.
+                          </p>
+                          <div class="flex flex-wrap items-center gap-2">
+                            <button
+                              gfButton
+                              variant="danger"
+                              type="button"
+                              [disabled]="preIntakeBusy()"
+                              (click)="confirmRevokePreIntake()"
+                            >
+                              Confirmar limpeza
+                            </button>
+                            <button
+                              gfButton
+                              variant="quiet"
+                              type="button"
+                              [disabled]="preIntakeBusy()"
+                              (click)="cancelRevokePreIntake()"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      } @else {
+                        <button
+                          gfButton
+                          variant="danger"
+                          type="button"
+                          [disabled]="preIntakeBusy()"
+                          (click)="preIntakeConfirmRevoke.set(true)"
+                        >
+                          Retirar consentimento e limpar pré-ficha
+                        </button>
+                      }
+                    }
+                    <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
+                      Fechar
+                    </button>
+                  </div>
+                } @else if (preIntake(); as view) {
+                  @if (!preIntakeNotice()) {
+                    <p class="m-0 text-sm text-muted">
+                      @if (view.status === 'Revoked') {
+                        Consentimento retirado e pré-ficha limpa.
+                      } @else {
+                        A pré-ficha já não está disponível para consulta.
+                      }
+                    </p>
                   }
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
+                      Fechar
+                    </button>
+                  </div>
                 }
+              }
+            </section>
+          }
+          @if (currentPageRequests(); as result) {
+            @if (groupedRequests().past.length) {
+              <section
+                gfCard
+                class="flex flex-col gap-2 p-4 sm:p-6"
+                aria-labelledby="portal-past-title"
+                [attr.aria-busy]="refreshingRequests() ? 'true' : null"
+              >
+                <h2 id="portal-past-title" class="m-0 text-lg font-semibold">Anteriores</h2>
+                <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+                  @for (item of groupedRequests().past; track item.id) {
+                    <li
+                      class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
+                    >
+                      <div class="min-w-0">
+                        <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
+                        <time
+                          class="mt-1 block text-sm tabular-nums"
+                          [attr.datetime]="displayStartsAt(item)"
+                        >
+                          {{ appointmentRange(item, result.timeZone) }}
+                        </time>
+                        <p class="m-0 mt-1 text-sm wrap-anywhere text-muted">
+                          {{ item.practitionerName }}
+                        </p>
+                        @if (historyRebookQueryParams(item); as rebookParams) {
+                          <a
+                            gfButton
+                            variant="quiet"
+                            class="mt-2"
+                            [routerLink]="['/marcar', slug()]"
+                            [queryParams]="rebookParams"
+                            >Voltar a marcar</a
+                          >
+                        }
+                        @if (item.preIntakeStatus === 'Submitted') {
+                          <div class="mt-2 flex flex-wrap items-center gap-2">
+                            <gf-badge tone="info">Pré-ficha preenchida</gf-badge>
+                            <button
+                              gfButton
+                              variant="quiet"
+                              type="button"
+                              (click)="openPreIntake(item)"
+                            >
+                              Ver pré-ficha<span class="sr-only">
+                                — {{ appointmentRange(item, result.timeZone) }}</span
+                              >
+                            </button>
+                          </div>
+                        }
+                      </div>
+                      <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
+                        {{ statusBadge(item).label }}
+                      </gf-badge>
+                    </li>
+                  }
+                </ul>
               </section>
             }
-            <button
-              gfButton
-              variant="quiet"
-              class="self-start"
-              [disabled]="busy()"
-              (click)="logout()"
-            >
-              Terminar sessão
-            </button>
-            <gf-booking-privacy [notice]="privacyNotice()" />
-          } @else if (linkToken) {
-            <p class="m-0 text-muted">
-              Confirme para aceder aos seus pedidos neste estabelecimento.
-            </p>
-            <p class="m-0 text-sm text-muted">
-              O link é válido durante 15 minutos e só pode ser usado uma vez.
-            </p>
-            <gf-booking-privacy [notice]="privacyNotice()" />
-            <button gfButton variant="primary" [disabled]="busy()" (click)="redeem()">
-              {{ busy() ? 'A entrar…' : 'Entrar' }}
-            </button>
-          } @else {
-            @if (requested()) {
-              <div role="status" class="rounded-md bg-brand-50 p-4 text-sm">
-                <p class="m-0 font-semibold">Consulte o seu email</p>
-                <p class="m-0 mt-1 text-muted">
-                  Abra o link de acesso. Se não chegar, verifique o spam ou peça outro link após um
-                  minuto.
-                </p>
-                <p class="m-0 mt-1 text-muted">
-                  O link é válido durante 15 minutos e só pode ser usado uma vez.
-                </p>
-              </div>
-            } @else {
-              <p id="portal-access-help" class="m-0 text-muted">
-                @if (resumingBooking()) {
-                  Indique o seu email para entrar ou criar a sua Área de Cliente e concluir a
-                  marcação.
-                } @else {
-                  Indique o seu email para receber um link de acesso aos seus pedidos.
-                }
-              </p>
-            }
-            <gf-booking-privacy [notice]="privacyNotice()" />
-            <form class="flex flex-col gap-3" (submit)="$event.preventDefault(); requestLink()">
-              <label for="portal-email" class="text-sm font-medium">Email</label>
-              <input
-                gfField
-                class="min-h-12"
-                id="portal-email"
-                type="email"
-                autocomplete="email"
-                maxlength="254"
-                required
-                [attr.aria-describedby]="
-                  error() ? 'portal-error' : requested() ? null : 'portal-access-help'
-                "
-                [attr.aria-invalid]="email.touched && email.invalid ? 'true' : null"
-                [formControl]="email"
-              />
-              <button gfButton variant="primary" type="submit" class="min-h-12" [disabled]="busy()">
-                {{
-                  busy() ? 'A enviar…' : requested() ? 'Pedir outro link' : 'Enviar link de acesso'
-                }}
-              </button>
-            </form>
           }
-        </section>
+          @if (showRequestsPagination()) {
+            <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
+              <button
+                gfButton
+                variant="secondary"
+                [disabled]="loadingRequests() || requestedPage() === 1"
+                (click)="selectRequestsPage(requestedPage() - 1)"
+              >
+                Anterior
+              </button>
+              <span class="text-sm">Página {{ requestedPage() }}</span>
+              <button
+                gfButton
+                variant="secondary"
+                [disabled]="loadingRequests() || !currentPageRequests()?.hasMore"
+                (click)="selectRequestsPage(requestedPage() + 1)"
+              >
+                Seguinte
+              </button>
+            </nav>
+          }
+          @if (equipmentLoading() || equipmentError() || equipment().length) {
+            <section
+              gfCard
+              class="flex flex-col gap-4 p-4 sm:p-6"
+              aria-labelledby="portal-equipment-title"
+            >
+              <h2 id="portal-equipment-title" class="m-0 text-xl font-semibold tracking-tight">
+                Equipamentos do gabinete
+              </h2>
+              @if (equipmentLoading()) {
+                <p class="m-0 text-sm text-muted" role="status">A carregar equipamentos…</p>
+              } @else if (equipmentError()) {
+                <gf-alert tone="warning">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <p class="m-0">Não foi possível carregar os equipamentos do gabinete.</p>
+                    <button gfButton variant="secondary" type="button" (click)="loadEquipment()">
+                      Tentar novamente
+                    </button>
+                  </div>
+                </gf-alert>
+              } @else {
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  @for (machine of equipment(); track machine.id) {
+                    <article
+                      class="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-canvas p-4"
+                    >
+                      @if (machine.imageUrl && !failedEquipmentImages().has(machine.id)) {
+                        <img
+                          [src]="machine.imageUrl"
+                          alt=""
+                          loading="lazy"
+                          (error)="markEquipmentImageFailed(machine.id)"
+                          class="aspect-video w-full rounded-lg object-cover"
+                        />
+                      } @else {
+                        <div
+                          class="grid aspect-video place-items-center rounded-lg bg-subtle text-muted"
+                        >
+                          <gf-icon name="sparkles" class="size-8" />
+                        </div>
+                      }
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <h3 class="m-0 text-lg font-semibold wrap-anywhere">
+                          {{ machine.name }}
+                        </h3>
+                        <gf-badge [tone]="machine.inMaintenance ? 'warning' : 'success'">
+                          {{ machine.inMaintenance ? 'Em manutenção' : 'Disponível' }}
+                        </gf-badge>
+                      </div>
+                      @if (machine.publicDescription; as description) {
+                        <p class="m-0 text-sm wrap-anywhere text-muted">{{ description }}</p>
+                      }
+                      <div class="flex flex-col items-start gap-2">
+                        <div class="flex w-full flex-wrap items-baseline justify-between gap-2">
+                          <span class="text-sm text-muted">
+                            Taxa de utilização · {{ machine.periodLabel }}
+                          </span>
+                          @if (!machine.inMaintenance && machine.utilizationPercent !== null) {
+                            <span class="font-semibold tabular-nums">
+                              {{ machine.utilizationPercent | number: '1.0-1' }} %
+                            </span>
+                          }
+                        </div>
+                        @if (!machine.inMaintenance && machine.utilizationPercent !== null) {
+                          <div
+                            class="h-2 w-full overflow-hidden rounded-full bg-subtle"
+                            role="progressbar"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                            [attr.aria-valuenow]="machine.utilizationPercent"
+                            [attr.aria-label]="'Taxa de utilização de ' + machine.name"
+                          >
+                            <div
+                              class="h-full rounded-full bg-brand-700"
+                              [style.width.%]="machine.utilizationPercent"
+                            ></div>
+                          </div>
+                          @if (equipmentDemand[machine.demandLevel]; as demand) {
+                            <gf-badge [tone]="equipmentDemandTone[machine.demandLevel]">
+                              {{ demand }}
+                            </gf-badge>
+                          }
+                        } @else {
+                          <p class="m-0 text-sm text-muted">
+                            {{
+                              machine.inMaintenance
+                                ? 'Temporariamente indisponível'
+                                : 'Sem dados suficientes'
+                            }}
+                          </p>
+                        }
+                      </div>
+                      @let serviceId =
+                        selectedEquipmentServices()[machine.id] ?? machine.services[0]?.id;
+                      @if (machine.services.length === 1) {
+                        @let service = machine.services[0];
+                        <gf-badge class="self-start">
+                          {{ service.name }} · {{ service.durationMinutes }} min
+                        </gf-badge>
+                      } @else if (machine.services.length > 1) {
+                        <div
+                          class="flex flex-wrap gap-2"
+                          role="group"
+                          aria-label="Serviços associados"
+                        >
+                          @for (service of machine.services; track service.id) {
+                            <button
+                              gfButton
+                              type="button"
+                              variant="secondary"
+                              class="max-w-full min-w-0 rounded-full! text-left wrap-anywhere aria-pressed:border-brand-700 aria-pressed:bg-brand-50"
+                              [attr.aria-pressed]="serviceId === service.id"
+                              (click)="selectEquipmentService(machine.id, service.id)"
+                            >
+                              {{ service.name }} · {{ service.durationMinutes }} min
+                            </button>
+                          }
+                        </div>
+                      }
+                      @if (bookingAvailable() && serviceId && !machine.inMaintenance) {
+                        <div class="mt-auto">
+                          <a
+                            gfButton
+                            variant="secondary"
+                            [routerLink]="['/marcar', slug()]"
+                            [queryParams]="{ conta: '1', servico: serviceId }"
+                            >Marcar com esta máquina</a
+                          >
+                        </div>
+                      }
+                    </article>
+                  }
+                </div>
+              }
+            </section>
+          }
+          <gf-booking-privacy [notice]="privacyNotice()" />
+        } @else {
+          <section
+            gfCard
+            class="flex flex-col gap-6 p-5 shadow-card sm:p-8"
+            aria-labelledby="portal-title"
+          >
+            <header class="flex flex-wrap items-center justify-between gap-3">
+              <h1 id="portal-title" class="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
+                Área de cliente
+              </h1>
+              @if (bookingAvailable()) {
+                <a
+                  gfButton
+                  variant="quiet"
+                  [routerLink]="['/marcar', slug()]"
+                  [queryParams]="pendingResume() ? { retomar: pendingResume() } : {}"
+                  >Marcação online</a
+                >
+              }
+            </header>
+            @if (resumingBooking()) {
+              @if (resumingSummary(); as summary) {
+                <div class="rounded-md border border-brand-100 bg-brand-50 p-4 text-sm">
+                  <p class="m-0 font-semibold text-ink">A concluir o seu pedido de marcação</p>
+                  <p class="m-0 mt-1 text-ink">
+                    @if (summary.serviceName) {
+                      {{ summary.serviceName }}
+                      @if (summary.practitionerName) {
+                        · {{ summary.practitionerName }}
+                      }
+                      @if (summary.formattedDateAndTime) {
+                        · {{ summary.formattedDateAndTime }}
+                      }
+                    } @else {
+                      {{ summary.formattedDateAndTime || summary.visitDate }}
+                    }
+                  </p>
+                  <p class="m-0 mt-1 text-muted">
+                    O horário escolhido está guardado. Assim que confirmar o seu email, regressa
+                    automaticamente à revisão do pedido.
+                  </p>
+                </div>
+              }
+            }
+            <ng-container [ngTemplateOutlet]="portalError" />
+            @if (checking()) {
+              <p role="status" class="m-0">A verificar o acesso…</p>
+            } @else if (sessionCheckFailed()) {
+              <button gfButton variant="primary" type="button" (click)="retrySession()">
+                Voltar a verificar sessão
+              </button>
+            } @else if (linkToken) {
+              <p class="m-0 text-muted">
+                Confirme para aceder aos seus pedidos neste estabelecimento.
+              </p>
+              <p class="m-0 text-sm text-muted">
+                O link é válido durante 15 minutos e só pode ser usado uma vez.
+              </p>
+              <gf-booking-privacy [notice]="privacyNotice()" />
+              <button gfButton variant="primary" [disabled]="busy()" (click)="redeem()">
+                {{ busy() ? 'A entrar…' : 'Entrar' }}
+              </button>
+            } @else {
+              @if (requested()) {
+                <div role="status" class="rounded-md bg-brand-50 p-4 text-sm">
+                  <p class="m-0 font-semibold">Consulte o seu email</p>
+                  <p class="m-0 mt-1 text-muted">
+                    Abra o link de acesso. Se não chegar, verifique o spam ou peça outro link após
+                    um minuto.
+                  </p>
+                  <p class="m-0 mt-1 text-muted">
+                    O link é válido durante 15 minutos e só pode ser usado uma vez.
+                  </p>
+                </div>
+              } @else {
+                <p id="portal-access-help" class="m-0 text-muted">
+                  @if (resumingBooking()) {
+                    Indique o seu email para entrar ou criar a sua Área de Cliente e concluir a
+                    marcação.
+                  } @else {
+                    Indique o seu email para receber um link de acesso aos seus pedidos.
+                  }
+                </p>
+              }
+              <gf-booking-privacy [notice]="privacyNotice()" />
+              <form class="flex flex-col gap-3" (submit)="$event.preventDefault(); requestLink()">
+                <label for="portal-email" class="text-sm font-medium">Email</label>
+                <input
+                  gfField
+                  class="min-h-12"
+                  id="portal-email"
+                  type="email"
+                  autocomplete="email"
+                  maxlength="254"
+                  required
+                  [attr.aria-describedby]="
+                    error() ? 'portal-error' : requested() ? null : 'portal-access-help'
+                  "
+                  [attr.aria-invalid]="email.touched && email.invalid ? 'true' : null"
+                  [formControl]="email"
+                />
+                <button
+                  gfButton
+                  variant="primary"
+                  type="submit"
+                  class="min-h-12"
+                  [disabled]="busy() || resendSeconds() > 0"
+                >
+                  @if (busy()) {
+                    A enviar…
+                  } @else if (resendSeconds()) {
+                    Pedir outro link ({{ resendSeconds() }}s)
+                  } @else {
+                    {{ requested() ? 'Pedir outro link' : 'Enviar link de acesso' }}
+                  }
+                </button>
+              </form>
+            }
+          </section>
+        }
       </main>
+      <ng-template #portalError>
+        @if (error(); as message) {
+          <p
+            id="portal-error"
+            role="alert"
+            class="m-0 rounded-md bg-danger-soft p-3 text-sm text-danger"
+          >
+            {{ message }}
+          </p>
+        }
+      </ng-template>
     }
   `,
 })
@@ -911,6 +1124,11 @@ export class PatientPortal implements OnInit, OnChanges {
     'Cancelled',
     'Completed',
     'NoShow',
+    'Expired',
+  ]);
+  private static readonly rebookableStatuses = new Set<PortalRequestStatus>([
+    'Completed',
+    'Cancelled',
     'Expired',
   ]);
   readonly slug = input.required<string>();
@@ -923,12 +1141,26 @@ export class PatientPortal implements OnInit, OnChanges {
   protected readonly sessionCheckFailed = signal(false);
   protected readonly busy = signal(false);
   protected readonly requested = signal(false);
+  protected readonly resendSeconds = signal(0);
   protected readonly error = signal('');
   protected readonly session = signal<string | null>(null);
+  protected readonly sessionEmail = signal<string | null>(null);
   protected readonly requests = signal<PortalRequests | null>(null);
   protected readonly packs = signal<PortalSessionPack[]>([]);
   protected readonly packsError = signal(false);
   protected readonly packsLoading = signal(false);
+  protected readonly equipment = signal<PatientPortalEquipmentItem[]>([]);
+  protected readonly equipmentError = signal(false);
+  protected readonly equipmentLoading = signal(false);
+  protected readonly equipmentDemand = equipmentDemand;
+  protected readonly equipmentDemandTone = {
+    low: 'success',
+    moderate: 'info',
+    high: 'warning',
+    unavailable: 'neutral',
+  } as const;
+  protected readonly selectedEquipmentServices = signal<Partial<Record<string, string>>>({});
+  protected readonly failedEquipmentImages = signal<ReadonlySet<string>>(new Set());
   protected readonly loadedPage = signal<number | null>(null);
   protected readonly loadingRequests = signal(false);
   protected readonly requestsError = signal(false);
@@ -1001,7 +1233,7 @@ export class PatientPortal implements OnInit, OnChanges {
     this.groupedRequests().upcoming.some((item) => this.isActionableProposal(item)),
   );
   protected readonly preIntakeFormVisible = computed(() => {
-    if (this.preIntakeLoadFailed()) return false;
+    if (!this.preIntakeFor() || this.preIntakeLoading() || this.preIntakeLoadFailed()) return false;
     const view = this.preIntake();
     return !view || (view.canEdit && view.status === 'Submitted');
   });
@@ -1203,7 +1435,7 @@ export class PatientPortal implements OnInit, OnChanges {
   }
 
   protected async requestLink(): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || this.resendSeconds() > 0) return;
     this.error.set('');
     if (this.email.invalid) {
       this.email.markAsTouched();
@@ -1222,7 +1454,17 @@ export class PatientPortal implements OnInit, OnChanges {
           { headers },
         ),
       );
+      if (this.destroy.destroyed) return;
       this.requested.set(true);
+      this.resendSeconds.set(60);
+      const resendAt = Date.now() + 60_000;
+      timer(1000, 1000)
+        .pipe(
+          map(() => Math.max(0, Math.ceil((resendAt - Date.now()) / 1000))),
+          takeWhile((seconds) => seconds > 0, true),
+          takeUntilDestroyed(this.destroy),
+        )
+        .subscribe((seconds) => this.resendSeconds.set(seconds));
     } catch (error) {
       this.error.set(
         error instanceof HttpErrorResponse && error.status === 429
@@ -1734,16 +1976,22 @@ export class PatientPortal implements OnInit, OnChanges {
     this.sessionCheckFailed.set(false);
     try {
       const response = await firstValueFrom(
-        this.http.get<{ token: string }>(this.endpoint()).pipe(takeUntilDestroyed(this.destroy)),
+        this.http
+          .get<{ token: string; contact?: { email?: string | null } | null }>(this.endpoint())
+          .pipe(takeUntilDestroyed(this.destroy)),
       );
       if (!this.isCurrentSession(generation, slug)) return;
       this.session.set(response.token);
+      this.sessionEmail.set(response.contact?.email ?? null);
       if (await this.returnToBookingIfResuming(generation, slug)) return;
       void this.loadRequests(1);
       void this.loadPacks();
+      void this.loadEquipment();
     } catch (error) {
       if (!this.isCurrentSession(generation, slug)) return;
-      if (!(error instanceof HttpErrorResponse && error.status === 401)) {
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.clearSession();
+      } else {
         this.sessionCheckFailed.set(true);
         if (showError) this.error.set('Não foi possível verificar a sessão. Tente novamente.');
       }
@@ -1800,6 +2048,49 @@ export class PatientPortal implements OnInit, OnChanges {
       }
     } finally {
       if (this.isCurrentSession(generation, slug)) this.packsLoading.set(false);
+    }
+  }
+
+  protected markEquipmentImageFailed(equipmentId: string): void {
+    this.failedEquipmentImages.update((failed) => {
+      if (failed.has(equipmentId)) return failed;
+      const next = new Set(failed);
+      next.add(equipmentId);
+      return next;
+    });
+  }
+
+  protected selectEquipmentService(equipmentId: string, serviceId: string): void {
+    this.selectedEquipmentServices.update((selected) => ({
+      ...selected,
+      [equipmentId]: serviceId,
+    }));
+  }
+
+  protected async loadEquipment(): Promise<void> {
+    if (!this.session() || this.equipmentLoading()) return;
+    const slug = this.slug();
+    const generation = this.sessionGeneration;
+    this.equipmentLoading.set(true);
+    this.equipmentError.set(false);
+    this.failedEquipmentImages.set(new Set());
+    try {
+      const result = await firstValueFrom(
+        this.api.portalEquipment(slug).pipe(takeUntilDestroyed(this.destroy)),
+      );
+      if (this.isCurrentSession(generation, slug)) this.equipment.set(result.items);
+    } catch (error) {
+      if (!this.isCurrentSession(generation, slug)) return;
+      const status = error instanceof HttpErrorResponse ? error.status : null;
+      if (status === 401) {
+        this.clearSession();
+        this.portalSync.broadcastLogout();
+        this.error.set('A sessão terminou. Peça um novo link de acesso.');
+      } else if (status !== 403 && status !== 404) {
+        this.equipmentError.set(true);
+      }
+    } finally {
+      if (this.isCurrentSession(generation, slug)) this.equipmentLoading.set(false);
     }
   }
 
@@ -1879,6 +2170,14 @@ export class PatientPortal implements OnInit, OnChanges {
     return Date.parse(item.proposedStartsAt) >= now;
   }
 
+  protected historyRebookQueryParams(item: PortalRequestItem): Record<string, string> | null {
+    if (!this.bookingAvailable() || !PatientPortal.rebookableStatuses.has(item.status)) return null;
+    const params = this.buildRebookQueryParams(item);
+    return this.publicContext()?.services.some((service) => service.id === params['servico'])
+      ? params
+      : null;
+  }
+
   private buildRebookQueryParams(item: PortalRequestItem): Record<string, string> {
     const params: Record<string, string> = { conta: '1' };
     const ctx = this.publicContext();
@@ -1917,10 +2216,16 @@ export class PatientPortal implements OnInit, OnChanges {
     this.sessionGeneration++;
     this.requestsGeneration++;
     this.session.set(null);
+    this.sessionEmail.set(null);
     this.requests.set(null);
     this.packs.set([]);
     this.packsError.set(false);
     this.packsLoading.set(false);
+    this.equipment.set([]);
+    this.equipmentError.set(false);
+    this.equipmentLoading.set(false);
+    this.selectedEquipmentServices.set({});
+    this.failedEquipmentImages.set(new Set());
     this.loadedPage.set(null);
     this.checking.set(false);
     this.sessionCheckFailed.set(false);

@@ -97,12 +97,17 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         DateTimeOffset periodStartUtc,
         DateTimeOffset periodEndUtc,
         DateTimeOffset nowUtc,
+        IReadOnlyList<Guid>? publicEquipmentIds,
         CancellationToken ct
     )
     {
-        var equipment = await db
-            .Equipment.AsNoTracking()
-            .Where(x => x.ClinicId == clinicId)
+        var equipmentQuery = db.Equipment.AsNoTracking().Where(x => x.ClinicId == clinicId);
+        if (publicEquipmentIds is not null)
+            equipmentQuery = equipmentQuery.Where(x =>
+                x.Active && x.Published && publicEquipmentIds.Contains(x.Id)
+            );
+
+        var equipment = await equipmentQuery
             .OrderBy(x => x.Name)
             .Select(x => new
             {
@@ -115,7 +120,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Version,
             })
             .ToListAsync(ct);
-        var booked = await db
+        var bookedQuery = db
             .Appointments.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinicId
@@ -128,7 +133,11 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     || x.Status == AppointmentStatus.Confirmed
                     || x.Status == AppointmentStatus.Completed
                 )
-            )
+            );
+        if (publicEquipmentIds is not null)
+            bookedQuery = bookedQuery.Where(x => equipmentQuery.Any(e => e.Id == x.EquipmentId));
+
+        var booked = await bookedQuery
             .Select(x => new
             {
                 x.EquipmentId,
@@ -137,7 +146,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.EndsAt,
             })
             .ToListAsync(ct);
-        var future = await db
+        var futureQuery = db
             .Appointments.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinicId
@@ -146,15 +155,21 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 && !x.PendingApproval
                 && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
             )
-            .Select(x => new { x.EquipmentId, x.StartsAt })
-            .ToListAsync(ct);
-        var availableMinutes = await AvailableMinutesAsync(clinicId, fromDate, toDate, ct);
+            .Select(x => new { x.EquipmentId, x.StartsAt });
+        var future = publicEquipmentIds is null ? await futureQuery.ToListAsync(ct) : [];
+        var portalCutoff = publicEquipmentIds is null ? (DateTimeOffset?)null : periodEndUtc;
+        var availableMinutes = await AvailableMinutesAsync(clinicId, fromDate, toDate, portalCutoff, ct);
         var availableHours = Math.Round(availableMinutes / 60.0, 1);
+        var hasAvailability = (portalCutoff is null ? availableHours : availableMinutes) > 0;
         return equipment
             .Select(x =>
             {
                 var rows = booked.Where(b => b.EquipmentId == x.Id).ToList();
-                var bookedMinutes = rows.Sum(b => (b.EndsAt - b.StartsAt).TotalMinutes);
+                var bookedMinutes = rows.Sum(b =>
+                    (
+                        (portalCutoff is { } cutoff && b.EndsAt > cutoff ? cutoff : b.EndsAt) - b.StartsAt
+                    ).TotalMinutes
+                );
                 var upcoming = future.Where(f => f.EquipmentId == x.Id).ToList();
                 return new EquipmentUtilizationItem(
                     x.Id,
@@ -168,7 +183,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     rows.Count,
                     Math.Round(bookedMinutes / 60.0, 1),
                     availableHours,
-                    availableHours <= 0 ? null : Math.Round(bookedMinutes / availableMinutes * 100.0, 1),
+                    hasAvailability ? Math.Round(bookedMinutes / availableMinutes * 100.0, 1) : null,
                     upcoming.Count == 0 ? null : upcoming.Min(f => f.StartsAt),
                     upcoming.Count
                 );
@@ -182,6 +197,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         Guid clinicId,
         DateOnly fromDate,
         DateOnly toDate,
+        DateTimeOffset? throughUtc,
         CancellationToken ct
     )
     {
@@ -222,6 +238,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             var midnight = day.ToDateTime(TimeOnly.MinValue);
             var dayStart = LocalToUtc(midnight, clinicTz);
             var dayEnd = LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), clinicTz);
+            if (throughUtc is { } cutoff && cutoff < dayEnd)
+                dayEnd = cutoff;
             var intervals = new List<(DateTimeOffset Start, DateTimeOffset End)>();
             foreach (var schedule in schedules)
             {

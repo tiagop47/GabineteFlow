@@ -403,6 +403,47 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
     }
 
     [PostgresFact]
+    public async Task PatientPortalEquipment_uses_published_equipment_and_elapsed_availability_only()
+    {
+        var s = await Seed(published: true);
+        using var staff = s.Client;
+        var now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
+        await SetAvailability(s.Practitioner, (int)now.DayOfWeek, 8 * 60, 18 * 60);
+        await Body(await Book(s, s.MachineService, now.AddHours(-2).ToString("O")));
+        await Body(await Book(s, s.MachineService, now.AddHours(2).ToString("O")));
+        var slug = await EnableOnlineBooking(s);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var booking = services.GetRequiredService<PublicBookingApplicationService>();
+        var target = await booking.ResolvePublicAccessAsync(slug, default);
+        var clock = new FixedClock(now);
+        var portal = new PatientPortalEquipmentService(
+            services.GetRequiredService<IOnlineBookingRepository>(),
+            new EquipmentUtilizationService(
+                services.GetRequiredService<IEquipmentRepository>(),
+                services.GetRequiredService<IClinicRepository>(),
+                clock
+            ),
+            clock
+        );
+        var result = await portal.ListAsync(target, "portal-owner", "pessoa@example.invalid", default);
+        var item = Assert.Single(result.Items);
+        Assert.Equal(s.Machine, item.Id);
+        Assert.Equal(12.5m, item.UtilizationPercent);
+        Assert.Equal("low", item.DemandLevel);
+        Assert.Equal(s.MachineService, Assert.Single(item.Services).Id);
+
+        using var anonymous = fixture.Client();
+        using var publicPage = await anonymous.GetAsync($"/api/public/booking/{slug}");
+        Assert.Equal(HttpStatusCode.OK, publicPage.StatusCode);
+        var json = await publicPage.Content.ReadAsStringAsync();
+        Assert.Contains(s.Machine.ToString(), json);
+        Assert.DoesNotContain("utilizationPercent", json);
+        Assert.DoesNotContain("demandLevel", json);
+    }
+
+    [PostgresFact]
     public async Task Utilization_without_schedules_reports_zero_availability_and_rejects_bad_input()
     {
         var s = await Seed();
@@ -455,7 +496,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private async Task<Setup> Seed()
+    private async Task<Setup> Seed(bool published = false)
     {
         // Tests share the fixture clinic and run in any order: start each scenario without
         // availability windows left behind by the previous one.
@@ -463,7 +504,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         var client = await Login("admin");
         var suffix = Guid.NewGuid().ToString("N")[..6];
         var machine = await Created(
-            await Send(client, HttpMethod.Post, "/api/equipment", new { name = "Laser " + suffix })
+            await Send(client, HttpMethod.Post, "/api/equipment", new { name = "Laser " + suffix, published })
         );
         var machineService = await Created(
             await Send(

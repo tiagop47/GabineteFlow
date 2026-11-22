@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.SmartScheduling;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -21,6 +22,35 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 // write error must stay visible as a server error instead of hiding behind 409.
 public sealed class ExcecoesMiddlewareTests
 {
+    [Fact]
+    public async Task Antiforgery_failure_returns_a_recoverable_problem_without_exception_details()
+    {
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Response.Body = new MemoryStream();
+        var logger = new CapturingLogger();
+        const string detail = "synthetic-csrf-detail";
+
+        await new ExcecoesMiddleware(
+            _ => throw new AntiforgeryValidationException(detail),
+            logger,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var response = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal("CsrfInvalid", response.RootElement.GetProperty("code").GetString());
+        Assert.Equal(
+            "A sessão de segurança expirou. Tente novamente.",
+            response.RootElement.GetProperty("title").GetString()
+        );
+        Assert.DoesNotContain(detail, response.RootElement.GetRawText());
+        var warning = Assert.Single(logger.Entries);
+        Assert.Null(warning.Exception);
+        Assert.DoesNotContain(detail, warning.Message);
+    }
+
     [Theory]
     [InlineData(false, 500)]
     [InlineData(true, 503)]

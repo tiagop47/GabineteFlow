@@ -1,15 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -57,10 +60,10 @@ public sealed class PatientPortalSessionTests
         Assert.False(await delivery.SendAsync(organization, allowed, link, default));
         // The Mailgun-era key must never silently authorize links on the Resend transport.
         configuration["PatientPortal:MailgunTrackingDisabled"] = "true";
-        Assert.False(delivery.IsReady);
+        Assert.False(delivery.IsReady(organization));
         Assert.False(await delivery.SendAsync(organization, "outra@example.invalid", link, default));
         configuration["PatientPortal:EmailTrackingDisabled"] = "true";
-        Assert.True(delivery.IsReady);
+        Assert.True(delivery.IsReady(organization));
         gateway.VerifyNoOtherCalls();
         Assert.True(await delivery.SendAsync(organization, allowed, link, default));
         gateway.Verify(
@@ -87,7 +90,7 @@ public sealed class PatientPortalSessionTests
         var tokenFromEmail = "";
         var used = false;
         var booking = new Mock<IOnlineBookingRepository>();
-        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId);
+        var target = new PublicBookingTarget(root.ClinicId, root.ClinicId) { ClinicName = "Clínica Exemplo" };
         var requests = new PortalBookingRequests(
             "Europe/Lisbon",
             [new(Guid.NewGuid(), DateTimeOffset.UtcNow, "Avaliação", "Ana", PortalBookingStatus.Pending)],
@@ -143,12 +146,21 @@ public sealed class PatientPortalSessionTests
             )
             .ReturnsAsync(true);
         var delivery = new Mock<IPatientPortalLinkDelivery>();
-        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery.Setup(x => x.IsReady(It.IsAny<Guid>())).Returns(true);
         delivery
-            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, Uri, CancellationToken>(
-                (_, _, link, _) =>
+            .Setup(x =>
+                x.SendAsync(
+                    root.ClinicId,
+                    email,
+                    It.IsAny<Uri>(),
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<string?>()
+                )
+            )
+            .Callback<Guid, string, Uri, CancellationToken, string?>(
+                (_, _, link, _, clinicName) =>
                 {
+                    Assert.Equal(target.ClinicName, clinicName);
                     Assert.Equal(
                         "https://example.invalid/marcar/gabinete/conta",
                         link.GetLeftPart(UriPartial.Path)
@@ -330,7 +342,7 @@ public sealed class PatientPortalSessionTests
             )
             .ReturnsAsync(true);
         var delivery = new Mock<IPatientPortalLinkDelivery>();
-        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery.Setup(x => x.IsReady(It.IsAny<Guid>())).Returns(true);
         string? capturedFragment = null;
         delivery
             .Setup(x =>
@@ -338,11 +350,12 @@ public sealed class PatientPortalSessionTests
                     root.ClinicId,
                     "pessoa@example.invalid",
                     It.IsAny<Uri>(),
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<string?>()
                 )
             )
-            .Callback<Guid, string, Uri, CancellationToken>(
-                (_, _, link, _) => capturedFragment = link.Fragment
+            .Callback<Guid, string, Uri, CancellationToken, string?>(
+                (_, _, link, _, _) => capturedFragment = link.Fragment
             )
             .ReturnsAsync(true);
         identity
@@ -419,7 +432,7 @@ public sealed class PatientPortalSessionTests
             )
             .ReturnsAsync(true);
         var delivery = new Mock<IPatientPortalLinkDelivery>();
-        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery.Setup(x => x.IsReady(It.IsAny<Guid>())).Returns(true);
 
         using var factory = root.WithWebHostBuilder(builder =>
             builder
@@ -473,11 +486,19 @@ public sealed class PatientPortalSessionTests
             )
             .ReturnsAsync(true);
         var delivery = new Mock<IPatientPortalLinkDelivery>();
-        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery.Setup(x => x.IsReady(It.IsAny<Guid>())).Returns(true);
         delivery
-            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, Uri, CancellationToken>(
-                (_, _, link, _) =>
+            .Setup(x =>
+                x.SendAsync(
+                    root.ClinicId,
+                    email,
+                    It.IsAny<Uri>(),
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<string?>()
+                )
+            )
+            .Callback<Guid, string, Uri, CancellationToken, string?>(
+                (_, _, link, _, _) =>
                 {
                     tokenFromEmail = link.Fragment["#link=".Length..];
                     if (tokenFromEmail.Contains('&'))
@@ -574,11 +595,19 @@ public sealed class PatientPortalSessionTests
             )
             .ReturnsAsync(true);
         var delivery = new Mock<IPatientPortalLinkDelivery>();
-        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery.Setup(x => x.IsReady(It.IsAny<Guid>())).Returns(true);
         delivery
-            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, Uri, CancellationToken>(
-                (_, _, link, _) =>
+            .Setup(x =>
+                x.SendAsync(
+                    root.ClinicId,
+                    email,
+                    It.IsAny<Uri>(),
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<string?>()
+                )
+            )
+            .Callback<Guid, string, Uri, CancellationToken, string?>(
+                (_, _, link, _, _) =>
                 {
                     tokenFromEmail = link.Fragment["#link=".Length..];
                     if (tokenFromEmail.Contains('&'))
@@ -747,8 +776,10 @@ public sealed class PatientPortalSessionTests
         Assert.Equal(HttpStatusCode.Unauthorized, anon.StatusCode);
     }
 
-    [Fact]
-    public async Task Public_booking_requests_alias_returns_created_with_portal_session()
+    [Theory]
+    [InlineData("/api/public/booking/gabinete/requests", false)]
+    [InlineData("/api/patient-portal/session/gabinete/requests", true)]
+    public async Task Booking_requires_portal_csrf_even_with_staff_session(string bookingPath, bool withStaff)
     {
         using var root = new ControllerTests.ControllerFactory();
         var identity = new Mock<IPatientPortalIdentity>();
@@ -798,11 +829,19 @@ public sealed class PatientPortalSessionTests
             )
             .ReturnsAsync(receipt);
         var delivery = new Mock<IPatientPortalLinkDelivery>();
-        delivery.Setup(x => x.IsReady).Returns(true);
+        delivery.Setup(x => x.IsReady(It.IsAny<Guid>())).Returns(true);
         delivery
-            .Setup(x => x.SendAsync(root.ClinicId, email, It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, string, Uri, CancellationToken>(
-                (_, _, link, _) =>
+            .Setup(x =>
+                x.SendAsync(
+                    root.ClinicId,
+                    email,
+                    It.IsAny<Uri>(),
+                    It.IsAny<CancellationToken>(),
+                    It.IsAny<string?>()
+                )
+            )
+            .Callback<Guid, string, Uri, CancellationToken, string?>(
+                (_, _, link, _, _) =>
                 {
                     tokenFromEmail = link.Fragment["#link=".Length..];
                     if (tokenFromEmail.Contains('&'))
@@ -842,12 +881,36 @@ public sealed class PatientPortalSessionTests
                         o.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
                         o.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
                     });
+                    services.PostConfigure<CookieAuthenticationOptions>(
+                        IdentityConstants.ApplicationScheme,
+                        o => o.Events.OnValidatePrincipal = _ => Task.CompletedTask
+                    );
                 })
         );
         using var client = factory.CreateClient(
             new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
         );
+        if (withStaff)
+        {
+            var scheme = IdentityConstants.ApplicationScheme;
+            var options = factory
+                .Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(scheme);
+            var principal = new ClaimsPrincipal(
+                new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "staff-account")], scheme)
+            );
+            var ticket = new AuthenticationTicket(
+                principal,
+                new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5) },
+                scheme
+            );
+            client.DefaultRequestHeaders.Add(
+                "Cookie",
+                $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}"
+            );
+        }
         var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
+        Assert.Equal(withStaff ? "staff-account" : null, csrf!.UserId);
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
         Assert.Equal(
             HttpStatusCode.Accepted,
@@ -886,11 +949,8 @@ public sealed class PatientPortalSessionTests
         using var diff = await client.SendAsync(diffReq);
         Assert.Equal(HttpStatusCode.Unauthorized, diff.StatusCode);
 
-        // Authenticated but missing CSRF -> 400
-        using var missingCsrfReq = new HttpRequestMessage(
-            HttpMethod.Post,
-            "/api/public/booking/gabinete/requests"
-        )
+        // A token from the pre-portal principal is invalid for the portal request.
+        using var wrongCsrfReq = new HttpRequestMessage(HttpMethod.Post, bookingPath)
         {
             Content = JsonContent.Create(
                 new OnlineBookingRequest(
@@ -904,12 +964,18 @@ public sealed class PatientPortalSessionTests
                 )
             ),
         };
-        missingCsrfReq.Headers.Add("Idempotency-Key", "kmissing");
-        using var missingCsrf = await client.SendAsync(missingCsrfReq);
-        Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+        wrongCsrfReq.Headers.Add("X-CSRF-TOKEN", csrf.Token);
+        wrongCsrfReq.Headers.Add("Idempotency-Key", "kok");
+        using var wrongCsrf = await client.SendAsync(wrongCsrfReq);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongCsrf.StatusCode);
+        var problem = await wrongCsrf.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("CsrfInvalid", problem.GetProperty("code").GetString());
 
-        // Valid portal session -> 201
-        using var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/public/booking/gabinete/requests")
+        // Fetch a fresh portal token and retry with the same idempotency key.
+        var refreshedCsrf = (
+            await client.GetFromJsonAsync<PatientPortalSessionView>("/api/patient-portal/session/gabinete")
+        )!.Token;
+        using var okReq = new HttpRequestMessage(HttpMethod.Post, bookingPath)
         {
             Content = JsonContent.Create(
                 new OnlineBookingRequest(
@@ -923,7 +989,7 @@ public sealed class PatientPortalSessionTests
                 )
             ),
         };
-        okReq.Headers.Add("X-CSRF-TOKEN", portalCsrf!);
+        okReq.Headers.Add("X-CSRF-TOKEN", refreshedCsrf!);
         okReq.Headers.Add("Idempotency-Key", "kok");
         using var ok = await client.SendAsync(okReq);
         Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
