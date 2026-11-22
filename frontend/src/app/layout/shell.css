@@ -512,6 +512,7 @@ main {
     box-shadow: var(--shadow-overlay);
     overflow-y: auto;
     overflow-x: hidden;
+    overscroll-behavior: contain;
     transform: translateX(-100%);
     visibility: hidden;
     transition:

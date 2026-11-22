@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Title } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { PatientPortal } from './patient-portal';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
@@ -45,6 +46,7 @@ describe('Área de cliente', () => {
 
   beforeEach(() => {
     previousUrl = location.href;
+    sessionStorage.clear();
     TestBed.configureTestingModule({
       imports: [PatientPortal],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
@@ -94,6 +96,9 @@ describe('Área de cliente', () => {
     request.flush(null, { status: 202, statusText: 'Accepted' });
     await settle();
     expect(root.textContent).toContain('Consulte o seu email');
+    expect(root.textContent).toContain(
+      'O link é válido durante 15 minutos e só pode ser usado uma vez.',
+    );
   });
 
   it('repete apenas a leitura da sessão quando a verificação inicial falha', async () => {
@@ -126,6 +131,9 @@ describe('Área de cliente', () => {
     await settle();
     expect(location.hash).toBe('');
     http.expectNone(endpoint + '/redeem');
+    expect(fixture.nativeElement.textContent).toContain(
+      'O link é válido durante 15 minutos e só pode ser usado uma vez.',
+    );
     const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
     button.click();
     http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
@@ -1242,6 +1250,86 @@ describe('Área de cliente', () => {
     }
   });
 
+  it('define o título do documento com o nome do gabinete', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    expect(TestBed.inject(Title).getTitle()).toBe('Área de cliente · Gabinete de teste');
+  });
+
+  it('avisa quando não é possível gerar o ficheiro de calendário', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    fixture.componentInstance['downloadCalendarEvent']({
+      id: 'pedido-invalido',
+      startsAt: 'data-invalida',
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(
+      'Não foi possível gerar o ficheiro de calendário. Tente novamente.',
+    );
+  });
+
+  it('avisa quando o download do .ics falha durante a preparação', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    const createObjectURL = vi.fn(() => {
+      throw new Error('blob indisponível');
+    });
+    vi.stubGlobal('URL', { ...URL, createObjectURL });
+    try {
+      fixture.componentInstance['downloadCalendarEvent']({
+        id: 'pedido-download',
+        startsAt: '2099-05-10T10:00:00Z',
+        endsAt: '2099-05-10T10:30:00Z',
+      });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(
+        'Não foi possível descarregar o ficheiro de calendário. Tente novamente.',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('apaga o rascunho de marcação ao terminar a sessão', async () => {
+    const draftKey = 'gabineteflow.booking-draft.gabinete';
+    sessionStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        step: 1,
+        serviceId: 'service',
+        practitionerId: null,
+        date: '2026-11-22',
+        chosen: null,
+      }),
+    );
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
+    await settle();
+
+    const logoutBtn = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('Terminar sessão'))!;
+    logoutBtn.click();
+    http
+      .expectOne('/api/patient-portal/session/logout')
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+
   describe('pré-ficha clínica', () => {
     const day = 24 * 60 * 60 * 1000;
     const preIntakeUrl = (id: string) => `${endpoint}/requests/${id}/pre-intake`;
@@ -1621,6 +1709,9 @@ describe('Área de cliente', () => {
         await settle();
 
         expect(root.textContent).toContain('Consentimento retirado e pré-ficha limpa.');
+        expect(
+          root.textContent!.split('Consentimento retirado e pré-ficha limpa.').length - 1,
+        ).toBe(1);
         expect(confirmSpy).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllGlobals();

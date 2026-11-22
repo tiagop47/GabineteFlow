@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   HostListener,
   inject,
@@ -20,6 +21,7 @@ import { Icon, type IconName } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
+import { compactScreen } from '../shared/paged';
 import { ToastOutlet } from '../shared/ui/toast';
 
 interface NavItem {
@@ -231,9 +233,17 @@ export class Shell implements OnInit {
   private readonly switcherButton = viewChild<ElementRef<HTMLButtonElement>>('switcherButton');
   private establishmentsRequest = 0;
 
+  private readonly compact = compactScreen();
+  protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
+
   protected readonly currentUrl = signal(this.router.url);
 
   constructor() {
+    effect((onCleanup) => {
+      if (!this.modalNavOpen() || document.body.classList.contains('overflow-hidden')) return;
+      document.body.classList.add('overflow-hidden');
+      onCleanup(() => document.body.classList.remove('overflow-hidden'));
+    });
     this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
@@ -348,7 +358,7 @@ export class Shell implements OnInit {
   closeNav(): void {
     if (!this.navOpen()) return;
     this.navOpen.set(false);
-    this.menuButton()?.nativeElement.focus();
+    setTimeout(() => this.menuButton()?.nativeElement.focus());
   }
 
   async ngOnInit(): Promise<void> {

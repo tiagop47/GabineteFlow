@@ -66,6 +66,55 @@ describe('Cash register availability', () => {
     else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
   });
 
+  it('usa o fuso do gabinete para a tabela e ambos os talões, incluindo a mudança de dia', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Asia/Tokyo',
+    });
+    const movement = {
+      id: 'movement',
+      type: 'Income' as const,
+      method: 'Cash' as const,
+      amount: 12,
+      description: 'Material',
+      createdAt: '2026-10-17T20:45:00Z',
+      createdBy: 'op-1',
+      appointmentId: null,
+      patientId: null,
+      patientName: null,
+    };
+    api.cashRegisterSummary.mockReturnValue(
+      of({ ...summary('2026-10-18'), movements: [movement] }),
+    );
+    api.addCashMovement.mockReturnValue(of(movement));
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('td[data-label="Hora"]')?.textContent).toContain('05:45');
+
+    const page = fixture.componentInstance;
+    page.openManualModal();
+    page['manualForm'].setValue({
+      type: 'Income',
+      amount: 12,
+      paymentMethod: 'Cash',
+      notes: 'Material',
+    });
+    await page.submitManualMovement();
+    const issued = page['activeTicket']()?.date;
+    expect(issued).toMatch(/18.*05:45/);
+
+    page['activeTicket'].set(null);
+    page.printMovementReceipt(movement);
+    expect(page['activeTicket']()?.date).toBe(issued);
+  });
+
   it('identifies the printed document as a summary, not a recorded cash closure', async () => {
     const fixture = TestBed.createComponent(CashRegister);
     fixture.detectChanges();

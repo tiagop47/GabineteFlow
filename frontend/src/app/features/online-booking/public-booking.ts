@@ -5,12 +5,15 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injector,
   input,
+  OnChanges,
   OnInit,
   signal,
+  SimpleChanges,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -22,6 +25,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Title } from '@angular/platform-browser';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { addDays, dateLabel, instantDateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -50,6 +54,58 @@ import {
 type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
 type ReferenceCopyState = 'idle' | 'copied' | 'failed';
 type LabeledSlot = { slot: PublicSlot; timeRange: string };
+
+// Only the booking selection is persisted: contact data must never survive in storage.
+interface BookingDraft {
+  step: number;
+  serviceId: string | null;
+  practitionerId: string | null;
+  date: string;
+  chosen: PublicSlot | null;
+}
+
+const BOOKING_DRAFT_PREFIX = 'gabineteflow.booking-draft.';
+
+function bookingDraftKey(slug: string): string {
+  return `${BOOKING_DRAFT_PREFIX}${slug}`;
+}
+
+/** Drops every clinic's draft; the portal logout broadcast carries no slug. */
+export function clearAllBookingDrafts(): void {
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < sessionStorage.length; index++) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(BOOKING_DRAFT_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) sessionStorage.removeItem(key);
+  } catch {
+    /* Storage may be unavailable in restricted contexts. */
+  }
+}
+
+function isCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+function isDraftSlot(value: unknown): value is PublicSlot {
+  if (typeof value !== 'object' || value === null) return false;
+  const slot = value as Record<string, unknown>;
+  return (
+    typeof slot['practitionerId'] === 'string' &&
+    typeof slot['practitionerName'] === 'string' &&
+    typeof slot['startsAt'] === 'string' &&
+    typeof slot['endsAt'] === 'string'
+  );
+}
 
 class BookingSessionTransientError extends Error {
   constructor() {
@@ -92,7 +148,7 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-booking.html',
 })
-export class PublicBooking implements OnInit {
+export class PublicBooking implements OnInit, OnChanges {
   readonly slug = input.required<string>();
   readonly conta = input<string>();
   readonly servico = input<string>();
@@ -106,6 +162,7 @@ export class PublicBooking implements OnInit {
   private readonly router = inject(Router);
   private readonly cancelSlots = new Subject<void>();
   private revision = 0;
+  private pageRevision = 0;
   private sessionRevision = 0;
   private copyRevision = 0;
   private requestKey = crypto.randomUUID();
@@ -126,6 +183,7 @@ export class PublicBooking implements OnInit {
   private readonly slotResults = viewChild<ElementRef<HTMLElement>>('slotResults');
   private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
   private readonly injector = inject(Injector);
+  private readonly title = inject(Title);
   protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
   protected readonly step = signal(0);
   protected readonly countryCodes = COUNTRY_DIAL_CODES;
@@ -199,6 +257,12 @@ export class PublicBooking implements OnInit {
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
   protected readonly referenceCopyState = signal<ReferenceCopyState>('idle');
   protected readonly portalBooking = computed(() => this.conta() === '1');
+  private readonly syncTitle = effect(() => this.applyTitle());
+
+  private applyTitle(): void {
+    const clinicName = this.page()?.clinicName;
+    if (clinicName) this.title.setTitle(`Marcar consulta · ${clinicName}`);
+  }
   protected readonly firstDay = computed(() => (this.page() ? today(this.page()!.timeZone) : ''));
   protected readonly lastDay = computed(() =>
     this.page() ? addDays(this.firstDay(), this.page()!.maxDaysAhead) : '',
@@ -234,6 +298,7 @@ export class PublicBooking implements OnInit {
         this.sessionToken.set(null);
         this.sessionContact.set(null);
         this.sessionState.set('anonymous');
+        clearAllBookingDrafts();
         if (this.step() === 3) this.move(2);
         return;
       }
@@ -247,12 +312,74 @@ export class PublicBooking implements OnInit {
       }
     });
     this.destroy.onDestroy(() => unsubscribePortalSync());
+    this.form.valueChanges
+      .pipe(takeUntilDestroyed(this.destroy))
+      .subscribe(() => this.persistDraft());
     this.captureResume(this.retomar());
     await this.loadPage();
   }
 
+  ngOnChanges(changes: SimpleChanges<PublicBooking>): void {
+    const slug = changes['slug'];
+    if (!slug || slug.firstChange) return;
+    // Drafts are keyed per clinic; never leak one clinic's draft into another.
+    try {
+      sessionStorage.removeItem(bookingDraftKey(String(slug.previousValue)));
+      sessionStorage.removeItem(bookingDraftKey(String(slug.currentValue)));
+    } catch {
+      /* Storage may be unavailable in restricted contexts. */
+    }
+    this.resetBookingState();
+    this.captureResume(this.retomar());
+    void this.loadPage();
+  }
+
+  /** The router reuses this component across clinics: drop every trace of the previous one. */
+  private resetBookingState(): void {
+    this.revision++;
+    this.pageRevision++;
+    this.sessionRevision++;
+    this.copyRevision++;
+    this.cancelSlots.next();
+    this.requestKey = crypto.randomUUID();
+    this.requestBody = '';
+    this.pendingResume = null;
+    this.resumeConsumed = false;
+    this.sessionToken.set(null);
+    this.sessionContact.set(null);
+    this.sessionState.set('unknown');
+    this.authGateError.set(null);
+    this.pageState.set('loading');
+    this.page.set(null);
+    this.serviceId.set(null);
+    this.practitionerId.set(null);
+    this.date.set('');
+    this.slots.set([]);
+    this.loadingSlots.set(false);
+    this.loadingResultsHeight.set(null);
+    this.slotsReadAt.set(null);
+    this.chosen.set(null);
+    this.sending.set(false);
+    this.error.set(null);
+    this.slotError.set(null);
+    this.searchNotice.set(null);
+    this.searchProgress.set(null);
+    this.receipt.set(null);
+    this.referenceCopyState.set('idle');
+    this.step.set(0);
+    this.form.reset({
+      name: '',
+      countryCode: DEFAULT_COUNTRY_CODE,
+      phone: '',
+      email: '',
+      consent: false,
+      website: '',
+    });
+  }
+
   protected async loadPage(): Promise<void> {
     this.crash.reset();
+    const revision = ++this.pageRevision;
     this.pageState.set('loading');
     this.page.set(null);
     this.serviceId.set(null);
@@ -266,6 +393,7 @@ export class PublicBooking implements OnInit {
       const page = await firstValueFrom(
         this.api.page(this.slug()).pipe(takeUntilDestroyed(this.destroy)),
       );
+      if (this.destroy.destroyed || revision !== this.pageRevision) return;
       this.page.set(page);
       this.date.set(this.firstDay());
       const preselectedPractitioner = this.profissional()?.trim();
@@ -282,12 +410,18 @@ export class PublicBooking implements OnInit {
       }
       this.pageState.set('ready');
       if (await this.tryApplyResume()) return;
+      if (this.destroy.destroyed || revision !== this.pageRevision) return;
+      if (!this.pendingResume) {
+        const draft = this.readDraft();
+        if (draft && (await this.restoreDraft(draft))) return;
+      }
+      if (this.destroy.destroyed || revision !== this.pageRevision) return;
       const preselectedService = this.servico()?.trim();
       if (preselectedService && page.services.some((s) => s.id === preselectedService)) {
         this.chooseService(preselectedService);
       }
     } catch (err) {
-      if (this.destroy.destroyed) return;
+      if (this.destroy.destroyed || revision !== this.pageRevision) return;
       if (err instanceof HttpErrorResponse && err.status === 404) {
         this.pageState.set('not-found');
       } else {
@@ -351,11 +485,19 @@ export class PublicBooking implements OnInit {
     if (this.resumeConsumed) return;
     this.resumeConsumed = true;
     this.pendingResume = null;
-    void this.router.navigate([], {
-      queryParams: { retomar: null },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    void this.router
+      .navigate([], {
+        queryParams: { retomar: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      })
+      .then(() => {
+        // Router navigation restores the static title; re-apply the clinic title.
+        if (!this.destroy.destroyed) this.applyTitle();
+      })
+      .catch(() => {
+        /* A cancelled navigation keeps the current title. */
+      });
   }
 
   private async tryApplyResume(): Promise<boolean> {
@@ -388,7 +530,7 @@ export class PublicBooking implements OnInit {
     this.serviceId.set(resume.serviceId);
     this.practitionerId.set(resume.practitionerId);
     this.date.set(day);
-    this.step.set(1);
+    this.move(1);
     const loading = this.loadSlots(false, true);
     const revision = this.revision;
     await Promise.all([loading, this.refreshSession(true)]);
@@ -422,6 +564,112 @@ export class PublicBooking implements OnInit {
     this.move(2);
     if (this.sessionState() === 'unknown') await this.enterIdentificationStep();
     else this.applyIdentificationSession();
+    return true;
+  }
+
+  private readDraft(): BookingDraft | null {
+    try {
+      const raw = sessionStorage.getItem(bookingDraftKey(this.slug()));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<BookingDraft> | null;
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        step:
+          typeof parsed.step === 'number' && Number.isFinite(parsed.step)
+            ? Math.min(Math.max(Math.trunc(parsed.step), 0), 3)
+            : 0,
+        serviceId: typeof parsed.serviceId === 'string' ? parsed.serviceId : null,
+        practitionerId: typeof parsed.practitionerId === 'string' ? parsed.practitionerId : null,
+        date: typeof parsed.date === 'string' ? parsed.date : '',
+        chosen: isDraftSlot(parsed.chosen) ? parsed.chosen : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private persistDraft(): void {
+    if (!this.page() || this.receipt() || this.destroy.destroyed) return;
+    const draft: BookingDraft = {
+      step: this.step(),
+      serviceId: this.serviceId(),
+      practitionerId: this.practitionerId(),
+      date: this.date(),
+      chosen: this.chosen(),
+    };
+    try {
+      sessionStorage.setItem(bookingDraftKey(this.slug()), JSON.stringify(draft));
+    } catch {
+      /* Storage may be unavailable in restricted contexts. */
+    }
+  }
+
+  private clearDraft(): void {
+    try {
+      sessionStorage.removeItem(bookingDraftKey(this.slug()));
+    } catch {
+      /* Storage may be unavailable in restricted contexts. */
+    }
+  }
+
+  /**
+   * Rebuilds an in-progress booking after a refresh. Mirrors tryApplyResume: validates
+   * the draft against the freshly loaded page, reloads slots and re-checks the session.
+   */
+  private async restoreDraft(draft: BookingDraft): Promise<boolean> {
+    const page = this.page();
+    if (!page) return false;
+    const practitionerId =
+      draft.practitionerId && page.practitioners.some((p) => p.id === draft.practitionerId)
+        ? draft.practitionerId
+        : null;
+    if (!draft.serviceId) {
+      // Step 0 draft: only the practitioner preference survives.
+      if (practitionerId) this.practitionerId.set(practitionerId);
+      this.persistDraft();
+      return false;
+    }
+    const service = page.services.find((s) => s.id === draft.serviceId);
+    if (
+      !service ||
+      !isCalendarDate(draft.date) ||
+      draft.date < this.firstDay() ||
+      draft.date > this.lastDay()
+    ) {
+      this.clearDraft();
+      return false;
+    }
+    this.serviceId.set(service.id);
+    this.practitionerId.set(practitionerId);
+    this.date.set(draft.date);
+    // Keep the saved slot so a transient slots failure does not drop the selection.
+    this.chosen.set(draft.chosen);
+    this.move(1);
+    const loading = this.loadSlots(false, true);
+    const revision = this.revision;
+    await loading;
+    if (this.destroy.destroyed || this.revision !== revision) return true;
+    // A transient slots failure keeps the draft so the user can retry on Step 1.
+    if (this.slotError()) return true;
+    const chosen = draft.chosen
+      ? (this.slots().find(
+          (slot) =>
+            slot.startsAt === draft.chosen!.startsAt &&
+            slot.practitionerId === draft.chosen!.practitionerId,
+        ) ?? null)
+      : null;
+    if (draft.chosen && !chosen) {
+      this.searchNotice.set(
+        'O horário que tinha escolhido já não está disponível. Escolha outro horário.',
+      );
+    }
+    this.chosen.set(chosen);
+    this.persistDraft();
+    if (chosen && draft.step >= 2) {
+      this.move(2);
+      // The session is only checked now, as if the user had just picked the slot.
+      await this.enterIdentificationStep();
+    }
     return true;
   }
 
@@ -499,6 +747,7 @@ export class PublicBooking implements OnInit {
   }
   private move(step: number): void {
     this.step.set(step);
+    this.persistDraft();
     afterNextRender(
       () => {
         if (this.step() === step) this.heading()?.nativeElement.focus();
@@ -519,6 +768,7 @@ export class PublicBooking implements OnInit {
   }
   protected choosePractitioner(id: string): void {
     this.practitionerId.set(id || null);
+    this.persistDraft();
     void this.loadSlots();
   }
   protected chooseDate(value: string): void {
@@ -570,10 +820,27 @@ export class PublicBooking implements OnInit {
   protected async findNext(): Promise<void> {
     if (!this.loadingSlots()) await this.loadSlots(true);
   }
-  protected retrySlots(): void {
+  protected async retrySlots(): Promise<void> {
     if (this.loadingSlots()) return;
-    if (this.pendingResume) void this.tryApplyResume();
-    else void this.loadSlots();
+    if (this.pendingResume) {
+      void this.tryApplyResume();
+      return;
+    }
+    const pending = this.chosen();
+    await this.loadSlots();
+    if (this.destroy.destroyed || this.slotError() || !pending) return;
+    const match = this.slots().find(
+      (slot) =>
+        slot.startsAt === pending.startsAt && slot.practitionerId === pending.practitionerId,
+    );
+    if (!match) {
+      this.searchNotice.set(
+        'O horário que tinha escolhido já não está disponível. Escolha outro horário.',
+      );
+      return;
+    }
+    this.chosen.set(match);
+    this.persistDraft();
   }
   private async loadSlots(findNext = false, resuming = false): Promise<void> {
     const service = this.serviceId();
@@ -584,7 +851,7 @@ export class PublicBooking implements OnInit {
     );
     const revision = ++this.revision;
     this.cancelSlots.next();
-    this.chosen.set(null);
+    if (!resuming) this.chosen.set(null);
     this.slots.set([]);
     this.slotsReadAt.set(null);
     this.slotError.set(null);
@@ -632,6 +899,7 @@ export class PublicBooking implements OnInit {
       if (revision === this.revision && !this.destroy.destroyed) {
         this.searchProgress.set(null);
         this.loadingSlots.set(false);
+        this.persistDraft();
       }
     }
   }
@@ -664,6 +932,7 @@ export class PublicBooking implements OnInit {
       this.copyRevision++;
       this.referenceCopyState.set('idle');
       this.receipt.set(receipt);
+      this.clearDraft();
       afterNextRender(() => this.receiptHeading()?.nativeElement.focus(), {
         injector: this.injector,
       });

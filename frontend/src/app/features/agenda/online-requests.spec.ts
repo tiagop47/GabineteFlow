@@ -70,6 +70,32 @@ describe('Online requests', () => {
       .find((x) => x.textContent?.includes('Aceitar'))!
       .click();
 
+  it('recupera de uma falha de leitura com uma única tentativa em curso', async () => {
+    const pending = new Subject<PendingOnlineRequest[]>();
+    api.pending
+      .mockReturnValueOnce(throwError(() => new Error('offline')))
+      .mockReturnValueOnce(pending);
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const retry = buttons(html, 'Tentar novamente')[0];
+    retry.click();
+    retry.click();
+    fixture.detectChanges();
+    expect(retry.disabled).toBe(true);
+    expect(api.pending).toHaveBeenCalledTimes(2);
+
+    pending.next([request]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.textContent).toContain(request.patientName);
+    expect(buttons(html, 'Tentar novamente')).toHaveLength(0);
+  });
+
   it('asks nothing when the contact is new, and keeps the new record', async () => {
     const fixture = await start(request);
     expect(fixture.nativeElement.textContent).not.toContain('Que ficha usar');

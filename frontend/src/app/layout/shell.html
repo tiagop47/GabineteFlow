@@ -1,6 +1,8 @@
-<a class="skip-link" href="#main">Saltar para o conteúdo</a>
+<a class="skip-link" [attr.inert]="modalNavOpen() ? '' : null" href="#main"
+  >Saltar para o conteúdo</a
+>
 <div class="app-layout">
-  @if (navOpen()) {
+  @if (modalNavOpen()) {
   <button
     type="button"
     class="nav-backdrop"
@@ -105,7 +107,7 @@
       </div>
     </div>
   </aside>
-  <div class="workspace">
+  <div class="workspace" [attr.inert]="modalNavOpen() ? '' : null">
     <header class="topbar">
       <div class="topbar-start">
         <button

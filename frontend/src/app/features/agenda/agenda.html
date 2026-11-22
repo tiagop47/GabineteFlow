@@ -23,26 +23,20 @@ session.user()?.roles?.includes('Reception'))) {
         <gf-icon class="rotate-180" name="chevron" />
       </button>
       <strong class="text-sm font-semibold capitalize"
-        >{{ dateLabel(start(), true) }}@if (mode() === 'week') { — {{ dateLabel(days()[6], true) }}
-        }</strong
+        >{{ dateLabel(start(), true) }}@if (effectiveMode() === 'week') { — {{ dateLabel(days()[6],
+        true) }} }</strong
       >
       <button gfButton aria-label="Período seguinte" (click)="move(1)">
         <gf-icon name="chevron" />
       </button>
       <button gfButton variant="quiet" (click)="goToday()">Hoje</button>
     </div>
-    <!-- Below md the agenda is the day view (UI-GUIDELINES §8); the switch only returns from a week left open. -->
     <!-- The pressed view is marked without the primary style: the page keeps one primary action. -->
-    <div
-      class="flex gap-1"
-      [class.max-md:hidden]="mode() === 'day'"
-      role="group"
-      aria-label="Vista da agenda"
-    >
+    <div class="hidden gap-1 md:flex" role="group" aria-label="Vista da agenda">
       <button
         gfButton
         class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
-        [attr.aria-pressed]="mode() === 'day'"
+        [attr.aria-pressed]="effectiveMode() === 'day'"
         (click)="mode.set('day')"
       >
         Dia
@@ -50,7 +44,7 @@ session.user()?.roles?.includes('Reception'))) {
       <button
         gfButton
         class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
-        [attr.aria-pressed]="mode() === 'week'"
+        [attr.aria-pressed]="effectiveMode() === 'week'"
         (click)="mode.set('week')"
       >
         Semana
@@ -144,12 +138,12 @@ session.user()?.roles?.includes('Reception'))) {
   } @else { @if (!filtered().length) {<gf-empty-state
     title="Sem consultas neste período"
     description="As horas continuam disponíveis para marcação."
-  />} @if (mode() === 'day' && canReadBoard() && !resourceGrid().resources.length) {
+  />} @if (effectiveMode() === 'day' && canReadBoard() && !resourceGrid().resources.length) {
   <gf-empty-state
     title="Nenhum profissional com agenda neste gabinete"
     [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem dá consultas aqui (pode reutilizar um perfil antigo com as suas consultas).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
   />
-  } @else if (mode() === 'day') {
+  } @else if (effectiveMode() === 'day') {
   <p class="sr-only">
     Na grelha da agenda, use as setas para cima e para baixo para mudar de hora, as setas esquerda e
     direita para mudar de profissional e Enter para marcar.
@@ -381,7 +375,9 @@ session.user()?.roles?.includes('Reception'))) {
 @if (!loading() && !error() && filtered().length) {
 <section gfCard class="mt-4 overflow-hidden" aria-label="Resumo de receção">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
-    <h2 class="m-0 text-base font-semibold">Receção · {{ mode() === 'day' ? 'Dia' : 'Semana' }}</h2>
+    <h2 class="m-0 text-base font-semibold">
+      Receção · {{ effectiveMode() === 'day' ? 'Dia' : 'Semana' }}
+    </h2>
     <!-- On a phone the list repeats the board and can grow very long: it opens on request. -->
     <button
       gfButton
@@ -411,7 +407,7 @@ session.user()?.roles?.includes('Reception'))) {
         @for (appointment of receptionPages.items(); track appointment.id) {
         <tr>
           <td class="whitespace-nowrap tabular-nums" data-label="Hora">
-            @if (mode() === 'week') { {{ dateLabel(localDate(appointment.startsAt,
+            @if (effectiveMode() === 'week') { {{ dateLabel(localDate(appointment.startsAt,
             session.timeZone()), true) }} · } {{ timeLabel(appointment.startsAt, session.timeZone())
             }} – {{ timeLabel(appointment.endsAt, session.timeZone()) }}
           </td>
@@ -439,9 +435,9 @@ session.user()?.roles?.includes('Reception'))) {
 </section>
 }
 <div gfGrid class="stats mt-4 grid-cols-2 gap-3 lg:grid-cols-4">
-  @for (stat of [{label: mode() === 'day' ? 'Consultas do dia' : 'Consultas da semana', value:
-  counts().total}, {label: 'Concluídas', value: counts().completed}, {label: 'Cancelamentos', value:
-  counts().cancelled}, {label: 'Faltas', value: counts().noShow}]; track stat.label) {
+  @for (stat of [{label: effectiveMode() === 'day' ? 'Consultas do dia' : 'Consultas da semana',
+  value: counts().total}, {label: 'Concluídas', value: counts().completed}, {label: 'Cancelamentos',
+  value: counts().cancelled}, {label: 'Faltas', value: counts().noShow}]; track stat.label) {
   <div gfCard class="p-4">
     <span class="text-sm text-muted">{{ stat.label }}</span
     ><strong class="mt-2 block text-2xl font-semibold tabular-nums"

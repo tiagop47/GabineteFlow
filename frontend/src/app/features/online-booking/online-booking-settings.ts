@@ -224,6 +224,7 @@ export class OnlineBookingSettingsPage implements OnInit {
     return `/g/${slug}`;
   });
   protected readonly hasPublicAddress = computed(() => !!this.saved()?.slug);
+  protected readonly savedSlug = computed(() => this.saved()?.slug ?? null);
 
   protected readonly bookingStatus = computed<HeaderStatusBadge>(() => {
     if (!this.settingsLoaded()) {

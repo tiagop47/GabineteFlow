@@ -873,4 +873,29 @@ describe('Preparar a marcação online', () => {
     expect(root.querySelector('a[href="/g/teste"]')).toBeNull();
     fixture.destroy();
   });
+
+  it('mostra os códigos QR quando o slug está configurado', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('#online-booking-tab-pagina-publica')!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const qr = root.querySelector<HTMLElement>('gf-online-booking-qr-codes');
+    expect(qr).not.toBeNull();
+    expect(qr!.closest('form')).toBeNull();
+    expect(qr!.querySelectorAll('article')).toHaveLength(3);
+    expect(qr!.querySelectorAll('svg')).toHaveLength(3);
+    expect(qr!.textContent).toContain('/g/teste');
+    expect(qr!.textContent).toContain('/marcar/teste');
+    expect(qr!.textContent).toContain('/marcar/teste/conta');
+    fixture.destroy();
+  });
 });

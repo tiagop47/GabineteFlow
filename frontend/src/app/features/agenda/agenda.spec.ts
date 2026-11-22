@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
@@ -146,7 +147,7 @@ describe('Agenda partilhada por funcionário', () => {
 
   it('mantém os dados do mesmo período e avisa quando a atualização falha', async () => {
     const fixture = await mount();
-    api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));
+    api.teamAgenda.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     fixture.componentInstance['reload']();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -163,6 +164,83 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(1);
     expect(html.textContent).not.toContain('Não foi possível atualizar a agenda');
+  });
+
+  it.each([401, 403, 404])(
+    'limpa todos os dados quando a atualização devolve %s',
+    async (status) => {
+      const fixture = await mount();
+      const page = fixture.componentInstance;
+      api.teamAgenda.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      page['reload']();
+      fixture.detectChanges();
+
+      expect(page['appointments']()).toEqual([]);
+      expect(page['practitioners']()).toEqual([]);
+      expect(page['resources']()).toEqual([]);
+      expect(page['staleSince']()).toBeNull();
+      expect(fixture.nativeElement.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
+    },
+  );
+
+  it('não conserva o quadro após uma falha transitória noutro gabinete', async () => {
+    const fixture = await mount();
+    api.teamAgenda.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    TestBed.inject(Session).establishmentId.set('other-clinic');
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance['appointments']()).toEqual([]);
+    expect(fixture.componentInstance['staleSince']()).toBeNull();
+    expect(fixture.nativeElement.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
+  });
+
+  it('usa dia abaixo de md para grelha, cabeçalho, passos e pedidos, restaurando a semana', async () => {
+    const screen = new EventTarget();
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn(
+      (query) =>
+        Object.assign(query === '(width < 768px)' ? screen : new EventTarget(), {
+          matches: false,
+          media: query,
+        }) as MediaQueryList,
+    );
+    try {
+      const fixture = await mount();
+      const page = fixture.componentInstance;
+      const html = fixture.nativeElement as HTMLElement;
+      page['mode'].set('week');
+      fixture.detectChanges();
+      expect(api.teamAgenda).toHaveBeenLastCalledWith(
+        '2030-01-07T00:00:00Z',
+        '2030-01-14T00:00:00Z',
+      );
+
+      screen.dispatchEvent(Object.assign(new Event('change'), { matches: true }));
+      fixture.detectChanges();
+      expect(api.teamAgenda).toHaveBeenLastCalledWith(
+        '2030-01-07T00:00:00Z',
+        '2030-01-08T00:00:00Z',
+      );
+      expect(html.querySelector('.resource-grid')).not.toBeNull();
+      expect(html.querySelector('.calendar-panel strong')?.textContent).not.toContain('—');
+      html.querySelector<HTMLButtonElement>('button[aria-label="Período seguinte"]')!.click();
+      fixture.detectChanges();
+      expect(api.teamAgenda).toHaveBeenLastCalledWith(
+        '2030-01-08T00:00:00Z',
+        '2030-01-09T00:00:00Z',
+      );
+
+      screen.dispatchEvent(Object.assign(new Event('change'), { matches: false }));
+      fixture.detectChanges();
+      expect(page['effectiveMode']()).toBe('week');
+      expect(html.querySelector('.calendar-panel strong')?.textContent).toContain('—');
+      expect(api.teamAgenda).toHaveBeenLastCalledWith(
+        '2030-01-07T00:00:00Z',
+        '2030-01-14T00:00:00Z',
+      );
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('não apresenta zeros como estatísticas reais quando o carregamento inicial falha', async () => {
@@ -253,7 +331,7 @@ describe('Agenda partilhada por funcionário', () => {
       const fixture = await mount();
       const html = fixture.nativeElement as HTMLElement;
       expect(api.teamAgenda).not.toHaveBeenCalled();
-      expect(api.practitioners).toHaveBeenCalledOnce();
+      expect(api.practitioners).toHaveBeenCalledTimes(api.appointments.mock.calls.length);
       expect(html.querySelector('[aria-label="Marcar com Ana às 00:00"]')).not.toBeNull();
       expect(html.querySelector('[aria-label="Marcar com Ana às 23:45"]')).not.toBeNull();
       expect(html.textContent).not.toContain('Bruno');

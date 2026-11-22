@@ -10,6 +10,7 @@ import {
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -110,7 +111,7 @@ export class AppointmentDetail {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
-  protected readonly stale = signal(false);
+  protected readonly rescheduleConflict = signal<'reload' | 'confirm' | null>(null);
   protected readonly refresh = signal(0);
   private readonly now = signal(Date.now());
   protected readonly rescheduling = signal(false);
@@ -237,7 +238,8 @@ export class AppointmentDetail {
       this.refresh();
       this.loading.set(true);
       this.error.set('');
-      this.stale.set(false);
+      const conflict = this.lastAppointmentId === id ? untracked(this.rescheduleConflict) : null;
+      this.rescheduleConflict.set(conflict ? 'reload' : null);
       this.confirming.set(null);
       this.packs.set([]);
       this.selectedPackId.set('');
@@ -250,15 +252,19 @@ export class AppointmentDetail {
       const subscription = this.api.appointment(id).subscribe({
         next: (data) => {
           this.data.set(data);
-          this.form.patchValue({
-            startsAt: localInput(data.appointment.startsAt, this.session.timeZone()),
-            durationMinutes: Math.round(
-              (Date.parse(data.appointment.endsAt) - Date.parse(data.appointment.startsAt)) / 60000,
-            ),
-          });
+          if (conflict) this.rescheduleConflict.set('confirm');
+          else
+            this.form.patchValue({
+              startsAt: localInput(data.appointment.startsAt, this.session.timeZone()),
+              durationMinutes: Math.round(
+                (Date.parse(data.appointment.endsAt) - Date.parse(data.appointment.startsAt)) /
+                  60000,
+              ),
+            });
           this.loading.set(false);
         },
         error: (error) => {
+          this.data.set(null);
           this.error.set(errorMessage(error));
           this.loading.set(false);
         },
@@ -272,7 +278,8 @@ export class AppointmentDetail {
       const patientId = appointment?.patientId;
       const serviceId = appointment?.serviceId;
       const canSettle = this.canSettleWithPack();
-      const eligibleToFetch = canSettle && appointment?.id === currentId && !!patientId;
+      const eligibleToFetch =
+        !this.loading() && canSettle && appointment?.id === currentId && !!patientId;
       const key = eligibleToFetch ? `${refresh}|${patientId}|${serviceId ?? ''}` : `${refresh}|`;
       if (key === this.lastPackKey) return;
       this.lastPackKey = key;
@@ -354,30 +361,40 @@ export class AppointmentDetail {
       this.busy.set(false);
     }
   }
-  async reschedule(): Promise<void> {
+  async reschedule(confirmConflict = false): Promise<void> {
+    const conflict = this.rescheduleConflict();
+    const current = this.data()?.appointment;
     this.form.markAllAsTouched();
     if (
       !this.session.can('Appointments.Manage') ||
       this.busy() ||
       this.form.invalid ||
-      !this.data()
+      this.loading() ||
+      conflict === 'reload' ||
+      (conflict === 'confirm' && !confirmConflict) ||
+      current?.id !== this.id() ||
+      (current.status !== 'Scheduled' && current.status !== 'Confirmed')
     )
       return;
     this.error.set('');
-    this.stale.set(false);
     try {
       const values = this.form.getRawValue();
       const start = toInstant(values.startsAt, this.session.timeZone());
       this.busy.set(true);
       const appointment = await firstValueFrom(
-        this.api.reschedule(this.data()!.appointment, start, values.durationMinutes),
+        this.api.reschedule(current, start, values.durationMinutes),
       );
       this.data.update((data) => (data ? { ...data, appointment } : data));
+      this.rescheduleConflict.set(null);
       this.rescheduling.set(false);
       this.changed.emit();
     } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 412) this.stale.set(true);
-      this.error.set(errorMessage(error));
+      if (error instanceof HttpErrorResponse && error.status === 412 && current.id === this.id()) {
+        this.rescheduleConflict.set('reload');
+        this.reload();
+      } else {
+        this.error.set(errorMessage(error));
+      }
     } finally {
       this.busy.set(false);
     }

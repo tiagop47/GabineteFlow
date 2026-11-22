@@ -5,6 +5,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   input,
@@ -23,6 +24,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Title } from '@angular/platform-browser';
 import { catchError, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
@@ -47,6 +49,7 @@ import {
   SavePortalPreIntakeRequest,
 } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
+import { clearAllBookingDrafts } from './public-booking';
 import { capitalizeLabel, PublicHeader } from './public-chrome';
 import { PublicState } from './public-state';
 
@@ -744,13 +747,15 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                       </button>
                     </div>
                   } @else if (preIntake(); as view) {
-                    <p class="m-0 text-sm text-muted">
-                      @if (view.status === 'Revoked') {
-                        Consentimento retirado e pré-ficha limpa.
-                      } @else {
-                        A pré-ficha já não está disponível para consulta.
-                      }
-                    </p>
+                    @if (!preIntakeNotice()) {
+                      <p class="m-0 text-sm text-muted">
+                        @if (view.status === 'Revoked') {
+                          Consentimento retirado e pré-ficha limpa.
+                        } @else {
+                          A pré-ficha já não está disponível para consulta.
+                        }
+                      </p>
+                    }
                     <div class="flex flex-wrap items-center gap-2">
                       <button gfButton variant="quiet" type="button" (click)="closePreIntake()">
                         Fechar
@@ -774,6 +779,9 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
             <p class="m-0 text-muted">
               Confirme para aceder aos seus pedidos neste estabelecimento.
             </p>
+            <p class="m-0 text-sm text-muted">
+              O link é válido durante 15 minutos e só pode ser usado uma vez.
+            </p>
             <gf-booking-privacy [notice]="privacyNotice()" />
             <button gfButton variant="primary" [disabled]="busy()" (click)="redeem()">
               {{ busy() ? 'A entrar…' : 'Entrar' }}
@@ -785,6 +793,9 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 <p class="m-0 mt-1 text-muted">
                   Abra o link de acesso. Se não chegar, verifique o spam ou peça outro link após um
                   minuto.
+                </p>
+                <p class="m-0 mt-1 text-muted">
+                  O link é válido durante 15 minutos e só pode ser usado uma vez.
                 </p>
               </div>
             } @else {
@@ -1061,6 +1072,11 @@ export class PatientPortal implements OnInit, OnChanges {
     const ctx = this.publicContext();
     return ctx && ctx.slug === this.slug() ? ctx.clinicName : null;
   });
+  private readonly title = inject(Title);
+  private readonly syncTitle = effect(() => {
+    const clinicName = this.clinicName();
+    if (clinicName) this.title.setTitle(`Área de cliente · ${clinicName}`);
+  });
   protected readonly privacyNotice = computed<string | null | undefined>(() => {
     const ctx = this.publicContext();
     return ctx && ctx.slug === this.slug() ? ctx.privacyNotice : undefined;
@@ -1192,10 +1208,12 @@ export class PatientPortal implements OnInit, OnChanges {
         }),
       );
       this.clearSession();
+      clearAllBookingDrafts();
       this.portalSync.broadcastLogout();
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 401) {
         this.clearSession();
+        clearAllBookingDrafts();
         this.portalSync.broadcastLogout();
       } else this.error.set('Não foi possível terminar a sessão. Tente novamente.');
     } finally {
@@ -1231,8 +1249,16 @@ export class PatientPortal implements OnInit, OnChanges {
 
   protected downloadCalendarEvent(event: CalendarAppointmentInput): void {
     const ics = buildAppointmentIcs(event);
-    if (!ics) return;
-    downloadIcsFile(calendarEventFilename(event.id), ics);
+    if (!ics) {
+      this.error.set('Não foi possível gerar o ficheiro de calendário. Tente novamente.');
+      return;
+    }
+    this.error.set('');
+    try {
+      downloadIcsFile(calendarEventFilename(event.id), ics);
+    } catch {
+      this.error.set('Não foi possível descarregar o ficheiro de calendário. Tente novamente.');
+    }
   }
 
   protected appointmentRange(item: PortalRequestItem, zone: string): string {

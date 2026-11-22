@@ -1,0 +1,88 @@
+<section gfCard class="flex flex-col gap-4 p-5 md:p-6" aria-labelledby="online-booking-qr-title">
+  <div class="flex flex-col gap-1">
+    <h2 id="online-booking-qr-title" class="m-0 text-lg font-semibold">Códigos QR do gabinete</h2>
+    <p class="m-0 text-sm text-muted">
+      Ligações diretas para a página pública, a marcação e a área de cliente. Imprima os cartazes
+      para o balcão e a sala de espera.
+    </p>
+  </div>
+
+  @if (!hasSlug()) {
+  <p class="m-0 text-sm text-muted">
+    Os códigos QR ficam disponíveis depois de configurar o endereço público (slug) do gabinete.
+    Guarde a marcação online em «Regras e privacidade» para os gerar.
+  </p>
+  } @else {
+  <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+    @for (card of cards(); track card.kind) {
+    <article class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4">
+      <div class="flex flex-col gap-1">
+        <h3 class="m-0 text-base font-semibold text-ink">{{ card.title }}</h3>
+        <p class="m-0 text-sm text-muted">{{ card.description }}</p>
+      </div>
+
+      <div
+        class="flex justify-center rounded-md border border-line bg-surface p-3"
+        [innerHTML]="card.safeSvg"
+      ></div>
+
+      <p class="m-0 text-xs break-all text-muted select-all">{{ card.url }}</p>
+
+      <div class="flex flex-wrap gap-2">
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-10"
+          (click)="copyLink(card)"
+          [attr.aria-label]="'Copiar link de ' + card.title"
+        >
+          Copiar link
+        </button>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-10"
+          (click)="downloadSvg(card)"
+          [attr.aria-label]="'Descarregar SVG de ' + card.title"
+        >
+          Descarregar SVG
+        </button>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-10"
+          (click)="downloadPng(card)"
+          [attr.aria-label]="'Descarregar PNG de ' + card.title"
+        >
+          Descarregar PNG
+        </button>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-10"
+          (click)="printPoster(card)"
+          [attr.aria-label]="'Imprimir cartaz de ' + card.title"
+        >
+          Imprimir cartaz
+        </button>
+      </div>
+
+      @if (feedback(); as fb) { @if (fb.kind === card.kind) {
+      <p
+        class="m-0 text-xs"
+        [class.text-success]="fb.tone === 'success'"
+        [class.text-danger]="fb.tone === 'danger'"
+        role="status"
+      >
+        {{ fb.text }}
+      </p>
+      } }
+    </article>
+    }
+  </div>
+  }
+</section>

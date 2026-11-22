@@ -170,6 +170,7 @@ interface SessionPack {
                     variant="secondary"
                     type="button"
                     class="mt-3"
+                    [disabled]="adjustBusy()"
                     (click)="startAdjust(pack.id)"
                   >
                     Ajustar sessões
@@ -248,6 +249,7 @@ export class PatientSessionPacks {
   }
 
   startAdjust(id: string): void {
+    if (this.adjustBusy()) return;
     this.adjustingId.set(id);
     this.adjustDeltaInput = null;
     this.adjustReasonInput = '';

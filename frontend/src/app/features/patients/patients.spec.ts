@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { PagedResult, Patient, User } from '../../core/models';
@@ -73,6 +73,39 @@ describe('Lista de pacientes', () => {
     expect(skeleton?.getAttribute('aria-hidden')).toBe('true');
     expect(skeleton?.querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
     fixture.destroy();
+  });
+
+  it('mantém a tabela enquanto pesquisa e desativa os links desde a primeira tecla', async () => {
+    const result = (name: string) => ({
+      ...empty,
+      items: [{ id: name, name, active: true } as Patient],
+      totalCount: 1,
+    });
+    const pending = new Subject<PagedResult<Patient>>();
+    const { fixture, element, load } = setup((query) => (query ? pending : of(result('Ana'))));
+    const table = element.querySelector('table')!;
+    const link = table.querySelector('a')!;
+    expect(link.getAttribute('href')).toBe('/pacientes/Ana');
+
+    const search = element.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Bruno';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(element.querySelector('table')).toBe(table);
+    expect(link.hasAttribute('href')).toBe(false);
+    expect(element.querySelector('p[role="status"]')?.textContent).toContain(
+      'A procurar pacientes',
+    );
+    expect(element.querySelector('[data-testid="patients-skeleton"]')).toBeNull();
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture.detectChanges();
+    expect(load).toHaveBeenLastCalledWith('Bruno', 1, 10, false);
+    expect(table.getAttribute('aria-busy')).toBe('true');
+    pending.next(result('Bruno'));
+    fixture.detectChanges();
+    expect(table.querySelector('a')?.getAttribute('href')).toBe('/pacientes/Bruno');
+    expect(table.getAttribute('aria-busy')).toBe('false');
   });
 
   it('mostra o erro num alerta e volta a pedir ao tentar novamente', () => {

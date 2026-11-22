@@ -56,13 +56,14 @@
     </div>
   </div>
 
-  @if (list.error()) {
+  @if (updatingResults()) {
+  <p class="sr-only" role="status">A procurar pacientes.</p>
+  } @if (list.error()) {
   <gf-alert tone="danger" class="mt-4">{{ list.error() }}</gf-alert>
   <button gfButton variant="secondary" type="button" class="mt-3" (click)="list.reload()">
     Tentar novamente
   </button>
-  } @else if (list.loading()) {
-  <p class="sr-only" role="status">A procurar pacientes.</p>
+  } @else if (initialLoad() || (list.loading() && !list.items().length)) {
   <table
     gfTable
     class="table-cards pointer-events-none mt-4"
@@ -92,7 +93,7 @@
   </table>
   } @else if (list.items().length) {
   <div class="overflow-x-auto">
-    <table gfTable class="table-cards mt-4">
+    <table gfTable class="table-cards mt-4" [attr.aria-busy]="updatingResults()">
       <caption class="sr-only">
         {{ archivedOnly() ? 'Clientes arquivados' : 'Pacientes' }}
       </caption>
@@ -109,7 +110,7 @@
           <td>
             <a
               class="flex min-h-10 items-center gap-3 font-semibold text-ink no-underline"
-              [routerLink]="['/pacientes', patient.id]"
+              [routerLink]="updatingResults() ? null : ['/pacientes', patient.id]"
               ><span class="avatar" aria-hidden="true"
                 >{{ patient.name.slice(0, 1).toUpperCase() }}</span
               ><span class="min-w-0 flex-1">
@@ -176,7 +177,7 @@
     label="Paginação de pacientes"
     [page]="list.page()"
     [totalCount]="list.totalCount()"
-    [disabled]="list.loading()"
+    [disabled]="updatingResults()"
     (pageChange)="list.move($event)"
   />
   }

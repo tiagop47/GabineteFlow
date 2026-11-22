@@ -77,6 +77,17 @@
   'Confirmed') { @if (rescheduling()) {
   <form [formGroup]="form" (ngSubmit)="reschedule()">
     <h3>Novo horário</h3>
+    @if (rescheduleConflict() === 'confirm') {
+    <gf-alert tone="warning">
+      A marcação foi alterada entretanto. Horário atual no gabinete:
+      <strong
+        >{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone())) }} às {{
+        timeLabel(details.appointment.startsAt, session.timeZone()) }} até {{
+        dateLabel(localDate(details.appointment.endsAt, session.timeZone())) }} às {{
+        timeLabel(details.appointment.endsAt, session.timeZone()) }}</strong
+      >. Confira o novo horário antes de confirmar.
+    </gf-alert>
+    }
     <p class="help">
       Pode reagendar para fora do horário habitual. Os conflitos de paciente e profissional
       continuam a ser verificados.
@@ -109,10 +120,28 @@
         [disabled]="busy()"
         (click)="rescheduling.set(false)"
       >
-        Voltar</button
-      ><button gfButton variant="primary" type="submit" [disabled]="busy()">
+        Voltar
+      </button>
+      @if (rescheduleConflict() === 'confirm') {
+      <button
+        gfButton
+        variant="primary"
+        type="button"
+        [disabled]="busy() || form.invalid"
+        (click)="reschedule(true)"
+      >
+        {{ busy() ? 'A guardar…' : 'Confirmar novo horário' }}
+      </button>
+      } @else {
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        [disabled]="busy() || rescheduleConflict() === 'reload'"
+      >
         {{ busy() ? 'A guardar…' : 'Guardar novo horário' }}
       </button>
+      }
     </div>
   </form>
   } @else if (confirming(); as actionName) {
@@ -374,12 +403,10 @@
   />
   } } } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
-  @if (stale() && rescheduling()) {
-  <p class="help">
-    Atualizar carrega a versão mais recente e substitui o horário que estava a editar.
-  </p>
+  @if (rescheduleConflict() === 'reload') {
+  <p class="help">Atualize a marcação para comparar o horário atual com o seu rascunho.</p>
   }
-  <button class="text-button" [disabled]="busy()" (click)="reload()">
+  <button class="text-button" [disabled]="busy() || loading()" (click)="reload()">
     Atualizar dados da marcação
   </button>
   }

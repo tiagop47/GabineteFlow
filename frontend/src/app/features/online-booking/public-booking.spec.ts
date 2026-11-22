@@ -1,7 +1,8 @@
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { Title } from '@angular/platform-browser';
 import { of, Subject, throwError } from 'rxjs';
 import { addDays, today } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
@@ -83,6 +84,7 @@ describe('Marcação online para o cliente', () => {
   }
   beforeEach(async () => {
     vi.resetAllMocks();
+    sessionStorage.clear();
     api.page.mockReturnValue(
       of({
         clinicName: 'Gabinete',
@@ -521,6 +523,7 @@ describe('Marcação online para o cliente', () => {
 
     // ?servico + ?profissional combined jumps to Step 1 filtered to rui.
     fixture.destroy();
+    sessionStorage.clear();
     api.slots.mockClear();
     api.slots.mockReturnValue(of([{ ...slot, practitionerId: 'rui', practitionerName: 'Rui' }]));
     fixture = TestBed.createComponent(PublicBooking);
@@ -543,6 +546,7 @@ describe('Marcação online para o cliente', () => {
 
     // Unknown ?profissional is silently ignored.
     fixture.destroy();
+    sessionStorage.clear();
     api.slots.mockClear();
     fixture = TestBed.createComponent(PublicBooking);
     fixture.componentRef.setInput('slug', 'gabinete');
@@ -652,7 +656,7 @@ describe('Marcação online para o cliente', () => {
     }
   });
 
-  it('bloqueia envio anónimo no passo de identificação e mostra Entrar/Criar conta com retomar', async () => {
+  it('bloqueia envio anónimo no passo de identificação e mostra um único CTA para a Área de cliente', async () => {
     click('Avaliação');
     await settle();
     click('09:00');
@@ -662,14 +666,15 @@ describe('Marcação online para o cliente', () => {
       .flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
     expect(text()).toContain('Entre na sua Área de Cliente para concluir o pedido');
-    const links = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).filter(
-      (a) => ['Entrar', 'Criar conta'].some((l) => a.textContent?.includes(l)),
+    const root = fixture.nativeElement as HTMLElement;
+    const links = Array.from(root.querySelectorAll('a')).filter((a) =>
+      a.textContent?.includes('Continuar para a Área de cliente'),
     );
-    expect(links).toHaveLength(2);
-    for (const link of links) {
-      expect(link.getAttribute('href')).toContain('/marcar/gabinete/conta');
-      expect(link.getAttribute('href')).toContain('retomar=');
-    }
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toContain('/marcar/gabinete/conta');
+    expect(links[0].getAttribute('href')).toContain('retomar=');
+    expect(text()).toContain('a conta é criada automaticamente');
+    expect(text()).not.toContain('Criar conta');
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
   });
 
@@ -837,5 +842,429 @@ describe('Marcação online para o cliente', () => {
       'Rever pedido',
     );
     expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('09:00');
+  });
+
+  it('guarda só a seleção em sessionStorage, sem dados pessoais, e repõe o estado após um refresh', async () => {
+    const draftKey = 'gabineteflow.booking-draft.gabinete';
+    await openIdentification(true);
+    fill('name', 'Maria Rascunho');
+    fill('phone', '912 345 678');
+    fill('email', 'maria@example.test');
+    await settle();
+
+    const raw = sessionStorage.getItem(draftKey);
+    expect(raw).not.toBeNull();
+    const saved = JSON.parse(raw!) as Record<string, unknown>;
+    expect(saved['step']).toBe(2);
+    expect(saved['serviceId']).toBe('service');
+    expect(saved['chosen']).toEqual(
+      expect.objectContaining({ startsAt: slot.startsAt, practitionerId: 'ana' }),
+    );
+    expect(saved).not.toHaveProperty('form');
+    expect(raw).not.toContain('Maria');
+    expect(raw).not.toContain('912');
+    expect(raw).not.toContain('maria@example');
+
+    // Simulate a mobile refresh: a new component instance on the same slug.
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/patient-portal/session/gabinete')
+      .flush({ token: 'portal-csrf' });
+    await settle();
+
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain(
+      'Os seus dados',
+    );
+    expect(
+      (fixture.nativeElement.querySelector('[formcontrolname="name"]') as HTMLInputElement).value,
+    ).toBe('');
+    expect(
+      (fixture.nativeElement.querySelector('[formcontrolname="phone"]') as HTMLInputElement).value,
+    ).toBe('');
+    expect(fixture.nativeElement.querySelector('aside')?.textContent).toContain('09:00');
+    expect(api.slots).toHaveBeenLastCalledWith('gabinete', 'service', expect.any(String), null);
+
+    // Completing the booking clears the draft.
+    fill('name', 'Maria Silva');
+    fill('phone', '912 345 678');
+    const consent = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    consent.click();
+    fixture.nativeElement
+      .querySelector('form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    click('Enviar pedido de marcação');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne('/api/patient-portal/session/gabinete/requests').flush(receipt);
+    await settle();
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+    expect(text()).toContain('ABC12345');
+  });
+
+  it('não restaura o rascunho quando ?retomar= aponta para um pedido válido', async () => {
+    const draftKey = 'gabineteflow.booking-draft.gabinete';
+    sessionStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        step: 3,
+        serviceId: 'service',
+        practitionerId: null,
+        date: today('Europe/Lisbon'),
+        chosen: null,
+      }),
+    );
+    const day = addDays(today('UTC'), 2);
+    const startsAt = `${day}T09:00:00Z`;
+    const resumeSlot: PublicSlot = {
+      practitionerId: 'ana',
+      practitionerName: 'Ana',
+      startsAt,
+      endsAt: `${day}T09:30:00Z`,
+    };
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'UTC',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 3650,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+      }),
+    );
+    api.slots.mockReturnValue(of([resumeSlot]));
+    const resume = encodeBookingResume({
+      serviceId: 'service',
+      practitionerId: 'ana',
+      visitDate: day,
+      selectedStartInstant: startsAt,
+    })!;
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('retomar', resume);
+    fixture.detectChanges();
+    await settle();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/patient-portal/session/gabinete')
+      .flush({
+        token: 'portal-csrf',
+        contact: { name: 'Maria Silva', phone: '+351912345678', email: null },
+      });
+    await settle();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain(
+      'Rever pedido',
+    );
+    expect(text()).toContain('Maria Silva');
+    expect(text()).not.toContain('Rascunho Antigo');
+  });
+
+  it('foca o título do passo ao retomar um pedido válido', async () => {
+    const day = addDays(today('UTC'), 2);
+    const startsAt = `${day}T09:00:00Z`;
+    const resumeSlot: PublicSlot = {
+      practitionerId: 'ana',
+      practitionerName: 'Ana',
+      startsAt,
+      endsAt: `${day}T09:30:00Z`,
+    };
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'UTC',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 3650,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+      }),
+    );
+    api.slots.mockReturnValue(of([resumeSlot]));
+    const resume = encodeBookingResume({
+      serviceId: 'service',
+      practitionerId: 'ana',
+      visitDate: day,
+      selectedStartInstant: startsAt,
+    })!;
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('retomar', resume);
+    fixture.detectChanges();
+    await settle();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/patient-portal/session/gabinete')
+      .flush({
+        token: 'portal-csrf',
+        contact: { name: 'Maria Silva', phone: '+351912345678', email: null },
+      });
+    await settle();
+    const heading = fixture.nativeElement.querySelector('#step-title') as HTMLElement;
+    expect(heading.textContent).toContain('Rever pedido');
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it('avança e recua uma semana a partir do dia escolhido, com limite no último dia', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    const next = buttons().find((b) =>
+      b.textContent?.includes('Semana seguinte'),
+    ) as HTMLButtonElement;
+    const previous = buttons().find((b) =>
+      b.textContent?.includes('Semana anterior'),
+    ) as HTMLButtonElement;
+    expect(next).toBeDefined();
+    expect(previous.disabled).toBe(true);
+    const day = api.slots.mock.calls.at(-1)![2] as string;
+    next.click();
+    fixture.detectChanges();
+    await settle();
+    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(day, 7));
+
+    fixture.componentInstance['date'].set(fixture.componentInstance['lastDay']());
+    fixture.detectChanges();
+    expect(next.disabled).toBe(true);
+    next.click();
+    fixture.detectChanges();
+    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(day, 7));
+  });
+
+  it('mantém a disponibilidade do equipamento visível quando o profissional vem pré-escolhido', async () => {
+    fixture.destroy();
+    sessionStorage.clear();
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30, equipmentId: 'eq1' }],
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+        equipment: [{ id: 'eq1', name: 'Máquina de testes' }],
+      }),
+    );
+    api.slots.mockReturnValue(of([{ ...slot, equipmentId: 'eq1' }]));
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('servico', 'service');
+    fixture.componentRef.setInput('profissional', 'ana');
+    fixture.detectChanges();
+    await settle();
+
+    const cards = fixture.nativeElement.querySelectorAll('gf-public-availability');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('Disponibilidade das máquinas');
+    expect(cards[0].textContent).toContain('Máquina de testes');
+    expect(cards[0].textContent).toContain('Próxima vaga neste dia');
+  });
+
+  it('mostra um esqueleto editorial enquanto carrega a página de marcação', async () => {
+    fixture.destroy();
+    api.page.mockReturnValue(new Subject());
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('gf-skeleton')).not.toBeNull();
+    const status = root.querySelector('[role="status"]');
+    expect(status?.textContent).toContain('A carregar página de marcação.');
+    expect(status?.classList.contains('sr-only')).toBe(true);
+    expect(root.querySelector('[aria-hidden="true"] gf-skeleton')).not.toBeNull();
+  });
+
+  it('define o título do documento com o nome do gabinete', () => {
+    expect(TestBed.inject(Title).getTitle()).toBe('Marcar consulta · Gabinete');
+  });
+
+  it('reinicia o estado em memória quando o gabinete muda na mesma rota', async () => {
+    click('Avaliação');
+    await settle();
+    expect(fixture.componentInstance['serviceId']()).toBe('service');
+    expect(sessionStorage.getItem('gabineteflow.booking-draft.gabinete')).not.toBeNull();
+
+    api.page.mockImplementation(() =>
+      of({
+        clinicName: 'Outro gabinete',
+        timeZone: 'Europe/Lisbon',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+      }),
+    );
+    fixture.componentRef.setInput('slug', 'outro');
+    fixture.detectChanges();
+    await settle();
+
+    expect(api.page).toHaveBeenLastCalledWith('outro');
+    expect(fixture.componentInstance['step']()).toBe(0);
+    expect(fixture.componentInstance['serviceId']()).toBeNull();
+    expect(fixture.componentInstance['practitionerId']()).toBeNull();
+    expect(fixture.componentInstance['chosen']()).toBeNull();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
+    expect(sessionStorage.getItem('gabineteflow.booking-draft.gabinete')).toBeNull();
+    expect(sessionStorage.getItem('gabineteflow.booking-draft.outro')).toBeNull();
+  });
+
+  it('descarta o rascunho quando a data guardada não existe no calendário', async () => {
+    const draftKey = 'gabineteflow.booking-draft.gabinete';
+    sessionStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        step: 1,
+        serviceId: 'service',
+        practitionerId: null,
+        date: '2026-11-31',
+        chosen: null,
+      }),
+    );
+    fixture.destroy();
+    api.slots.mockClear();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
+    expect(api.slots).not.toHaveBeenCalled();
+  });
+
+  it('conserva a vaga guardada quando a leitura de horários falha e recupera-a na nova tentativa', async () => {
+    const draftKey = 'gabineteflow.booking-draft.gabinete';
+    const day = today('Europe/Lisbon');
+    const draftSlot: PublicSlot = {
+      practitionerId: 'ana',
+      practitionerName: 'Ana',
+      startsAt: `${day}T09:00:00Z`,
+      endsAt: `${day}T09:30:00Z`,
+    };
+    api.slots.mockReturnValue(of([draftSlot]));
+    api.slots.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    sessionStorage.setItem(
+      draftKey,
+      JSON.stringify({
+        step: 2,
+        serviceId: 'service',
+        practitionerId: null,
+        date: day,
+        chosen: draftSlot,
+      }),
+    );
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+
+    expect(fixture.componentInstance['step']()).toBe(1);
+    expect(fixture.componentInstance['chosen']()?.startsAt).toBe(draftSlot.startsAt);
+    const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as {
+      chosen: { startsAt: string } | null;
+    } | null;
+    expect(saved?.chosen?.startsAt).toBe(draftSlot.startsAt);
+
+    click('Tentar carregar horários novamente');
+    await settle();
+
+    expect(fixture.componentInstance['chosen']()?.startsAt).toBe(draftSlot.startsAt);
+    const retried = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as {
+      chosen: { startsAt: string } | null;
+    } | null;
+    expect(retried?.chosen?.startsAt).toBe(draftSlot.startsAt);
+  });
+
+  it('apaga o rascunho de marcação quando o portal termina a sessão noutro separador', async () => {
+    const draftKey = 'gabineteflow.booking-draft.gabinete';
+    click('Avaliação');
+    await settle();
+    expect(sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({
+          id: crypto.randomUUID(),
+          senderId: 'other-tab',
+          type: 'logout',
+        }),
+      }),
+    );
+    await settle();
+
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+
+  it('repõe o título dinâmico do gabinete depois de limpar o ?retomar= do URL', async () => {
+    fixture.destroy();
+    const day = addDays(today('UTC'), 2);
+    const startsAt = `${day}T09:00:00Z`;
+    const resumeSlot: PublicSlot = {
+      practitionerId: 'ana',
+      practitionerName: 'Ana',
+      startsAt,
+      endsAt: `${day}T09:30:00Z`,
+    };
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'UTC',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 3650,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+      }),
+    );
+    const slots = new Subject<PublicSlot[]>();
+    api.slots.mockReturnValue(slots);
+    const resume = encodeBookingResume({
+      serviceId: 'service',
+      practitionerId: 'ana',
+      visitDate: day,
+      selectedStartInstant: startsAt,
+    })!;
+    const title = TestBed.inject(Title);
+    const setTitle = vi.spyOn(title, 'setTitle');
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('retomar', resume);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The page effect already applied the clinic title before the resume completes.
+    fixture.detectChanges();
+    expect(setTitle).toHaveBeenCalledWith('Marcar consulta · Gabinete');
+
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    slots.next([resumeSlot]);
+    await settle();
+
+    expect(navigate).toHaveBeenCalled();
+    expect(setTitle).toHaveBeenLastCalledWith('Marcar consulta · Gabinete');
+    expect(setTitle.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(
+      navigate.mock.invocationCallOrder[0],
+    );
   });
 });

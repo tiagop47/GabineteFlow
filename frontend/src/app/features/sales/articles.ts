@@ -76,6 +76,7 @@ export class Articles implements OnInit {
     () => this.loading() && (this.articles().length > 0 || this.families().length > 0),
   );
   protected readonly xdAvailable = signal(false);
+  protected readonly articleConflict = signal<'reload' | 'confirm' | null>(null);
   protected readonly editing = signal<Article | null>(null);
   protected readonly formOpen = signal(false);
   protected readonly familyName = signal('');
@@ -178,6 +179,7 @@ export class Articles implements OnInit {
 
   protected openForm(article: Article | null): void {
     this.formError.set('');
+    this.articleConflict.set(null);
     this.editing.set(article);
     this.form.reset({
       name: article?.name ?? '',
@@ -190,8 +192,15 @@ export class Articles implements OnInit {
     this.formOpen.set(true);
   }
 
-  protected async save(): Promise<void> {
-    if (this.form.invalid || this.busy()) return;
+  protected async save(confirmConflict = false): Promise<void> {
+    const conflict = this.articleConflict();
+    if (
+      this.form.invalid ||
+      this.busy() ||
+      conflict === 'reload' ||
+      (conflict === 'confirm' && !confirmConflict)
+    )
+      return;
     const value = this.form.getRawValue();
     const body = {
       name: value.name,
@@ -210,6 +219,11 @@ export class Articles implements OnInit {
             : this.api.createArticle(body),
         ),
       this.formError,
+      async (error) => {
+        if (!(error instanceof HttpErrorResponse) || error.status !== 412 || !editing) return;
+        this.articleConflict.set('reload');
+        await this.reloadArticleDraft(editing.id);
+      },
     );
     if (saved) {
       this.formOpen.set(false);
@@ -220,10 +234,44 @@ export class Articles implements OnInit {
 
   protected async setActive(article: Article, active: boolean): Promise<void> {
     if (this.busy()) return;
-    const updated = await this.run(() =>
-      firstValueFrom(this.api.setArticleActive(article.id, active, article.version)),
+    const updated = await this.run(
+      () => firstValueFrom(this.api.setArticleActive(article.id, active, article.version)),
+      this.error,
+      async (error) => {
+        if (!(error instanceof HttpErrorResponse) || error.status !== 412) return;
+        try {
+          this.articles.set(await firstValueFrom(this.api.articles()));
+          this.error.set('Este artigo foi alterado entretanto. Confira o estado atualizado.');
+        } catch (reloadError) {
+          this.error.set(errorMessage(reloadError));
+        }
+      },
     );
     if (updated) await this.load();
+  }
+
+  protected async retryArticleConflict(): Promise<void> {
+    const editing = this.editing();
+    if (editing && this.articleConflict() === 'reload') {
+      await this.run(() => this.reloadArticleDraft(editing.id), this.formError);
+    }
+  }
+
+  private async reloadArticleDraft(id: string): Promise<void> {
+    try {
+      const articles = await firstValueFrom(this.api.articles());
+      this.articles.set(articles);
+      const latest = articles.find((article) => article.id === id);
+      if (!latest || latest.fromXd) {
+        this.formError.set('O artigo já não está disponível para edição.');
+        return;
+      }
+      this.editing.set(latest);
+      this.articleConflict.set('confirm');
+      this.formError.set('');
+    } catch (error) {
+      this.formError.set(errorMessage(error));
+    }
   }
 
   protected async addFamily(): Promise<void> {

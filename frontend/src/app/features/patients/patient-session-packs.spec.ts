@@ -91,7 +91,9 @@ describe('Packs de sessões do paciente', () => {
   it('permite a Admin ajustar sessões enviando version', async () => {
     const { fixture } = setup(['Admin']);
     const http = TestBed.inject(HttpTestingController);
-    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack]);
+    http
+      .expectOne('/api/session-packs/patients/patient-1')
+      .flush([samplePack, { ...samplePack, id: 'pack-2' }]);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -115,6 +117,13 @@ describe('Packs de sessões do paciente', () => {
     const req = http.expectOne('/api/session-packs/pack-1/adjust');
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual({ delta: 2, reason: 'Correção manual', version: 3 });
+    const other = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((button) => button.textContent?.includes('Ajustar sessões'))!;
+    expect(other.disabled).toBe(true);
+    fixture.componentInstance.startAdjust('pack-2');
+    expect(fixture.componentInstance.adjustingId()).toBe('pack-1');
+    expect(fixture.componentInstance.adjustReasonInput).toBe('Correção manual');
     req.flush({ ...samplePack, remainingSessions: 4, grantedSessions: 12, version: 4 });
     await fixture.whenStable();
     fixture.detectChanges();

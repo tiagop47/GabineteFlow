@@ -41,7 +41,7 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
   imports: [ListPages, Dialog, BookingProposal, Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (requests().length > 0 || error()) {
+    @if (requests().length > 0 || error() || loadError()) {
       <section gfCard class="mb-6 p-4 md:p-6" aria-labelledby="online-requests-title">
         <h2
           id="online-requests-title"
@@ -49,6 +49,23 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
         >
           Pedidos de marcação online <gf-badge tone="info">{{ requests().length }}</gf-badge>
         </h2>
+        @if (loadError()) {
+          <gf-alert tone="danger" class="mb-3">
+            {{ loadError() }}
+            <button
+              gfButton
+              variant="secondary"
+              class="ml-3"
+              [disabled]="loadingRequests()"
+              (click)="retryLoad()"
+            >
+              Tentar novamente
+            </button>
+          </gf-alert>
+          @if (loadingRequests()) {
+            <p role="status" class="sr-only">A carregar os pedidos de marcação online.</p>
+          }
+        }
         @if (error()) {
           <gf-alert tone="danger" class="mb-3">{{ error() }}</gf-alert>
         }
@@ -389,6 +406,8 @@ export class OnlineRequests implements OnInit {
   protected readonly requestPages = paged(() => this.requests());
   protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly error = signal<string | null>(null);
+  protected readonly loadError = signal<string | null>(null);
+  protected readonly loadingRequests = signal(false);
   protected readonly chosen = signal<Record<string, string | null>>({});
   private readonly proposalDayHeadingEl =
     viewChild<ElementRef<HTMLElement>>('proposalDayHeadingEl');
@@ -641,13 +660,23 @@ export class OnlineRequests implements OnInit {
     });
   }
 
+  protected retryLoad(): void {
+    if (!this.loadingRequests()) void this.load();
+  }
+
   private async load(): Promise<void> {
+    this.loadingRequests.set(true);
     const generation = ++this.loadGeneration;
     try {
       const items = await firstValueFrom(this.api.pending());
-      if (generation === this.loadGeneration) this.requests.set(items);
+      if (generation === this.loadGeneration) {
+        this.requests.set(items);
+        this.loadError.set(null);
+      }
     } catch (error) {
-      if (generation === this.loadGeneration) this.error.set(errorMessage(error));
+      if (generation === this.loadGeneration) this.loadError.set(errorMessage(error));
+    } finally {
+      if (generation === this.loadGeneration) this.loadingRequests.set(false);
     }
   }
 }

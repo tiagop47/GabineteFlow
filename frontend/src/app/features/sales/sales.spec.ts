@@ -141,6 +141,50 @@ describe('Sales', () => {
     return { fixture, page: fixture.componentInstance as unknown as Page };
   }
 
+  it('cancela pesquisas A → B → A e invalida resultados clicáveis logo ao mudar o texto', async () => {
+    const { fixture } = await start();
+    const page = fixture.componentInstance;
+    const a = new Subject<(typeof patient)[]>();
+    const b = new Subject<(typeof patient)[]>();
+    const latest = new Subject<(typeof patient)[]>();
+    api.patients.mockReturnValueOnce(a).mockReturnValueOnce(b).mockReturnValueOnce(latest);
+    page['choosingPatient'].set(true);
+    vi.useFakeTimers();
+    try {
+      page['searchPatients']('Ana');
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement.querySelector('gf-dialog [role="status"]')?.textContent,
+      ).toContain('A procurar clientes');
+      await vi.advanceTimersByTimeAsync(250);
+      a.next([patient]);
+      expect(page['patientResults']()).toEqual([patient]);
+
+      page['searchPatients']('Bruno');
+      page['chooseSearchResult'](patient);
+      expect(page['patient']()).toBeNull();
+      await vi.advanceTimersByTimeAsync(250);
+      page['searchPatients']('Ana');
+      expect(a.observed).toBe(false);
+      expect(b.observed).toBe(false);
+      await vi.advanceTimersByTimeAsync(250);
+      a.next([patient]);
+      expect(page['patientResults']()).toEqual([]);
+
+      page['startNewPatient']();
+      expect(latest.observed).toBe(false);
+      latest.error(new Error('late'));
+      expect(page['patientError']()).toBe('');
+      page['backToPatientSearch']();
+      page['closePatientDialog']();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(api.patients).toHaveBeenCalledTimes(3);
+      expect(page['searchingPatients']()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   async function settle(fixture: { detectChanges(): void; whenStable(): Promise<unknown> }) {
     await fixture.whenStable();
     await new Promise((resolve) => setTimeout(resolve));

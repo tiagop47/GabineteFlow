@@ -29,7 +29,28 @@
   class="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 md:gap-6 md:py-8"
 >
   @if (pageState() === 'loading') {
-  <p class="m-0 text-sm text-muted" role="status">A carregar página de marcação…</p>
+  <p class="sr-only" role="status">A carregar página de marcação.</p>
+  <div class="flex flex-col gap-5" aria-hidden="true">
+    <section gfCard class="flex flex-col gap-3 p-4 sm:p-6">
+      <gf-skeleton width="half" />
+      <gf-skeleton width="full" />
+      <gf-skeleton width="three-quarters" />
+    </section>
+    <div class="flex flex-col gap-3">
+      <section gfCard class="flex flex-col gap-3 p-4">
+        <gf-skeleton width="half" />
+        <gf-skeleton width="three-quarters" />
+      </section>
+      <section gfCard class="flex flex-col gap-3 p-4">
+        <gf-skeleton width="half" />
+        <gf-skeleton width="three-quarters" />
+      </section>
+      <section gfCard class="flex flex-col gap-3 p-4">
+        <gf-skeleton width="half" />
+        <gf-skeleton width="three-quarters" />
+      </section>
+    </div>
+  </div>
   } @else if (page(); as p) {
   <header
     gfCard
@@ -263,6 +284,9 @@
         >
           Semana anterior
         </button>
+        <button gfButton [disabled]="shift(7) > lastDay()" (click)="chooseDate(shift(7))">
+          Semana seguinte
+        </button>
       </div>
       <div
         class="grid grid-cols-2 gap-2 sm:grid-cols-4"
@@ -293,7 +317,7 @@
         [failed]="!!slotError()"
         (selected)="selectSlot($event)"
       />
-      @if (serviceEquipment().length) {
+      } @if (serviceEquipment().length) {
       <gf-public-availability
         [people]="serviceEquipment()"
         [slots]="slots()"
@@ -304,7 +328,7 @@
         groupBy="equipment"
         (selected)="selectSlot($event)"
       />
-      } } @if (slotsReadAt(); as readAt) {
+      } @if (slotsReadAt(); as readAt) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="m-0 text-sm text-muted">
           Consultado às {{ time(readAt) }}. As vagas podem mudar.
@@ -414,23 +438,20 @@
             horário escolhido fica guardado enquanto entra ou cria conta.
           </p>
         </div>
-        <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <div class="flex flex-col gap-2">
           <a
             gfButton
             variant="primary"
+            class="self-start"
             [routerLink]="['/marcar', slug(), 'conta']"
             [queryParams]="portalQueryParams()"
           >
-            Entrar
+            Continuar para a Área de cliente
           </a>
-          <a
-            gfButton
-            variant="secondary"
-            [routerLink]="['/marcar', slug(), 'conta']"
-            [queryParams]="portalQueryParams()"
-          >
-            Criar conta
-          </a>
+          <p class="m-0 text-sm text-muted">
+            Se for a primeira vez, a conta é criada automaticamente quando abrir o link enviado para
+            o seu email.
+          </p>
         </div>
       </section>
       } @else {
