@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
@@ -13,6 +14,65 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace GabineteFlow.Api.Integration.Tests;
+
+public sealed class PublicHomeEquipmentPersistenceTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
+{
+    [PostgresFact]
+    public async Task Home_exposes_equipment_details_and_published_photos_while_booking_is_paused()
+    {
+        const string slug = "home-equipment";
+        var clinic = fixture.ClinicId;
+        var published = new Equipment(clinic, "Laser", published: true, inMaintenance: true);
+        var draft = new Equipment(clinic, "Ecógrafo", published: true);
+        var noPhoto = new Equipment(clinic, "Bicicleta", published: true);
+        var service = new Service(clinic, "Consulta", 30, 20, equipmentId: published.Id);
+        var settings = new OnlineBookingSettings(clinic, slug);
+        settings.Update(false, slug, 12, 30, [service.Id], null);
+        var profile = new PublicProfile(clinic);
+        profile.Update(null, null, null, null, null, null, null, null, [], true, true, true, true, true);
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="
+        );
+        var publishedPhoto = new OnlineBookingPhoto(clinic, published.Id);
+        publishedPhoto.Update(png, published: true);
+        var draftPhoto = new OnlineBookingPhoto(clinic, draft.Id);
+        draftPhoto.Update(png, published: false);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.AddRange(published, draft, noPhoto, service, settings, profile, publishedPhoto, draftPhoto);
+            await db.SaveChangesAsync();
+        }
+
+        using var client = fixture.Client();
+        var home = await client.GetFromJsonAsync<JsonElement>($"/api/public/booking/{slug}/home");
+        Assert.True(home.GetProperty("bookingPaused").GetBoolean());
+        Assert.Equal(
+            published.Id,
+            Assert.Single(home.GetProperty("services").EnumerateArray()).GetProperty("equipmentId").GetGuid()
+        );
+        var cards = home.GetProperty("equipment")
+            .EnumerateArray()
+            .ToDictionary(x => x.GetProperty("id").GetGuid());
+        Assert.Equal(3, cards.Count);
+        var photoUrl = cards[published.Id].GetProperty("imageUrl").GetString();
+        Assert.Equal($"/api/public/booking/{slug}/images/{published.Id}", photoUrl);
+        Assert.True(cards[published.Id].GetProperty("inMaintenance").GetBoolean());
+        foreach (var machine in new[] { draft, noPhoto })
+        {
+            Assert.Equal(JsonValueKind.Null, cards[machine.Id].GetProperty("imageUrl").ValueKind);
+            Assert.False(cards[machine.Id].GetProperty("inMaintenance").GetBoolean());
+        }
+
+        using var photo = await client.GetAsync(photoUrl);
+        Assert.Equal(HttpStatusCode.OK, photo.StatusCode);
+        Assert.Equal("image/png", photo.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(png, await photo.Content.ReadAsByteArrayAsync());
+        using var unpublished = await client.GetAsync($"/api/public/booking/{slug}/images/{draft.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, unpublished.StatusCode);
+    }
+}
 
 public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {

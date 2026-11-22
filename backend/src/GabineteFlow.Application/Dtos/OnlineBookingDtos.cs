@@ -50,7 +50,8 @@ public sealed record PublicHomeContent(
     IReadOnlyList<PublicHomeEquipment> Equipment,
     bool BookingEnabled = true,
     IReadOnlyList<PublicNewsItem>? News = null,
-    bool HasCoverImage = false
+    bool HasCoverImage = false,
+    IReadOnlySet<Guid>? EquipmentWithPhotos = null
 );
 
 public sealed record PublicService(Guid Id, string Name, int DurationMinutes, Guid? EquipmentId = null);
@@ -146,10 +147,17 @@ public sealed record PublicHomeService(
     string Name,
     int DurationMinutes,
     string? Description,
-    string? Category
+    string? Category,
+    Guid? EquipmentId = null
 );
 
-public sealed record PublicHomeEquipment(Guid Id, string Name, string? Description);
+public sealed record PublicHomeEquipment(
+    Guid Id,
+    string Name,
+    string? Description,
+    string? ImageUrl = null,
+    bool InMaintenance = false
+);
 
 /// <summary>Anonymous homepage of one clinic. Hidden sections arrive empty (or null) from the server; never
 /// prices, patients, appointments, notes, staff contacts or unpublished/inactive items.</summary>

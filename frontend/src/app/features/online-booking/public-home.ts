@@ -100,6 +100,7 @@ export class PublicHome {
   protected readonly serverError = signal(false);
   protected readonly home = signal<PublicHomePage | null>(null);
   protected readonly coverFailed = signal(false);
+  protected readonly failedEquipmentImages = signal<ReadonlySet<string>>(new Set());
   protected readonly portalRequests = signal<PortalRequests | null>(null);
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
@@ -295,12 +296,26 @@ export class PublicHome {
     return this.compactGridClass(count);
   });
 
-  /** Equipment never stretches a single card across the full desktop width. */
+  protected readonly equipmentCards = computed(() => {
+    const h = this.home();
+    return (
+      h?.equipment.map((item) => ({
+        item,
+        services: h.services.filter((service) => service.equipmentId === item.id),
+      })) ?? []
+    );
+  });
+
   protected readonly equipmentGridClass = computed(() => {
     const count = this.home()?.equipment.length ?? 0;
-    if (count <= 2 || count === 4) return 'grid-cols-1 sm:grid-cols-2';
+    if (count <= 1) return 'max-w-xl grid-cols-1';
+    if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
   });
+
+  protected markEquipmentImageFailed(id: string): void {
+    this.failedEquipmentImages.update((failed) => new Set([...failed, id]));
+  }
 
   /** 1 stays full-width; 2/4 use two columns; 3+ use three on desktop to limit orphans. */
   protected serviceGridClass(count: number): string {
@@ -370,6 +385,7 @@ export class PublicHome {
               this.serverError.set(false);
               this.home.set(null);
               this.coverFailed.set(false);
+              this.failedEquipmentImages.set(new Set());
               this.portalRequests.set(null);
               this.privacyNotice.set(undefined);
               this.privacyFailed.set(false);
@@ -396,6 +412,7 @@ export class PublicHome {
       .subscribe(({ slug, data }) => {
         if (slug !== this.slug()) return;
         this.coverFailed.set(false);
+        this.failedEquipmentImages.set(new Set());
         this.home.set(data);
         this.loading.set(false);
         this.applySeo(data);
