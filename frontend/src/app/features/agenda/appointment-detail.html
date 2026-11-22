@@ -165,7 +165,36 @@
       Liquidar consulta gratuita (0,00 €)</button
     >} @else {<button gfButton variant="secondary" (click)="startPayment()">
       Registar pagamento</button
-    >}} <button gfButton variant="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if
+    >}} @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
+    selectedPack) { @if (eligiblePacks().length > 1) {
+    <label class="text-sm"
+      >Pack a utilizar<select
+        gfField
+        class="tabular-nums"
+        [value]="selectedPackId() || selectedPack.id"
+        (change)="selectedPackId.set($any($event.target).value)"
+      >
+        @for (pack of eligiblePacks(); track pack.id) {
+        <option [value]="pack.id">
+          {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }} rest.)
+        </option>
+        }
+      </select></label
+    >
+    }
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy()"
+      (click)="settleWithPack()"
+    >
+      Liquidar com pack (<span class="tabular-nums"
+        >{{ selectedPack.remainingSessions }}/{{ selectedPack.grantedSessions }}</span
+      >
+      rest.)
+    </button>
+    } } <button gfButton variant="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if
     (started()) {
     <button gfButton variant="primary" [disabled]="busy()" (click)="confirming.set('complete')">
       {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
@@ -176,10 +205,11 @@
   </div>
   @if (!started()) {
   <p class="help">Pode concluir a consulta e libertar o tempo restante depois da hora de início.</p>
-  } } } @else if (details.appointment.status === 'Completed' && session.can('Finance.Read') &&
-  !details.payment && !details.appointment.paymentRecorded) {
+  } } } @else if (details.appointment.status === 'Completed' && !details.payment &&
+  !details.appointment.paymentRecorded && (session.can('Finance.Read') || (canSettleWithPack() &&
+  eligiblePacks().length > 0))) {
   <div class="action-grid">
-    @if (details.appointment.expectedPrice === 0) {
+    @if (session.can('Finance.Read')) { @if (details.appointment.expectedPrice === 0) {
     <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="settleFree()">
       Liquidar consulta gratuita (0,00 €)
     </button>
@@ -187,7 +217,36 @@
     <button gfButton variant="primary" type="button" (click)="startPayment()">
       Registar pagamento e emitir talão
     </button>
+    } } @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
+    selectedPack) { @if (eligiblePacks().length > 1) {
+    <label class="text-sm"
+      >Pack a utilizar<select
+        gfField
+        class="tabular-nums"
+        [value]="selectedPackId() || selectedPack.id"
+        (change)="selectedPackId.set($any($event.target).value)"
+      >
+        @for (pack of eligiblePacks(); track pack.id) {
+        <option [value]="pack.id">
+          {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }} rest.)
+        </option>
+        }
+      </select></label
+    >
     }
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy()"
+      (click)="settleWithPack()"
+    >
+      Liquidar com pack (<span class="tabular-nums"
+        >{{ selectedPack.remainingSessions }}/{{ selectedPack.grantedSessions }}</span
+      >
+      rest.)
+    </button>
+    } }
   </div>
   } }
   <dl class="details-grid">
@@ -278,7 +337,8 @@
       Reimprimir talão
     </button>
   </div>
-  } @else if (session.can('Finance.Read') && details.appointment.paymentRecorded) {
+  } @else if ( session.can('Finance.Read') && details.appointment.paymentRecorded &&
+  !settlePackResult() ) {
   <div
     class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
     role="status"
@@ -294,6 +354,16 @@
     </button>
     }
   </div>
+  } @if (settlePackResult(); as settled) {
+  <gf-alert tone="success">
+    Sessão descontada do pack — restam
+    <span class="tabular-nums"
+      >{{ settled.remainingSessions }} de {{ settled.grantedSessions }}</span
+    >
+    sessões.@if (settled.remainingSessions <= 2) {
+    <span class="block text-sm">Saldo baixo: considere renovar o pack.</span>
+    }
+  </gf-alert>
   } @if (!loading() && data(); as own) { @if (canViewClinicalPreIntake()) {
   <gf-appointment-pre-intake [appointmentId]="own.appointment.id" />
   } @if ( !session.isAdmin() && (session.user()?.roles ?? []).includes('Practitioner') &&

@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NEVER, of } from 'rxjs';
+import { NEVER, of, Subject } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi, TeamMember } from '../../core/team-api';
@@ -706,6 +707,33 @@ describe('Equipa e Gabinetes da organização', () => {
     );
     expect(compiled.querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
     expect(compiled.querySelector('gf-empty-state')).toBeNull();
+  });
+
+  it('aguarda a associação do líder e permite repetir a associação após falha', async () => {
+    const association = new Subject<unknown>();
+    mockTeamApi.ensureLeaderMember.mockReturnValueOnce(association);
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+    expect(page.textContent).not.toContain('Ainda não existem funcionários');
+    expect(mockTeamApi.list).not.toHaveBeenCalled();
+
+    association.error(new HttpErrorResponse({ status: 503 }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('temporariamente indisponível');
+    expect(page.textContent).not.toContain('Ainda não existem funcionários');
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+    Array.from(page.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Tentar novamente'))!
+      .click();
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(mockTeamApi.ensureLeaderMember).toHaveBeenCalledTimes(2);
+    expect(mockTeamApi.list).toHaveBeenCalledOnce();
+    expect(page.textContent).toContain('Ainda não existem funcionários');
   });
 
   it('distingue equipa vazia de pesquisa sem resultados', async () => {

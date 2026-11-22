@@ -606,8 +606,17 @@ describe('Área de cliente', () => {
         .find((button) => button.textContent?.includes(label))!
         .click();
 
+    const pagination = root.querySelector('nav[aria-label="Páginas de pedidos"]')!;
     clickButton('Seguinte');
     fixture.detectChanges();
+    expect(root.querySelector('nav[aria-label="Páginas de pedidos"]')).toBe(pagination);
+    expect(pagination.textContent).toContain('Página 2');
+    expect(Array.from(pagination.querySelectorAll('button'), (button) => button.disabled)).toEqual([
+      true,
+      true,
+    ]);
+    expect(root.querySelector('[role=status]')?.textContent).toContain('A carregar página 2');
+    expect(root.querySelector('gf-skeleton')).not.toBeNull();
     expect(root.textContent).not.toContain('Consulta página 1');
 
     http

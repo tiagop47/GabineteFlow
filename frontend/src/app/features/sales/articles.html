@@ -94,6 +94,79 @@
   <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
 </section>
 
+<section class="panel mt-6" aria-labelledby="packs-heading" [attr.aria-busy]="refreshing()">
+  <h2 id="packs-heading">Packs de sessões</h2>
+  <p class="sales-note">
+    Um pack vende várias sessões de um artigo local; as sessões são descontadas ao liquidar a
+    consulta do paciente.
+  </p>
+  @if (packTemplatesFailed()) {
+  <div class="flex flex-wrap items-center gap-3">
+    <gf-alert tone="danger" class="min-w-0 flex-1"
+      >Não foi possível carregar os packs de sessões.</gf-alert
+    >
+    <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
+      Tentar novamente
+    </button>
+  </div>
+  } @else { @if (!packTemplates().length) {
+  <gf-empty-state
+    title="Ainda não há packs de sessões"
+    description="Configure um pack sobre um artigo local para o vender no POS."
+  />
+  } @else {
+  <div class="overflow-x-auto">
+    <table gfTable class="table-cards">
+      <caption class="sr-only">
+        Packs de sessões configurados
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Pack</th>
+          <th scope="col">Sessões</th>
+          <th scope="col">Serviço</th>
+          <th scope="col">Validade</th>
+          <th scope="col">Estado</th>
+          <th scope="col"><span class="sr-only">Ações</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (template of packTemplates(); track template.id) {
+        <tr>
+          <td data-label="Pack">{{ template.articleName }}</td>
+          <td data-label="Sessões" class="tabular-nums">{{ template.sessionCount }} sessões</td>
+          <td data-label="Serviço">{{ packServiceName(template) }}</td>
+          <td data-label="Validade" class="tabular-nums">
+            {{ template.validityDays ? template.validityDays + ' dias' : 'Sem validade' }}
+          </td>
+          <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
+          <td class="article-actions">
+            <button type="button" class="text-button" (click)="openPackForm(template)">
+              Editar
+            </button>
+            <button
+              type="button"
+              class="text-button"
+              [disabled]="busy()"
+              (click)="togglePackActive(template)"
+            >
+              {{ template.active ? 'Desativar' : 'Ativar' }}
+            </button>
+          </td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  }
+  <div class="form-actions mt-6">
+    <button type="button" class="secondary" (click)="openPackForm(null)">
+      <gf-icon name="plus" /> Novo pack
+    </button>
+  </div>
+  }
+</section>
+
 <section class="panel mt-6" aria-labelledby="articles-heading" [attr.aria-busy]="refreshing()">
   <h2 id="articles-heading">Artigos</h2>
   @if (!articles().length) { @if (!error()) {
@@ -233,6 +306,81 @@
         Cancelar
       </button>
       <button type="submit" class="primary" [disabled]="busy() || form.invalid">
+        {{ busy() ? 'A guardar…' : 'Guardar' }}
+      </button>
+    </div>
+  </form>
+</gf-dialog>
+} @if (packFormOpen()) {
+<gf-dialog
+  [title]="packEditing() ? 'Editar pack de sessões' : 'Novo pack de sessões'"
+  [busy]="busy()"
+  (closed)="packFormOpen.set(false)"
+>
+  <form
+    [formGroup]="packForm"
+    (ngSubmit)="savePack()"
+    [attr.aria-describedby]="packFormError() ? 'pack-form-error' : null"
+  >
+    <div class="form-grid">
+      @if (packEditing(); as editing) {
+      <p class="sales-note full">Artigo: {{ editing.articleName }}</p>
+      } @else {
+      <label class="full">
+        Artigo local
+        <select gfField formControlName="articleId" required>
+          <option value="" disabled>Escolher artigo…</option>
+          @for (article of packArticleOptions(); track article.id) {
+          <option [value]="article.id">{{ article.name }}</option>
+          }
+        </select>
+      </label>
+      }
+      <label>
+        Sessões
+        <input
+          gfField
+          type="number"
+          step="1"
+          min="1"
+          max="200"
+          formControlName="sessionCount"
+          required
+        />
+      </label>
+      <label>
+        Serviço
+        <select gfField formControlName="serviceId">
+          <option value="">Qualquer serviço</option>
+          @for (service of packServiceOptions(); track service.id) {
+          <option [value]="service.id">{{ service.name }}</option>
+          }
+        </select>
+      </label>
+      <label>
+        Validade em dias (opcional)
+        <input gfField type="number" step="1" min="1" max="3650" formControlName="validityDays" />
+      </label>
+      @if (packEditing()) {
+      <label class="flex items-center gap-2">
+        <input type="checkbox" formControlName="active" class="size-5 accent-brand-700" /> Pack
+        ativo
+      </label>
+      }
+    </div>
+    <p class="sales-note">
+      Só artigos locais podem ser packs; os artigos do XD continuam a ser faturados no XD.
+    </p>
+    @if (packFormError()) {
+    <gf-alert id="pack-form-error" tone="danger">
+      Não foi possível guardar o pack. {{ packFormError() }}
+    </gf-alert>
+    }
+    <div class="form-actions mt-6">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="packFormOpen.set(false)">
+        Cancelar
+      </button>
+      <button type="submit" class="primary" [disabled]="busy() || packForm.invalid">
         {{ busy() ? 'A guardar…' : 'Guardar' }}
       </button>
     </div>

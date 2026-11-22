@@ -422,30 +422,13 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 } @else {
                   <gf-empty-state title="Não há mais pedidos nesta página" />
                 }
-                @if (requestedPage() > 1 || result.hasMore) {
-                  <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
-                    <button
-                      gfButton
-                      variant="secondary"
-                      [disabled]="loadingRequests() || requestedPage() === 1"
-                      (click)="selectRequestsPage(requestedPage() - 1)"
-                    >
-                      Anterior
-                    </button>
-                    <span aria-live="polite" class="text-sm">Página {{ requestedPage() }}</span>
-                    <button
-                      gfButton
-                      variant="secondary"
-                      [disabled]="loadingRequests() || !result.hasMore"
-                      (click)="selectRequestsPage(requestedPage() + 1)"
-                    >
-                      Seguinte
-                    </button>
-                  </nav>
-                }
               </div>
             } @else if (loadingRequests()) {
-              <p role="status" class="m-0">A carregar os pedidos…</p>
+              <div class="flex flex-col gap-4">
+                <gf-skeleton width="quarter" />
+                <gf-skeleton shape="block" />
+                <gf-skeleton shape="block" />
+              </div>
             } @else if (requestsError()) {
               <p role="alert" class="m-0 text-danger">Não foi possível carregar os pedidos.</p>
               <button
@@ -457,6 +440,27 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
               >
                 Tentar novamente
               </button>
+            }
+            @if (showRequestsPagination()) {
+              <nav class="flex flex-wrap items-center gap-2" aria-label="Páginas de pedidos">
+                <button
+                  gfButton
+                  variant="secondary"
+                  [disabled]="loadingRequests() || requestedPage() === 1"
+                  (click)="selectRequestsPage(requestedPage() - 1)"
+                >
+                  Anterior
+                </button>
+                <span class="text-sm">Página {{ requestedPage() }}</span>
+                <button
+                  gfButton
+                  variant="secondary"
+                  [disabled]="loadingRequests() || !currentPageRequests()?.hasMore"
+                  (click)="selectRequestsPage(requestedPage() + 1)"
+                >
+                  Seguinte
+                </button>
+              </nav>
             }
             @if (preIntakeFor()) {
               <section gfCard class="flex flex-col gap-4 p-5" aria-labelledby="pre-intake-title">
@@ -847,6 +851,7 @@ export class PatientPortal implements OnInit, OnChanges {
   protected readonly requestsError = signal(false);
   protected readonly requestsStatus = signal('');
   protected readonly requestedPage = signal(1);
+  protected readonly showRequestsPagination = signal(false);
   protected readonly proposalActions = signal<Readonly<Record<string, 'accept' | 'decline'>>>({});
   protected readonly proposalFeedback = signal<ProposalFeedback | null>(null);
   protected readonly preIntakeFor = signal<string | null>(null);
@@ -1680,7 +1685,13 @@ export class PatientPortal implements OnInit, OnChanges {
     this.requestedPage.set(page);
     this.loadingRequests.set(true);
     this.requestsError.set(false);
-    this.requestsStatus.set(keepingCurrentPage ? 'A atualizar os pedidos…' : '');
+    this.requestsStatus.set(
+      keepingCurrentPage
+        ? 'A atualizar os pedidos…'
+        : this.showRequestsPagination()
+          ? `A carregar página ${page}…`
+          : 'A carregar os pedidos…',
+    );
     try {
       const result = await firstValueFrom(
         this.http
@@ -1690,6 +1701,7 @@ export class PatientPortal implements OnInit, OnChanges {
       if (!this.isCurrentSession(generation, slug) || reqGen !== this.requestsGeneration) return;
       this.requests.set(result);
       this.loadedPage.set(page);
+      this.showRequestsPagination.set(page > 1 || result.hasMore);
       this.requestsStatus.set(announce ? 'Pedidos atualizados.' : '');
     } catch (error) {
       if (!this.isCurrentSession(generation, slug) || reqGen !== this.requestsGeneration) return;
@@ -1764,6 +1776,7 @@ export class PatientPortal implements OnInit, OnChanges {
     this.requestsError.set(false);
     this.requestsStatus.set('');
     this.requestedPage.set(1);
+    this.showRequestsPagination.set(false);
     this.proposalActions.set({});
     this.proposalFeedback.set(null);
     this.error.set('');

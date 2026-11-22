@@ -542,4 +542,11 @@ public interface IClinicApplicationService
         Guid patientId,
         CancellationToken ct
     );
+
+    /// <summary>Establishments of the same organization where the caller may read cross-clinic history.</summary>
+    Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
+        Guid clinic,
+        CancellationToken ct,
+        bool clinical = false
+    );
 }

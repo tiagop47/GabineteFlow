@@ -129,6 +129,8 @@ describe('Histórico do paciente', () => {
       imports: [PatientDetail],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: ClinicApi,
           useValue: {
@@ -172,6 +174,8 @@ describe('Estados do histórico de consultas', () => {
       imports: [PatientDetail],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: Session,
           useValue: {
@@ -266,6 +270,8 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
       imports: [PatientDetail],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: Session,
           useValue: {
@@ -593,6 +599,10 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.textContent).not.toContain('Arquivado');
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
     expect(findButton(element, 'Reativar cliente')).toBeUndefined();
+    http
+      .match({ method: 'GET', url: '/api/session-packs/patients/pat-anonymize' })
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush([]));
     http.verify();
     fixture.destroy();
   });
@@ -629,6 +639,9 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(patientLoader).toHaveBeenCalledTimes(1);
     expect(element.textContent).toContain('Preferências guardadas.');
     expect(findButton(element, 'Arquivar cliente')).toBeDefined();
+    http
+      .match({ method: 'GET', url: '/api/session-packs/patients/pat-preferences' })
+      .forEach((r) => r.flush([]));
     http.verify();
     fixture.destroy();
   });

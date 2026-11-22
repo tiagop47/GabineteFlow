@@ -24,7 +24,7 @@
       type="button"
       gfButton
       variant="secondary"
-      [disabled]="loading() || !summary()"
+      [disabled]="loading() || !summary() || !!loadError()"
       (click)="openSummaryTicket()"
     >
       <gf-icon name="printer" /> Imprimir resumo do dia
@@ -80,13 +80,19 @@
 } @if (notice()) {
 <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
+<gf-alert tone="danger" class="mb-4">{{ error() }}</gf-alert>
+} @if (loadError(); as failure) {
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
+  <gf-alert [tone]="summary() ? 'warning' : 'danger'" class="min-w-0 flex-1">
+    @if (summary()) { Os valores apresentados estão desatualizados. } {{ failure }}
+  </gf-alert>
   <button type="button" class="secondary" [disabled]="loading()" (click)="loadData()">
     Tentar novamente
   </button>
 </div>
-} @if (loading()) {
+} @if (loading() && summary()) {
+<p class="mb-2 text-sm text-muted" role="status">A atualizar movimentos de caixa…</p>
+} @if (loading() && !summary()) {
 <p class="sr-only" role="status">A carregar movimentos de caixa.</p>
 <div aria-hidden="true">
   <div class="kpi-grid">
@@ -146,7 +152,8 @@
     <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
   </div>
 
-  @if (reconciliation(); as rec) {
+  @if (activeTab() === 'reconciliation' || (!reconNeedsRefresh() && !reconLoading() &&
+  !reconError())) { @if (reconciliation(); as rec) {
   <div gfCard class="border-l-4 border-info p-4">
     <p class="m-0 text-sm text-muted">Conferência com o XD</p>
     <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
@@ -161,7 +168,7 @@
     <gf-badge tone="danger"> Diferença: {{ rec.difference | number: '1.2-2' }} € </gf-badge>
     }
   </div>
-  }
+  } }
 </div>
 
 <!-- Tabs Navigation -->
@@ -259,7 +266,9 @@
 }
 
 <!-- Tab 2: XD Reconciliation -->
-@if (activeTab() === 'reconciliation') { @if (reconLoading()) {
+@if (activeTab() === 'reconciliation') { @if (reconLoading() && reconciliation()) {
+<p class="mb-2 text-sm text-muted" role="status">A atualizar a comparação com o XD…</p>
+} @if (reconLoading() && !reconciliation()) {
 <p class="sr-only" role="status">A consultar a faturação do XD.</p>
 <div class="panel" aria-hidden="true">
   <gf-skeleton width="quarter" />
@@ -269,37 +278,42 @@
 </div>
 } @if (reconError()) {
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert tone="danger" class="min-w-0 flex-1">{{ reconError() }}</gf-alert>
+  <gf-alert [tone]="reconciliation() ? 'warning' : 'danger'" class="min-w-0 flex-1">
+    @if (reconciliation()) { A comparação com o XD está desatualizada. } {{ reconError() }}
+  </gf-alert>
   <button type="button" class="secondary" (click)="loadReconciliation()">Tentar novamente</button>
 </div>
 } @if (reconciliation(); as rec) {
 <div class="panel">
   <div class="reconciliation-grid">
+    @let local = rec.gabineteSummary;
     <div class="rec-box">
       <h4>Registado no GabineteFlow</h4>
       <div class="rec-row">
         <span>Fundo de maneio:</span>
-        <span>{{ sum.totalFloat | number: '1.2-2' }} €</span>
+        <span>{{ local.totalFloat | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
         <span>Entradas em numerário:</span>
-        <span>{{ sum.totalCashIncome | number: '1.2-2' }} €</span>
+        <span>{{ local.totalCashIncome | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
         <span>Multibanco / TPA:</span>
-        <span>{{ sum.totalCardIncome | number: '1.2-2' }} €</span>
+        <span>{{ local.totalCardIncome | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
         <span>MB Way:</span>
-        <span>{{ sum.totalMbWayIncome | number: '1.2-2' }} €</span>
+        <span>{{ local.totalMbWayIncome | number: '1.2-2' }} €</span>
       </div>
       <div class="rec-row">
         <span>Transferências e outros:</span>
-        <span>{{ (sum.totalBankTransferIncome + sum.totalOtherIncome) | number: '1.2-2' }} €</span>
+        <span
+          >{{ (local.totalBankTransferIncome + local.totalOtherIncome) | number: '1.2-2' }} €</span
+        >
       </div>
       <div class="rec-row bold">
         <span>Total de entradas registadas:</span>
-        <span>{{ sum.totalIncome | number: '1.2-2' }} €</span>
+        <span>{{ local.totalIncome | number: '1.2-2' }} €</span>
       </div>
     </div>
 

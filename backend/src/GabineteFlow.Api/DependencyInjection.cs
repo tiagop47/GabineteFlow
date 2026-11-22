@@ -306,6 +306,7 @@ public static class DependencyInjection
         );
         builder.Services.AddScoped<PatientPrivacyService>();
         builder.Services.AddScoped<SalesService>();
+        builder.Services.AddScoped<SessionPacksApplicationService>();
         builder.Services.AddScoped<CashOpeningService>();
         builder.Services.AddScoped<TodayService>();
         builder.Services.AddScoped<XdArticleImportService>();

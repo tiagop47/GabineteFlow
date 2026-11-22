@@ -1,11 +1,16 @@
+import { registerLocaleData } from '@angular/common';
+import localePt from '@angular/common/locales/pt';
+import { LOCALE_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { CashRegisterSummary } from '../../core/models';
+import { CashReconciliationReport, CashRegisterSummary } from '../../core/models';
 import { CashRegister } from './cash-register';
+
+registerLocaleData(localePt);
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 
@@ -44,7 +49,12 @@ describe('Cash register availability', () => {
     api.cashOpening.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     TestBed.configureTestingModule({
       imports: [CashRegister],
-      providers: [provideRouter([]), Session, { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        Session,
+        { provide: LOCALE_ID, useValue: 'pt-PT' },
+        { provide: ClinicApi, useValue: api },
+      ],
     });
   });
 
@@ -225,6 +235,128 @@ describe('Cash register availability', () => {
     expect(page.textContent).toContain('Saldo esperado na gaveta');
   });
 
+  it('keeps the same day visible after saving, warns on failure and refreshes on retry', async () => {
+    const pending = new Subject<CashRegisterSummary>();
+    api.cashRegisterSummary.mockReturnValueOnce(of(summary('2026-10-17')));
+    api.cashRegisterSummary.mockReturnValueOnce(pending);
+    api.cashRegisterSummary.mockReturnValueOnce(
+      of({ ...summary('2026-10-17'), expectedCashDrawer: 75 }),
+    );
+    api.addCashMovement.mockReturnValue(of({}));
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const component = fixture.componentInstance;
+    component.openManualModal();
+    component['manualForm'].setValue({
+      type: 'Expense',
+      amount: 12,
+      paymentMethod: 'Cash',
+      notes: 'Material',
+    });
+    const saving = component.submitManualMovement();
+    await Promise.resolve();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('A atualizar movimentos de caixa');
+    expect(page.textContent).toContain('50,00');
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+    expect(api.cashReconciliation).not.toHaveBeenCalled();
+
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    await saving;
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Os valores apresentados estão desatualizados');
+    expect(page.textContent).toContain('50,00');
+    const print = Array.from(page.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Imprimir resumo do dia'),
+    )!;
+    expect(print.disabled).toBe(true);
+
+    Array.from(page.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Tentar novamente'))!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('Os valores apresentados estão desatualizados');
+    expect(page.textContent).toContain('75,00');
+    expect(print.disabled).toBe(false);
+  });
+
+  it('refreshes XD only on its tab and keeps its last comparison through a failed refresh', async () => {
+    const pending = new Subject<CashReconciliationReport>();
+    const day = summary('2026-10-17');
+    api.cashReconciliation
+      .mockReturnValueOnce(
+        of({
+          date: day.date,
+          gabineteSummary: day,
+          xdConnected: true,
+          xdTotal: 66,
+          xdTotalsByMethod: [],
+          difference: 36,
+          discrepancies: [],
+        }),
+      )
+      .mockReturnValueOnce(pending);
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+
+    component['selectTab']('reconciliation');
+    await fixture.whenStable();
+    component['selectTab']('movements');
+    await component.loadData();
+    expect(api.cashReconciliation).toHaveBeenCalledOnce();
+
+    component['selectTab']('reconciliation');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(api.cashReconciliation).toHaveBeenCalledTimes(2);
+    expect(page.textContent).toContain('A atualizar a comparação com o XD');
+    expect(page.textContent).toContain('66,00');
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('A comparação com o XD está desatualizada');
+    expect(page.textContent).toContain('66,00');
+    expect(api.cashRegisterSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the previous clinic while loading and ignores a late refresh from it', async () => {
+    const session = TestBed.inject(Session);
+    session.establishmentId.set('clinic-a');
+    const previous = new Subject<CashRegisterSummary>();
+    const next = new Subject<CashRegisterSummary>();
+    api.cashRegisterSummary
+      .mockReturnValueOnce(of(summary('2026-10-17')))
+      .mockReturnValueOnce(previous)
+      .mockReturnValueOnce(next);
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('50,00');
+    const refresh = fixture.componentInstance.loadData();
+
+    session.establishmentId.set('clinic-b');
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('50,00');
+    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+    previous.next({ ...summary('2026-10-17'), expectedCashDrawer: 999 });
+    await refresh;
+    next.next({ ...summary('2026-10-17'), expectedCashDrawer: 75 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('75,00');
+    expect(page.textContent).not.toContain('999');
+  });
+
   it('keeps one primary action in the header and the day picker labelled outside it', async () => {
     const fixture = TestBed.createComponent(CashRegister);
     fixture.detectChanges();
@@ -245,10 +377,10 @@ describe('Cash register availability', () => {
     api.cashRegisterSummary.mockReturnValueOnce(older).mockReturnValueOnce(newer);
     const fixture = TestBed.createComponent(CashRegister);
     fixture.detectChanges();
-    const latest = fixture.componentInstance.loadData('2026-10-18');
+    fixture.componentInstance['selectedDate'].set('2026-10-18');
+    fixture.detectChanges();
     newer.next(summary('2026-10-18'));
     newer.complete();
-    await latest;
     older.next({ ...summary('2026-10-17'), expectedCashDrawer: 999 });
     older.complete();
     await fixture.whenStable();

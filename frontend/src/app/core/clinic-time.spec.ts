@@ -1,4 +1,11 @@
-import { dayRange, localInput, toInstant, weekStart } from './clinic-time';
+import {
+  dayRange,
+  instantDateLabel,
+  localInput,
+  timeLabel,
+  toInstant,
+  weekStart,
+} from './clinic-time';
 describe('Horários do gabinete', () => {
   it('converte o horário de Lisboa sem depender do fuso do browser', () => {
     expect(toInstant('2026-10-02T15:00', 'Europe/Lisbon')).toBe('2026-10-02T14:00:00Z');
@@ -15,6 +22,24 @@ describe('Horários do gabinete', () => {
   it('consulta o dia de 25 horas completo', () => {
     const range = dayRange('2026-10-25', 1, 'Europe/Lisbon');
     expect((Date.parse(range.to) - Date.parse(range.from)) / 3600000).toBe(25);
+  });
+  it('reutiliza a formatação para o mesmo fuso e distingue opções e fusos', () => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const formatter = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (...args) {
+      return new DateTimeFormat(...args);
+    });
+    try {
+      const before = '2026-03-29T00:30:00Z';
+      const after = '2026-03-29T01:30:00Z';
+      const zone = 'Atlantic/Canary';
+      expect(timeLabel(before, zone)).toBe('00:30');
+      expect(timeLabel(after, zone)).toBe('02:30');
+      expect(instantDateLabel(after, zone)).toBe('domingo, 29 de março');
+      expect(timeLabel(after, 'Atlantic/Azores')).toBe('01:30');
+      expect(formatter).toHaveBeenCalledTimes(3);
+    } finally {
+      formatter.mockRestore();
+    }
   });
   it('começa a semana à segunda, mesmo atravessando o ano', () =>
     expect(weekStart('2027-01-01')).toBe('2026-12-28'));

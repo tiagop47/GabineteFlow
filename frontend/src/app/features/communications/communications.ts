@@ -5,6 +5,7 @@ import {
   inject,
   OnInit,
   signal,
+  WritableSignal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -130,6 +131,8 @@ const TYPES: Record<string, string> = {
   general: 'Geral',
 };
 
+type ReadState = { status: 'idle' | 'loading' | 'ready' } | { status: 'error'; message: string };
+
 @Component({
   selector: 'gf-communications',
   imports: [DatePipe, ReactiveFormsModule, ListPages, PageHeader, Dialog, ...UI_PRIMITIVES],
@@ -154,10 +157,11 @@ export class Communications implements OnInit {
   ];
   protected readonly activeTab = signal<Tab>('templates');
 
-  protected readonly loading = signal(true);
+  protected readonly summaryRead = signal<ReadState>({ status: 'idle' });
+  protected readonly templatesRead = signal<ReadState>({ status: 'idle' });
+  protected readonly settingsRead = signal<ReadState>({ status: 'idle' });
+  protected readonly logsRead = signal<ReadState>({ status: 'idle' });
   protected readonly error = signal<string | null>(null);
-  /** Read failure of the page itself; save failures stay in `error` and are not retried here. */
-  protected readonly loadError = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly summary = signal<CommunicationsSummary | null>(null);
@@ -239,34 +243,40 @@ export class Communications implements OnInit {
     });
   }
 
-  async ngOnInit(): Promise<void> {
-    if (!this.session.hasModule('Communications')) {
-      this.loading.set(false);
-      return;
-    }
-    await this.load();
+  ngOnInit(): void {
+    if (!this.session.hasModule('Communications')) return;
+    void this.loadSummary();
+    void this.reloadTemplates();
+    void this.reloadSettings();
   }
 
-  /** Reads the four lists again after a failure; never repeats a write. */
-  protected async load(): Promise<void> {
-    this.loading.set(true);
-    this.loadError.set(null);
+  protected selectTab(tab: Tab): void {
+    this.activeTab.set(tab);
+    if (tab === 'logs' && this.logsRead().status === 'idle') void this.loadLogs();
+  }
+
+  protected loadSummary(): Promise<void> {
+    return this.read<CommunicationsSummary>('summary', this.summaryRead, (summary) =>
+      this.summary.set(summary),
+    );
+  }
+
+  protected loadLogs(): Promise<void> {
+    return this.read<CommunicationLog[]>('logs', this.logsRead, (logs) => this.logs.set(logs));
+  }
+
+  private async read<T>(
+    resource: 'summary' | 'templates' | 'settings' | 'logs',
+    state: WritableSignal<ReadState>,
+    apply: (value: T) => void,
+  ): Promise<void> {
+    if (state().status === 'loading') return;
+    state.set({ status: 'loading' });
     try {
-      const [summary, templates, logs, settings] = await Promise.all([
-        firstValueFrom(this.http.get<CommunicationsSummary>('/api/communications/summary')),
-        firstValueFrom(this.http.get<MessageTemplate[]>('/api/communications/templates')),
-        firstValueFrom(this.http.get<CommunicationLog[]>('/api/communications/logs')),
-        firstValueFrom(this.http.get<CommunicationSettings>('/api/communications/settings')),
-      ]);
-      this.applySettings(settings);
-      this.summary.set(summary);
-      this.templates.set(templates);
-      this.logs.set(logs);
-      if (templates.length) this.edit(templates[0]);
+      apply(await firstValueFrom(this.http.get<T>(`/api/communications/${resource}`)));
+      state.set({ status: 'ready' });
     } catch (error) {
-      this.loadError.set(errorMessage(error));
-    } finally {
-      this.loading.set(false);
+      state.set({ status: 'error', message: errorMessage(error) });
     }
   }
 
@@ -306,7 +316,14 @@ export class Communications implements OnInit {
   }
 
   protected async save(): Promise<void> {
-    if (this.saving() || this.form.invalid || this.smsUnsupported()) return;
+    if (
+      this.saving() ||
+      this.templatesRead().status !== 'ready' ||
+      this.form.invalid ||
+      this.smsUnsupported()
+    ) {
+      return;
+    }
     this.saving.set(true);
     this.error.set(null);
     this.templateStale.set(false);
@@ -347,17 +364,12 @@ export class Communications implements OnInit {
     if (this.saving()) return;
     this.error.set(null);
     this.templateStale.set(false);
-    try {
-      const templates = await firstValueFrom(
-        this.http.get<MessageTemplate[]>('/api/communications/templates'),
-      );
+    await this.read<MessageTemplate[]>('templates', this.templatesRead, (templates) => {
       this.templates.set(templates);
       const currentId = this.editing()?.id;
-      const refreshed = currentId ? (templates.find((x) => x.id === currentId) ?? null) : null;
+      const refreshed = templates.find((template) => template.id === currentId);
       this.edit(refreshed ?? templates[0] ?? null);
-    } catch (error) {
-      this.error.set(errorMessage(error));
-    }
+    });
   }
 
   /** Known types in Portuguese; anything unexpected keeps a neutral label instead of a stored identifier. */
@@ -375,7 +387,15 @@ export class Communications implements OnInit {
 
   protected async saveSettings(): Promise<void> {
     const current = this.settings();
-    if (this.saving() || this.settingsForm.invalid || !current) return;
+    if (
+      this.saving() ||
+      this.settingsRead().status !== 'ready' ||
+      this.templatesRead().status !== 'ready' ||
+      this.settingsForm.invalid ||
+      !current
+    ) {
+      return;
+    }
     this.saving.set(true);
     this.settingsError.set(null);
     this.settingsStale.set(false);
@@ -415,14 +435,9 @@ export class Communications implements OnInit {
     if (this.saving()) return;
     this.settingsError.set(null);
     this.settingsStale.set(false);
-    try {
-      const settings = await firstValueFrom(
-        this.http.get<CommunicationSettings>('/api/communications/settings'),
-      );
-      this.applySettings(settings);
-    } catch (error) {
-      this.settingsError.set(errorMessage(error));
-    }
+    await this.read<CommunicationSettings>('settings', this.settingsRead, (settings) =>
+      this.applySettings(settings),
+    );
   }
 
   private applySettings(settings: CommunicationSettings): void {

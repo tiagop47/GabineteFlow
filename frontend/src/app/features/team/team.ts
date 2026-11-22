@@ -55,7 +55,10 @@ export class Team {
     null,
   );
   protected readonly revokeError = signal('');
-  protected readonly loading = signal(false);
+  protected readonly loading = signal(true);
+  protected readonly listError = signal('');
+  private leaderAssociation: Promise<unknown> | undefined;
+  private requestedPage = 1;
   protected readonly busy = signal(false);
   protected readonly creatingEstablishment = signal(false);
   protected readonly error = signal('');
@@ -111,7 +114,7 @@ export class Team {
     Practitioner: 'Funcionário',
   };
   constructor() {
-    void this.initialize();
+    if (this.mode !== 'establishments') void this.load();
     void this.loadEstablishments();
     this.assignmentForm.controls.establishmentId.valueChanges
       .pipe(takeUntilDestroyed())
@@ -142,15 +145,6 @@ export class Team {
             ? `, ${profile.upcomingAppointments} futura${profile.upcomingAppointments === 1 ? '' : 's'}`
             : '');
     return `${profile.name} — ${history}`;
-  }
-  private async initialize(): Promise<void> {
-    if (this.mode === 'establishments') return;
-    try {
-      await firstValueFrom(this.api.ensureLeaderMember());
-      await this.load();
-    } catch (e) {
-      this.error.set(errorMessage(e));
-    }
   }
   protected async loadEstablishments(): Promise<void> {
     try {
@@ -225,11 +219,22 @@ export class Team {
       this.creatingEstablishment.set(false);
     }
   }
+  protected retryList(): void {
+    void this.load(this.requestedPage);
+  }
+
   protected async load(page = 1): Promise<void> {
+    this.requestedPage = page;
     const request = ++this.listRequest;
     this.loading.set(true);
-    this.error.set('');
+    this.listError.set('');
+    let associatingLeader = true;
     try {
+      // The first list must wait for the leader to be associated, even if the filter changes.
+      this.leaderAssociation ??= firstValueFrom(this.api.ensureLeaderMember());
+      await this.leaderAssociation;
+      associatingLeader = false;
+      if (request !== this.listRequest) return;
       const result = await firstValueFrom(
         this.api.list(this.query.value.trim(), page, !this.showInactive()),
       );
@@ -238,7 +243,10 @@ export class Team {
       this.page.set(result.page);
       this.totalPages.set(result.totalPages);
     } catch (e) {
-      if (request === this.listRequest) this.error.set(errorMessage(e));
+      if (request === this.listRequest) {
+        if (associatingLeader) this.leaderAssociation = undefined;
+        this.listError.set(errorMessage(e));
+      }
     } finally {
       if (request === this.listRequest) this.loading.set(false);
     }

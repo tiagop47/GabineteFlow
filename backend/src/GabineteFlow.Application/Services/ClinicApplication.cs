@@ -1220,4 +1220,10 @@ public sealed class ClinicApplication(
             throw new NotFoundException();
         return await store.ListPatientPreIntakesAsync(clinic, patientId, ct);
     }
+
+    public Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
+        Guid clinic,
+        CancellationToken ct,
+        bool clinical = false
+    ) => store.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
 }

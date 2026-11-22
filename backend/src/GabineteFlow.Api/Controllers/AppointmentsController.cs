@@ -16,6 +16,7 @@ public sealed class AppointmentsController(
     IClinicApplicationService service,
     ClinicContext context,
     PatientPrivacyService privacy,
+    SessionPacksApplicationService packs,
     GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null
 ) : ControllerBase
 {
@@ -144,6 +145,25 @@ public sealed class AppointmentsController(
         SetVersion(result.Version);
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
+
+    /// <summary>Settles the appointment with one session of a patient pack. Shares the atomic
+    /// PaymentRecorded claim with cash movements and settle-free, so an appointment is billed once.</summary>
+    [HttpPost("{id:guid}/settle-pack")]
+    [Authorize(Roles = "Admin,Reception")]
+    public async Task<ActionResult<SettleWithPackResponse>> SettlePack(
+        Guid id,
+        SettleAppointmentWithPackRequest request,
+        CancellationToken ct
+    ) =>
+        Ok(
+            await packs.SettleAppointmentWithPackAsync(
+                context,
+                id,
+                request.PackId,
+                Request.Headers["Idempotency-Key"].ToString(),
+                ct
+            )
+        );
 
     [HttpPost("{id:guid}/attendance")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]

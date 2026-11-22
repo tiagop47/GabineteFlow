@@ -239,9 +239,10 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         var movementDay = await ClinicDayAsync(context.ClinicId, movement.CreatedAt, day, ct);
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
         movement.AssignCashDate(movementDay);
-        // The sale, its money and its audit entry commit together or not at all.
+        // The sale, its money, its packs and its audit entry commit together or not at all.
         db.Sales.Add(sale);
         db.CashMovements.Add(movement);
+        await AddSessionPacksAsync(context, sale, ct);
         Audit(context, "Sale.Created", sale.Id);
         try
         {
@@ -296,7 +297,30 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         var sale =
             await db.Sales.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
+        var packs = await db
+            .PatientSessionPacks.Where(x => x.ClinicId == context.ClinicId && x.SaleId == id)
+            .ToListAsync(ct);
+        if (packs.Any(x => x.ConsumedSessions > 0))
+            throw new ConflictException(
+                "Não é possível anular a venda porque já foram consumidas sessões deste pack."
+            );
         sale.Void(context.ActorId, reason, at);
+        foreach (var pack in packs.Where(x => x.VoidedAtUtc == null))
+        {
+            var previousRemaining = pack.RemainingSessions;
+            pack.Void(at);
+            if (previousRemaining > 0)
+                db.SessionPackLedgerEntries.Add(
+                    SessionPackLedgerEntry.VoidPack(
+                        context.ClinicId,
+                        pack.Id,
+                        pack.PatientId,
+                        previousRemaining,
+                        context.ActorId,
+                        at
+                    )
+                );
+        }
         db.CashMovements.Add(
             CashMovement.Create(
                 context.ClinicId,
@@ -321,6 +345,59 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         {
             // VoidedAt is the concurrency token: two voids cannot both give the money back.
             throw new ConflictException("Esta venda já foi anulada.");
+        }
+    }
+
+    // A line whose article has an active pack template grants sessions to the sale's patient,
+    // in the same transaction as the sale itself.
+    private async Task AddSessionPacksAsync(ClinicContext context, Sale sale, CancellationToken ct)
+    {
+        var articleIds = sale.Lines.Select(x => x.ArticleId).Distinct().ToList();
+        var templates = await db
+            .SessionPackTemplates.AsNoTracking()
+            .Where(x => x.ClinicId == context.ClinicId && x.Active && articleIds.Contains(x.ArticleId))
+            .ToDictionaryAsync(x => x.ArticleId, ct);
+        if (templates.Count == 0)
+            return;
+        if (sale.PatientId is not { } patientId)
+            throw new DomainException(
+                "A venda inclui um pack de sessões e tem de estar associada a um paciente."
+            );
+        var organization = await OrganizationAsync(context.ClinicId, ct);
+        var patient =
+            await db.Patients.SingleOrDefaultAsync(
+                x => x.OrganizationId == organization && x.Id == patientId,
+                ct
+            ) ?? throw new NotFoundException();
+        if (!patient.Active || patient.IsArchived || patient.IsAnonymized)
+            throw new ConflictException("O paciente tem de estar ativo para comprar um pack de sessões.");
+        foreach (var line in sale.Lines.Where(x => templates.ContainsKey(x.ArticleId)))
+        {
+            var template = templates[line.ArticleId];
+            var granted = template.SessionCount * line.Quantity;
+            var pack = new PatientSessionPack(
+                context.ClinicId,
+                patientId,
+                template.Id,
+                sale.Id,
+                line.Id,
+                line.Name,
+                template.ServiceId,
+                granted,
+                sale.CreatedAt,
+                template.ValidityDays is { } days ? sale.CreatedAt.AddDays(days) : null
+            );
+            db.PatientSessionPacks.Add(pack);
+            db.SessionPackLedgerEntries.Add(
+                SessionPackLedgerEntry.Purchase(
+                    context.ClinicId,
+                    pack.Id,
+                    patientId,
+                    granted,
+                    context.ActorId,
+                    sale.CreatedAt
+                )
+            );
         }
     }
 

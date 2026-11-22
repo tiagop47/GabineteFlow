@@ -43,6 +43,13 @@ public interface IClinicRepository : IAppointmentRepository
         int pageSize,
         CancellationToken ct
     );
+
+    /// <summary>Establishments of the same organization where the caller may read cross-clinic history.</summary>
+    Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
+        Guid clinic,
+        CancellationToken ct,
+        bool clinical = false
+    );
     Task<Patient> UpdatePatientAsync(
         ClinicContext context,
         Guid id,

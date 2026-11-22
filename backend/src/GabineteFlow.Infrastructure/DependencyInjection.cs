@@ -41,6 +41,7 @@ public static class DependencyInjection
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         services.AddScoped<ISalesRepository, SalesRepository>();
+        services.AddScoped<ISessionPacksRepository, SessionPacksRepository>();
         services.AddScoped<IInstallationBranding, Integrations.InstallationBranding>();
         services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();
         services.AddScoped<IXdArticleImportRepository, XdArticleImportRepository>();

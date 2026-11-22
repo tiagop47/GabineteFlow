@@ -6,6 +6,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article } from '../../core/models';
 import { Articles } from './articles';
+import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 beforeEach(() =>
@@ -34,26 +35,46 @@ const article: Article = {
   fromXd: false,
 };
 
+const packTemplate: SessionPackTemplate = {
+  id: 't1',
+  articleId: 'a',
+  articleName: 'Creme',
+  serviceId: null,
+  serviceName: null,
+  sessionCount: 10,
+  validityDays: 30,
+  active: true,
+  version: 2,
+};
+
 describe('Articles', () => {
   const api = {
     articles: vi.fn(),
     articleFamilies: vi.fn(),
     capabilities: vi.fn(),
+    services: vi.fn(),
     createArticle: vi.fn(),
     updateArticle: vi.fn(),
     setArticleActive: vi.fn(),
     deactivateArticleFamily: vi.fn(),
     importXdArticles: vi.fn(),
   };
+  const packs = { templates: vi.fn(), createTemplate: vi.fn(), updateTemplate: vi.fn() };
 
   beforeEach(() => {
     vi.resetAllMocks();
     api.articles.mockReturnValue(of([article]));
     api.articleFamilies.mockReturnValue(of([]));
     api.capabilities.mockReturnValue(of({ customerRead: false }));
+    api.services.mockReturnValue(of([]));
+    packs.templates.mockReturnValue(of([]));
     TestBed.configureTestingModule({
       imports: [Articles],
-      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        { provide: ClinicApi, useValue: api },
+        { provide: SessionPacksApi, useValue: packs },
+      ],
     });
   });
 
@@ -183,7 +204,7 @@ describe('Articles', () => {
 
     expect(element.querySelector('gf-skeleton')).toBeNull();
     expect(element.querySelector('table')?.textContent).toContain('Creme');
-    expect(element.querySelectorAll('section[aria-busy="true"]').length).toBe(2);
+    expect(element.querySelectorAll('section[aria-busy="true"]').length).toBe(3);
 
     reloadArticles.next([updated]);
     reloadArticles.complete();
@@ -247,6 +268,152 @@ describe('Articles', () => {
       expect(page.notice()).toBe('Importação anterior concluída');
     },
   );
+
+  it('lists session pack templates with sessions, service and validity', async () => {
+    packs.templates.mockReturnValue(of([packTemplate]));
+    const fixture = await start();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Packs de sessões');
+    expect(text).toContain('10 sessões');
+    expect(text).toContain('Qualquer serviço');
+    expect(text).toContain('30 dias');
+    expect(text).toContain('Ativo');
+  });
+
+  it('creates a pack template over a local article', async () => {
+    packs.createTemplate.mockReturnValue(of(packTemplate));
+    const fixture = await start();
+    const page = fixture.componentInstance as unknown as {
+      openPackForm(template: SessionPackTemplate | null): void;
+      savePack(): Promise<void>;
+      packForm: FormGroup;
+    };
+    page.openPackForm(null);
+    page.packForm.setValue({
+      articleId: 'a',
+      sessionCount: 8,
+      serviceId: '',
+      validityDays: null,
+      active: true,
+    });
+    await page.savePack();
+    expect(packs.createTemplate).toHaveBeenCalledWith({
+      articleId: 'a',
+      serviceId: null,
+      sessionCount: 8,
+      validityDays: null,
+    });
+  });
+
+  it('updates an existing pack template with its version', async () => {
+    packs.templates.mockReturnValue(of([packTemplate]));
+    packs.updateTemplate.mockReturnValue(of({ ...packTemplate, sessionCount: 12 }));
+    const fixture = await start();
+    const page = fixture.componentInstance as unknown as {
+      openPackForm(template: SessionPackTemplate | null): void;
+      savePack(): Promise<void>;
+      packForm: FormGroup;
+    };
+    page.openPackForm(packTemplate);
+    page.packForm.setValue({
+      articleId: 'a',
+      sessionCount: 12,
+      serviceId: 's1',
+      validityDays: 60,
+      active: false,
+    });
+    await page.savePack();
+    expect(packs.updateTemplate).toHaveBeenCalledWith('t1', {
+      serviceId: 's1',
+      sessionCount: 12,
+      validityDays: 60,
+      active: false,
+      version: 2,
+    });
+  });
+
+  it('keeps the catalog usable but shows an error with retry when the packs endpoints fail', async () => {
+    packs.templates.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Creme');
+    const section = element.querySelector('[aria-labelledby="packs-heading"]') as HTMLElement;
+    expect(section.textContent).toContain('Não foi possível carregar os packs de sessões');
+    expect(section.textContent).not.toContain('Ainda não há packs de sessões');
+    // Without the template list, articles already templated are unknown: no new pack.
+    expect(section.textContent).not.toContain('Novo pack');
+
+    packs.templates.mockReturnValue(of([packTemplate]));
+    const retry = Array.from(section.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    )!;
+    retry.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(section.textContent).toContain('10 sessões');
+    expect(section.textContent).toContain('Novo pack');
+  });
+
+  it('rejects fractional sessions and validity days in the pack form', async () => {
+    const fixture = await start();
+    const page = fixture.componentInstance as unknown as {
+      openPackForm(template: SessionPackTemplate | null): void;
+      savePack(): Promise<void>;
+      packForm: FormGroup;
+    };
+    page.openPackForm(null);
+    page.packForm.setValue({
+      articleId: 'a',
+      sessionCount: 1.5,
+      serviceId: '',
+      validityDays: 2.5,
+      active: true,
+    });
+    expect(page.packForm.invalid).toBe(true);
+    await page.savePack();
+    expect(packs.createTemplate).not.toHaveBeenCalled();
+
+    page.packForm.patchValue({ sessionCount: 8, validityDays: 30 });
+    expect(page.packForm.valid).toBe(true);
+    await page.savePack();
+    expect(packs.createTemplate).toHaveBeenCalledWith({
+      articleId: 'a',
+      serviceId: null,
+      sessionCount: 8,
+      validityDays: 30,
+    });
+  });
+
+  it('reloads the templates and refreshes the version when saving a pack returns 412', async () => {
+    const fresh = { ...packTemplate, version: 5, sessionCount: 20 };
+    packs.templates.mockReturnValue(of([packTemplate]));
+    packs.updateTemplate.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+    const fixture = await start();
+    const page = fixture.componentInstance as unknown as {
+      openPackForm(template: SessionPackTemplate | null): void;
+      savePack(): Promise<void>;
+      packForm: FormGroup;
+      packEditing(): SessionPackTemplate | null;
+      packFormError(): string;
+    };
+    page.openPackForm(packTemplate);
+    page.packForm.setValue({
+      articleId: 'a',
+      sessionCount: 12,
+      serviceId: '',
+      validityDays: null,
+      active: true,
+    });
+    packs.templates.mockReturnValue(of([fresh]));
+    await page.savePack();
+    expect(packs.templates).toHaveBeenCalledTimes(2);
+    expect(page.packEditing()?.version).toBe(5);
+    expect(page.packFormError()).toContain('alterado entretanto');
+
+    packs.updateTemplate.mockReturnValue(of(fresh));
+    await page.savePack();
+    expect(packs.updateTemplate.mock.calls[1][1].version).toBe(5);
+  });
 
   it('bloqueia submissões duplas síncronas em setActive, removeFamily e importFromXd', async () => {
     const togglePending = new Subject<Article>();

@@ -137,13 +137,6 @@
       </tbody>
     </table>
   </div>
-  <gf-pagination
-    label="Paginação de pacientes"
-    [page]="list.page()"
-    [totalCount]="list.totalCount()"
-    [disabled]="list.loading()"
-    (pageChange)="list.move($event)"
-  />
   } @else if (list.query.value) {
   <gf-empty-state
     title="Não encontrámos esse paciente."
@@ -178,6 +171,14 @@
     </button>
     }
   </gf-empty-state>
+  } @if (!list.error() && (list.totalCount() > 0 || list.totalPages() > 1)) {
+  <gf-pagination
+    label="Paginação de pacientes"
+    [page]="list.page()"
+    [totalCount]="list.totalCount()"
+    [disabled]="list.loading()"
+    (pageChange)="list.move($event)"
+  />
   }
 </section>
 

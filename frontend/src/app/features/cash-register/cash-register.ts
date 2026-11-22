@@ -1,10 +1,12 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -44,6 +46,12 @@ import {
   UiTable,
 } from '../../shared/ui/primitives';
 import { CashMovementAttempt, CashMovementRecoveryStore } from './cash-movement-recovery';
+
+type CashReadScope = { date: string; clinicId: string | null };
+
+function noLongerAccessible(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status);
+}
 
 /** A 4xx answer (other than 408/429) means the server wrote nothing; anything else may have committed. */
 function definitelyRejectedMovement(error: unknown): boolean {
@@ -90,6 +98,12 @@ export class CashRegister {
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
   private loadVersion = 0;
+  private readScope: CashReadScope | undefined;
+  private readonly clinicId = computed(
+    () => this.session.establishmentId() ?? this.session.user()?.clinicId ?? null,
+  );
+  protected readonly loadError = signal('');
+  protected readonly reconNeedsRefresh = signal(true);
   private destroyed = false;
   protected readonly skeletons = [1, 2, 3, 4];
   protected readonly reconLoading = signal(false);
@@ -152,7 +166,8 @@ export class CashRegister {
     });
     effect(() => {
       const date = this.selectedDate();
-      this.loadData(date);
+      const clinicId = this.clinicId();
+      untracked(() => void this.loadData({ date, clinicId }));
     });
     void this.loadOpening();
   }
@@ -197,43 +212,77 @@ export class CashRegister {
     }
   }
 
-  async loadData(dateStr?: string): Promise<void> {
-    const targetDate = dateStr ?? this.selectedDate();
+  private isCurrentRead(scope: CashReadScope, version: number): boolean {
+    return (
+      !this.destroyed &&
+      version === this.loadVersion &&
+      scope.date === this.selectedDate() &&
+      scope.clinicId === this.clinicId()
+    );
+  }
+
+  async loadData(scope = { date: this.selectedDate(), clinicId: this.clinicId() }): Promise<void> {
     const version = ++this.loadVersion;
     this.loading.set(true);
-    this.error.set('');
-    this.summary.set(null);
-    this.reconciliation.set(null);
+    this.loadError.set('');
+    if (this.readScope?.date !== scope.date || this.readScope.clinicId !== scope.clinicId) {
+      this.summary.set(null);
+      this.reconciliation.set(null);
+      this.showSummaryTicket.set(false);
+    }
+    this.readScope = scope;
+    this.reconNeedsRefresh.set(true);
     this.reconError.set('');
     this.reconLoading.set(false);
+    void this.loadReconciliation();
+
     try {
-      const result = await firstValueFrom(this.api.cashRegisterSummary(targetDate));
-      if (version !== this.loadVersion) return;
-      this.summary.set(result);
-      if (this.activeTab() === 'reconciliation') void this.loadReconciliation();
+      const result = await firstValueFrom(this.api.cashRegisterSummary(scope.date));
+      if (this.isCurrentRead(scope, version)) this.summary.set(result);
     } catch (err) {
-      if (version === this.loadVersion) this.error.set(errorMessage(err));
+      if (!this.isCurrentRead(scope, version)) return;
+      if (noLongerAccessible(err)) {
+        this.summary.set(null);
+        this.reconciliation.set(null);
+        this.reconNeedsRefresh.set(true);
+        this.showSummaryTicket.set(false);
+      }
+      this.loadError.set(errorMessage(err));
     } finally {
-      if (version === this.loadVersion) this.loading.set(false);
+      if (this.isCurrentRead(scope, version)) this.loading.set(false);
     }
   }
 
   protected selectTab(tab: 'movements' | 'reconciliation'): void {
     this.activeTab.set(tab);
-    if (tab === 'reconciliation' && !this.reconciliation()) void this.loadReconciliation();
+    if (this.reconNeedsRefresh()) void this.loadReconciliation();
   }
+
   protected async loadReconciliation(): Promise<void> {
-    if (this.reconLoading() || !this.summary()) return;
+    const scope = this.readScope;
     const version = this.loadVersion;
+    if (
+      this.activeTab() !== 'reconciliation' ||
+      this.reconLoading() ||
+      !scope ||
+      !this.isCurrentRead(scope, version)
+    ) {
+      return;
+    }
+    this.reconNeedsRefresh.set(false);
     this.reconLoading.set(true);
     this.reconError.set('');
     try {
-      const result = await firstValueFrom(this.api.cashReconciliation(this.selectedDate()));
-      if (version === this.loadVersion) this.reconciliation.set(result);
+      const result = await firstValueFrom(this.api.cashReconciliation(scope.date));
+      if (this.isCurrentRead(scope, version) && !this.reconNeedsRefresh()) {
+        this.reconciliation.set(result);
+      }
     } catch (err) {
-      if (version === this.loadVersion) this.reconError.set(errorMessage(err));
+      if (!this.isCurrentRead(scope, version) || this.reconNeedsRefresh()) return;
+      if (noLongerAccessible(err)) this.reconciliation.set(null);
+      this.reconError.set(errorMessage(err));
     } finally {
-      if (version === this.loadVersion) this.reconLoading.set(false);
+      if (this.isCurrentRead(scope, version)) this.reconLoading.set(false);
     }
   }
 
@@ -416,7 +465,7 @@ export class CashRegister {
   }
 
   openSummaryTicket(): void {
-    if (this.summary() && !this.loading()) this.showSummaryTicket.set(true);
+    if (this.summary() && !this.loading() && !this.loadError()) this.showSummaryTicket.set(true);
   }
 
   closeSummaryTicket(): void {

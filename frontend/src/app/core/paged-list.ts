@@ -19,6 +19,7 @@ export class PagedList<T> {
   readonly items = computed(() => this.result().items);
   readonly page = computed(() => this.result().page);
   readonly totalCount = computed(() => this.result().totalCount);
+  readonly totalPages = computed(() => this.result().totalPages);
   readonly loading = signal(true);
   readonly error = signal('');
   readonly pageSize = 10;

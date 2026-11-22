@@ -41,7 +41,12 @@
     <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
       Verificar
     </button>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="finish()">
+    <button
+      type="button"
+      class="secondary"
+      [disabled]="busy() || packTemplatesLoading()"
+      (click)="finish()"
+    >
       Repetir venda
     </button>
     <button type="button" class="secondary" [disabled]="busy()" (click)="discardRecovery()">
@@ -115,6 +120,11 @@
       } @for (article of pageTiles().articles; track article.id) {
       <button type="button" class="sales-tile" [disabled]="frozen()" (click)="add(article)">
         <span>{{ article.name }}</span>
+        @if (packSessions(article.id); as sessions) {
+        <gf-badge tone="info"
+          >Pack · {{ sessions }} {{ sessions === 1 ? 'sessão' : 'sessões' }}</gf-badge
+        >
+        }
         <strong class="tabular-nums">{{ euros(article.price) }}</strong>
       </button>
       }
@@ -146,13 +156,24 @@
 
   <aside class="panel sales-basket" aria-label="Artigos da venda">
     <h2>Artigos</h2>
-    @if (!cart().length) {
+    @if (needsPatientForPack()) {
+    <gf-alert tone="warning">
+      {{ packTemplatesFailed() ? 'Não foi possível verificar os packs de sessões. Selecione um
+      paciente para continuar.' : 'Selecione um paciente para vender um pack de sessões.' }}
+    </gf-alert>
+    } @if (!cart().length) {
     <p class="sales-empty">Toque num artigo para o adicionar.</p>
     }
     <ul class="sales-lines">
       @for (line of cart(); track line.article.id) {
       <li>
-        <span class="sales-line-name">{{ line.article.name }}</span>
+        <span class="sales-line-name">
+          {{ line.article.name }} @if (packSessions(line.article.id); as sessions) {
+          <gf-badge tone="info"
+            >Pack · {{ sessions }} {{ sessions === 1 ? 'sessão' : 'sessões' }}</gf-badge
+          >
+          }
+        </span>
         <span class="sales-line-qty">
           <button
             type="button"
@@ -185,7 +206,7 @@
     <button
       type="button"
       class="primary"
-      [disabled]="!cart().length && !pending()"
+      [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
       (click)="openPayment()"
     >
       Finalizar
@@ -326,7 +347,12 @@
     <button type="button" class="secondary" [disabled]="busy()" (click)="paying.set(false)">
       Cancelar
     </button>
-    <button type="button" class="primary" [disabled]="busy()" (click)="finish()">
+    <button
+      type="button"
+      class="primary"
+      [disabled]="busy() || packTemplatesLoading()"
+      (click)="finish()"
+    >
       @if (busy()) { A registar… } @else if (pending()) { Repetir venda } @else { Confirmar venda }
     </button>
   </div>

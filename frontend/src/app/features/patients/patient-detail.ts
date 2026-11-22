@@ -33,6 +33,7 @@ import { BookingEditor } from '../agenda/booking-editor';
 import { AppointmentDetail } from '../agenda/appointment-detail';
 import { PatientEditor } from './patient-editor';
 import { ClinicalRecordEditor } from './clinical-record-editor';
+import { PatientSessionPacks } from './patient-session-packs';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 @Component({
@@ -48,6 +49,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
     AppointmentDetail,
     ClinicalRecordEditor,
     PatientEditor,
+    PatientSessionPacks,
     Dialog,
     ...UI_PRIMITIVES,
   ],

@@ -1,4 +1,25 @@
 import { Temporal } from '@js-temporal/polyfill';
+
+const dateTimeOptions = {
+  time: { hour: '2-digit', minute: '2-digit' },
+  longDate: { weekday: 'long', day: 'numeric', month: 'long' },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateTimeFormatter(
+  locale: string,
+  timeZone: string,
+  optionsKey: keyof typeof dateTimeOptions,
+): Intl.DateTimeFormat {
+  const key = JSON.stringify([locale, timeZone, optionsKey]);
+  let formatter = dateTimeFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { ...dateTimeOptions[optionsKey], timeZone });
+    dateTimeFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function today(zone: string): string {
   return Temporal.Now.zonedDateTimeISO(zone).toPlainDate().toString();
 }
@@ -32,11 +53,10 @@ export function localDate(instant: string, zone: string): string {
   return Temporal.Instant.from(instant).toZonedDateTimeISO(zone).toPlainDate().toString();
 }
 export function timeLabel(instant: string, zone: string): string {
-  return new Intl.DateTimeFormat('pt-PT', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: zone,
-  }).format(new Date(instant));
+  return dateTimeFormatter('pt-PT', zone, 'time').format(new Date(instant));
+}
+export function instantDateLabel(instant: string, zone: string): string {
+  return dateTimeFormatter('pt-PT', zone, 'longDate').format(new Date(instant));
 }
 export function dateLabel(date: string, short = false): string {
   return Temporal.PlainDate.from(date).toLocaleString(

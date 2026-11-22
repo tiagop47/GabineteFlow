@@ -71,12 +71,27 @@ describe('Autorização clínica e recebimento integral', () => {
     }
   }
 
-  async function render(options?: { flushPreIntake?: boolean }) {
+  function flushSessionPacks(packs: unknown[] = []) {
+    for (const req of http.match((r) => r.url.includes('/session-packs/patients/'))) {
+      req.flush(packs);
+    }
+  }
+
+  async function render(options?: {
+    flushPreIntake?: boolean;
+    flushPacks?: boolean;
+    packs?: unknown[];
+  }) {
     const fixture = TestBed.createComponent(AppointmentDetail);
     fixture.componentRef.setInput('id', 'appointment');
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    if (options?.flushPacks !== false) {
+      flushSessionPacks(options?.packs ?? []);
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
     if (options?.flushPreIntake !== false) {
       flushPreIntake();
       await fixture.whenStable();
@@ -210,15 +225,18 @@ describe('Autorização clínica e recebimento integral', () => {
     const active = TestBed.createComponent(AppointmentDetail);
     active.componentRef.setInput('id', 'appointment');
     active.detectChanges();
-    await active.whenStable();
+    await vi.advanceTimersByTimeAsync(0);
+    active.detectChanges();
+    flushSessionPacks();
+    await vi.advanceTimersByTimeAsync(0);
     active.detectChanges();
     flushPreIntake();
-    await active.whenStable();
+    await vi.advanceTimersByTimeAsync(0);
     active.detectChanges();
     expect(active.nativeElement.textContent).not.toContain('Terminar agora e libertar agenda');
     expect(active.nativeElement.textContent).toContain('depois da hora de início');
     clock.mockReturnValue(Date.parse('2030-01-07T10:01:00Z'));
-    vi.advanceTimersByTime(15000);
+    await vi.advanceTimersByTimeAsync(15000);
     active.detectChanges();
     expect(active.nativeElement.textContent).toContain('Terminar agora e libertar agenda');
     active.destroy();
@@ -256,6 +274,9 @@ describe('Autorização clínica e recebimento integral', () => {
     ).find((b) => b.textContent?.includes('Atualizar dados da marcação'))!;
     reloadBtn.click();
     fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    flushSessionPacks();
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -475,5 +496,391 @@ describe('Autorização clínica e recebimento integral', () => {
     const fixture = await render({ flushPreIntake: false });
     expect(http.match((r) => r.url.includes('/pre-intake')).length).toBe(0);
     expect(fixture.nativeElement.querySelector('gf-appointment-pre-intake')).toBeNull();
+  });
+
+  it('Admin/Reception vê «Liquidar com pack» quando há pack elegível, envia POST com Idempotency-Key e mostra confirmação', async () => {
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    const fixture = await render({ packs: [eligiblePack] });
+
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((item) => item.textContent?.includes('Liquidar com pack'))!;
+    expect(button).toBeTruthy();
+    expect(button.textContent).toContain('6/10 rest.');
+
+    button.click();
+    fixture.detectChanges();
+
+    const req = http.expectOne('/api/appointments/appointment/settle-pack');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ packId: 'pack-1' });
+    expect(req.request.headers.get('Idempotency-Key')).toBeTruthy();
+
+    req.flush({
+      appointmentId: 'appointment',
+      packId: 'pack-1',
+      packName: 'Pack Fisioterapia',
+      remainingSessions: 5,
+      grantedSessions: 10,
+      consumedSessions: 5,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    flushSessionPacks();
+    for (const refreshReq of http.match(
+      (r) =>
+        r.url.includes('/api/appointments/appointment') &&
+        r.method === 'GET' &&
+        r.url.includes('enrichXd'),
+    )) {
+      refreshReq.flush({
+        ...details,
+        appointment: { ...appointment, paymentRecorded: true },
+      });
+    }
+    flushSessionPacks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Sessão descontada do pack — restam 5 de 10 sessões.',
+    );
+  });
+
+  it('Practitioner nunca dispara GET /api/session-packs/patients/...', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'practitioner',
+      name: 'Profissional',
+      roles: ['Practitioner'],
+      capabilities: ['Appointments.Manage', 'Agenda.ReadOwn'],
+      practitionerId: 'practitioner',
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...appointment, clinicalAccessAuthorized: true } }),
+    );
+    const fixture = await render({ flushPacks: false, flushPreIntake: false });
+    expect(http.match((r) => r.url.includes('/session-packs/patients/')).length).toBe(0);
+    expect(fixture.nativeElement.textContent).not.toContain('Liquidar com pack');
+    flushPreIntake();
+    await fixture.whenStable();
+  });
+
+  it('consultas já liquidadas, Cancelled, NoShow ou sem pack elegível não mostram o botão', async () => {
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+
+    const cases: [string, Partial<Appointment>, unknown[]][] = [
+      ['paymentRecorded', { paymentRecorded: true }, [eligiblePack]],
+      ['Cancelled', { status: 'Cancelled' as const }, [eligiblePack]],
+      ['NoShow', { status: 'NoShow' as const }, [eligiblePack]],
+      ['sem pack elegível', {}, []],
+    ];
+
+    for (const [label, patch, packs] of cases) {
+      api.appointment.mockReturnValue(
+        of({ ...details, appointment: { ...appointment, ...patch } }),
+      );
+      const fixture = await render({ packs });
+      expect(
+        Array.from(
+          fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+        ).some((item) => item.textContent?.includes('Liquidar com pack')),
+        label,
+      ).toBe(false);
+      fixture.destroy();
+    }
+  });
+
+  it('Reception vê o botão e envia POST de liquidação com pack', async () => {
+    TestBed.inject(Session).user.set({
+      id: 'reception',
+      name: 'Receção',
+      roles: ['Reception'],
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage', 'Slots.Search'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'UTC',
+    });
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    const fixture = await render({ packs: [eligiblePack] });
+
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((item) => item.textContent?.includes('Liquidar com pack'))!;
+    expect(button).toBeTruthy();
+    button.click();
+    fixture.detectChanges();
+
+    const req = http.expectOne('/api/appointments/appointment/settle-pack');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ packId: 'pack-1' });
+    expect(req.request.headers.get('Idempotency-Key')).toBeTruthy();
+    req.flush({
+      appointmentId: 'appointment',
+      packId: 'pack-1',
+      packName: 'Pack Fisioterapia',
+      remainingSessions: 5,
+      grantedSessions: 10,
+      consumedSessions: 5,
+    });
+    await fixture.whenStable();
+    flushSessionPacks();
+    for (const refreshReq of http.match(
+      (r) =>
+        r.url.includes('/api/appointments/appointment') &&
+        r.method === 'GET' &&
+        r.url.includes('enrichXd'),
+    )) {
+      refreshReq.flush({
+        ...details,
+        appointment: { ...appointment, paymentRecorded: true },
+      });
+    }
+    flushSessionPacks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Sessão descontada do pack');
+  });
+
+  it('reutiliza a mesma Idempotency-Key em retry, incluindo após reload()', async () => {
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    const fixture = await render({ packs: [eligiblePack] });
+
+    const settleButton = () =>
+      Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((item) => item.textContent?.includes('Liquidar com pack'))!;
+
+    settleButton().click();
+    fixture.detectChanges();
+    const firstReq = http.expectOne('/api/appointments/appointment/settle-pack');
+    const key = firstReq.request.headers.get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    firstReq.flush({ message: 'erro temporário' }, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const reloadBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Atualizar dados da marcação'))!;
+    reloadBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    flushSessionPacks([eligiblePack]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    settleButton().click();
+    fixture.detectChanges();
+    const retryReq = http.expectOne('/api/appointments/appointment/settle-pack');
+    expect(retryReq.request.headers.get('Idempotency-Key')).toBe(key);
+    retryReq.flush({
+      appointmentId: 'appointment',
+      packId: 'pack-1',
+      packName: 'Pack Fisioterapia',
+      remainingSessions: 5,
+      grantedSessions: 10,
+      consumedSessions: 5,
+    });
+    await fixture.whenStable();
+    flushSessionPacks();
+    for (const refreshReq of http.match(
+      (r) =>
+        r.url.includes('/api/appointments/appointment') &&
+        r.method === 'GET' &&
+        r.url.includes('enrichXd'),
+    )) {
+      refreshReq.flush({
+        ...details,
+        appointment: { ...appointment, paymentRecorded: true },
+      });
+    }
+    flushSessionPacks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  it('mostra erro de conflito 409 e limpa a tentativa para permitir nova chave', async () => {
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    const fixture = await render({ packs: [eligiblePack] });
+
+    const settleButton = () =>
+      Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((item) => item.textContent?.includes('Liquidar com pack'))!;
+
+    settleButton().click();
+    fixture.detectChanges();
+    const firstReq = http.expectOne('/api/appointments/appointment/settle-pack');
+    const firstKey = firstReq.request.headers.get('Idempotency-Key');
+    firstReq.flush({ message: 'conflito' }, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'A consulta já está liquidada ou não pode ser liquidada com pack.',
+    );
+
+    settleButton().click();
+    fixture.detectChanges();
+    const secondReq = http.expectOne('/api/appointments/appointment/settle-pack');
+    expect(secondReq.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
+    secondReq.flush({ message: 'conflito' }, { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  it('mostra aviso de renovação quando o pack fica com 2 ou menos sessões', async () => {
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 8,
+      remainingSessions: 3,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: true,
+      version: 1,
+    };
+    const fixture = await render({ packs: [eligiblePack] });
+
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((item) => item.textContent?.includes('Liquidar com pack'))!;
+    button.click();
+    fixture.detectChanges();
+
+    const req = http.expectOne('/api/appointments/appointment/settle-pack');
+    req.flush({
+      appointmentId: 'appointment',
+      packId: 'pack-1',
+      packName: 'Pack Fisioterapia',
+      remainingSessions: 2,
+      grantedSessions: 10,
+      consumedSessions: 9,
+    });
+    await fixture.whenStable();
+    flushSessionPacks();
+    for (const refreshReq of http.match(
+      (r) =>
+        r.url.includes('/api/appointments/appointment') &&
+        r.method === 'GET' &&
+        r.url.includes('enrichXd'),
+    )) {
+      refreshReq.flush({
+        ...details,
+        appointment: { ...appointment, paymentRecorded: true },
+      });
+    }
+    flushSessionPacks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('restam 2 de 10');
+    expect(fixture.nativeElement.textContent).toContain('Saldo baixo: considere renovar o pack.');
+  });
+
+  it('exclui packs Expired, Exhausted ou de outro serviço da elegibilidade', async () => {
+    const base = {
+      name: 'Pack',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    const packs = [
+      { ...base, id: 'p-expired', serviceId: 'service', status: 'Expired' as const },
+      {
+        ...base,
+        id: 'p-exhausted',
+        serviceId: 'service',
+        status: 'Exhausted' as const,
+        remainingSessions: 0,
+      },
+      { ...base, id: 'p-other', serviceId: 'other-service', status: 'Active' as const },
+    ];
+
+    const fixture = await render({ packs });
+    expect(
+      Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).some((item) => item.textContent?.includes('Liquidar com pack')),
+    ).toBe(false);
   });
 });

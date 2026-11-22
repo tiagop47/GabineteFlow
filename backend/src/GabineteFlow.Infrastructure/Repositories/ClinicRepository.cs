@@ -49,7 +49,7 @@ public sealed class ClinicRepository(
     private static string TaxSearch(string query) =>
         query.Length <= 30 ? Patient.NormalizeTaxNumber(query) ?? query : query;
 
-    private async Task<Guid[]> AuthorizedHistoryClinics(
+    public async Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
         Guid clinic,
         CancellationToken ct,
         bool clinical = false
@@ -1673,7 +1673,7 @@ public sealed class ClinicRepository(
     {
         if (await GetPatientAsync(clinic, patientId, ct) is null)
             throw new NotFoundException();
-        var allowed = await AuthorizedHistoryClinics(clinic, ct, clinical: true);
+        var allowed = await AuthorizedHistoryClinicsAsync(clinic, ct, clinical: true);
         var query = db
             .ClinicalRecords.AsNoTracking()
             .Where(x => allowed.Contains(x.ClinicId) && x.PatientId == patientId);
@@ -1696,7 +1696,7 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
-        var allowed = await AuthorizedHistoryClinics(clinic, ct, clinical: true);
+        var allowed = await AuthorizedHistoryClinicsAsync(clinic, ct, clinical: true);
         return await db
             .AppointmentPreIntakes.AsNoTracking()
             .Where(x => allowed.Contains(x.ClinicId) && x.PatientId == patientId)
@@ -2092,7 +2092,7 @@ public sealed class ClinicRepository(
             throw new UnauthorizedAccessException();
         if (await GetPatientAsync(clinic, patient, ct) is null)
             throw new NotFoundException();
-        var allowed = await AuthorizedHistoryClinics(clinic, ct);
+        var allowed = await AuthorizedHistoryClinicsAsync(clinic, ct);
 
         var baseQuery = db
             .Appointments.AsNoTracking()
