@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
-import { Appointment, TodayView, User } from '../../core/models';
+import { Appointment, TodayExpiringPacks, TodayView, User } from '../../core/models';
 import { Today } from './today';
 
 const reception: User = {
@@ -453,5 +453,166 @@ describe('Hoje — atualização controlada', () => {
     expect(fixture.nativeElement.textContent).toContain('O dia mudou');
     expect(fixture.nativeElement.textContent).toContain('07/07/2026');
     expect(fixture.nativeElement.textContent).not.toContain('Marcações hoje');
+  });
+});
+
+describe('Hoje — packs a expirar e pré-ficha', () => {
+  const api = { today: vi.fn() };
+
+  const packItems = (count: number): TodayExpiringPacks['items'] =>
+    Array.from({ length: Math.min(count, 5) }, (_, index) => ({
+      packId: `pack-${index + 1}`,
+      patientId: `pat-${index + 1}`,
+      patientName: `Paciente ${index + 1}`,
+      remainingSessions: index === 0 ? 1 : 3,
+      expiresAt: '2026-11-20T14:30:00Z',
+      emailFailed: index === 0,
+    }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.today.mockReturnValue(of(day));
+    TestBed.configureTestingModule({
+      imports: [Today],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).establishmentId.set(null);
+  });
+
+  async function start(user: User = reception) {
+    TestBed.inject(Session).user.set(user);
+    const fixture = TestBed.createComponent(Today);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it.each([undefined, null, { count: 0, items: [] }])(
+    'esconde o cartão Packs a expirar sem expiringPacks utilizável',
+    async (expiringPacks) => {
+      api.today.mockReturnValue(of({ ...day, expiringPacks }));
+      const fixture = await start();
+      expect(fixture.nativeElement.textContent).not.toContain('Packs a expirar');
+    },
+  );
+
+  it('mostra até cinco packs com total, SMS falhado, ficha e excedente', async () => {
+    api.today.mockReturnValue(of({ ...day, expiringPacks: { count: 7, items: packItems(7) } }));
+    const fixture = await start();
+    const html = fixture.nativeElement as HTMLElement;
+    const text = html.textContent ?? '';
+
+    expect(text).toContain('Packs a expirar');
+    expect(text).toContain('Paciente 1');
+    expect(text).toContain('Paciente 5');
+    expect(text).not.toContain('Paciente 6');
+    expect(text).toContain('1 sessão');
+    expect(text).toContain('3 sessões');
+    expect(text).toContain('20/11/2026');
+    expect(text).toContain('14:30');
+    expect(text).toContain('Email não enviado');
+    expect(text).toContain('Mais 2 packs a expirar');
+
+    const fichaLinks = Array.from(html.querySelectorAll('a')).filter((a) =>
+      a.textContent?.includes('Ver ficha'),
+    );
+    expect(fichaLinks).toHaveLength(5);
+    expect(fichaLinks[0].getAttribute('href')).toBe('/pacientes/pat-1');
+
+    const allLink = Array.from(html.querySelectorAll('a')).find((a) =>
+      a.textContent?.includes('Ver todos os pacientes'),
+    );
+    expect(allLink?.getAttribute('href')).toBe('/pacientes');
+  });
+
+  it('não mostra excedente quando a contagem cabe nos itens', async () => {
+    api.today.mockReturnValue(of({ ...day, expiringPacks: { count: 2, items: packItems(2) } }));
+    const fixture = await start();
+    const text = fixture.nativeElement.textContent ?? '';
+    expect(text).toContain('Packs a expirar');
+    expect(text).not.toContain('Ver todos os pacientes');
+    expect(text).not.toContain('a expirar ·');
+  });
+
+  it('mostra etiquetas de pré-ficha mutuamente exclusivas em A seguir', async () => {
+    api.today.mockReturnValue(
+      of({
+        ...day,
+        agenda: {
+          ...day.agenda,
+          appointments: [
+            { ...day.agenda.appointments[0], hasPreIntake: true },
+            { ...day.agenda.appointments[1], preIntakePending: true },
+            {
+              ...day.agenda.appointments[2],
+              status: 'Scheduled' as const,
+              hasPreIntake: true,
+              preIntakePending: true,
+            },
+          ],
+        },
+      }),
+    );
+    const fixture = await start();
+    const next = (fixture.nativeElement as HTMLElement).querySelector(
+      'section[aria-labelledby="today-next-title"]',
+    ) as HTMLElement;
+    const rows = Array.from(next.querySelectorAll('li'));
+    const rowFor = (name: string) =>
+      rows.find((row) => row.textContent?.includes(name)) as HTMLElement;
+
+    const delivered = rowFor('Maria Silva');
+    expect(delivered.textContent).toContain('Pré-ficha entregue');
+    expect(delivered.textContent).not.toContain('Pré-ficha por preencher');
+
+    const pending = rowFor('João Costa');
+    expect(pending.textContent).toContain('Pré-ficha por preencher');
+    expect(pending.textContent).not.toContain('Pré-ficha entregue');
+
+    const both = rowFor('Rita Lopes');
+    expect(both.textContent).toContain('Pré-ficha entregue');
+    expect(both.textContent).not.toContain('Pré-ficha por preencher');
+  });
+
+  it('não mostra etiquetas de pré-ficha sem os indicadores', async () => {
+    const fixture = await start();
+    const text = fixture.nativeElement.textContent ?? '';
+    expect(text).not.toContain('Pré-ficha entregue');
+    expect(text).not.toContain('Pré-ficha por preencher');
+  });
+
+  it('limpa o cartão ao mudar de gabinete', async () => {
+    api.today.mockReturnValueOnce(of({ ...day, expiringPacks: { count: 3, items: packItems(3) } }));
+    const fixture = await start();
+    expect(fixture.nativeElement.textContent).toContain('Packs a expirar');
+
+    api.today.mockReturnValue(of(day));
+    const session = TestBed.inject(Session);
+    session.establishmentId.set('other');
+    session.user.set({ ...reception, clinicId: 'other' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Packs a expirar');
+    expect(fixture.nativeElement.textContent).toContain('Maria Silva');
+  });
+
+  it('remove o cartão quando o acesso é recusado', async () => {
+    api.today.mockReturnValueOnce(of({ ...day, expiringPacks: { count: 3, items: packItems(3) } }));
+    const fixture = await start();
+    expect(fixture.nativeElement.textContent).toContain('Packs a expirar');
+
+    api.today.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const button = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((item) => item.textContent?.includes('Atualizar'));
+    button?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Packs a expirar');
+    expect(fixture.nativeElement.textContent).not.toContain('Maria Silva');
   });
 });

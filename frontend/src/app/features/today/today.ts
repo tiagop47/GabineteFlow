@@ -123,6 +123,12 @@ export class Today {
       return presentation ? [{ ...item, ...presentation, detail: this.detail(item) }] : [];
     });
   });
+  protected readonly expiringPacks = computed(() => {
+    const data = this.data();
+    if (!data || this.previousDay()) return null;
+    const packs = data.expiringPacks;
+    return packs && packs.count > 0 ? packs : null;
+  });
   protected readonly nextAppointments = computed(() => {
     const data = this.data();
     if (!data || this.previousDay()) return [];
@@ -276,6 +282,17 @@ export class Today {
       (performance.now() - this.lastRequest >= 60_000 || (!!date && date !== this.requestedDate))
     )
       this.load();
+  }
+
+  protected expiresLabel(instant: string): string {
+    return new Intl.DateTimeFormat('pt-PT', {
+      timeZone: this.data()?.timeZone ?? this.session.timeZone(),
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(instant));
   }
 
   protected time(instant: string): string {

@@ -6,6 +6,7 @@ import {
   ElementRef,
   HostListener,
   OnInit,
+  computed,
   inject,
   input,
   output,
@@ -13,6 +14,8 @@ import {
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DomSanitizer } from '@angular/platform-browser';
+import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 import { CommonModule } from '@angular/common';
 import {
@@ -21,9 +24,36 @@ import {
   PaymentMethod,
   PAYMENT_METHOD_LABELS,
   Sale,
+  Workspace,
 } from '../core/models';
 import { Dialog } from './dialog';
 import { Icon } from './icon';
+import { renderQrSvg } from './qr/qr-svg';
+
+/** Builds the QR footer for the ticket, or null when the URL is unusable or too long for a QR. */
+function bookingQrSvg(raw: string | null | undefined): { svg: string; url: string } | null {
+  const value = raw?.trim() ?? '';
+  if (!value) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  try {
+    return {
+      svg: renderQrSvg(parsed.href, {
+        margin: 2,
+        size: 120,
+        label: 'QR Code para marcação online',
+      }),
+      url: parsed.href,
+    };
+  } catch {
+    return null;
+  }
+}
 
 @Component({
   selector: 'gf-thermal-ticket',
@@ -209,6 +239,12 @@ import { Icon } from './icon';
             <div class="receipt-divider">--------------------------------</div>
             <div>{{ branding.name() }}</div>
             <div>Obrigado pela preferência</div>
+            @if (bookingQr(); as qr) {
+              <div class="receipt-divider">--------------------------------</div>
+              <div class="receipt-qr-heading">Marque a sua próxima consulta</div>
+              <div class="receipt-qr" [innerHTML]="qr.safeSvg"></div>
+              <div class="receipt-qr-url">{{ qr.url }}</div>
+            }
           </div>
         </div>
       </div>
@@ -298,6 +334,21 @@ import { Icon } from './icon';
         text-align: center;
         text-transform: uppercase;
       }
+      .receipt-qr-heading {
+        font-size: 11px;
+        font-weight: bold;
+        margin: 4px 0 2px;
+      }
+      .receipt-qr {
+        display: flex;
+        justify-content: center;
+        margin: 2px 0;
+      }
+      .receipt-qr-url {
+        font-size: 10px;
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
       .bold {
         font-weight: bold;
       }
@@ -331,10 +382,13 @@ import { Icon } from './icon';
 })
 export class ThermalTicket implements OnInit {
   private readonly api = inject(ClinicApi);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly session = inject(Session);
   private readonly element = inject(ElementRef<HTMLElement>);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly paperWidthMm = signal<number | null>(null);
+  private readonly workspaceData = signal<Workspace | null>(null);
   protected readonly preparing = signal(false);
   protected readonly printError = signal('');
   private pageStyle: HTMLStyleElement | null = null;
@@ -349,6 +403,7 @@ export class ThermalTicket implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (workspace) => {
+          this.workspaceData.set(workspace);
           const width = workspace.ticketWidthMm ?? 80;
           if (!Number.isInteger(width) || width < 40 || width > 210) {
             this.printError.set(
@@ -402,8 +457,27 @@ export class ThermalTicket implements OnInit {
   readonly summary = input<CashRegisterSummary | null>(null);
   readonly reconciliation = input<CashReconciliationReport | null>(null);
 
+  /** Optional public booking page URL; a QR code footer is printed when it is a valid http(s) URL. */
+  readonly bookingUrl = input<string | null>(null);
+
   protected readonly branding = inject(Branding);
   readonly closed = output<void>();
+
+  // Sale tickets advertise online booking when the workspace exposes a slug for the active clinic.
+  private readonly autoBookingUrl = computed(() => {
+    if (this.type() !== 'sale') return null;
+    const workspace = this.workspaceData();
+    const clinicId = this.session.establishmentId() ?? this.session.user()?.clinicId;
+    const slug = workspace?.publicBookingSlug?.trim();
+    if (!workspace || !clinicId || workspace.id !== clinicId || !slug) return null;
+    return `${window.location.origin}/marcar/${encodeURIComponent(slug)}`;
+  });
+
+  // The SVG is generated locally from a validated URL, so bypassing sanitization is safe.
+  protected readonly bookingQr = computed(() => {
+    const qr = bookingQrSvg(this.bookingUrl() ?? this.autoBookingUrl());
+    return qr ? { url: qr.url, safeSvg: this.sanitizer.bypassSecurityTrustHtml(qr.svg) } : null;
+  });
 
   ticketTitle() {
     if (this.type() === 'cash-summary') return 'Resumo de caixa';

@@ -271,10 +271,12 @@ public sealed class TodayServiceTests
             new[]
             {
                 "endsAt",
+                "hasPreIntake",
                 "id",
                 "patientName",
                 "practitionerId",
                 "practitionerName",
+                "preIntakePending",
                 "serviceName",
                 "startsAt",
                 "status",

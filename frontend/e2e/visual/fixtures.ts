@@ -233,6 +233,7 @@ export const WORKSPACE_FIXTURE: Workspace = {
   name: 'Clínica Tejo · Lisboa',
   timeZone: 'Europe/Lisbon',
   ticketWidthMm: 80,
+  publicBookingSlug: null,
 };
 
 export const PATIENTS_FIXTURE: Patient[] = [
@@ -386,6 +387,7 @@ export const TODAY_VIEW_FIXTURE: TodayView = {
     { kind: 'appointments-to-confirm', count: 1 },
     { kind: 'cash-not-open', count: 1 },
   ],
+  expiringPacks: null,
 };
 
 export const TODAY_EMPTY_FIXTURE: TodayView = {
@@ -401,6 +403,7 @@ export const TODAY_EMPTY_FIXTURE: TodayView = {
     appointments: [],
   },
   attention: [],
+  expiringPacks: null,
 };
 
 export const PATIENT_HISTORY_FIXTURE: PagedResult<PatientAppointmentHistoryItem> = {

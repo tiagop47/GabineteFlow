@@ -15,7 +15,8 @@ public sealed class TodayService(
     OnlineBookingService booking,
     CashOpeningService cash,
     ICommunicationsService communications,
-    TimeProvider clock
+    TimeProvider clock,
+    ITodayQueries? todayQueries = null
 )
 {
     public async Task<TodayView> GetAsync(
@@ -39,11 +40,22 @@ public sealed class TodayService(
             null,
             ct
         );
-        var agenda = Summarize(appointments, now);
+        var onlineBookingLicensed = ModuleCatalog.IsLicensed(activeModules, ModuleCatalog.OnlineBooking);
+        var preIntakeFlags =
+            todayQueries is not null && appointments.Count > 0
+                ? await todayQueries.GetPreIntakeFlagsAsync(
+                    clinicId,
+                    appointments.Select(x => x.Id).ToArray(),
+                    now,
+                    onlineBookingLicensed,
+                    ct
+                )
+                : null;
+        var agenda = Summarize(appointments, now, preIntakeFlags);
         var attention = new List<TodayAttentionView>();
         var staff = role is "Admin" or "Reception";
 
-        if (staff && ModuleCatalog.IsLicensed(activeModules, ModuleCatalog.OnlineBooking))
+        if (staff && onlineBookingLicensed)
         {
             var pending = await booking.ListPendingAsync(clinicId, ct);
             if (pending.Count > 0)
@@ -74,10 +86,25 @@ public sealed class TodayService(
                 attention.Add(new TodayAttentionView("cash-not-open", 1));
         }
 
-        return new TodayView(date, workspace.TimeZone, now, agenda, attention);
+        TodayExpiringPacks? expiringPacks = null;
+        if (staff && todayQueries is not null)
+        {
+            expiringPacks = await todayQueries.GetExpiringPacksAsync(
+                clinicId,
+                now,
+                StartOfDay(date.AddDays(8), zone).ToUniversalTime(),
+                ct
+            );
+        }
+
+        return new TodayView(date, workspace.TimeZone, now, agenda, attention, expiringPacks);
     }
 
-    private static TodayAgendaView Summarize(IReadOnlyList<AppointmentView> items, DateTimeOffset now)
+    private static TodayAgendaView Summarize(
+        IReadOnlyList<AppointmentView> items,
+        DateTimeOffset now,
+        IReadOnlyDictionary<Guid, TodayPreIntakeFlags>? preIntakeFlags
+    )
     {
         var remaining = items.Count(item =>
             item.Status
@@ -95,16 +122,25 @@ public sealed class TodayService(
             items.Count(item => item.Status == AppointmentStatus.Completed),
             remaining,
             items
-                .Select(item => new TodayAppointmentView(
-                    item.Id,
-                    item.PatientName,
-                    item.ServiceName,
-                    item.PractitionerId,
-                    item.PractitionerName,
-                    item.StartsAt,
-                    item.EndsAt,
-                    item.Status
-                ))
+                .Select(item =>
+                {
+                    var flags =
+                        preIntakeFlags is not null && preIntakeFlags.TryGetValue(item.Id, out var value)
+                            ? value
+                            : null;
+                    return new TodayAppointmentView(
+                        item.Id,
+                        item.PatientName,
+                        item.ServiceName,
+                        item.PractitionerId,
+                        item.PractitionerName,
+                        item.StartsAt,
+                        item.EndsAt,
+                        item.Status,
+                        flags?.HasPreIntake ?? false,
+                        flags?.PreIntakePending ?? false
+                    );
+                })
                 .ToArray()
         );
     }
