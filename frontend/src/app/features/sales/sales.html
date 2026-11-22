@@ -256,12 +256,7 @@
     <p class="alert" role="alert">{{ patientError() }}</p>
     }
     <div class="form-actions mt-6">
-      <button
-        type="button"
-        class="secondary"
-        [disabled]="busy()"
-        (click)="creatingPatient.set(false)"
-      >
+      <button type="button" class="secondary" [disabled]="busy()" (click)="backToPatientSearch()">
         Voltar
       </button>
       <button type="submit" class="primary" [disabled]="busy() || !newPatient().name.trim()">
@@ -280,10 +275,13 @@
       (ngModelChange)="searchPatients($event)"
     />
   </label>
+  @if (searchingPatients()) {
+  <p role="status" class="text-sm text-muted">A procurar clientes.</p>
+  }
   <ul class="sales-patients">
     @for (option of patientResults(); track option.id) {
     <li>
-      <button type="button" class="secondary" (click)="choosePatient(option)">
+      <button type="button" class="secondary" (click)="chooseSearchResult(option)">
         {{ option.name }} @if (option.phone) { · {{ option.phone }} } @if (option.taxNumber) { · NIF
         {{ option.taxNumber }} }
       </button>

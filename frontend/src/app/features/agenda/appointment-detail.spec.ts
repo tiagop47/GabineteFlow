@@ -29,7 +29,12 @@ describe('Autorização clínica e recebimento integral', () => {
     appointment,
     xd: { status: 'NotConfigured', customer: null, lastVerifiedAt: null },
   };
-  const api = { appointment: vi.fn(), authorizeClinicalAccess: vi.fn(), transition: vi.fn() };
+  const api = {
+    appointment: vi.fn(),
+    authorizeClinicalAccess: vi.fn(),
+    transition: vi.fn(),
+    reschedule: vi.fn(),
+  };
   let http: HttpTestingController;
 
   afterEach(() => {
@@ -282,6 +287,48 @@ describe('Autorização clínica e recebimento integral', () => {
 
     await fixture.componentInstance.action('confirm');
     expect(api.transition).toHaveBeenLastCalledWith(updatedAppointment, 'confirm');
+  });
+
+  it('preserva o rascunho e só confirma o novo horário com a versão atual após 412', async () => {
+    const fresh = {
+      ...appointment,
+      startsAt: '2030-01-07T11:30:00Z',
+      endsAt: '2030-01-07T12:15:00Z',
+      version: 3,
+    };
+    const response = new Subject<AppointmentDetails>();
+    api.appointment.mockReturnValueOnce(of(details)).mockReturnValueOnce(response);
+    api.reschedule
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of({ ...fresh, version: 4 }));
+    const fixture = await render();
+    const page = fixture.componentInstance;
+    const html = fixture.nativeElement as HTMLElement;
+    page['rescheduling'].set(true);
+    const draft = { startsAt: '2030-01-08T14:00', durationMinutes: 50 };
+    page['form'].setValue(draft);
+
+    await page.reschedule();
+    await page.reschedule();
+    fixture.detectChanges();
+    expect(api.reschedule).toHaveBeenCalledTimes(1);
+
+    response.next({ ...details, appointment: fresh });
+    response.complete();
+    fixture.detectChanges();
+    flushSessionPacks();
+    flushPreIntake();
+    expect(page['form'].getRawValue()).toEqual(draft);
+    expect(html.querySelector('gf-alert[tone="warning"]')?.textContent).toContain('11:30');
+    await page.reschedule();
+    expect(api.reschedule).toHaveBeenCalledTimes(1);
+
+    Array.from(html.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Confirmar novo horário'))!
+      .click();
+    await fixture.whenStable();
+    expect(api.reschedule).toHaveBeenLastCalledWith(fresh, '2030-01-08T14:00:00Z', 50);
+    flushSessionPacks();
   });
 
   function whatsappLink(fixture: { nativeElement: HTMLElement }) {

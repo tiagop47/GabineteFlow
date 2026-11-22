@@ -10,7 +10,8 @@ import {
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { euros } from '../../core/clinic-time';
@@ -86,6 +87,8 @@ export class Sales implements OnInit {
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly patient = signal<Patient | null>(null);
   protected readonly choosingPatient = signal(false);
+  private readonly patientSearch = new Subject<string>();
+  protected readonly searchingPatients = signal(false);
   protected readonly patientResults = signal<Patient[]>([]);
   protected readonly patientQuery = signal('');
   protected readonly patientError = signal('');
@@ -197,6 +200,26 @@ export class Sales implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => (this.destroyed = true));
+    this.patientSearch
+      .pipe(
+        switchMap((query) =>
+          query.length < 2
+            ? EMPTY
+            : timer(250).pipe(
+                switchMap(() => this.api.patients(query)),
+                catchError((error) => {
+                  this.patientError.set(errorMessage(error));
+                  this.searchingPatients.set(false);
+                  return EMPTY;
+                }),
+              ),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((found) => {
+        this.patientResults.set(found.filter((patient) => patient.active));
+        this.searchingPatients.set(false);
+      });
     this.restoreAttempt();
     void this.load();
   }
@@ -283,19 +306,23 @@ export class Sales implements OnInit {
     );
   }
 
-  protected async searchPatients(query: string): Promise<void> {
+  protected searchPatients(query: string): void {
     this.patientQuery.set(query);
+    this.patientResults.set([]);
     this.patientError.set('');
-    if (query.trim().length < 2) {
-      this.patientResults.set([]);
-      return;
+    this.searchingPatients.set(query.trim().length >= 2);
+    this.patientSearch.next(query.trim());
+  }
+
+  protected chooseSearchResult(patient: Patient): void {
+    if (this.choosingPatient() && this.patientResults().includes(patient)) {
+      this.choosePatient(patient);
     }
-    try {
-      const found = await firstValueFrom(this.api.patients(query.trim()));
-      if (this.patientQuery() === query) this.patientResults.set(found.filter((x) => x.active));
-    } catch (error) {
-      this.patientError.set(errorMessage(error));
-    }
+  }
+
+  protected backToPatientSearch(): void {
+    this.creatingPatient.set(false);
+    this.searchPatients(this.patientQuery());
   }
 
   /** What was typed in the search becomes the new record, so nothing is typed twice. */
@@ -307,7 +334,8 @@ export class Sales implements OnInit {
         ? { name: '', phone: typed, taxNumber: '' }
         : { name: typed, phone: '', taxNumber: '' },
     );
-    this.patientError.set('');
+    this.searchPatients('');
+    this.patientQuery.set(typed);
     this.creatingPatient.set(true);
   }
 
@@ -341,19 +369,19 @@ export class Sales implements OnInit {
 
   protected closePatientDialog(): void {
     if (this.busy()) return;
+    this.resetPatientDialog();
+  }
+
+  private resetPatientDialog(): void {
     this.choosingPatient.set(false);
     this.creatingPatient.set(false);
-    this.patientQuery.set('');
-    this.patientResults.set([]);
-    this.patientError.set('');
+    this.searchPatients('');
   }
 
   protected choosePatient(patient: Patient | null): void {
     if (this.frozen()) return;
     this.patient.set(patient);
-    this.closePatientDialog();
-    this.choosingPatient.set(false);
-    this.creatingPatient.set(false);
+    this.resetPatientDialog();
     this.saleKey = crypto.randomUUID();
   }
 

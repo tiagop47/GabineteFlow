@@ -11,8 +11,9 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
-import { interval, map } from 'rxjs';
+import { forkJoin, interval, map } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment, Practitioner, STATUS_LABELS } from '../../core/models';
@@ -62,6 +63,8 @@ export class Agenda {
   protected readonly session = inject(Session);
   protected readonly date = signal(today(this.session.timeZone()));
   protected readonly mode = signal<'day' | 'week'>('day');
+  private readonly narrow = signal(false);
+  protected readonly effectiveMode = computed(() => (this.narrow() ? 'day' : this.mode()));
   protected readonly filtersOpen = signal(false);
   protected readonly practitioner = signal('');
   protected readonly search = signal('');
@@ -100,10 +103,12 @@ export class Agenda {
   protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;
   protected readonly start = computed(() =>
-    this.mode() === 'week' ? weekStart(this.date()) : this.date(),
+    this.effectiveMode() === 'week' ? weekStart(this.date()) : this.date(),
   );
   protected readonly days = computed(() =>
-    Array.from({ length: this.mode() === 'week' ? 7 : 1 }, (_, i) => addDays(this.start(), i)),
+    Array.from({ length: this.effectiveMode() === 'week' ? 7 : 1 }, (_, i) =>
+      addDays(this.start(), i),
+    ),
   );
   protected readonly filtered = computed(() =>
     this.appointments().filter((a) =>
@@ -113,6 +118,7 @@ export class Agenda {
     ),
   );
   protected readonly resources = computed(() => {
+    if (this.error()) return [];
     const all = new Map(
       this.practitioners()
         .filter((p) => p.active)
@@ -144,7 +150,7 @@ export class Agenda {
     this.matching().filter((a) => a.status !== 'Cancelled'),
   );
   protected readonly receptionPages = paged(() => this.receptionList(), {
-    resetWhen: () => [this.date(), this.mode(), this.search()].join('|'),
+    resetWhen: () => [this.date(), this.effectiveMode(), this.search()].join('|'),
   });
   /** Ticks every minute (with the refresh timer) so the "now" line moves. */
   protected readonly now = signal(Date.now());
@@ -257,7 +263,7 @@ export class Agenda {
   constructor() {
     effect(() => {
       this.date();
-      this.mode();
+      this.effectiveMode();
       this.practitioner();
       this.session.user();
       this.cancelledGroup.set([]);
@@ -283,6 +289,13 @@ export class Agenda {
       }
     });
     const destroyRef = inject(DestroyRef);
+    const screen = window.matchMedia?.('(width < 768px)');
+    if (screen) {
+      this.narrow.set(screen.matches);
+      const update = (event: MediaQueryListEvent) => this.narrow.set(event.matches);
+      screen.addEventListener('change', update);
+      destroyRef.onDestroy(() => screen.removeEventListener('change', update));
+    }
     destroyRef.onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
     });
@@ -297,44 +310,56 @@ export class Agenda {
       this.loading.set(false);
       return;
     }
-    if (!this.canReadBoard() && this.session.can('Appointments.Manage'))
-      this.api
-        .practitioners()
-        .pipe(takeUntilDestroyed(destroyRef))
-        .subscribe({
-          next: (p) => this.practitioners.set(p),
-          error: (e) => this.error.set(errorMessage(e)),
-        });
     effect((onCleanup) => {
       const range = dayRange(this.start(), this.days().length, this.session.timeZone());
       this.refresh();
-      if (this.loadedRange !== range.from + range.to) this.loading.set(true);
+      const user = this.session.user();
+      const team = this.canReadBoard();
+      const clinic = this.session.establishmentId() ?? user?.clinicId;
+      const scope = JSON.stringify([user?.id, clinic, team, range.from, range.to]);
+      if (this.loadedRange !== scope) {
+        this.loadedRange = '';
+        this.loading.set(true);
+        this.staleSince.set(null);
+        this.appointments.set([]);
+        this.practitioners.set([]);
+        this.preview.set(null);
+        this.detail.set(null);
+      }
       this.error.set('');
-      const source = this.canReadBoard()
-        ? this.api.teamAgenda(range.from, range.to).pipe(
-            map((board) => {
-              this.practitioners.set(board.resources);
-              return board.appointments;
-            }),
-          )
-        : this.api.appointments(range.from, range.to);
+      const appointments = () => this.api.appointments(range.from, range.to);
+      const source = team
+        ? this.api.teamAgenda(range.from, range.to)
+        : this.session.can('Appointments.Manage')
+          ? forkJoin({ appointments: appointments(), resources: this.api.practitioners() })
+          : appointments().pipe(map((items) => ({ appointments: items, resources: [] })));
       const subscription = source.subscribe({
-        next: (a) => {
-          this.loadedRange = range.from + range.to;
+        next: (board) => {
+          this.loadedRange = scope;
+          this.practitioners.set(board.resources);
           this.lastLoadedAt = new Date().toISOString();
           this.staleSince.set(null);
-          this.appointments.set(a);
+          this.appointments.set(board.appointments);
           this.loading.set(false);
         },
-        error: (e) => {
-          // Only data of this same period may stay on screen; another day never shows the previous one.
-          if (this.loadedRange === range.from + range.to) {
+        error: (error) => {
+          const transient =
+            error instanceof HttpErrorResponse &&
+            (error.status === 0 ||
+              error.status === 408 ||
+              error.status === 429 ||
+              error.status >= 500);
+          if (transient && this.loadedRange === scope) {
             this.staleSince.set(this.lastLoadedAt);
           } else {
             this.loadedRange = '';
             this.staleSince.set(null);
             this.appointments.set([]);
-            this.error.set(errorMessage(e));
+            this.practitioners.set([]);
+            this.preview.set(null);
+            this.detail.set(null);
+            this.cancelledGroup.set([]);
+            this.error.set(errorMessage(error));
           }
           this.loading.set(false);
         },
@@ -492,7 +517,7 @@ export class Agenda {
     );
   }
   protected move(direction: number): void {
-    this.date.update((d) => addDays(d, direction * (this.mode() === 'week' ? 7 : 1)));
+    this.date.update((d) => addDays(d, direction * (this.effectiveMode() === 'week' ? 7 : 1)));
   }
   protected setDate(value: string): void {
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) this.date.set(value);

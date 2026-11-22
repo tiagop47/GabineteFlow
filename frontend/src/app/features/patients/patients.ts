@@ -1,7 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { tap } from 'rxjs';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, XdSyncResult } from '../../core/models';
@@ -37,8 +45,22 @@ export class Patients {
   private readonly router = inject(Router);
   protected readonly session = inject(Session);
   protected readonly archivedOnly = signal(false);
-  protected readonly list = new PagedList((query, page, size) =>
-    this.api.patientsPage(query, page, size, this.session.isAdmin() && this.archivedOnly()),
+  protected readonly initialLoad = signal(true);
+  private readonly requestedQuery = signal('');
+  protected readonly list = new PagedList((query, page, size) => {
+    this.requestedQuery.set(query);
+    return this.api
+      .patientsPage(query, page, size, this.session.isAdmin() && this.archivedOnly())
+      .pipe(
+        tap({
+          next: () => this.initialLoad.set(false),
+          error: () => this.initialLoad.set(false),
+        }),
+      );
+  });
+  private readonly searchQuery = toSignal(this.list.query.valueChanges, { initialValue: '' });
+  protected readonly updatingResults = computed(
+    () => this.list.loading() || this.searchQuery() !== this.requestedQuery(),
   );
   protected readonly editor = signal(false);
   protected readonly importing = signal(false);

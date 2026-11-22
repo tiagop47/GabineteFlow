@@ -300,14 +300,49 @@
     <gf-alert id="article-form-error" tone="danger">
       Não foi possível guardar o artigo. {{ formError() }}
     </gf-alert>
+    } @if (articleConflict() === 'confirm' && editing(); as latest) {
+    <gf-alert tone="warning">
+      O artigo foi alterado entretanto. Confira os valores atuais antes de reaplicar o seu rascunho.
+      <dl class="mt-2 grid grid-cols-2 gap-1">
+        <dt>Nome</dt>
+        <dd class="wrap-anywhere">{{ latest.name }}</dd>
+        <dt>Código</dt>
+        <dd class="wrap-anywhere">{{ latest.code || '—' }}</dd>
+        <dt>Preço</dt>
+        <dd class="tabular-nums">{{ euros(latest.price) }}</dd>
+        <dt>IVA</dt>
+        <dd class="tabular-nums">{{ latest.taxRate }} %</dd>
+        <dt>Tipo</dt>
+        <dd>{{ latest.kind === 'Service' ? 'Serviço' : 'Produto' }}</dd>
+        <dt>Família</dt>
+        <dd>{{ familyLabel(latest.familyId) }}</dd>
+        <dt>Estado</dt>
+        <dd>{{ latest.active ? 'Ativo' : 'Inativo' }}</dd>
+      </dl>
+    </gf-alert>
     }
     <div class="form-actions mt-6">
       <button type="button" class="secondary" [disabled]="busy()" (click)="formOpen.set(false)">
         Cancelar
       </button>
+      @switch (articleConflict()) { @case ('reload') {
+      <button type="button" class="secondary" [disabled]="busy()" (click)="retryArticleConflict()">
+        Atualizar artigo
+      </button>
+      } @case ('confirm') {
+      <button
+        type="button"
+        class="primary"
+        [disabled]="busy() || form.invalid"
+        (click)="save(true)"
+      >
+        {{ busy() ? 'A guardar…' : 'Confirmar e guardar rascunho' }}
+      </button>
+      } @default {
       <button type="submit" class="primary" [disabled]="busy() || form.invalid">
         {{ busy() ? 'A guardar…' : 'Guardar' }}
       </button>
+      } }
     </div>
   </form>
 </gf-dialog>

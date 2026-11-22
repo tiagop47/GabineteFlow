@@ -88,6 +88,49 @@ describe('Articles', () => {
     return fixture;
   }
 
+  it('uses the latest article version only after explicit confirmation of the preserved draft', async () => {
+    const fresh = { ...article, version: 5, name: 'Nome do servidor', price: 29 };
+    api.articles.mockReturnValueOnce(of([article])).mockReturnValue(of([fresh]));
+    api.updateArticle
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of({ ...fresh, version: 6 }));
+    const fixture = await start();
+    const page = fixture.componentInstance;
+    const html = fixture.nativeElement as HTMLElement;
+    page['openForm'](article);
+    page['form'].patchValue({ name: 'Rascunho', price: 16 });
+    await page['save']();
+    fixture.detectChanges();
+
+    expect(page['form'].getRawValue()).toMatchObject({ name: 'Rascunho', price: 16 });
+    expect(html.querySelector('gf-dialog gf-alert')?.textContent).toContain(fresh.name);
+    await page['save']();
+    expect(api.updateArticle).toHaveBeenCalledTimes(1);
+
+    Array.from(html.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Confirmar e guardar rascunho'))!
+      .click();
+    await fixture.whenStable();
+    expect(api.updateArticle).toHaveBeenLastCalledWith(
+      article.id,
+      expect.objectContaining({ name: 'Rascunho', price: 16, version: 5 }),
+    );
+  });
+
+  it('reloads the active state and row version after a toggle conflict', async () => {
+    const fresh = { ...article, active: false, sellable: false, version: 5 };
+    api.articles.mockReturnValueOnce(of([article])).mockReturnValue(of([fresh]));
+    api.setArticleActive.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+    const fixture = await start();
+    const page = fixture.componentInstance;
+    await page['setActive'](article, false);
+    fixture.detectChanges();
+
+    expect(page['articles']()).toEqual([fresh]);
+    expect(fixture.nativeElement.textContent).toContain('Confira o estado atualizado');
+    expect(api.setArticleActive).toHaveBeenCalledTimes(1);
+  });
+
   it('works without XD: no import button, and the catalog still loads', async () => {
     const fixture = await start();
     expect(fixture.nativeElement.textContent).toContain('Creme');

@@ -29,7 +29,7 @@ function userWith(roles: string[]): User {
   };
 }
 
-function setup(roles: string[]) {
+function setup(roles: string[], patientRead?: () => Observable<Patient>) {
   const clinicalTimeline = vi.fn(() => of<ClinicalRecord[]>([]));
   const session = {
     user: signal<User | null>(userWith(roles)),
@@ -47,15 +47,18 @@ function setup(roles: string[]) {
       {
         provide: ClinicApi,
         useValue: {
-          patient: () =>
-            of({
-              id: 'patient',
-              name: 'Ana',
-              active: true,
-              phone: null,
-              email: null,
-              taxNumber: null,
-            }),
+          patient:
+            patientRead ??
+            (() =>
+              of({
+                id: 'patient',
+                name: 'Ana',
+                active: true,
+                phone: null,
+                email: null,
+                taxNumber: null,
+              })),
+
           patientAppointmentHistory: (_id: string, page: number) =>
             of({ items: [], page, pageSize: 20, totalCount: 0, totalPages: 1 }),
           clinicalTimeline,
@@ -75,6 +78,30 @@ async function settle(fixture: ReturnType<typeof setup>['fixture']): Promise<voi
 }
 
 describe('Ficha do paciente', () => {
+  it('repete a leitura da ficha, anuncia a carga e retira o alerta após recuperar', async () => {
+    const recovered = new Subject<Patient>();
+    const read = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(recovered);
+    const { fixture } = setup(['Reception'], read);
+    await settle(fixture);
+    const html = fixture.nativeElement as HTMLElement;
+    const retry = Array.from(html.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    )!;
+    retry.click();
+    fixture.detectChanges();
+    expect(retry.disabled).toBe(true);
+    expect(html.querySelector('[role="status"]')?.textContent).toContain('A carregar a ficha');
+
+    recovered.next({ id: 'patient', name: 'Ficha recuperada', active: true } as Patient);
+    await settle(fixture);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(html.querySelector('h1')?.textContent).toContain('Ficha recuperada');
+    expect(html.textContent).not.toContain('Tentar novamente');
+  });
+
   it('não pede nem mostra dados clínicos à receção', async () => {
     const { fixture, clinicalTimeline } = setup(['Reception']);
     await settle(fixture);

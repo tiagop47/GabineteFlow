@@ -17,7 +17,14 @@ import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
-import { dateLabel, euros, localDate, today } from '../../core/clinic-time';
+import {
+  dateLabel,
+  euros,
+  instantDateLabel,
+  localDate,
+  timeLabel,
+  today,
+} from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -141,6 +148,14 @@ export class CashRegister {
 
   // Labels & Helpers
   protected readonly euros = euros;
+
+  protected movementTime(instant: string): string {
+    return timeLabel(instant, this.session.timeZone());
+  }
+
+  private movementDateTime(instant: string): string {
+    return instantDateLabel(instant, this.session.timeZone()) + ' · ' + this.movementTime(instant);
+  }
   protected readonly localDate = localDate;
   protected readonly dateLabel = dateLabel;
   protected readonly movementTypeLabels = CASH_MOVEMENT_TYPE_LABELS;
@@ -370,7 +385,7 @@ export class CashRegister {
           amount: attempt.body.amount,
           paymentMethod: attempt.body.method,
           notes: attempt.body.description,
-          date: new Date(movement.createdAt).toLocaleString('pt-PT'),
+          date: this.movementDateTime(movement.createdAt),
         });
       }
 
@@ -460,7 +475,7 @@ export class CashRegister {
       amount: m.amount,
       paymentMethod: m.method,
       notes: m.description || '',
-      date: new Date(m.createdAt).toLocaleString('pt-PT'),
+      date: this.movementDateTime(m.createdAt),
     });
   }
 

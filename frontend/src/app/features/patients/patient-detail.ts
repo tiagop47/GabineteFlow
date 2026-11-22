@@ -85,6 +85,7 @@ export class PatientDetail {
   protected readonly purchasePages = paged(() => this.purchases());
   protected readonly purchasesRefresh = signal(0);
   private purchasesPatientId: string | null = null;
+  protected readonly patientLoading = signal(true);
   protected readonly loading = signal(true);
   protected readonly recordsLoading = signal(true);
   protected readonly error = signal('');
@@ -151,10 +152,17 @@ export class PatientDetail {
         this.archiveStale.set(false);
         this.archiveNotice.set('');
       }
-      this.patientError.set('');
+      this.patientLoading.set(true);
       const sub = this.api.patient(patientId).subscribe({
-        next: (p) => this.patient.set(p),
-        error: (e) => this.patientError.set(errorMessage(e)),
+        next: (p) => {
+          this.patient.set(p);
+          this.patientError.set('');
+          this.patientLoading.set(false);
+        },
+        error: (e) => {
+          this.patientError.set(errorMessage(e));
+          this.patientLoading.set(false);
+        },
       });
       onCleanup(() => sub.unsubscribe());
     });
@@ -255,6 +263,7 @@ export class PatientDetail {
   }
 
   protected reloadPatient(): void {
+    this.patientLoading.set(true);
     this.patientRefresh.update((v) => v + 1);
   }
 
