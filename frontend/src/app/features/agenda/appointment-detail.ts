@@ -103,6 +103,7 @@ export class AppointmentDetail {
   protected readonly paymentMethodOptions = PAYMENT_METHOD_OPTIONS;
   protected readonly euros = euros;
   protected readonly whatsappConfirmationUrl = computed<string | null>(() => {
+    this.now();
     const details = this.data();
     const a = details?.appointment;
     const phone = details?.contact?.phone ?? a?.patientPhone;

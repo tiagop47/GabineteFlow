@@ -33,7 +33,16 @@ import {
 } from '../../core/models';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import {
+  UiAlert,
+  UiBadge,
+  UiButton,
+  UiCard,
+  UiEmptyState,
+  UiField,
+  UiSkeleton,
+  UiTable,
+} from '../../shared/ui/primitives';
 import { CashMovementAttempt, CashMovementRecoveryStore } from './cash-movement-recovery';
 
 /** A 4xx answer (other than 408/429) means the server wrote nothing; anything else may have committed. */
@@ -59,10 +68,13 @@ function definitelyRejectedMovement(error: unknown): boolean {
     ThermalTicket,
     PageHeader,
     UiAlert,
+    UiBadge,
     UiButton,
+    UiCard,
     UiEmptyState,
     UiField,
     UiSkeleton,
+    UiTable,
   ],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
@@ -377,6 +389,19 @@ export class CashRegister {
       }
     }
     if (this.pendingMovement()?.key === key) this.pendingMovement.set(null);
+  }
+
+  protected movementTone(type: CashMovementType): 'success' | 'info' | 'danger' | 'warning' {
+    switch (type) {
+      case 'Income':
+        return 'success';
+      case 'Float':
+        return 'info';
+      case 'Expense':
+        return 'danger';
+      case 'Withdrawal':
+        return 'warning';
+    }
   }
 
   printMovementReceipt(m: CashMovementView): void {

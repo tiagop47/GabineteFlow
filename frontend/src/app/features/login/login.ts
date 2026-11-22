@@ -4,9 +4,10 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 @Component({
   selector: 'gf-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, UiAlert, UiButton, UiField],
   templateUrl: './login.html',
   styleUrl: './login.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

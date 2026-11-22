@@ -4,6 +4,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  computed,
   inject,
   Injector,
   input,
@@ -14,13 +15,13 @@ import {
 } from '@angular/core';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, firstValueFrom, forkJoin, of, startWith, switchMap, timer } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import { toInstant } from '../../core/clinic-time';
+import { dateLabel, toInstant } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -67,6 +68,20 @@ export class BookingEditor implements OnInit {
     durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],
     expectedPrice: [0, [Validators.required, Validators.min(0), Validators.max(999999.99)]],
     administrativeNotes: ['', Validators.maxLength(1000)],
+  });
+  private readonly startsAtValue = toSignal(this.form.controls.startsAt.valueChanges, {
+    initialValue: this.form.controls.startsAt.value,
+  });
+  private readonly practitionerValue = toSignal(this.form.controls.practitionerId.valueChanges, {
+    initialValue: this.form.controls.practitionerId.value,
+  });
+  /** The slot being booked, kept in sync with the form so the header never shows stale context. */
+  protected readonly slotSummary = computed(() => {
+    const local = this.startsAtValue();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return '';
+    const when = `${dateLabel(local.slice(0, 10), true)} · ${local.slice(11, 16)}`;
+    const person = this.practitioners().find((p) => p.id === this.practitionerValue());
+    return person ? `${when} · ${person.name}` : when;
   });
   private lastBody = '';
   private key = crypto.randomUUID();

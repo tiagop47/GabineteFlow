@@ -22,108 +22,7 @@
     </div>
     <gf-status [status]="details.appointment.status" />
   </div>
-  <dl class="details-grid">
-    <div>
-      <dt>Contacto do paciente</dt>
-      <dd>
-        @if (details.contact?.phone; as phone) {
-        <div class="phone-actions">
-          <a [href]="'tel:' + phone">{{ phone }}</a>
-        </div>
-        } @else {
-        <span>Telefone não indicado</span>
-        } @if (details.contact?.email; as email) {<a class="block" [href]="'mailto:' + email"
-          >{{ email }}</a
-        >} @if (whatsappConfirmationUrl(); as waUrl) {
-        <a
-          gfButton
-          variant="quiet"
-          class="mt-1"
-          [href]="waUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          ><gf-icon name="message" /> Confirmar por WhatsApp<span class="sr-only">
-            — {{ details.appointment.patientName }} (abre numa nova janela)</span
-          ></a
-        >
-        } @else {
-        <gf-whatsapp-contact [phone]="details.contact?.phone" />
-        }
-      </dd>
-    </div>
-    <div>
-      <dt>Data</dt>
-      <dd>{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone()), true) }}</dd>
-    </div>
-    <div>
-      <dt>Horário</dt>
-      <dd>
-        {{ timeLabel(details.appointment.startsAt, session.timeZone()) }} – {{
-        timeLabel(details.appointment.endsAt, session.timeZone()) }}
-      </dd>
-    </div>
-    <div>
-      <dt>Profissional</dt>
-      <dd>{{ details.appointment.practitionerName }}</dd>
-    </div>
-    @if (session.can('Finance.Read')) {
-    <div>
-      <dt>Valor previsto</dt>
-      <dd>{{ euros(details.appointment.expectedPrice ?? 0) }}</dd>
-    </div>
-    }
-  </dl>
-  @if (!details.appointment.clinicalAccessAuthorized && !details.appointment.pendingApproval &&
-  details.appointment.status !== 'Cancelled') {
-  <div class="integration-note">
-    <p>
-      O acesso clínico deste profissional ao paciente aguarda autorização da receção ou
-      administração.
-    </p>
-    @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="authorizeClinicalAccess()">
-      Autorizar acesso clínico
-    </button>
-    }
-  </div>
-  } @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
-  <p class="notes">{{ details.appointment.administrativeNotes }}</p>
-  } @if (!session.ownAgendaOnly()) {
-  <div class="integration-note">
-    <strong>Ligação ao XD</strong>
-    <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
-    @if (details.xd.customer; as customer) {
-    <p>{{ customer.name }} · {{ customer.key }}</p>
-    }<span class="help">A faturação é efetuada no XD.</span>
-  </div>
-  } @if (session.can('Finance.Read') && details.payment; as payment) {
-  <div
-    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
-    role="status"
-  >
-    <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
-    <p class="my-2">{{ payment.notice || 'O recebimento desta consulta já está guardado.' }}</p>
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
-      Reimprimir talão
-    </button>
-  </div>
-  } @else if (session.can('Finance.Read') && details.appointment.paymentRecorded) {
-  <div
-    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
-    role="status"
-  >
-    @if (details.appointment.expectedPrice === 0) {
-    <strong>Consulta liquidada · 0,00 € (isenta)</strong>
-    <p class="my-2">Esta consulta foi liquidada como gratuita/isenta de cobrança.</p>
-    } @else {
-    <strong>Pagamento registado</strong>
-    <p class="my-2">O detalhe do recibo não está disponível. Atualize os dados para o consultar.</p>
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="reload()">
-      Atualizar dados
-    </button>
-    }
-  </div>
-  } @if (session.can('Appointments.Manage')) { @if (paying()) {
+  @if (session.can('Appointments.Manage')) { @if (paying()) {
   <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
     <h3>Registar pagamento</h3>
     <div class="form-grid">
@@ -273,7 +172,7 @@
     ><button gfButton variant="secondary" (click)="confirming.set('no-show')">
       Registar falta
     </button>
-    }<button class="danger-button" (click)="confirming.set('cancel')">Cancelar marcação</button>
+    }<button gfButton variant="danger" (click)="confirming.set('cancel')">Cancelar marcação</button>
   </div>
   @if (!started()) {
   <p class="help">Pode concluir a consulta e libertar o tempo restante depois da hora de início.</p>
@@ -290,6 +189,119 @@
     </button>
     }
   </div>
+  } }
+  <dl class="details-grid">
+    <div>
+      <dt>Contacto do paciente</dt>
+      <dd>
+        @if (details.contact?.phone; as phone) {
+        <div class="phone-actions">
+          <a [href]="'tel:' + phone">{{ phone }}</a>
+        </div>
+        } @else {
+        <span>Telefone não indicado</span>
+        } @if (details.contact?.email; as email) {<a class="block" [href]="'mailto:' + email"
+          >{{ email }}</a
+        >} @if (whatsappConfirmationUrl(); as waUrl) {
+        <a
+          gfButton
+          variant="quiet"
+          class="mt-1"
+          [href]="waUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          ><gf-icon name="message" /> Confirmar por WhatsApp<span class="sr-only">
+            — {{ details.appointment.patientName }} (abre numa nova janela)</span
+          ></a
+        >
+        } @else {
+        <gf-whatsapp-contact [phone]="details.contact?.phone" />
+        }
+      </dd>
+    </div>
+    <div>
+      <dt>Data</dt>
+      <dd>{{ dateLabel(localDate(details.appointment.startsAt, session.timeZone()), true) }}</dd>
+    </div>
+    <div>
+      <dt>Horário</dt>
+      <dd class="tabular-nums">
+        {{ timeLabel(details.appointment.startsAt, session.timeZone()) }} – {{
+        timeLabel(details.appointment.endsAt, session.timeZone()) }}
+      </dd>
+    </div>
+    <div>
+      <dt>Profissional</dt>
+      <dd>{{ details.appointment.practitionerName }}</dd>
+    </div>
+    @if (session.can('Finance.Read')) {
+    <div>
+      <dt>Valor previsto</dt>
+      <dd>{{ euros(details.appointment.expectedPrice ?? 0) }}</dd>
+    </div>
+    }
+  </dl>
+  @if (!details.appointment.clinicalAccessAuthorized && !details.appointment.pendingApproval &&
+  details.appointment.status !== 'Cancelled') {
+  <div class="integration-note">
+    <p>
+      O acesso clínico deste profissional ao paciente aguarda autorização da receção ou
+      administração.
+    </p>
+    @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="authorizeClinicalAccess()">
+      Autorizar acesso clínico
+    </button>
+    }
+  </div>
+  } @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
+  <p class="notes">{{ details.appointment.administrativeNotes }}</p>
+  } @if (!session.ownAgendaOnly()) { @if (details.xd.status === 'Available' || details.xd.status ===
+  'NotLinked') {
+  <p class="m-0 mt-3 text-xs text-muted">{{ xdLabels[details.xd.status] }}</p>
+  } @else {
+  <div class="integration-note">
+    <strong>Ligação ao XD</strong>
+    <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
+    @if (details.xd.customer; as customer) {
+    <p>{{ customer.name }} · {{ customer.key }}</p>
+    }<span class="help">A faturação é efetuada no XD.</span>
+  </div>
+  } } @if (session.can('Finance.Read') && details.payment; as payment) {
+  <div
+    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
+    role="status"
+  >
+    <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
+    <p class="my-2">{{ payment.notice || 'O recebimento desta consulta já está guardado.' }}</p>
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
+      Reimprimir talão
+    </button>
+  </div>
+  } @else if (session.can('Finance.Read') && details.appointment.paymentRecorded) {
+  <div
+    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
+    role="status"
+  >
+    @if (details.appointment.expectedPrice === 0) {
+    <strong>Consulta liquidada · 0,00 € (isenta)</strong>
+    <p class="my-2">Esta consulta foi liquidada como gratuita/isenta de cobrança.</p>
+    } @else {
+    <strong>Pagamento registado</strong>
+    <p class="my-2">O detalhe do recibo não está disponível. Atualize os dados para o consultar.</p>
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="reload()">
+      Atualizar dados
+    </button>
+    }
+  </div>
+  } @if (!loading() && data(); as own) { @if (canViewClinicalPreIntake()) {
+  <gf-appointment-pre-intake [appointmentId]="own.appointment.id" />
+  } @if ( !session.isAdmin() && (session.user()?.roles ?? []).includes('Practitioner') &&
+  own.appointment.clinicalAccessAuthorized ) {
+  <gf-own-clinical-records
+    [patientId]="own.appointment.patientId"
+    [practitionerId]="own.appointment.practitionerId"
+  />
   } } } @if (error()) {
   <p class="alert" role="alert">{{ error() }}</p>
   @if (stale() && rescheduling()) {
@@ -300,15 +312,7 @@
   <button class="text-button" [disabled]="busy()" (click)="reload()">
     Atualizar dados da marcação
   </button>
-  } @if (!loading() && data(); as own) { @if (canViewClinicalPreIntake()) {
-  <gf-appointment-pre-intake [appointmentId]="own.appointment.id" />
-  } @if ( !session.isAdmin() && (session.user()?.roles ?? []).includes('Practitioner') &&
-  own.appointment.clinicalAccessAuthorized ) {
-  <gf-own-clinical-records
-    [patientId]="own.appointment.patientId"
-    [practitionerId]="own.appointment.practitionerId"
-  />
-  } }
+  }
 </gf-dialog>
 
 @if (session.can('Finance.Read') && paymentTicket(); as ticket) {

@@ -1,10 +1,10 @@
 <gf-page-header
   title="Caixa"
-  description="Entradas e saídas do dia e conferência com a faturação do XD."
+  description="Entradas e saídas do dia e conferência com a faturação do XD. O GabineteFlow não emite faturas; a faturação é feita no XD."
 >
   <div actions class="cash-actions">
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
-      ><gf-icon name="bag" /> POS</a
+      ><gf-icon name="bag" /> Vendas</a
     >
 
     <button
@@ -107,54 +107,58 @@
 </div>
 } @else if (summary(); as sum) {
 <!-- KPI Dashboard Grid -->
-<div class="kpi-grid">
-  <div class="kpi-card">
-    <span class="kpi-label">Fundo de maneio</span>
-    <span class="kpi-value">{{ sum.totalFloat | number: '1.2-2' }} €</span>
-    <span class="kpi-sub">Abertura de caixa do dia</span>
+<div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">Fundo de maneio</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">
+      {{ sum.totalFloat | number: '1.2-2' }} €
+    </p>
+    <p class="mt-1 mb-0 text-xs text-muted">Abertura de caixa do dia</p>
   </div>
 
-  <div class="kpi-card">
-    <span class="kpi-label">Total de entradas</span>
-    <span class="kpi-value">{{ sum.totalIncome | number: '1.2-2' }} €</span>
-    <span class="kpi-sub">
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">Total de entradas</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold text-success tabular-nums">
+      {{ sum.totalIncome | number: '1.2-2' }} €
+    </p>
+    <p class="mt-1 mb-0 text-xs text-muted">
       Numerário: {{ sum.totalCashIncome | number: '1.2-2' }} € · TPA: {{ sum.totalCardIncome |
       number: '1.2-2' }} € · MBW: {{ sum.totalMbWayIncome | number: '1.2-2' }} €
-    </span>
+    </p>
   </div>
 
-  <div class="kpi-card">
-    <span class="kpi-label">Saídas e sangrias</span>
-    <span class="kpi-value"
-      >{{ (sum.totalExpense + sum.totalWithdrawal) | number: '1.2-2' }} €</span
-    >
-    <span class="kpi-sub">
+  <div gfCard class="p-4">
+    <p class="m-0 text-sm text-muted">Saídas e sangrias</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold text-danger tabular-nums">
+      {{ (sum.totalExpense + sum.totalWithdrawal) | number: '1.2-2' }} €
+    </p>
+    <p class="mt-1 mb-0 text-xs text-muted">
       Despesas: {{ sum.totalExpense | number: '1.2-2' }} € · Sangrias: {{ sum.totalWithdrawal |
       number: '1.2-2' }} €
-    </span>
+    </p>
   </div>
 
-  <div class="kpi-card highlight">
-    <span class="kpi-label">Saldo esperado na gaveta</span>
-    <span class="kpi-value">{{ sum.expectedCashDrawer | number: '1.2-2' }} €</span>
-    <span class="kpi-sub">Valor físico que deve estar na gaveta</span>
+  <div gfCard class="border-l-4 border-brand-700 p-4">
+    <p class="m-0 text-sm text-muted">Saldo esperado na gaveta</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
+      {{ sum.expectedCashDrawer | number: '1.2-2' }} €
+    </p>
+    <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
   </div>
 
   @if (reconciliation(); as rec) {
-  <div class="kpi-card reconciliation">
-    <span class="kpi-label">Conferência XD</span>
-    <span class="kpi-value"
-      >{{ rec.xdConnected ? (rec.xdTotal | number: '1.2-2') + ' €' : 'Indisponível' }}</span
-    >
-    <span class="kpi-sub">Documentos emitidos no XD</span>
+  <div gfCard class="border-l-4 border-info p-4">
+    <p class="m-0 text-sm text-muted">Conferência com o XD</p>
+    <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
+      {{ rec.xdConnected ? (rec.xdTotal | number: '1.2-2') + ' €' : 'Indisponível' }}
+    </p>
+    <p class="mt-1 mb-0 text-xs text-muted">Documentos emitidos no XD</p>
     @if (!rec.xdConnected) {
-    <span class="badge-pill badge-warning">XD sem ligação</span>
+    <gf-badge tone="warning">XD sem ligação</gf-badge>
     } @else if (rec.difference === 0) {
-    <span class="badge-pill badge-success">Sem diferenças</span>
+    <gf-badge tone="success">Sem diferenças</gf-badge>
     } @else {
-    <span class="badge-pill badge-danger">
-      Diferença: {{ rec.difference | number: '1.2-2' }} €
-    </span>
+    <gf-badge tone="danger"> Diferença: {{ rec.difference | number: '1.2-2' }} € </gf-badge>
     }
   </div>
   }
@@ -191,7 +195,7 @@
   </gf-empty-state>
   } @else {
   <div class="table-responsive">
-    <table class="data-table table-cards">
+    <table gfTable class="table-cards">
       <thead>
         <tr>
           <th>Hora</th>
@@ -206,9 +210,9 @@
       <tbody>
         @for (m of movementPages.items(); track m.id) {
         <tr>
-          <td data-label="Hora">{{ m.createdAt | date: 'HH:mm' }}</td>
+          <td data-label="Hora" class="tabular-nums">{{ m.createdAt | date: 'HH:mm' }}</td>
           <td data-label="Tipo">
-            <span class="type-tag type-{{ m.type }}">{{ movementTypeLabels[m.type] }}</span>
+            <gf-badge [tone]="movementTone(m.type)">{{ movementTypeLabels[m.type] }}</gf-badge>
           </td>
           <td data-label="Método">{{ paymentMethodLabels[m.method] }}</td>
           <td data-label="Descrição">
@@ -223,6 +227,7 @@
           <td data-label="Registado por">{{ session.operatorName(m.createdBy) }}</td>
           <td class="text-right" data-label="Valor">
             <span
+              class="tabular-nums"
               [class.amount-income]="m.type === 'Income' || m.type === 'Float'"
               [class.amount-expense]="m.type === 'Expense' || m.type === 'Withdrawal'"
             >
@@ -356,7 +361,7 @@
     <p class="subtle mt-4 text-sm leading-snug">
       Este comparativo apresenta os recebimentos registados no GabineteFlow e os totais obtidos do
       XD para o mesmo dia. A confirmação de cada diferença exige conferir os documentos e os
-      pagamentos correspondentes.
+      pagamentos correspondentes. O GabineteFlow não emite faturas; a faturação é feita no XD.
     </p>
   </div>
 </div>

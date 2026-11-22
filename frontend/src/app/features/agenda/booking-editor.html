@@ -40,6 +40,13 @@
   >
   } } @else {
   <form [hidden]="confirmDiscard()" [formGroup]="form" (ngSubmit)="submit()">
+    @if (slotSummary(); as summary) {
+    <p
+      class="mb-4 flex items-center gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-sm text-ink"
+    >
+      <gf-icon name="calendar" class="text-muted" /><span class="tabular-nums">{{ summary }}</span>
+    </p>
+    }
     <fieldset [disabled]="busy()" class="plain-fieldset">
       <div class="patient-select">
         @if (!selected()) {

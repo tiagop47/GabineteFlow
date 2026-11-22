@@ -49,7 +49,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  transition: all 0.2s ease;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .module-pill.active {
@@ -87,7 +89,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
-  transition: all 0.2s ease;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .tab-btn:hover {
@@ -104,9 +108,8 @@
 .panel {
   background: var(--paper, var(--color-surface));
   border: 1px solid var(--line, var(--color-line));
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   padding: 2rem;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
   margin-bottom: 2rem;
 }
 
@@ -114,25 +117,9 @@
 .blind-box {
   background: var(--color-canvas);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.5rem;
   margin-bottom: 2rem;
-}
-
-.blind-box input[type='date'] {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  padding: 0.5rem 0.85rem;
-  font-size: 0.95rem;
-  color: var(--color-ink);
-  outline: none;
-  transition: border-color 0.2s;
-}
-
-.blind-box input[type='date']:focus {
-  border-color: var(--color-brand-700);
-  box-shadow: 0 0 0 2px var(--color-brand-700);
 }
 
 .form-grid-3 {
@@ -157,25 +144,6 @@
   align-items: center;
 }
 
-.field-currency input {
-  width: 100%;
-  font-size: 1.2rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  padding: 0.65rem 2.5rem 0.65rem 0.85rem;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  outline: none;
-  transition: border-color 0.2s;
-}
-
-.field-currency input:focus {
-  border-color: var(--color-brand-700);
-  box-shadow: 0 0 0 2px var(--color-brand-700);
-}
-
 .field-currency .curr-symbol {
   position: absolute;
   right: 1rem;
@@ -198,22 +166,12 @@
 .kpi-card {
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.35rem 1.5rem;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  transition:
-    transform 0.15s ease,
-    box-shadow 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.kpi-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.07);
 }
 
 .kpi-card.highlight {
@@ -222,20 +180,17 @@
 }
 
 .kpi-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 0.875rem;
+  font-weight: 500;
   color: var(--color-muted);
   margin-bottom: 0.35rem;
 }
 
 .kpi-value {
-  font-size: 1.85rem;
-  font-weight: 800;
-  color: var(--color-ink);
+  font-size: 1.5rem;
+  font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpi-sub {
@@ -248,7 +203,7 @@
 /* Difference / Status Banners */
 .diff-banner {
   padding: 1.25rem 1.75rem;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   margin-bottom: 2rem;
   display: flex;
   align-items: center;
@@ -258,20 +213,20 @@
 }
 
 .diff-banner.exact {
-  background: var(--color-surface);
-  border: 2px solid var(--color-brand-700);
+  background: var(--color-success-soft);
+  border: 2px solid var(--color-success);
   color: var(--color-ink);
 }
 
 .diff-banner.shortage {
-  background: var(--color-subtle);
-  border: 2px solid var(--color-line-strong);
+  background: var(--color-danger-soft);
+  border: 2px solid var(--color-danger);
   color: var(--color-ink);
 }
 
 .diff-banner.overage {
-  background: var(--color-subtle);
-  border: 2px solid var(--color-brand-700);
+  background: var(--color-warning-soft);
+  border: 2px solid var(--color-warning);
   color: var(--color-ink);
 }
 
@@ -279,6 +234,10 @@
   font-size: 1.25rem;
   font-weight: 800;
   margin: 0;
+}
+
+.diff-banner strong {
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
@@ -290,7 +249,7 @@
   border-spacing: 0;
   margin: 1.5rem 0 2.5rem 0;
   border: 1px solid var(--color-line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   overflow: hidden;
 }
 
@@ -408,10 +367,9 @@
   max-width: 900px;
   margin: 2rem auto;
   padding: 3rem 2.5rem;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   border: 1px solid var(--color-line);
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
 }
 
 .upgrade-header {
@@ -458,7 +416,7 @@
   display: flex;
   gap: 1rem;
   padding: 1.25rem;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--color-surface);
   border: 1px solid var(--color-line);
 }
@@ -466,7 +424,7 @@
 .icon-circle {
   width: 42px;
   height: 42px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--color-subtle);
   color: var(--color-ink);
   border: 1px solid var(--color-line);
@@ -498,7 +456,7 @@
 .status-box {
   background: var(--color-surface);
   border: 1px solid var(--color-brand-700);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 1.25rem 1.5rem;
   color: var(--color-ink);
 }

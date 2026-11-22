@@ -19,6 +19,7 @@ import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { ActivityReport, BlindCashCloseResult } from '../../core/models';
 import { PageHeader } from '../../shared/ui/page-header';
+import { UiField } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-reports',
@@ -30,6 +31,7 @@ import { PageHeader } from '../../shared/ui/page-header';
     Icon,
     ThermalTicket,
     PageHeader,
+    UiField,
   ],
   templateUrl: './reports.html',
   styleUrls: ['./reports.css'],

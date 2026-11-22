@@ -102,6 +102,19 @@ export class Shell implements OnInit {
         icon: 'people',
         visible: () => this.session.can('Patients.Manage'),
       },
+      // Daily operations stay at the top level: never inside a collapsible group.
+      {
+        path: '/vendas',
+        label: 'POS',
+        icon: 'bag',
+        visible: () => this.session.can('Finance.Read'),
+      },
+      {
+        path: '/caixa',
+        label: 'Caixa',
+        icon: 'wallet',
+        visible: () => this.session.can('Finance.Read'),
+      },
     ];
     return items.filter((item) => item.visible());
   });
@@ -113,7 +126,7 @@ export class Shell implements OnInit {
         {
           path: '/agenda-inteligente',
           label: 'Agenda Inteligente',
-          icon: 'calendar',
+          icon: 'sparkles',
           visible: () =>
             this.session.can('Patients.Manage') && this.session.hasModule('SmartScheduling'),
         },
@@ -135,18 +148,6 @@ export class Shell implements OnInit {
       id: 'vendas-caixa',
       label: 'Vendas e caixa',
       items: [
-        {
-          path: '/vendas',
-          label: 'POS',
-          icon: 'bag',
-          visible: () => this.session.can('Finance.Read'),
-        },
-        {
-          path: '/caixa',
-          label: 'Caixa',
-          icon: 'wallet',
-          visible: () => this.session.can('Finance.Read'),
-        },
         {
           path: '/artigos',
           label: 'Artigos',
@@ -188,13 +189,13 @@ export class Shell implements OnInit {
         {
           path: '/horarios',
           label: 'Horários',
-          icon: 'calendar',
+          icon: 'clock',
           visible: () => this.session.can('Availability.Manage'),
         },
         {
           path: '/gabinetes',
           label: 'Gabinetes',
-          icon: 'settings',
+          icon: 'building',
           visible: () => this.session.canManageTeam(),
         },
       ],
@@ -218,7 +219,7 @@ export class Shell implements OnInit {
         {
           path: '/modulos',
           label: 'Módulos',
-          icon: 'settings',
+          icon: 'star',
           visible: () => true,
         },
       ],

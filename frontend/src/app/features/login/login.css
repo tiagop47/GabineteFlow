@@ -29,13 +29,17 @@
   flex: none;
   width: 2.5rem;
   height: 2.5rem;
-  border: 1px solid var(--color-brand-200);
-  border-radius: 50%;
+  background: var(--color-brand-700);
+  color: var(--color-surface);
+  border-radius: var(--radius-md);
+  font-size: 1.75rem;
+  font-weight: 300;
+  line-height: 1;
 }
 .intro-title {
-  font-size: clamp(3rem, 5vw, 5rem);
-  line-height: 1.06;
-  letter-spacing: -0.045em;
+  font-size: 1.875rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
   margin: 0;
 }
 .intro-title em {
@@ -50,9 +54,9 @@ form {
   width: min(100%, 24rem);
 }
 h1 {
-  font-size: clamp(2rem, 3vw, 2.75rem);
-  letter-spacing: -0.04em;
-  line-height: 1.1;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 .subtle {
   margin: 0.75rem 0 2rem;
@@ -67,19 +71,6 @@ h1 {
 .field-error {
   margin: 0;
 }
-.field input {
-  width: 100%;
-  min-height: 2.75rem;
-  font-size: 1rem;
-}
-.field input[aria-invalid='true'] {
-  border-color: var(--color-danger);
-}
-.primary {
-  width: 100%;
-  justify-content: space-between;
-  min-height: 2.75rem;
-}
 .login-help {
   border-top: 1px solid var(--color-line);
   padding-top: 1rem;
@@ -87,6 +78,11 @@ h1 {
   font-size: 0.875rem;
   line-height: 1.5;
   color: var(--color-muted);
+}
+@media (min-width: 768px) {
+  h1 {
+    font-size: 1.875rem;
+  }
 }
 @media (max-width: 720px) {
   .login-layout {

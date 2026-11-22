@@ -1,12 +1,21 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, EstablishmentChoice, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
-import { UiAlert, UiButton, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
+import { Icon } from '../../shared/icon';
+import { UiAlert, UiBadge, UiButton, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-establishments',
-  imports: [UiAlert, UiButton, UiEmptyState, UiSkeleton],
+  imports: [Icon, UiAlert, UiBadge, UiButton, UiEmptyState, UiSkeleton],
   templateUrl: './establishments.html',
   styleUrl: './establishments.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -16,10 +25,13 @@ export class Establishments {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly choices = signal<EstablishmentChoice[]>([]);
   protected readonly busy = signal(true);
   protected readonly error = signal('');
   protected readonly supportEmail = signal('suporte@gabineteflow.pt');
+  protected readonly defaultEstablishmentId = computed(() => this.session.defaultEstablishmentId());
+  protected readonly heading = viewChild<ElementRef<HTMLHeadingElement>>('heading');
   protected readonly allSuspended = computed(() => {
     const list = this.choices();
     return list.length > 0 && list.every((item) => item.operational === false);
@@ -41,8 +53,11 @@ export class Establishments {
         await this.select(items[0].id);
         return;
       }
+      // Several choices: land keyboard/screen-reader users on the page heading.
+      if (items.length > 1) setTimeout(() => this.heading()?.nativeElement.focus());
     } catch (error) {
       this.error.set(errorMessage(error));
+      this.focusRecovery();
     } finally {
       this.busy.set(false);
     }
@@ -60,9 +75,14 @@ export class Establishments {
       );
     } catch (error) {
       this.error.set(errorMessage(error));
+      this.focusRecovery();
     } finally {
       this.busy.set(false);
     }
+  }
+  /** After a failure, move focus to the retry action so the recovery path is one keystroke away. */
+  private focusRecovery(): void {
+    setTimeout(() => this.host.nativeElement.querySelector<HTMLButtonElement>('.retry')?.focus());
   }
   protected async logout(): Promise<void> {
     this.busy.set(true);
