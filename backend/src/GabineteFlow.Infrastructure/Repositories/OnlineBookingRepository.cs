@@ -258,8 +258,7 @@ public sealed class OnlineBookingRepository(
             return null;
         var services = await ListHomeServicesAsync(clinic, home.ServiceIds, ct);
         var team = await ListBookablePractitionersAsync(clinic, ct);
-        var equipment =
-            home.Profile?.ShowEquipment == true ? await ListPublishedEquipmentAsync(clinic, ct) : [];
+        var equipment = home.Profile?.ShowEquipment == true ? await ListHomeEquipmentAsync(clinic, ct) : [];
         var news = await ListPublishedNewsAsync(clinic, ct);
         var hasCover = await db
             .OnlineBookingCoverPhotos.AsNoTracking()
@@ -272,10 +271,11 @@ public sealed class OnlineBookingRepository(
             home.Profile,
             services,
             team,
-            equipment,
+            equipment.Select(item => item.Equipment).ToList(),
             home.Enabled,
             news,
-            hasCover
+            hasCover,
+            equipment.Where(item => item.HasPhoto).Select(item => item.Equipment.Id).ToHashSet()
         );
     }
 
@@ -387,7 +387,8 @@ public sealed class OnlineBookingRepository(
                 x.Description,
                 db.CatalogTypes.Where(t => t.ClinicId == clinic && t.Id == x.TypeId)
                     .Select(t => t.Name)
-                    .FirstOrDefault()
+                    .FirstOrDefault(),
+                x.EquipmentId
             ))
             .ToListAsync(ct);
 
@@ -398,7 +399,9 @@ public sealed class OnlineBookingRepository(
             .Where(x => x.ClinicId == clinic && x.Active && ids.Contains(x.Id))
             .OrderBy(x => x.Name);
 
-    private async Task<IReadOnlyList<PublicHomeEquipment>> ListPublishedEquipmentAsync(
+    private sealed record HomeEquipment(PublicHomeEquipment Equipment, bool HasPhoto);
+
+    private async Task<IReadOnlyList<HomeEquipment>> ListHomeEquipmentAsync(
         Guid clinic,
         CancellationToken ct
     ) =>
@@ -407,7 +410,16 @@ public sealed class OnlineBookingRepository(
             .Where(x => x.ClinicId == clinic && x.Active && x.Published)
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
-            .Select(x => new PublicHomeEquipment(x.Id, x.Name, x.PublicDescription))
+            .Select(x => new HomeEquipment(
+                new PublicHomeEquipment(x.Id, x.Name, x.PublicDescription, null, x.InMaintenance),
+                db.Set<OnlineBookingPhoto>()
+                    .Any(photo =>
+                        photo.ClinicId == clinic
+                        && photo.PractitionerId == x.Id
+                        && photo.Published
+                        && photo.Png != null
+                    )
+            ))
             .ToListAsync(ct);
 
     public Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct) =>

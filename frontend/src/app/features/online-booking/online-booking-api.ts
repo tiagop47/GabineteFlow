@@ -244,12 +244,15 @@ export interface PublicHomeService {
   durationMinutes: number;
   description: string | null;
   category: string | null;
+  equipmentId?: string | null;
 }
 
 export interface PublicHomeEquipment {
   id: string;
   name: string;
   description: string | null;
+  imageUrl?: string | null;
+  inMaintenance?: boolean;
 }
 
 export interface PublicHomePage {

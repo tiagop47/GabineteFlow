@@ -69,7 +69,19 @@ public sealed class OnlineBookingPublicCatalogService(
             profile.Highlights.ToArray(),
             profile.ShowServices ? home.Services : [],
             profile.ShowTeam ? home.Team : [],
-            profile.ShowEquipment ? home.Equipment : [],
+            profile.ShowEquipment
+                ? home
+                    .Equipment.Select(e =>
+                        e with
+                        {
+                            ImageUrl =
+                                home.EquipmentWithPhotos?.Contains(e.Id) == true
+                                    ? $"/api/public/booking/{Uri.EscapeDataString(slug)}/images/{e.Id}"
+                                    : null,
+                        }
+                    )
+                    .ToList()
+                : [],
             home.BookingEnabled && home.Services.Count > 0 && home.Team.Count > 0,
             home.News ?? [],
             bookingPaused,
@@ -100,9 +112,7 @@ public sealed class OnlineBookingPublicCatalogService(
         CancellationToken ct
     )
     {
-        var settings = await PublicAccessSettings(target, ct);
-        if (!settings.Enabled)
-            return false;
+        await PublicAccessSettings(target, ct);
         var equipment = await booking.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct);
         return equipment.Any(item => item.Id == equipmentId && item.ImageUrl is not null);
     }

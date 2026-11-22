@@ -424,15 +424,106 @@ describe('Página pública (/g/:slug)', () => {
     expect(teamGrid?.classList.contains('lg:grid-cols-3')).toBe(false);
   });
 
-  it('usa sm:grid-cols-2 para equipamento único', () => {
+  it('limita a largura da grelha a uma coluna para equipamento único', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
     fixture.detectChanges();
 
     const grid = root().querySelector('#equipamentos article')?.parentElement;
-    expect(grid?.classList.contains('sm:grid-cols-2')).toBe(true);
+    expect(grid?.classList.contains('max-w-xl')).toBe(true);
+    expect(grid?.classList.contains('grid-cols-1')).toBe(true);
+    expect(grid?.classList.contains('sm:grid-cols-2')).toBe(false);
   });
+
+  it('mostra a fotografia e recupera com o ícone após uma falha isolada de carregamento', () => {
+    const equipment = [
+      { ...fullHome.equipment[0], imageUrl: '/api/public/booking/gabinete-exemplo/equipment/eq-1' },
+      { id: 'eq-2', name: 'Laser', description: null, imageUrl: '/equipment/eq-2' },
+    ];
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({ ...fullHome, equipment });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const [card, otherCard] = Array.from(root().querySelectorAll('#equipamentos article'));
+    const image = card.querySelector('img')!;
+    expect(image.getAttribute('src')).toBe(equipment[0].imageUrl);
+    expect(image.classList.contains('aspect-video')).toBe(true);
+    expect(image.getAttribute('loading')).toBe('lazy');
+    expect(card.querySelector('gf-icon')).toBeNull();
+
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(card.querySelector('img')).toBeNull();
+    expect(card.querySelector('gf-icon')).not.toBeNull();
+    expect(otherCard.querySelector('img')).not.toBeNull();
+
+    fixture.componentRef.setInput('slug', 'outro-gabinete');
+    fixture.detectChanges();
+    http
+      .expectOne('/api/public/booking/outro-gabinete/home')
+      .flush({ ...fullHome, slug: 'outro-gabinete', equipment });
+    flushAnonymousPortal('outro-gabinete');
+    fixture.detectChanges();
+    expect(root().querySelector('#equipamentos article img')).not.toBeNull();
+  });
+
+  it('limita a três as ligações de serviços associados e remete os restantes para a secção de serviços', () => {
+    const services = Array.from({ length: 4 }, (_, index) => ({
+      ...fullHome.services[0],
+      id: `linked-${index}`,
+      name: `Sessão ${index + 1}`,
+      equipmentId: 'eq-1',
+    }));
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      services: [
+        { ...fullHome.services[0], equipmentId: 'eq-2' },
+        fullHome.services[1],
+        ...services,
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const card = root().querySelector('#equipamentos article')!;
+    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]'));
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      services.slice(0, 3).map((service) => `/marcar/gabinete-exemplo?servico=${service.id}`),
+    );
+    expect(links[0].textContent).toContain('Sessão 1 · 45 min');
+    expect(card.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent).toContain(
+      '+1 serviços',
+    );
+  });
+
+  it.each([
+    { inMaintenance: true, bookingAvailable: true },
+    { inMaintenance: false, bookingAvailable: false },
+  ])(
+    'mostra serviços sem ligação quando a máquina ou a marcação está indisponível (%j)',
+    ({ inMaintenance, bookingAvailable }) => {
+      fixture.detectChanges();
+      http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+        ...fullHome,
+        equipment: [{ ...fullHome.equipment[0], inMaintenance }],
+        services: [{ ...fullHome.services[0], equipmentId: 'eq-1' }],
+        bookingAvailable,
+      });
+      flushAnonymousPortal();
+      fixture.detectChanges();
+
+      const card = root().querySelector('#equipamentos article')!;
+      const badge = card.querySelector('gf-badge[tone="warning"]');
+      expect(badge?.textContent?.trim() ?? null).toBe(
+        inMaintenance ? 'Temporariamente indisponível' : null,
+      );
+      expect(card.textContent).toContain('Avaliação inicial · 45 min');
+      expect(card.querySelector('a[href^="/marcar/"]')).toBeNull();
+    },
+  );
 
   it('em #contactos omite <dl> e md:grid-cols-2 quando só há horários', () => {
     fixture.detectChanges();

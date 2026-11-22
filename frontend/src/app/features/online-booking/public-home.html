@@ -589,23 +589,72 @@
       Equipamentos
     </h2>
     <div class="grid gap-3" [class]="equipmentGridClass()">
-      @for (item of h.equipment; track item.id) {
-      <article
-        class="flex min-w-0 items-start gap-3 rounded-md border border-line bg-surface p-4 sm:p-5"
-      >
-        <span
-          class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-sm bg-brand-50 text-brand-700"
-          aria-hidden="true"
-        >
-          <gf-icon name="sparkles" />
-        </span>
-        <div class="flex min-w-0 flex-col gap-1">
-          <h3 class="m-0 text-base font-semibold wrap-anywhere text-ink">{{ item.name }}</h3>
-          @if (item.description) {
-          <p
-            class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
-            [textContent]="item.description"
-          ></p>
+      @for (card of equipmentCards(); track card.item.id) { @let item = card.item; @let hasImage =
+      item.imageUrl && !failedEquipmentImages().has(item.id);
+      <article class="flex min-w-0 flex-col rounded-md border border-line bg-surface">
+        @if (hasImage) {
+        <div class="overflow-hidden rounded-t-md border-b border-line bg-subtle">
+          <img
+            [src]="item.imageUrl"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerpolicy="no-referrer"
+            (error)="markEquipmentImageFailed(item.id)"
+            class="block aspect-video w-full object-cover"
+          />
+        </div>
+        }
+        <div class="flex grow flex-col gap-3 p-4 sm:p-5">
+          <div class="flex min-w-0 items-start gap-3">
+            @if (!hasImage) {
+            <span
+              class="grid size-8 shrink-0 place-items-center rounded-sm border border-line bg-brand-50 text-brand-700"
+              aria-hidden="true"
+            >
+              <gf-icon name="sparkles" />
+            </span>
+            }
+            <div class="flex min-w-0 flex-col items-start gap-1">
+              <h3 class="m-0 text-base font-semibold wrap-anywhere text-ink">{{ item.name }}</h3>
+              @if (item.inMaintenance) {
+              <gf-badge tone="warning">Temporariamente indisponível</gf-badge>
+              } @if (item.description) {
+              <p
+                class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+                [textContent]="item.description"
+              ></p>
+              }
+            </div>
+          </div>
+          @if (card.services.length) {
+          <div class="mt-auto flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
+            @for (svc of card.services.slice(0, 3); track svc.id) { @if (h.bookingAvailable &&
+            !item.inMaintenance) {
+            <a
+              [routerLink]="['/marcar', h.slug]"
+              [queryParams]="{ servico: svc.id }"
+              class="inline-flex min-h-10 items-center gap-1 rounded-sm border border-line bg-subtle px-2 py-1 text-sm font-medium text-brand-700 no-underline hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-8"
+            >
+              <span class="min-w-0 wrap-anywhere"
+                >{{ svc.name }} · {{ svc.durationMinutes }} min</span
+              >
+              <span class="shrink-0" aria-hidden="true">→</span>
+            </a>
+            } @else {
+            <span class="rounded-sm bg-subtle px-2 py-1 text-sm wrap-anywhere text-muted">
+              {{ svc.name }} · {{ svc.durationMinutes }} min
+            </span>
+            } } @if (card.services.length > 3) {
+            <a
+              [href]="'/g/' + h.slug + '#servicos'"
+              (click)="scrollToSection($event, 'servicos')"
+              class="inline-flex min-h-10 items-center rounded-sm px-2 text-sm text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-8"
+            >
+              +{{ card.services.length - 3 }} serviços
+            </a>
+            }
+          </div>
           }
         </div>
       </article>
