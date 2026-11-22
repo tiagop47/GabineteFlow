@@ -24,7 +24,7 @@ x-app: &app
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
     PatientPortal__PublicOrigin: https://${DOMAIN:?Defina DOMAIN}
-    PatientPortal__MailgunTrackingDisabled: ${PatientPortal__MailgunTrackingDisabled:-false}
+    PatientPortal__EmailTrackingDisabled: ${PatientPortal__EmailTrackingDisabled:-}
     Deployment__Revision: ${DEPLOY_REVISION:?Defina DEPLOY_REVISION}
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
@@ -87,11 +87,12 @@ services:
       Communications__Limits__SmsCreditsPlatformPerDay: ${Communications__Limits__SmsCreditsPlatformPerDay:-0}
       Communications__Limits__EmailsPerOrganizationPerDay: ${Communications__Limits__EmailsPerOrganizationPerDay:-0}
       Communications__Limits__EmailsPlatformPerDay: ${Communications__Limits__EmailsPlatformPerDay:-0}
-      Mailgun__ApiKey: ${Mailgun__ApiKey:-}
-      Mailgun__Domain: ${Mailgun__Domain:-}
-      Mailgun__FromEmail: ${Mailgun__FromEmail:-}
-      Mailgun__BaseUrl: ${Mailgun__BaseUrl:-https://api.mailgun.net/v3}
-      Mailgun__WebhookSigningKey: ${Mailgun__WebhookSigningKey:-}
+      Resend__ApiKey: ${Resend__ApiKey:-}
+      Resend__FromEmail: ${Resend__FromEmail:-}
+      Resend__FromName: ${Resend__FromName:-}
+      Resend__ReplyTo: ${Resend__ReplyTo:-}
+      Resend__BaseUrl: ${Resend__BaseUrl:-https://api.resend.com}
+      Resend__WebhookSigningSecret: ${Resend__WebhookSigningSecret:-}
     healthcheck:
       test:
         [

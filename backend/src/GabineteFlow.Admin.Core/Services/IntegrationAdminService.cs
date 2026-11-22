@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
+using Microsoft.Extensions.Configuration;
 
 namespace GabineteFlow.Admin.Core.Services;
 
@@ -10,7 +11,8 @@ public sealed class IntegrationAdminService(
     IAdminRepository repository,
     TimeProvider clock,
     IHttpClientFactory? httpClients = null,
-    IntegrationSecretProtection? secretProtection = null
+    IntegrationSecretProtection? secretProtection = null,
+    IConfiguration? configuration = null
 )
 {
     // Integrations
@@ -46,6 +48,29 @@ public sealed class IntegrationAdminService(
             }
         }
 
+        if (conn.Provider == IntegrationProvider.Resend)
+        {
+            var r = IntegrationConfigSerializer.DeserializeResend(
+                conn.EncryptedConfiguration,
+                conn.OrganizationId,
+                secretProtection
+            );
+            if (r is not null)
+            {
+                return (
+                    string.IsNullOrWhiteSpace(r.BaseUrl) ? "https://api.resend.com" : r.BaseUrl,
+                    0,
+                    "",
+                    r.FromEmail,
+                    0,
+                    $"EMAIL Resend · De: {r.FromEmail}"
+                        + (string.IsNullOrWhiteSpace(r.FromName) ? "" : $" ({r.FromName})")
+                        + (string.IsNullOrWhiteSpace(r.ReplyTo) ? "" : $" · Responder: {r.ReplyTo}")
+                        + (string.IsNullOrWhiteSpace(r.WebhookSigningSecret) ? "" : " · webhooks assinados")
+                );
+            }
+        }
+
         if (conn.Provider == IntegrationProvider.Mailgun)
             return (
                 "",
@@ -53,7 +78,7 @@ public sealed class IntegrationAdminService(
                 "",
                 "",
                 0,
-                "Configuração antiga por empresa, sem efeito: os envios usam a conta central da plataforma."
+                "Configuração antiga por empresa, sem efeito: os envios de email usam a conta Resend da plataforma ou da empresa."
             );
 
         var xd = IntegrationConfigSerializer.DeserializeXd(
@@ -405,6 +430,171 @@ public sealed class IntegrationAdminService(
         );
     }
 
+    public async Task<IntegrationConnectionView> ConfigureResendIntegrationAsync(
+        string actorId,
+        Guid organizationId,
+        Guid? integrationId,
+        ConfigureResendIntegrationRequest request,
+        CancellationToken ct
+    )
+    {
+        return await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var org =
+                    await repository.GetOrganizationAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Organização não encontrada.");
+                // Serialize all integration changes for this organization across Admin processes.
+                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
+
+                var now = clock.GetUtcNow();
+                var id = integrationId ?? Guid.NewGuid();
+                var existing = integrationId.HasValue
+                    ? await repository.GetIntegrationAsync(integrationId.Value, ct)
+                    : null;
+
+                if (integrationId.HasValue && existing is null)
+                    throw new AdminNotFoundException("Integração não encontrada.");
+                if (existing?.Status == "Archived")
+                    throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
+                if (existing is not null && existing.OrganizationId != organizationId)
+                    throw new AdminConflictException("A integração não pertence à organização.");
+                if (existing is not null && existing.Provider != IntegrationProvider.Resend)
+                    throw new AdminConflictException("A ligação selecionada não é uma conta Resend.");
+
+                // Blank secrets on edit keep the stored values, exactly like the uSendit password.
+                var apiKey = request.ApiKey?.Trim() ?? "";
+                var webhookSecret = request.WebhookSigningSecret?.Trim() ?? "";
+                if (existing is not null)
+                {
+                    var prevConfig = IntegrationConfigSerializer.DeserializeResend(
+                        existing.EncryptedConfiguration,
+                        existing.OrganizationId,
+                        secretProtection
+                    );
+                    if (string.IsNullOrEmpty(apiKey))
+                        apiKey = prevConfig?.ApiKey ?? "";
+                    if (string.IsNullOrEmpty(webhookSecret))
+                        webhookSecret = prevConfig?.WebhookSigningSecret ?? "";
+                }
+
+                if (string.IsNullOrWhiteSpace(apiKey) || !apiKey.StartsWith("re_", StringComparison.Ordinal))
+                    throw new AdminConflictException("Indique a chave da API Resend (re_...).");
+                var fromEmail = request.FromEmail?.Trim() ?? "";
+                if (
+                    string.IsNullOrWhiteSpace(fromEmail)
+                    || !System.Net.Mail.MailAddress.TryCreate(fromEmail, out var fromAddress)
+                    || fromAddress.Address != fromEmail
+                )
+                    throw new AdminConflictException("Indique um remetente de email válido.");
+                var replyTo = string.IsNullOrWhiteSpace(request.ReplyTo) ? null : request.ReplyTo.Trim();
+                if (
+                    replyTo is not null
+                    && (
+                        !System.Net.Mail.MailAddress.TryCreate(replyTo, out var replyAddress)
+                        || replyAddress.Address != replyTo
+                    )
+                )
+                    throw new AdminConflictException("Indique um endereço de resposta válido.");
+                var baseUrl = string.IsNullOrWhiteSpace(request.BaseUrl)
+                    ? null
+                    : request.BaseUrl.Trim().TrimEnd('/');
+                if (baseUrl is not null)
+                {
+                    if (
+                        !Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri)
+                        || baseUri.Scheme != Uri.UriSchemeHttps
+                    )
+                        throw new AdminConflictException("O endpoint Resend tem de ser HTTPS.");
+                    // The transport allowlist is independent of this form: only Resend's own API
+                    // host or the platform-configured Resend:BaseUrl host may receive patient email.
+                    if (!AllowedResendBaseUrlHost(baseUri.Host))
+                        throw new AdminConflictException(
+                            "O endpoint Resend tem de ser https://api.resend.com ou o endpoint configurado na plataforma (Resend:BaseUrl)."
+                        );
+                }
+                if (!string.IsNullOrWhiteSpace(webhookSecret) && !IsValidSvixSecret(webhookSecret))
+                    throw new AdminConflictException(
+                        "A assinatura de webhooks tem de ser um segredo Svix válido (whsec_... em Base64)."
+                    );
+                var otherConnections = await repository.ListIntegrationsByOrganizationAsync(
+                    organizationId,
+                    ct
+                );
+                if (
+                    otherConnections.Any(x =>
+                        x.Id != existing?.Id
+                        && x.Provider == IntegrationProvider.Resend
+                        && x.Status != "Archived"
+                    )
+                )
+                    throw new AdminConflictException(
+                        "Esta empresa já tem uma conta Resend. Edite a ligação existente."
+                    );
+
+                var config = new ResendConnectionConfig(
+                    apiKey,
+                    fromEmail,
+                    string.IsNullOrWhiteSpace(request.FromName) ? null : request.FromName.Trim(),
+                    replyTo,
+                    baseUrl,
+                    string.IsNullOrWhiteSpace(webhookSecret) ? null : webhookSecret
+                );
+
+                var protection =
+                    secretProtection
+                    ?? throw new InvalidOperationException(
+                        "Integration secret protection is not configured."
+                    );
+                var rawConfig = protection.Protect(
+                    organizationId,
+                    IntegrationConfigSerializer.SerializeResend(config),
+                    IntegrationProvider.Resend
+                );
+                if (rawConfig.Length > 4000)
+                    throw new AdminDomainException(
+                        "A configuração Resend excede o tamanho permitido após cifragem."
+                    );
+
+                IntegrationConnection connection;
+                if (existing is not null)
+                {
+                    existing.Reconfigure(request.Name.Trim(), rawConfig);
+                    connection = existing;
+                    await repository.UpdateIntegrationConnectionAsync(connection, ct);
+                }
+                else
+                {
+                    connection = new IntegrationConnection(
+                        id,
+                        organizationId,
+                        request.Name.Trim(),
+                        IntegrationProvider.Resend,
+                        rawConfig,
+                        now
+                    );
+                    await repository.AddIntegrationConnectionAsync(connection, ct);
+                }
+
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        existing is not null ? "Integration.ResendUpdated" : "Integration.ResendCreated",
+                        "IntegrationConnection",
+                        connection.Id,
+                        $"Name={connection.Name},From={fromEmail}",
+                        now
+                    ),
+                    ct
+                );
+
+                return (await GetIntegrationAsync(connection.Id, ct))!;
+            },
+            ct
+        );
+    }
+
     public async Task<TestIntegrationResult> TestXdIntegrationAsync(
         ConfigureXdIntegrationRequest request,
         CancellationToken ct
@@ -602,6 +792,33 @@ public sealed class IntegrationAdminService(
             },
             ct
         );
+    }
+
+    // Mirrors the transport allowlist of ExternalHttpSafety: api.resend.com or the platform's own
+    // Resend:BaseUrl host. Anything else would let this form authorize an arbitrary destination.
+    private bool AllowedResendBaseUrlHost(string host)
+    {
+        if (string.Equals(host, "api.resend.com", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return Uri.TryCreate(configuration?["Resend:BaseUrl"], UriKind.Absolute, out var platform)
+            && platform.Scheme == Uri.UriSchemeHttps
+            && string.Equals(platform.Host, host, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Same rule as the webhook receiver: whsec_ prefix optional, Base64 payload, never empty.
+    private static bool IsValidSvixSecret(string secret)
+    {
+        var raw = secret.Trim();
+        if (raw.StartsWith("whsec_", StringComparison.Ordinal))
+            raw = raw[6..];
+        try
+        {
+            return Convert.FromBase64String(raw).Length > 0;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     private async Task AuditPriorIntegrationAssignmentsAsync(

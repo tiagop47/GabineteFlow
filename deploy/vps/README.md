@@ -98,13 +98,14 @@ Os contentores regressam apos reiniciar a VPS. Apenas Caddy publica portas na In
 
 ## Comunicações (SMS/email)
 
-Os envios ligam-se por configuração (guias de [ativação](../../docs/SMS-ATIVACAO.md) e [implementação](../../docs/COMUNICACOES.md)): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `Mailgun__ApiKey`, `Mailgun__Domain`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres, gerado pelo instalador) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. A conta uSendit de cada empresa, com o preço por segmento e o modo de envio, configura-se no painel Admin, em **Integrações**; as variáveis `USendit__*` do `.env` não são lidas. O saldo é o da própria conta uSendit. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
+Os envios ligam-se por configuração (guias de [ativação](../../docs/SMS-ATIVACAO.md) e [implementação](../../docs/COMUNICACOES.md)): `Communications__Delivery__Mode=Sandbox` (teste) ou `Live`, mais, no `.env`/`environment` da app: `Resend__ApiKey`, `Resend__FromEmail`, `Communications__RecipientHashKey` (segredo estável, 32+ caracteres, gerado pelo instalador) e os destinatários de teste `Communications__AllowedRecipients__0`, `__1`… (por omissão só estes recebem; abrir a todos exige `Communications__RestrictRecipients=false`). Limites diários **obrigatórios** (ausentes valem 0 e nada sai) e bloqueio por falhas do fornecedor: `Communications__Limits__*`, ver `docs/COMUNICACOES.md`. A conta uSendit de cada empresa, com o preço por segmento e o modo de envio, configura-se no painel Admin, em **Integrações**; as variáveis `USendit__*` do `.env` não são lidas. O saldo é o da própria conta uSendit. As tabelas de comunicações ficam na mesma base, no esquema `communications`; `permissoes-runtime.sh` dá-lhe as permissões de runtime (execute-o depois das migrations, como sempre).
 
 As variáveis já estão ligadas no Compose. Referência: [`comunicacoes.env.example`](comunicacoes.env.example).
 Acrescentar entradas em falta, conservando a RecipientHashKey. Verificação sem envio:
 `docker compose run --rm --no-deps app --check-communications` (ou `--check-sms`/`--check-email`).
-Para email, preencher `Mailgun__WebhookSigningKey` e registar Delivered e Permanent failure
-em `https://<DOMAIN>/webhooks/communications/mailgun`. Aplicar a migration
+Para email, preencher `Resend__WebhookSigningSecret` e registar os eventos
+`email.delivered`, `email.bounced` e `email.complained` em
+`https://<DOMAIN>/webhooks/communications/resend` no painel Resend. Aplicar a migration
 `CommunicationDeliveryReports` e `permissoes-runtime.sh` antes de recriar a API.
 Alterações ao `.env` exigem recriação, não apenas `restart`.
 SMS envia e reconcilia aceitação; DR Forwarder ainda exige o contrato da Sendit.

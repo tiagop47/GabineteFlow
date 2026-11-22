@@ -4,7 +4,7 @@ Os pedidos e respostas usam DTOs com tipos CLR: `Guid`, `DateOnly`, `DateTimeOff
 
 A configuração central de `Api/DependencyInjection.cs`, chamada pelo arranque em `Program.cs`, aplica o mesmo contrato a MVC e HTTP JSON:
 
-- O corpo de qualquer pedido está limitado a **256 KiB** (`RequestBodyLimitMiddleware`), verificado antes de autenticação, CSRF e leitura do JSON: acima disso a resposta é **413**. Um endpoint pode baixar o limite com `[RequestSizeLimit]` (o webhook do Mailgun usa 64 KiB); aumentá-lo exige decisão registada aqui. O PNG público tem um limite próprio de 160 KiB, conforme o [contrato de fotografia](MARCACAO-ONLINE.md#cartões-de-disponibilidade-e-fotografias).
+- O corpo de qualquer pedido está limitado a **256 KiB** (`RequestBodyLimitMiddleware`), verificado antes de autenticação, CSRF e leitura do JSON: acima disso a resposta é **413**. Um endpoint pode baixar o limite com `[RequestSizeLimit]` (o webhook do Resend usa 64 KiB); aumentá-lo exige decisão registada aqui. O PNG público tem um limite próprio de 160 KiB, conforme o [contrato de fotografia](MARCACAO-ONLINE.md#cartões-de-disponibilidade-e-fotografias).
 - Campos desconhecidos num pedido devolvem **400**, antes do serviço de negócio. Por exemplo, `organizationId` não pode ser enviado na criação de um paciente: a empresa vem da sessão.
 - Enums usam nomes JSON, por exemplo `"Income"` e `"Cash"`. Valores numéricos, incluindo `"0"`, são recusados.
 - Campos numéricos aceitam tokens numéricos ou strings numéricas à entrada. Por exemplo, `price: 25.50` e `price: "25.50"` são válidos; o retorno continua a conter um número JSON.

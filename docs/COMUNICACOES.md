@@ -9,7 +9,7 @@ Implementação: `backend/src/GabineteFlow.Communications`, com contratos públi
 | Modelos, definições, preferências e histórico | `Application/`, tabelas de modelos/definições, `recipient_preferences`, `outbox_messages` |
 | Planeamento com a consulta | `Delivery/AppointmentNotificationInterceptor`, na mesma transação do negócio |
 | Recuperação e aniversários | `ReminderRecovery`, `BirthdayDispatcher` |
-| Envio e reconciliação | `OutboxProcessor`, gateways uSendit/Mailgun |
+| Envio e reconciliação | `OutboxProcessor`, gateways uSendit/Resend |
 | Saldo e retenção | `SmsBalanceMonitor`, `OutboxRetention` |
 | Limites e proteção contra repetição | `SendSafeguards`, `RecipientGuard`, quotas/reservas persistentes |
 | Carteira interna legada | `SmsCreditService`, `sms_wallets`, `sms_ledger`; não substitui o saldo da conta uSendit configurada no Admin |
@@ -21,7 +21,7 @@ O host regista `AddCommunications`, integra o modelo EF e o interceptor da agend
 1. Criar, alterar ou cancelar uma consulta planeia ou retira notificações na mesma gravação. O fornecedor fica fora da transação da consulta. Uma falha na leitura da conta SMS não deve impedir a gravação da consulta, a retirada de mensagens pendentes anteriores nem o planeamento do canal de email.
 2. A outbox PostgreSQL conserva `NextAttemptAt`, identificador estável e unicidade de empresa/canal/evento. A reclamação é atómica entre processos; uma mensagem não é enviada simultaneamente por dois workers.
 3. Antes da chamada, revalidar licença, configuração, destinatário/contacto atual, data/estado, preferências, lista permitida, bloqueio do fornecedor, quotas, créditos aplicáveis e cooldown.
-4. Uma chamada por tentativa, com timeout HTTP de 30 s nos clientes uSendit/Mailgun. O ID da outbox permite correlação e reconciliação. O processador considera uma reclamação abandonada após 15 minutos e espera pelo menos 5 minutos antes de uma tentativa de reconciliação. Reiniciar após possível envio mantém a proteção contra repetição.
+4. Uma chamada por tentativa, com timeout HTTP de 30 s nos clientes uSendit/Resend. O ID da outbox permite correlação e reconciliação. O processador considera uma reclamação abandonada após 15 minutos e espera pelo menos 5 minutos antes de uma tentativa de reconciliação. Reiniciar após possível envio mantém a proteção contra repetição.
 
 | Estado | Significado |
 | --- | --- |
@@ -41,9 +41,9 @@ Se a leitura da conta SMS falhar, a alteração da consulta e a retirada dos avi
 
 A API operacional lê a conta SMS pelo [contrato uSendit](USENDIT-SUBUTILIZADORES.md). No Admin, credenciais, remetente e parâmetros pertencem à empresa da instalação. O modo SMS da conta é independente do email.
 
-Email usa `Mailgun__ApiKey`, `Mailgun__Domain`, `Mailgun__FromEmail`, `Mailgun__BaseUrl` e `Mailgun__WebhookSigningKey`. O modo global `Communications__Delivery__Mode` controla o percurso global/email; SMS usa a conta configurada no Admin. Sem configuração completa, o canal falha fechado.
+Email usa o SDK oficial `Resend` sobre um `HttpClient` nomeado (`IHttpClientFactory`), criado por envio com as opções efetivas da conta. A conta Resend pode ser da organização (Admin → Integrações → Resend, cifrada como a uSendit) ou, na falta dela, a conta da plataforma: `Resend__ApiKey`, `Resend__FromEmail`, `Resend__FromName`, `Resend__ReplyTo`, `Resend__BaseUrl` e `Resend__WebhookSigningSecret` (segredo Svix `whsec_...`). O modo global `Communications__Delivery__Mode` controla o percurso global/email; SMS usa a conta configurada no Admin. Sem configuração completa, o canal falha fechado. Redirects HTTP estão sempre desligados no cliente Resend. Cada envio leva a tag `gf-message` com o ID da outbox e uma chave de idempotência igual a esse ID.
 
-O email de acesso usa o mesmo transporte, destinatários autorizados e bloqueio por falhas. Para estes links, a utilização total após o envio tem de caber em metade de cada quota diária de email (empresa e plataforma, arredondada para baixo). As mensagens operacionais podem usar a capacidade restante até ao limite integral. No domínio de envio Mailgun, desligar a monitorização de cliques e aberturas e configurar `PatientPortal__MailgunTrackingDisabled=true` para autorizar o envio destes links. O envio é imediato. O link de acesso não entra na outbox nem no histórico de comunicações. Em caso de resultado ambíguo, não há repetição automática.
+O email de acesso usa o mesmo transporte, destinatários autorizados e bloqueio por falhas. Para estes links, a utilização total após o envio tem de caber em metade de cada quota diária de email (empresa e plataforma, arredondada para baixo). As mensagens operacionais podem usar a capacidade restante até ao limite integral. O Resend não injeta monitorização de cliques e aberturas por omissão; confirmar essa configuração e definir `PatientPortal__EmailTrackingDisabled=true` para autorizar o envio destes links (a antiga `PatientPortal__MailgunTrackingDisabled` já não tem efeito). O envio é imediato. O link de acesso não entra na outbox nem no histórico de comunicações. Em caso de resultado ambíguo, não há repetição automática.
 
 | Salvaguarda | Configuração / comportamento |
 | --- | --- |
@@ -74,13 +74,13 @@ A criação de modelos aceita `Idempotency-Key` com um UUID e a UI conserva-o na
 - Números são normalizados para E.164; um móvel português de nove dígitos pode ser reconhecido como `+351`. Não adivinhar outros países. O guard recebe um contacto internacional explícito já resolvido.
 - Logs, auditoria e callbacks não expõem conteúdo clínico, contactos ou segredos. O mecanismo evita repetição indevida; não promete entrega exatamente uma vez numa rede externa.
 
-## Relatórios Mailgun
+## Relatórios Resend
 
-Eventos Delivered e Permanent failure: `https://<dominio>/webhooks/communications/mailgun`. HMAC-SHA256 com `Mailgun__WebhookSigningKey`, diferente da API key; sem cookies/CSRF. Correlação por `v:gf-message`. Referências: [assinaturas](https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/securing-webhooks) e [payloads](https://documentation.mailgun.com/docs/mailgun/user-manual/webhooks/webhook-payloads).
+Eventos `email.delivered`, `email.bounced` e `email.complained`: `https://<dominio>/webhooks/communications/resend` (fora de `/api`, porque o middleware antiforgery exige CSRF em todos os POST sob `/api`). O corpo é lido em bytes exatos antes de qualquer decodificação. Assinatura Svix: HMAC-SHA256 de `{svix-id}.{svix-timestamp}.{corpo exato}` com a chave Base64 de `Resend__WebhookSigningSecret` ou de um segredo `whsec_...` guardado no Admin por organização (`whsec_...`), aceitando qualquer entrada `v1,` do cabeçalho `svix-signature` em tempo constante; janela de ±5 minutos; sem cookies/CSRF. Correlação pela tag `gf-message` (objeto ou lista `name`/`value`). Referência: [webhooks Resend/Svix](https://resend.com/docs/webhooks/introduction).
 
-Assinatura inválida devolve 401, signing key ausente 503, envelope inválido 400; evento válido aplicado/ignorado 200. Validam-se domínio, contacto (ou a sua impressão HMAC após anonimização) e ID. Processing/Accepted/Unknown podem avançar; eventos atrasados não regridem estados terminais nem são sobrescritos pelo dispatcher. Test mode não conta como entrega real; falhas temporárias não geram outro envio pela aplicação.
+Assinatura inválida, timestamp fora da janela ou cabeçalhos em falta devolvem 401, signing secret ausente ou inválido 503, envelope inválido 400; evento válido aplicado/ignorado 200. Validam-se contacto (ou a sua impressão HMAC após anonimização) e ID; eventos sem a tag `gf-message` são ignorados porque a conta Resend pode ser partilhada. Processing/Accepted/Unknown podem avançar; um `email.complained` ou `email.bounced` recebido depois de `Delivered` conserva a evidência de entrega e regista o erro terminal em `LastError`. Eventos atrasados não regridem estados terminais nem são sobrescritos pelo dispatcher.
 
-Recibos persistem hashes de token/payload, sem payload/contactos. Corpo limitado a 65 536 bytes. Token repetido com outro conteúdo devolve 401; retenção de dois dias. Assinaturas com mais de 24 horas ou cinco minutos no futuro são recusadas.
+Recibos persistem hashes de `svix-id`/payload, sem payload/contactos. Corpo limitado a 65 536 bytes. ID reutilizado com outro conteúdo devolve 401; o recibo e a atualização da outbox gravam-se na mesma transação.
 
 SMS tem reconciliação de aceitação; a entrega final via DR Forwarder não está integrada. A prova real continua a exigir receção no telemóvel e os identificadores do fornecedor.
 

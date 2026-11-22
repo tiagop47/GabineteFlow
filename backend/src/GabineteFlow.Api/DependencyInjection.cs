@@ -50,6 +50,8 @@ public static class DependencyInjection
         builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
         builder.AddInstallationDatabase();
         builder.Services.AddScoped<ISmsAccountSource, StoredSmsAccountSource>();
+        builder.Services.AddSingleton<IEmailAccountSource, StoredEmailAccountSource>();
+        builder.Services.AddSingleton<IResendWebhookSecrets, StoredEmailWebhookSecrets>();
         builder.Services.UseStoredSmsAccounts();
         builder.AddSecurityServices();
         builder.AddControllersAndSerialization();

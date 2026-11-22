@@ -82,4 +82,4 @@ A coleção cria e altera registos, incluindo contas e anonimização de pacient
 
 ## Resultado verificado em 20/10/2026
 
-CLI Postman 1.74.0, API HTTPS real e PostgreSQL 18 descartável: **216 pedidos HTTP, 861 asserções e zero falhas**. Os quatro pedidos adicionais ao inventário são os POST internos às duas corridas paralelas. Inclui a recusa 503 esperada do callback Mailgun sem signing key. A execução terminou com código zero. O modo `test:api:ui` também foi verificado: prepara o ambiente e elimina a API, a base e o ficheiro de ambiente ao terminar. Os tempos observados não constituem um objetivo de desempenho do produto.
+CLI Postman 1.74.0, API HTTPS real e PostgreSQL 18 descartável: **216 pedidos HTTP, 861 asserções e zero falhas**. Os quatro pedidos adicionais ao inventário são os POST internos às duas corridas paralelas. Inclui a recusa 503 esperada do callback Resend sem signing key. A execução terminou com código zero. O modo `test:api:ui` também foi verificado: prepara o ambiente e elimina a API, a base e o ficheiro de ambiente ao terminar. Os tempos observados não constituem um objetivo de desempenho do produto.

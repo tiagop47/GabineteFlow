@@ -37,28 +37,36 @@ public sealed class CommunicationsConcurrencyUnitTests
                 {
                     ["USendit:Username"] = "subuser",
                     ["USendit:Password"] = "secret",
-                    ["Mailgun:ApiKey"] = "key-test",
-                    ["Mailgun:Domain"] = "example.invalid",
+                    ["Resend:ApiKey"] = "key-test",
+                    ["Resend:FromEmail"] = "no-reply@example.invalid",
                 }
             )
             .Build();
         var factory = new StubFactory(new ThrowingHandler(() => new TaskCanceledException("http timeout")));
         var sms = new UsenditSmsGateway(factory, config, NullLogger<UsenditSmsGateway>.Instance);
-        var email = new MailgunEmailGateway(factory, config, NullLogger<MailgunEmailGateway>.Instance);
+        var email = new ResendEmailGateway(factory, config, logger: NullLogger<ResendEmailGateway>.Instance);
 
         var smsResult = await sms.SendAsync(
             new(Guid.NewGuid(), "+351912345678", "Lembrete", "Gabinete"),
             CancellationToken.None
         );
         var emailResult = await email.SendAsync(
-            new(Guid.NewGuid(), "utente@example.invalid", "Ana", "Consulta", "Lembrete", "Gabinete"),
+            new(
+                Guid.NewGuid(),
+                "utente@example.invalid",
+                "Ana",
+                "Consulta",
+                "Lembrete",
+                "Gabinete",
+                Guid.NewGuid()
+            ),
             CancellationToken.None
         );
 
         Assert.Equal(DeliveryOutcome.Unknown, smsResult.Outcome);
         Assert.Equal("usendit_timeout", smsResult.ErrorCode);
         Assert.Equal(DeliveryOutcome.Unknown, emailResult.Outcome);
-        Assert.Equal("mailgun_timeout", emailResult.ErrorCode);
+        Assert.Equal("resend_timeout", emailResult.ErrorCode);
     }
 
     [Fact]
@@ -127,9 +135,9 @@ public sealed class CommunicationsConcurrencyUnitTests
                     ["USendit:CreditsPerSegmentInternational"] = "4",
                     ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",
                     ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
-                    ["Mailgun:ApiKey"] = "mailgun-key",
-                    ["Mailgun:Domain"] = "example.invalid",
-                    ["Mailgun:WebhookSigningKey"] = "webhook-key",
+                    ["Resend:ApiKey"] = "resend-key",
+                    ["Resend:FromEmail"] = "no-reply@example.invalid",
+                    ["Resend:WebhookSigningSecret"] = "whsec_AQID",
                     ["Communications:Limits:EmailsPerOrganizationPerDay"] = "100",
                     ["Communications:Limits:EmailsPlatformPerDay"] = "100",
                 }
@@ -138,7 +146,9 @@ public sealed class CommunicationsConcurrencyUnitTests
         var accounts = new SmsAccountConfiguration(baseline, storedAccounts: true);
         var delivery = new DeliveryConfiguration(accounts);
 
-        using var _ = accounts.Begin(null);
+        // The email overlay pins only the delivery mode: the platform Resend:* values keep applying,
+        // so a missing/failed SMS account never disables the email channel.
+        using var _ = accounts.Begin(EmailAccountSettings.For(null, "Sandbox"));
 
         Assert.False(delivery.Sms.Ready);
         Assert.True(delivery.Email.Ready);

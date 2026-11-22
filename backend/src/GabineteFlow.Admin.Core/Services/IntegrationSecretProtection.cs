@@ -12,6 +12,7 @@ public sealed class IntegrationSecretProtection(IDataProtectionProvider provider
 {
     public const string Prefix = "gf:usendit:v1:";
     public const string XdPrefix = "gf:xd:v1:";
+    public const string ResendPrefix = "gf:resend:v1:";
 
     public string Protect(
         Guid organizationId,
@@ -49,6 +50,7 @@ public sealed class IntegrationSecretProtection(IDataProtectionProvider provider
         {
             IntegrationProvider.USendit => Prefix,
             IntegrationProvider.Xd => XdPrefix,
+            IntegrationProvider.Resend => ResendPrefix,
             _ => throw new ArgumentOutOfRangeException(nameof(integrationProvider)),
         };
 

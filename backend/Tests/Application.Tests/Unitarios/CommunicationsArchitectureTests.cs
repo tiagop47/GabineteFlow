@@ -20,6 +20,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(CustomerBirthday),
         nameof(BirthdaySourceSnapshot),
         nameof(DeliveryChannelStatus),
+        nameof(EmailAccount),
         nameof(CommunicationFailureCount),
         nameof(CommunicationLogDto),
         nameof(CommunicationsHealthDto),
@@ -33,8 +34,11 @@ public sealed class CommunicationsArchitectureTests
         nameof(ICommunicationsDatabase),
         nameof(ICommunicationsLicensing),
         nameof(ICommunicationsService),
+        nameof(IEmailAccountSource),
         nameof(IMessageTemplateService),
-        nameof(IMailgunDeliveryReports),
+        nameof(IResendDeliveryReports),
+        nameof(IResendWebhookSecrets),
+        nameof(ResendWebhookSecret),
         nameof(IPatientPortalLinkDelivery),
         nameof(IRecipientPreferencesService),
         nameof(ISmsAccountSource),
@@ -50,7 +54,7 @@ public sealed class CommunicationsArchitectureTests
     ];
 
     private static readonly Regex CommunicationsConcepts = new(
-        "Usendit|Mailgun|Outbox|SmsCredit|SmsWallet|SmsLedger|MessageTemplate|CommunicationSettings|"
+        "Usendit|Resend|Outbox|SmsCredit|SmsWallet|SmsLedger|MessageTemplate|CommunicationSettings|"
             + "CommunicationReservation|RecipientGuard|RecipientCooldown|DeliveryGate|CommunicationPreferences|"
             + "ExternalCommunicationSafety|ExternalHttpSafety|NotificationInterceptor",
         RegexOptions.IgnoreCase

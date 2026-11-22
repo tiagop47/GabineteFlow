@@ -105,6 +105,39 @@ public sealed class IndexModel(
     [BindProperty]
     public string? USenditEndpoint { get; set; }
 
+    // --- Resend Properties ---
+    [BindProperty]
+    public Guid? ResendIntegrationId { get; set; }
+
+    [BindProperty(SupportsGet = true)]
+    public Guid? ResendOrganizationId { get; set; }
+
+    [BindProperty]
+    [StringLength(100)]
+    public string ResendName { get; set; } = "Resend Email";
+
+    [BindProperty]
+    public string? ResendApiKey { get; set; }
+
+    [BindProperty]
+    [StringLength(200)]
+    public string ResendFromEmail { get; set; } = "";
+
+    [BindProperty]
+    [StringLength(100)]
+    public string? ResendFromName { get; set; }
+
+    [BindProperty]
+    [StringLength(200)]
+    public string? ResendReplyTo { get; set; }
+
+    [BindProperty]
+    [StringLength(200)]
+    public string? ResendBaseUrl { get; set; }
+
+    [BindProperty]
+    public string? ResendWebhookSigningSecret { get; set; }
+
     public async Task OnGetAsync([FromQuery] string? tab, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(tab))
@@ -273,6 +306,54 @@ public sealed class IndexModel(
         return Page();
     }
 
+    public async Task<IActionResult> OnPostSaveResendAsync(CancellationToken ct)
+    {
+        ActiveTab = "resend";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
+
+        try
+        {
+            var orgId = ResendOrganizationId ?? Guid.Empty;
+            if (orgId == Guid.Empty)
+            {
+                TempData["Error"] = "Selecione a empresa que vai usar esta conta Resend.";
+                await LoadDataAsync(ct);
+                return Page();
+            }
+
+            var req = new ConfigureResendIntegrationRequest(
+                ResendName,
+                ResendApiKey ?? "",
+                ResendFromEmail,
+                ResendFromName,
+                ResendReplyTo,
+                ResendBaseUrl,
+                ResendWebhookSigningSecret
+            );
+
+            await applicationService.ConfigureResendIntegrationAsync(
+                actorId,
+                orgId,
+                ResendIntegrationId,
+                req,
+                ct
+            );
+
+            TempData["Success"] = $"Conta Resend '{ResendName}' guardada com sucesso para {ResendFromEmail}!";
+            return RedirectToPage(new { tab = "resend" });
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            TempData["Error"] = PageErrors.Report(
+                HttpContext,
+                ex,
+                "Não foi possível guardar a conta Resend."
+            );
+            await LoadDataAsync(ct);
+            return Page();
+        }
+    }
+
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
     {
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
@@ -293,11 +374,17 @@ public sealed class IndexModel(
     {
         USenditPassword = null;
         ModelState.Remove(nameof(USenditPassword));
+        // Secrets are write-only: never repopulate them into the form.
+        ResendApiKey = null;
+        ResendWebhookSigningSecret = null;
+        ModelState.Remove(nameof(ResendApiKey));
+        ModelState.Remove(nameof(ResendWebhookSigningSecret));
         Integrations = await applicationService.ListIntegrationsAsync(ct);
 
         var orgs = await repository.ListOrganizationsAsync(ct);
         var company = InstallationCompany.Resolve(orgs);
         USenditOrganizationId ??= company?.Id;
+        ResendOrganizationId ??= company?.Id;
         if (OrganizationId == Guid.Empty)
             OrganizationId = company?.Id ?? Guid.Empty;
         var orgList = new List<OrgWithEstablishments>();
@@ -336,6 +423,35 @@ public sealed class IndexModel(
                     USenditDailyLimitOrg = cfg.DailyLimitOrg;
                     USenditDailyLimitPlatform = cfg.DailyLimitPlatform;
                     USenditEndpoint = cfg.Endpoint;
+                }
+            }
+        }
+
+        var existingResend = Integrations.FirstOrDefault(x =>
+            x.Provider == IntegrationProvider.Resend
+            && x.Status != "Archived"
+            && x.OrganizationId == ResendOrganizationId
+        );
+        if (loadSaved && existingResend is not null)
+        {
+            ResendIntegrationId = existingResend.Id;
+            ResendOrganizationId = existingResend.OrganizationId;
+            ResendName = existingResend.Name;
+            var raw = await repository.GetIntegrationAsync(existingResend.Id, ct);
+            if (raw is not null)
+            {
+                var cfg = IntegrationConfigSerializer.DeserializeResend(
+                    raw.EncryptedConfiguration,
+                    raw.OrganizationId,
+                    secretProtection
+                );
+                if (cfg is not null)
+                {
+                    ResendFromEmail = cfg.FromEmail;
+                    ResendFromName = cfg.FromName;
+                    ResendReplyTo = cfg.ReplyTo;
+                    ResendBaseUrl = cfg.BaseUrl;
+                    // ApiKey and WebhookSigningSecret stay blank: a blank field preserves the stored value.
                 }
             }
         }

@@ -284,10 +284,41 @@ internal sealed class OutboxProcessor(
         try
         {
             ct.ThrowIfCancellationRequested();
-            var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
-                ? await accountSource.LoadAsync(item.OrganizationId, ct)
-                : null;
-            using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
+            // Each channel resolves only its own account: an SMS message never sees the stored
+            // Resend account and an email message never sees the uSendit one. In particular a
+            // Live SMS account must never move queued email out of the global delivery mode.
+            var smsAccount =
+                message.Channel == "sms" && services.GetService<ISmsAccountSource>() is { } accountSource
+                    ? await accountSource.LoadAsync(item.OrganizationId, ct)
+                    : null;
+            // Without a stored account only the mode is pinned so the platform Resend:* values
+            // keep applying; a broken stored account never blocks SMS.
+            EmailAccount? emailAccount = null;
+            if (
+                message.Channel == "email"
+                && services.GetService<IEmailAccountSource>() is { } emailAccountSource
+                && item.OrganizationId != Guid.Empty
+            )
+            {
+                try
+                {
+                    emailAccount = await emailAccountSource.LoadAsync(item.OrganizationId, ct);
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    message.MarkFailed(
+                        "Conta Resend da organização ilegível; envio de email bloqueado.",
+                        clock.GetUtcNow()
+                    );
+                    return;
+                }
+            }
+            var platformMode = (configuration as SmsAccountConfiguration)?.Baseline[
+                "Communications:Delivery:Mode"
+            ];
+            var overlay =
+                message.Channel == "sms" ? smsAccount : EmailAccountSettings.For(emailAccount, platformMode);
+            using var account = (configuration as SmsAccountConfiguration)?.Begin(overlay);
             if (message.ExpiresAt is { } expires && expires <= clock.GetUtcNow())
             {
                 message.MarkRejected("Não enviado: o dia do aniversário terminou.", clock.GetUtcNow());
@@ -470,7 +501,8 @@ internal sealed class OutboxProcessor(
                             message.RecipientName,
                             message.Subject ?? context.ClinicName,
                             message.Content,
-                            context.ClinicName
+                            context.ClinicName,
+                            message.OrganizationId
                         ),
                         CancellationToken.None
                     );

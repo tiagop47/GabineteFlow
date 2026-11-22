@@ -16,7 +16,7 @@ public sealed class ExternalCommunicationSafetyTests
                 new Dictionary<string, string?>
                 {
                     ["USendit:ApiKey"] = "configured-does-not-enable-sending",
-                    ["Mailgun:ApiKey"] = "configured-does-not-enable-sending",
+                    ["Resend:ApiKey"] = "configured-does-not-enable-sending",
                 }
             )
             .Build();

@@ -35,7 +35,8 @@ internal sealed record EmailSubmission(
     string? RecipientName,
     string Subject,
     string Text,
-    string SenderName
+    string SenderName,
+    Guid OrganizationId
 );
 
 internal interface IEmailGateway

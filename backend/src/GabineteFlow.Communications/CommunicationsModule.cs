@@ -127,7 +127,12 @@ public static class CommunicationsModule
         // Bounded provider calls: a hung request ends as Unknown (reconciled, never resent) instead of holding the
         // batch for the default 100 s. No retry handler may ever be added here: a resend would be charged twice.
         services.AddHttpClient(UsenditSmsGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
-        services.AddHttpClient(MailgunEmailGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        // Resend SDK client on the same guarded pipeline: the safety filter applies to every named client.
+        // Redirects stay disabled: a 307/308 would replay the email POST (with the patient's link) to a
+        // destination the safety filter never checked.
+        services
+            .AddHttpClient(ResendEmailGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(CreateResendPrimaryHandler);
         // Communications:Delivery:Mode and per-channel readiness decide every real delivery (Off by default).
         services.TryAddSingleton<IDeliveryGate>(sp => sp.GetRequiredService<DeliveryConfiguration>());
 
@@ -150,10 +155,11 @@ public static class CommunicationsModule
         });
 
         services.AddScoped<ICommunicationsService, CommunicationsService>();
-        services.AddSingleton<IMailgunDeliveryReports>(sp => new MailgunDeliveryReports(
+        services.AddSingleton<IResendDeliveryReports>(sp => new ResendDeliveryReports(
             sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
             configuration,
-            sp.GetRequiredService<TimeProvider>()
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<IResendWebhookSecrets>()
         ));
         services.AddScoped<IMessageTemplateService, TemplatesService>();
         services.AddScoped<ICommunicationSettingsService, SettingsService>();
@@ -173,7 +179,12 @@ public static class CommunicationsModule
             sp.GetRequiredService<SmsAccountConfiguration>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UsenditSmsGateway>>()
         ));
-        services.AddSingleton<IEmailGateway, MailgunEmailGateway>();
+        services.AddSingleton<IEmailGateway>(sp => new ResendEmailGateway(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            configuration,
+            sp.GetService<IEmailAccountSource>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<ResendEmailGateway>>()
+        ));
         services.AddSingleton<IPatientPortalLinkDelivery>(sp => new PatientPortalLinkDelivery(
             sp.GetRequiredService<IDeliveryGate>(),
             new SendSafeguards(
@@ -182,7 +193,9 @@ public static class CommunicationsModule
                 sp.GetRequiredService<TimeProvider>()
             ),
             sp.GetRequiredService<IEmailGateway>(),
-            configuration
+            configuration,
+            sp.GetService<SmsAccountConfiguration>(),
+            sp.GetService<IEmailAccountSource>()
         ));
         services.AddScoped<AppointmentNotificationInterceptor>();
         services.AddSingleton(sp => new OutboxProcessor(
@@ -206,6 +219,11 @@ public static class CommunicationsModule
         services.AddHostedService(sp => sp.GetRequiredService<OutboxRetention>());
         return services;
     }
+
+    /// <summary>The primary handler of the Resend client: redirects are never followed, so a 307/308
+    /// cannot replay the email POST (patient link included) to an unchecked destination.</summary>
+    internal static HttpMessageHandler CreateResendPrimaryHandler() =>
+        new SocketsHttpHandler { AllowAutoRedirect = false };
 
     /// <summary>Adds the module's tables to the application model.</summary>
     public static ModelBuilder ApplyCommunications(this ModelBuilder model)

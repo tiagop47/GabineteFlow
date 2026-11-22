@@ -257,9 +257,9 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
                     ["Communications:Delivery:Mode"] = "Sandbox",
                     ["Communications:RecipientHashKey"] = "test-only-stable-hmac-key-at-least-32-characters",
                     ["Communications:AllowedRecipients:0"] = "utente-email@example.invalid",
-                    ["Mailgun:ApiKey"] = "mailgun-key",
-                    ["Mailgun:Domain"] = "example.invalid",
-                    ["Mailgun:WebhookSigningKey"] = "webhook-key",
+                    ["Resend:ApiKey"] = "resend-key",
+                    ["Resend:FromEmail"] = "no-reply@example.invalid",
+                    ["Resend:WebhookSigningSecret"] = "whsec_AQID",
                     ["Communications:Limits:EmailsPerOrganizationPerDay"] = "100",
                     ["Communications:Limits:EmailsPlatformPerDay"] = "100",
                 }
