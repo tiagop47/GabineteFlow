@@ -42,7 +42,7 @@ public sealed class PublicPageMetaHttpTests
             true,
             true,
             false,
-            true
+            false
         );
         IReadOnlyList<PublicPractitioner> team = photo
             ?
@@ -64,7 +64,12 @@ public sealed class PublicPageMetaHttpTests
         Assert.Contains("max-age=", response.Headers.CacheControl?.ToString());
         var html = await response.Content.ReadAsStringAsync();
 
-        Assert.Contains("<title>Clinica &lt;Sao&gt; &amp; &quot;Filha&quot;</title>", html);
+        // /g/ composes "name · tagline" like the SPA; /marcar/ keeps the clinic name only.
+        var expectedTitle =
+            prefix == "/g/"
+                ? "Clinica &lt;Sao&gt; &amp; &quot;Filha&quot; &#183; Fala sobre nos"
+                : "Clinica &lt;Sao&gt; &amp; &quot;Filha&quot;";
+        Assert.Contains($"<title>{expectedTitle}</title>", html);
         Assert.Contains(
             "content=\"Bem-vindo &amp; &quot;seguro&quot; &lt;script&gt;alert(1)&lt;/script&gt;\"",
             html
@@ -337,12 +342,75 @@ public sealed class PublicPageMetaHttpTests
         );
     }
 
+    [Fact]
+    public async Task Homepage_metadata_adds_canonical_local_business_data_and_cover_image_details()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var profile = new PublicProfile(root.ClinicId);
+        profile.Update(
+            "Clinica familiar",
+            null,
+            "Rua Ficticia 10",
+            "8000-999",
+            "Faro",
+            "+351 289 000 000",
+            "geral@example.invalid",
+            null,
+            [],
+            true,
+            true,
+            false,
+            true
+        );
+        var booking = Repository(root.ClinicId, profile, [], hasCover: true);
+        using var factory = Public(root, booking);
+        using var client = Client(factory);
+
+        var html = await client.GetStringAsync($"/g/{Slug}");
+
+        var clinicTitle = "Clinica &lt;Sao&gt; &amp; &quot;Filha&quot;";
+        var composed = $"{clinicTitle} &#183; Clinica familiar";
+        Assert.Contains($"<title>{composed}</title>", html);
+        Assert.Contains($"<meta property=\"og:title\" content=\"{composed}\" />", html);
+        Assert.Contains($"<meta name=\"twitter:title\" content=\"{composed}\" />", html);
+        Assert.Contains($"<link rel=\"canonical\" href=\"https://localhost/g/{Slug}\" />", html);
+
+        var cover = "/api/public/booking/gabinete/cover";
+        Assert.Contains($"<meta property=\"og:image\" content=\"https://localhost{cover}\" />", html);
+        Assert.Contains($"<meta property=\"og:image:alt\" content=\"Capa de {clinicTitle}\" />", html);
+        Assert.Contains("<meta property=\"og:image:width\" content=\"1200\" />", html);
+        Assert.Contains("<meta property=\"og:image:height\" content=\"675\" />", html);
+
+        Assert.Equal(1, html.Split("application/ld+json", StringSplitOptions.None).Length - 1);
+        Assert.Contains("\"@context\":\"https://schema.org\"", html);
+        Assert.Contains("\"@type\":\"MedicalBusiness\"", html);
+        Assert.Contains("\"url\":\"https://localhost/g/gabinete\"", html);
+        Assert.Contains($"\"image\":\"https://localhost{cover}\"", html);
+        // JavaScriptEncoder.Default also escapes '+', keeping the JSON HTML-safe.
+        Assert.Contains("\"telephone\":\"\\u002B351 289 000 000\"", html);
+        Assert.Contains("\"email\":\"geral@example.invalid\"", html);
+        Assert.Contains("\"@type\":\"PostalAddress\"", html);
+        Assert.Contains("\"streetAddress\":\"Rua Ficticia 10\"", html);
+        Assert.Contains("\"postalCode\":\"8000-999\"", html);
+        Assert.Contains("\"addressLocality\":\"Faro\"", html);
+        Assert.Contains("\"addressCountry\":\"PT\"", html);
+        // The HTML-safe encoder keeps clinic text from breaking out of the script element.
+        Assert.Contains("\\u003CSao\\u003E", html);
+        Assert.DoesNotContain("<Sao>", html);
+
+        var bookingHtml = await client.GetStringAsync($"/marcar/{Slug}");
+        Assert.DoesNotContain("MedicalBusiness", bookingHtml);
+        Assert.DoesNotContain("og:image:alt", bookingHtml);
+        Assert.DoesNotContain("og:image:width", bookingHtml);
+    }
+
     private static Mock<IOnlineBookingRepository> Repository(
         Guid clinic,
         PublicProfile? profile,
         IReadOnlyList<PublicPractitioner> team,
         bool pagePublished = true,
-        bool bookingEnabled = true
+        bool bookingEnabled = true,
+        bool hasCover = false
     )
     {
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
@@ -362,7 +430,8 @@ public sealed class PublicPageMetaHttpTests
                         [],
                         team,
                         [],
-                        BookingEnabled: bookingEnabled
+                        BookingEnabled: bookingEnabled,
+                        HasCoverImage: hasCover
                     )
                 );
 

@@ -287,6 +287,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<EquipmentService>();
         builder.Services.AddScoped<OnlineBookingService>();
         builder.Services.AddScoped<OnlineBookingPhotoService>();
+        builder.Services.AddScoped<OnlineBookingCoverPhotoService>();
         builder.Services.AddScoped<PublicNewsService>();
         builder.Services.AddScoped<PublicBookingApplicationService>();
         builder.Services.AddScoped<PublicPageMetadata>();

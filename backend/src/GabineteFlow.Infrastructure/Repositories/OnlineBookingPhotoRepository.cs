@@ -54,4 +54,42 @@ public sealed class OnlineBookingPhotoRepository(ApplicationDbContext db, TimePr
             throw new StaleVersionException();
         }
     }
+
+    public Task<OnlineBookingCoverPhoto?> GetCoverAsync(Guid clinic, CancellationToken ct) =>
+        db.OnlineBookingCoverPhotos.SingleOrDefaultAsync(p => p.ClinicId == clinic, ct);
+
+    public async Task SaveCoverAsync(
+        OnlineBookingCoverPhoto photo,
+        bool isNew,
+        ClinicContext context,
+        CancellationToken ct
+    )
+    {
+        if (photo.ClinicId != context.ClinicId)
+            throw new NotFoundException();
+        if (isNew)
+            db.OnlineBookingCoverPhotos.Add(photo);
+        db.AuditEntries.Add(
+            new(
+                context.ClinicId,
+                context.ActorId,
+                "OnlineBooking.CoverPhotoUpdated",
+                photo.ClinicId,
+                clock.GetUtcNow()
+            )
+        );
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new StaleVersionException();
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw new StaleVersionException();
+        }
+    }
 }

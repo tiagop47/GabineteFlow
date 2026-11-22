@@ -11,6 +11,10 @@ public interface IOnlineBookingRepository
     /// <summary>Public address lookup for the homepage (PagePublished ?? Enabled).</summary>
     Task<PublicBookingTarget?> FindPublicPageBySlugAsync(string slug, CancellationToken ct);
 
+    /// <summary>Cover PNG of the public homepage, revalidating the address and its publication rule
+    /// (PagePublished ?? Enabled) in the same query; null when absent or hidden.</summary>
+    Task<byte[]?> GetCoverImageAsync(Guid clinic, string slug, CancellationToken ct);
+
     /// <summary>Public address lookup for shared public resources and portal reads (Enabled || PagePublished == true).</summary>
     Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct);
 

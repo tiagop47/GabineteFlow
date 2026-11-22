@@ -49,7 +49,8 @@ public sealed record PublicHomeContent(
     IReadOnlyList<PublicPractitioner> Team,
     IReadOnlyList<PublicHomeEquipment> Equipment,
     bool BookingEnabled = true,
-    IReadOnlyList<PublicNewsItem>? News = null
+    IReadOnlyList<PublicNewsItem>? News = null,
+    bool HasCoverImage = false
 );
 
 public sealed record PublicService(Guid Id, string Name, int DurationMinutes, Guid? EquipmentId = null);
@@ -166,7 +167,8 @@ public sealed record PublicHomePage(
     IReadOnlyList<PublicHomeEquipment> Equipment,
     bool BookingAvailable,
     IReadOnlyList<PublicNewsItem>? News = null,
-    bool BookingPaused = false
+    bool BookingPaused = false,
+    string? CoverImageUrl = null
 );
 
 public sealed record PublicSlot(

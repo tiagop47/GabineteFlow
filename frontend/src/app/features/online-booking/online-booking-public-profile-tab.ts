@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { OnlineBookingCoverPhoto } from './online-booking-cover-photo';
 import { PublicProfileForm } from './online-booking-settings-types';
 
 /** Tab 3: Public clinic homepage visibility, sections, identity, contacts and highlights. */
 @Component({
   selector: 'gf-online-booking-public-profile-tab',
-  imports: [ReactiveFormsModule, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, OnlineBookingCoverPhoto, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './online-booking-public-profile-tab.html',
 })

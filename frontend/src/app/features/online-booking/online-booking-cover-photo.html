@@ -1,0 +1,64 @@
+<section gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-labelledby="cover-photo-title">
+  <h2 id="cover-photo-title" class="m-0 text-lg font-semibold">Imagem de capa</h2>
+  <p id="cover-photo-help" class="m-0 text-sm text-muted">
+    A imagem de capa fica visível ao público quando a página do gabinete está publicada. Fotografias
+    muito detalhadas podem ser redimensionadas automaticamente para caber no limite de 160 KiB em
+    PNG.
+  </p>
+
+  @if (loading()) {
+  <p class="m-0 text-sm" role="status">A carregar a imagem de capa…</p>
+  } @if (original()) { @if (preview(); as src) {
+  <div class="overflow-hidden rounded-md border border-line bg-subtle">
+    <img
+      [src]="src"
+      alt="Pré-visualização da imagem de capa"
+      class="block aspect-video w-full object-cover"
+    />
+  </div>
+  } @if (!image() && original()?.pngBase64) {
+  <p class="m-0 text-sm text-muted">A imagem atual será removida ao guardar.</p>
+  }
+  <label class="flex flex-col gap-1 text-sm font-medium">
+    Escolher imagem de capa
+    <input
+      gfField
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      aria-describedby="cover-photo-help cover-photo-formats"
+      [disabled]="busy()"
+      (change)="chooseFile($event)"
+    />
+  </label>
+  <p id="cover-photo-formats" class="m-0 text-sm text-muted">
+    JPEG, PNG ou WebP até 10 MiB e 40 megapíxeis. A imagem é recortada ao centro em 16:9.
+  </p>
+  @if (preparing()) {
+  <p class="m-0 text-sm" role="status">A preparar a imagem de capa…</p>
+  } } @if (error(); as message) {
+  <gf-alert tone="danger">{{ message }}</gf-alert>
+  } @if (stale()) {
+  <gf-alert tone="warning">
+    A imagem de capa foi alterada noutra sessão. Atualize a versão para continuar com a sua
+    alteração.
+    <button gfButton variant="secondary" class="mt-2 block" [disabled]="busy()" (click)="load()">
+      Atualizar versão e manter alteração
+    </button>
+  </gf-alert>
+  } @else if (!original() && !loading()) {
+  <button gfButton variant="secondary" class="self-start" (click)="load()">
+    Tentar carregar novamente
+  </button>
+  } @if (saved()) {
+  <gf-alert tone="success">Alteração à imagem de capa guardada.</gf-alert>
+  } @if (original()) {
+  <div class="flex flex-wrap justify-end gap-2">
+    @if (image()) {
+    <button gfButton [disabled]="busy()" (click)="remove()">Remover imagem de capa</button>
+    }
+    <button gfButton variant="primary" [disabled]="busy() || !dirty() || stale()" (click)="save()">
+      {{ saving() ? 'A guardar…' : 'Guardar imagem de capa' }}
+    </button>
+  </div>
+  }
+</section>

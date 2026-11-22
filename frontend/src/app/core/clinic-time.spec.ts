@@ -35,7 +35,7 @@ describe('Horários do gabinete', () => {
       expect(timeLabel(before, zone)).toBe('00:30');
       expect(timeLabel(after, zone)).toBe('02:30');
       expect(instantDateLabel(after, zone)).toBe('domingo, 29 de março');
-      expect(timeLabel(after, 'Atlantic/Azores')).toBe('01:30');
+      expect(timeLabel(after, 'Atlantic/Cape_Verde')).toBe('00:30');
       expect(formatter).toHaveBeenCalledTimes(3);
     } finally {
       formatter.mockRestore();

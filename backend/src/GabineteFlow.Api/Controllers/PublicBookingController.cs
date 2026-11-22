@@ -30,6 +30,16 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
         return Ok(await booking.GetHomeAsync(slug, ct));
     }
 
+    /// <summary>Cover image of the public homepage; follows the same publication rule as /home
+    /// (PagePublished ?? Enabled), revalidated inside the image query.</summary>
+    [HttpGet("cover")]
+    public async Task<IActionResult> Cover(string slug, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(await booking.GetCoverAsync(slug, ct), "image/png");
+    }
+
     [HttpGet("privacy")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct) =>

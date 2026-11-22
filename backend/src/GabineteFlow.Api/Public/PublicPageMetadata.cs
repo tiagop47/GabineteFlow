@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -214,7 +217,11 @@ public sealed class PublicPageMetadata(
                         PageUrl(origin, bookingPage, home.Slug),
                         home.ClinicName,
                         Description(home.ClinicName, home.Intro, home.Tagline, home.About),
-                        home.Team
+                        home.Team,
+                        home.CoverImageUrl,
+                        home.Tagline,
+                        home.Contacts,
+                        homepage: true
                     )
                 );
             }
@@ -261,13 +268,26 @@ public sealed class PublicPageMetadata(
         string pageUrl,
         string clinicName,
         string pageDescription,
-        IReadOnlyList<PublicPractitioner> team
+        IReadOnlyList<PublicPractitioner> team,
+        string? coverImageUrl = null,
+        string? tagline = null,
+        PublicHomeContacts? contacts = null,
+        bool homepage = false
     )
     {
-        var title = Encode(clinicName);
+        // Same composition the SPA applies in applySeo, so server tags and the hydrated tab match.
+        var trimmedTagline = tagline?.Trim();
+        var displayName = string.IsNullOrEmpty(trimmedTagline)
+            ? clinicName
+            : $"{clinicName} · {trimmedTagline}";
+        var title = Encode(displayName);
         var description = Encode(pageDescription);
         var url = Encode(pageUrl);
-        var image = PublishedImage(origin, team);
+        // The homepage cover is the preferred link-preview image; practitioner photos remain the fallback.
+        var image = coverImageUrl is not null
+            ? AbsoluteImage(origin, coverImageUrl)
+            : PublishedImage(origin, team);
+        var isCover = coverImageUrl is not null;
 
         var tags = new StringBuilder()
             .Append("<title>")
@@ -275,6 +295,9 @@ public sealed class PublicPageMetadata(
             .Append("</title>")
             .Append("<meta name=\"description\" content=\"")
             .Append(description)
+            .Append("\" />")
+            .Append("<link rel=\"canonical\" href=\"")
+            .Append(url)
             .Append("\" />")
             .Append("<meta property=\"og:type\" content=\"website\" />")
             .Append("<meta property=\"og:site_name\" content=\"GabineteFlow\" />")
@@ -288,7 +311,18 @@ public sealed class PublicPageMetadata(
             .Append(url)
             .Append("\" />");
         if (image is not null)
+        {
             tags.Append("<meta property=\"og:image\" content=\"").Append(Encode(image)).Append("\" />");
+            if (isCover)
+            {
+                // The cover pipeline always emits 1200 × 675 PNGs.
+                tags.Append("<meta property=\"og:image:alt\" content=\"")
+                    .Append(Encode($"Capa de {clinicName}"))
+                    .Append("\" />")
+                    .Append("<meta property=\"og:image:width\" content=\"1200\" />")
+                    .Append("<meta property=\"og:image:height\" content=\"675\" />");
+            }
+        }
         tags.Append("<meta name=\"twitter:card\" content=\"")
             .Append(image is null ? "summary" : "summary_large_image")
             .Append("\" />")
@@ -300,9 +334,60 @@ public sealed class PublicPageMetadata(
             .Append("\" />");
         if (image is not null)
             tags.Append("<meta name=\"twitter:image\" content=\"").Append(Encode(image)).Append("\" />");
+        if (homepage)
+            tags.Append("<script type=\"application/ld+json\">")
+                .Append(MedicalBusinessJsonLd(pageUrl, clinicName, image, contacts))
+                .Append("</script>");
 
         return Inject(template.Read(), tags.ToString());
     }
+
+    /// <summary>Local-search structured data for the public homepage. Contacts arrive already gated by
+    /// ShowContacts; the HTML-safe encoder makes a </script> breakout impossible.</summary>
+    private static string MedicalBusinessJsonLd(
+        string pageUrl,
+        string clinicName,
+        string? image,
+        PublicHomeContacts? contacts
+    )
+    {
+        var business = new JsonObject
+        {
+            ["@context"] = "https://schema.org",
+            ["@type"] = "MedicalBusiness",
+            ["name"] = clinicName,
+            ["url"] = pageUrl,
+        };
+        if (!string.IsNullOrWhiteSpace(image))
+            business["image"] = image;
+        if (Clean(contacts?.Phone) is { } phone)
+            business["telephone"] = phone;
+        if (Clean(contacts?.Email) is { } email)
+            business["email"] = email;
+        if (contacts is not null)
+        {
+            var address = new JsonObject { ["@type"] = "PostalAddress" };
+            if (Clean(contacts.AddressLine) is { } street)
+                address["streetAddress"] = street;
+            if (Clean(contacts.PostalCode) is { } postalCode)
+                address["postalCode"] = postalCode;
+            if (Clean(contacts.City) is { } city)
+                address["addressLocality"] = city;
+            if (address.Count > 1)
+            {
+                address["addressCountry"] = "PT";
+                business["address"] = address;
+            }
+        }
+        return JsonSerializer.Serialize(business, JsonLdOptions);
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static readonly JsonSerializerOptions JsonLdOptions = new()
+    {
+        Encoder = JavaScriptEncoder.Default,
+    };
 
     /// <summary>Replaces the SPA title and prepends the tags before &lt;/head&gt;, keeping the
     /// published index.html shell (scripts, styles and root element) intact.</summary>
@@ -335,9 +420,14 @@ public sealed class PublicPageMetadata(
         return $"Consulte os serviços, a equipa e os contactos de {clinicName}.";
     }
 
-    private static string? PublishedImage(string origin, IReadOnlyList<PublicPractitioner> team)
+    private static string? PublishedImage(string origin, IReadOnlyList<PublicPractitioner> team) =>
+        AbsoluteImage(
+            origin,
+            team.Select(p => p.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url))
+        );
+
+    private static string? AbsoluteImage(string origin, string? relative)
     {
-        var relative = team.Select(p => p.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
         if (relative is null)
             return null;
         try

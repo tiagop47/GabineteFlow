@@ -244,6 +244,7 @@ export interface PublicHomeEquipment {
 export interface PublicHomePage {
   clinicName: string;
   slug: string;
+  coverImageUrl?: string | null;
   timeZone: string;
   tagline: string | null;
   about: string | null;
@@ -258,9 +259,29 @@ export interface PublicHomePage {
   bookingPaused?: boolean;
 }
 
+export interface OnlineBookingCoverPhotoView {
+  pngBase64: string | null;
+  version: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class OnlineBookingApi {
   private readonly http = inject(HttpClient);
+
+  coverPhoto() {
+    return this.http.get<OnlineBookingCoverPhotoView>('/api/online-booking/cover-photo');
+  }
+  saveCoverPhoto(pngBase64: string, version: number) {
+    return this.http.put<OnlineBookingCoverPhotoView>('/api/online-booking/cover-photo', {
+      pngBase64,
+      version,
+    });
+  }
+  deleteCoverPhoto(version: number) {
+    return this.http.delete<OnlineBookingCoverPhotoView>('/api/online-booking/cover-photo', {
+      headers: { 'If-Match': `"${version}"` },
+    });
+  }
 
   photo(practitionerId: string) {
     return this.http.get<OnlineBookingPhoto>(
