@@ -313,43 +313,62 @@
           Atualizar horários
         </button>
       </div>
-      } @if (loadingSlots()) {
-      <p class="m-0 text-sm text-muted" role="status">A procurar horários livres…</p>
-      } @else if (slotError()) {
-      <gf-alert tone="danger">{{ slotError() }}</gf-alert>
-      <button gfButton (click)="retrySlots()">Tentar carregar horários novamente</button>
-      } @else { @if (searchNotice()) {
-      <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
       }
-      <h3 class="m-0 text-base font-semibold">{{ longDayHeading(date()) }}</h3>
-      @for (period of periods(); track period.name) {
-      <div class="flex flex-col gap-2">
-        <h4 class="m-0 text-sm font-medium text-muted">{{ period.name }}</h4>
+      <div
+        #slotResults
+        class="flex min-h-44 flex-col gap-5"
+        [style.min-height.px]="loadingSlots() ? loadingResultsHeight() : null"
+      >
+        <p
+          role="status"
+          aria-atomic="true"
+          [class]="loadingSlots() || searchNotice() ? 'm-0 text-sm text-muted' : 'sr-only'"
+        >
+          {{ searchProgress() ?? (loadingSlots() ? 'A procurar horários livres…' : searchNotice())
+          }}
+        </p>
+        @if (loadingSlots()) {
+        <gf-skeleton width="quarter" />
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          @for (slot of period.slots; track slot.practitionerId + slot.startsAt) {
-          <button
-            gfButton
-            [layout]="practitionerId() ? 'inline' : 'stack'"
-            (click)="selectSlot(slot)"
-          >
-            <span class="text-base">{{ time(slot.startsAt) }}–{{ time(slot.endsAt) }}</span>
-            <span class="text-sm font-normal wrap-anywhere" [class.sr-only]="!!practitionerId()"
-              >{{ slot.practitionerName }}</span
-            >
-          </button>
-          }
+          <gf-skeleton shape="block" />
+          <gf-skeleton shape="block" />
+          <gf-skeleton shape="block" class="hidden sm:block" />
         </div>
+        } @else if (slotError()) {
+        <gf-alert tone="danger">{{ slotError() }}</gf-alert>
+        <button gfButton (click)="retrySlots()">Tentar carregar horários novamente</button>
+        } @else {
+        <h3 class="m-0 text-base font-semibold">{{ longDayHeading(date()) }}</h3>
+        @for (period of periods(); track period.name) {
+        <div class="flex flex-col gap-2">
+          <h4 class="m-0 text-sm font-medium text-muted">{{ period.name }}</h4>
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            @for (option of period.slots; track option.slot.practitionerId + option.slot.startsAt) {
+            <button
+              gfButton
+              [layout]="practitionerId() ? 'inline' : 'stack'"
+              (click)="selectSlot(option.slot)"
+            >
+              <span class="text-base">{{ option.timeRange }}</span>
+              <span class="text-sm font-normal wrap-anywhere" [class.sr-only]="!!practitionerId()"
+                >{{ option.slot.practitionerName }}</span
+              >
+            </button>
+            }
+          </div>
+        </div>
+        } @empty {
+        <gf-empty-state
+          title="Sem horários livres neste dia"
+          description="Procure a próxima disponibilidade ou escolha outro profissional."
+        />
+        }
+        <button gfButton [disabled]="date() >= lastDay()" (click)="findNext()">
+          Procurar disponibilidade nos próximos 7 dias
+        </button>
+        }
       </div>
-      } @empty {
-      <gf-empty-state
-        title="Sem horários livres neste dia"
-        description="Procure a próxima disponibilidade ou escolha outro profissional."
-      />
-      }
-      <button gfButton [disabled]="date() >= lastDay()" (click)="findNext()">
-        Procurar disponibilidade nos próximos 7 dias
-      </button>
-      } } @case (2) {
+      } @case (2) {
       <p class="m-0 text-sm text-muted">
         Precisamos apenas destes dados para gerir o pedido e o contactar.
       </p>

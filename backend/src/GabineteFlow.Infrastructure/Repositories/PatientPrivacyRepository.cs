@@ -136,6 +136,22 @@ public sealed class PatientPrivacyRepository(
             ct
         );
 
+    private Task<bool> HasActiveSessionPackAsync(
+        Guid organizationId,
+        Guid patientId,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) =>
+        db.PatientSessionPacks.AnyAsync(
+            x =>
+                EF.Property<Guid>(x, "OrganizationId") == organizationId
+                && x.PatientId == patientId
+                && x.RemainingSessions > 0
+                && x.VoidedAtUtc == null
+                && (x.ExpiresAtUtc == null || x.ExpiresAtUtc > now),
+            ct
+        );
+
     public async Task<int> AnonymizeAsync(
         ClinicContext context,
         Guid organizationId,
@@ -163,6 +179,10 @@ public sealed class PatientPrivacyRepository(
                 throw new ConflictException(
                     "O paciente tem consultas futuras. Cancele-as antes de anonimizar."
                 );
+            if (await HasActiveSessionPackAsync(organizationId, patientId, clock.GetUtcNow(), ct))
+                throw new ConflictException(
+                    "O paciente tem packs de sessões por utilizar. Anule as vendas ou aguarde a expiração antes de anonimizar."
+                );
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
         }
         // Runs inside the transaction after patient/message locks so the atomic upsert handles concurrent updates.
@@ -175,6 +195,15 @@ public sealed class PatientPrivacyRepository(
                 && x.PortalRequestOwnerId != null
             )
             .ExecuteUpdateAsync(x => x.SetProperty(a => a.PortalRequestOwnerId, (string?)null), ct);
+        // Free-text adjust reasons may hold identifiers: erase them while keeping the immutable
+        // financial deltas and balances of the session pack ledger.
+        await db
+            .SessionPackLedgerEntries.Where(x =>
+                EF.Property<Guid>(x, "OrganizationId") == organizationId
+                && x.PatientId == patientId
+                && x.Reason != null
+            )
+            .ExecuteUpdateAsync(x => x.SetProperty(e => e.Reason, (string?)null), ct);
         // Pre-intakes hold art. 9 data: anonymize every row of this patient in the organization, in place.
         var preIntakeNow = clock.GetUtcNow();
         foreach (

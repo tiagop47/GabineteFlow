@@ -85,7 +85,6 @@ async function load(
     ...summary,
   });
   http.expectOne('/api/communications/templates').flush(templates);
-  http.expectOne('/api/communications/logs').flush([]);
   http.expectOne('/api/communications/settings').flush(settings);
   await new Promise((resolve) => setTimeout(resolve));
 }
@@ -228,33 +227,75 @@ describe('Comunicações: só dados da base de dados', () => {
   });
 });
 describe('Comunicações: falha de leitura', () => {
-  it('apresenta a falha com repetição em vez de lista vazia e recarrega só as leituras', async () => {
+  it('permite repetir só a leitura dos modelos e distingue erro de lista vazia', async () => {
     const { fixture, http } = setup();
-    http
-      .expectOne('/api/communications/summary')
-      .flush({ title: 'Indisponível' }, { status: 503, statusText: 'Service Unavailable' });
-    http.expectOne('/api/communications/templates').flush([]);
-    http.expectOne('/api/communications/logs').flush([]);
+    const summaryRequest = http.expectOne('/api/communications/summary');
     http.expectOne('/api/communications/settings').flush(settings);
-    await new Promise((resolve) => setTimeout(resolve));
+    http
+      .expectOne('/api/communications/templates')
+      .flush({ title: 'Indisponível' }, { status: 503, statusText: 'Service Unavailable' });
+    await Promise.resolve();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
-    expect(page.textContent).toContain('temporariamente indisponível');
+    expect(page.textContent).toContain('Não foi possível carregar os modelos');
     expect(page.textContent).not.toContain('Ainda não há modelos');
-    const retry = Array.from(page.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Tentar novamente'),
-    );
-    expect(retry).toBeDefined();
-
-    retry!.click();
-    fixture.detectChanges();
-    await load(http, [template], 'Maria');
+    expect(page.querySelector('nav')?.textContent).toContain('Histórico de envios');
+    Array.from(page.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Tentar novamente'))!
+      .click();
+    http.expectOne('/api/communications/templates').flush([template]);
+    await Promise.resolve();
     fixture.detectChanges();
 
     expect(page.textContent).toContain('Lembrete');
-    expect(page.textContent).not.toContain('temporariamente indisponível');
     expect(page.textContent).not.toContain('Tentar novamente');
+    expect(page.textContent).toContain('A carregar o estado dos envios');
+    http.expectNone('/api/communications/settings');
+    http.expectNone('/api/communications/logs');
+
+    summaryRequest.flush({}, { status: 503, statusText: 'Service Unavailable' });
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Não foi possível confirmar o estado dos envios');
+    expect(page.textContent).toContain('Lembrete');
+    http.verify();
+  });
+
+  it('carrega o histórico só ao abrir o separador e repete a leitura sem tocar nos modelos', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], null);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(page.querySelectorAll('button')).find((item) =>
+        item.textContent?.includes(label),
+      )!;
+
+    expect(page.textContent).toContain('Lembrete');
+    http.expectNone('/api/communications/logs');
+
+    button('Histórico de envios').click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('A carregar o histórico de envios');
+    const logs = http.expectOne('/api/communications/logs');
+    button('Modelos de mensagem').click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Lembrete');
+    logs.flush({}, { status: 503, statusText: 'Service Unavailable' });
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('Não foi possível carregar o histórico');
+
+    button('Histórico de envios').click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Não foi possível carregar o histórico de envios');
+    expect(page.textContent).not.toContain('Sem envios registados');
+    button('Tentar novamente').click();
+    http.expectOne('/api/communications/logs').flush([]);
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Sem envios registados');
     http.verify();
   });
 });

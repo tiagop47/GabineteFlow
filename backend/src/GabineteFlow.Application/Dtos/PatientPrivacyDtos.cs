@@ -11,7 +11,8 @@ public sealed record PatientExport(
     GabineteFlow.Communications.PatientCommunicationPreferences CommunicationPreferences,
     IReadOnlyList<SaleView> Sales,
     IReadOnlyList<XdContactExport> XdContacts,
-    IReadOnlyList<PatientPreIntakeExport> PreIntakes
+    IReadOnlyList<PatientPreIntakeExport> PreIntakes,
+    IReadOnlyList<PatientSessionPackView> SessionPacks
 );
 
 /// <summary>Contact values kept to compare the record with the XD, including any conflicting XD value.</summary>

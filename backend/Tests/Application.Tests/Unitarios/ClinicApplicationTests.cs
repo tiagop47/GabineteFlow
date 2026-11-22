@@ -886,7 +886,8 @@ public sealed class ClinicApplicationTests
             new Mock<IRecipientPreferencesService>(MockBehavior.Strict).Object,
             new FixedClock(),
             new AgendaAccessContext(),
-            new Mock<ISalesRepository>(MockBehavior.Strict).Object
+            new Mock<ISalesRepository>(MockBehavior.Strict).Object,
+            new Mock<ISessionPacksRepository>(MockBehavior.Strict).Object
         );
         var controller = new PatientsController(clinicService.Object, privacy, context)
         {
@@ -958,7 +959,8 @@ public sealed class ClinicApplicationTests
             new Mock<IRecipientPreferencesService>(MockBehavior.Strict).Object,
             new FixedClock(),
             new AgendaAccessContext(),
-            new Mock<ISalesRepository>(MockBehavior.Strict).Object
+            new Mock<ISalesRepository>(MockBehavior.Strict).Object,
+            new Mock<ISessionPacksRepository>(MockBehavior.Strict).Object
         );
         var controller = new PatientsController(clinicService.Object, privacy, context)
         {

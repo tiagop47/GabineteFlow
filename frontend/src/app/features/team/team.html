@@ -135,7 +135,12 @@
       </div>
       }
     </div>
-    } } @for (member of members(); track member.id) {
+    } } @if (listError(); as failure) {
+    <div class="mb-4 flex flex-wrap items-center gap-3">
+      <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+      <button gfButton variant="secondary" (click)="retryList()">Tentar novamente</button>
+    </div>
+    } @for (member of members(); track member.id) {
     <button
       type="button"
       class="member secondary"
@@ -151,7 +156,7 @@
       >
       }
     </button>
-    } @empty { @if (!loading() && !error()) { @if (query.value.trim()) {
+    } @empty { @if (!loading() && !listError()) { @if (query.value.trim()) {
     <gf-empty-state
       title="Sem resultados"
       description="Não encontrámos funcionários com esse nome."

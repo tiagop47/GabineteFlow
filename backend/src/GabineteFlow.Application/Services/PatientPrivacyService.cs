@@ -13,7 +13,8 @@ public sealed class PatientPrivacyService(
     GabineteFlow.Communications.IRecipientPreferencesService preferences,
     TimeProvider clock,
     AgendaAccessContext access,
-    ISalesRepository sales
+    ISalesRepository sales,
+    ISessionPacksRepository packs
 )
 {
     public const string AnonymizedName = "Paciente anonimizado";
@@ -171,6 +172,8 @@ public sealed class PatientPrivacyService(
         var purchases = await sales.ListPatientSalesAsync(context.ClinicId, patientId, ct);
         var xdContacts = await store.XdContactsAsync(context.ClinicId, patientId, ct);
         var preIntakes = await clinic.ListPatientPreIntakesAsync(context.ClinicId, patientId, ct);
+        var clinicIds = await clinic.AuthorizedHistoryClinicsAsync(context.ClinicId, ct);
+        var sessionPacks = await packs.ListPatientPacksForClinicsAsync(clinicIds, patientId, ct);
         return new(
             clock.GetUtcNow(),
             patient,
@@ -179,7 +182,8 @@ public sealed class PatientPrivacyService(
             authorizations,
             purchases,
             xdContacts,
-            preIntakes
+            preIntakes,
+            sessionPacks
         );
     }
 

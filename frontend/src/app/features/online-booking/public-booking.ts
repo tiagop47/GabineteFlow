@@ -23,7 +23,7 @@ import {
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
-import { addDays, dateLabel, timeLabel, today } from '../../core/clinic-time';
+import { addDays, dateLabel, instantDateLabel, timeLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -49,6 +49,7 @@ import {
 
 type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
 type ReferenceCopyState = 'idle' | 'copied' | 'failed';
+type LabeledSlot = { slot: PublicSlot; timeRange: string };
 
 class BookingSessionTransientError extends Error {
   constructor() {
@@ -105,6 +106,7 @@ export class PublicBooking implements OnInit {
   private readonly router = inject(Router);
   private readonly cancelSlots = new Subject<void>();
   private revision = 0;
+  private sessionRevision = 0;
   private copyRevision = 0;
   private requestKey = crypto.randomUUID();
   private requestBody = '';
@@ -121,6 +123,7 @@ export class PublicBooking implements OnInit {
   >('unknown');
   protected readonly authGateError = signal<string | null>(null);
   protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
+  private readonly slotResults = viewChild<ElementRef<HTMLElement>>('slotResults');
   private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
   private readonly injector = inject(Injector);
   protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
@@ -174,6 +177,7 @@ export class PublicBooking implements OnInit {
   protected readonly date = signal('');
   protected readonly slots = signal<PublicSlot[]>([]);
   protected readonly loadingSlots = signal(false);
+  protected readonly loadingResultsHeight = signal<number | null>(null);
   protected readonly slotsReadAt = signal<string | null>(null);
   protected readonly visiblePractitioners = computed(
     () =>
@@ -191,6 +195,7 @@ export class PublicBooking implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly slotError = signal<string | null>(null);
   protected readonly searchNotice = signal<string | null>(null);
+  protected readonly searchProgress = signal<string | null>(null);
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
   protected readonly referenceCopyState = signal<ReferenceCopyState>('idle');
   protected readonly portalBooking = computed(() => this.conta() === '1');
@@ -205,27 +210,27 @@ export class PublicBooking implements OnInit {
         )
       : [],
   );
-  protected readonly periods = computed(() =>
-    [
-      { name: 'Madrugada', from: 0, to: 6 },
-      { name: 'Manhã', from: 6, to: 12 },
-      { name: 'Tarde', from: 12, to: 18 },
-      { name: 'Noite', from: 18, to: 24 },
-    ]
-      .map((period) => ({
-        ...period,
-        slots: this.slots().filter((slot) => {
-          const hour = Number(this.time(slot.startsAt).split(':')[0]);
-          return hour >= period.from && hour < period.to;
-        }),
-      }))
-      .filter((period) => period.slots.length),
-  );
+  protected readonly periods = computed(() => {
+    const periods = ['Madrugada', 'Manhã', 'Tarde', 'Noite'].map((name) => ({
+      name,
+      slots: [] as LabeledSlot[],
+    }));
+    for (const slot of this.slots()) {
+      const start = this.time(slot.startsAt);
+      const hour = Number(start.split(':')[0]);
+      periods[Math.floor(hour / 6)]?.slots.push({
+        slot,
+        timeRange: `${start}–${this.time(slot.endsAt)}`,
+      });
+    }
+    return periods.filter((period) => period.slots.length);
+  });
 
   async ngOnInit(): Promise<void> {
     this.crash.reset();
     const unsubscribePortalSync = this.portalSync.onEvent((event) => {
       if (event.type === 'logout') {
+        this.sessionRevision++;
         this.sessionToken.set(null);
         this.sessionContact.set(null);
         this.sessionState.set('anonymous');
@@ -234,6 +239,7 @@ export class PublicBooking implements OnInit {
       }
       if (event.type === 'changed' && (!event.slug || event.slug === this.slug())) {
         // A sibling tab signed in or out: drop the cached session and re-check.
+        this.sessionRevision++;
         this.sessionToken.set(null);
         this.sessionContact.set(null);
         this.sessionState.set('unknown');
@@ -305,6 +311,7 @@ export class PublicBooking implements OnInit {
       return 'authenticated';
     }
     if (!force && this.sessionState() === 'anonymous') return 'anonymous';
+    const revision = ++this.sessionRevision;
     this.sessionState.set('checking');
     this.authGateError.set(null);
     try {
@@ -316,13 +323,13 @@ export class PublicBooking implements OnInit {
           }>(this.sessionEndpoint())
           .pipe(takeUntilDestroyed(this.destroy)),
       );
-      if (this.destroy.destroyed) return 'transient';
+      if (this.destroy.destroyed || revision !== this.sessionRevision) return 'transient';
       this.sessionToken.set(response?.token ?? null);
       this.sessionContact.set(response?.contact ?? null);
       this.sessionState.set(response?.token ? 'authenticated' : 'anonymous');
       return this.sessionState() === 'authenticated' ? 'authenticated' : 'anonymous';
     } catch (error) {
-      if (this.destroy.destroyed) return 'transient';
+      if (this.destroy.destroyed || revision !== this.sessionRevision) return 'transient';
       if (error instanceof HttpErrorResponse && error.status === 401) {
         this.sessionToken.set(null);
         this.sessionContact.set(null);
@@ -382,8 +389,17 @@ export class PublicBooking implements OnInit {
     this.practitionerId.set(resume.practitionerId);
     this.date.set(day);
     this.step.set(1);
-    await this.loadSlots(false);
-    if (this.destroy.destroyed) return true;
+    const loading = this.loadSlots(false, true);
+    const revision = this.revision;
+    await Promise.all([loading, this.refreshSession(true)]);
+    if (
+      this.destroy.destroyed ||
+      this.pendingResume !== resume ||
+      this.revision !== revision ||
+      this.step() !== 1
+    ) {
+      return true;
+    }
     // A transient slots failure keeps the resume so the user can retry on Step 1.
     if (this.slotError()) return true;
 
@@ -398,19 +414,25 @@ export class PublicBooking implements OnInit {
       this.searchNotice.set(
         'O horário que tinha escolhido já não está disponível. Escolha outro horário.',
       );
-      return false;
+      return true;
     }
 
     this.chosen.set(exact);
     this.clearResumeUrl();
     this.move(2);
-    await this.enterIdentificationStep();
+    if (this.sessionState() === 'unknown') await this.enterIdentificationStep();
+    else this.applyIdentificationSession();
     return true;
   }
 
   protected async enterIdentificationStep(force = false): Promise<void> {
-    const status = await this.refreshSession(force);
+    await this.refreshSession(force);
+    this.applyIdentificationSession();
+  }
+
+  private applyIdentificationSession(): void {
     if (this.destroy.destroyed || this.step() !== 2) return;
+    const status = this.sessionState();
     this.authGateError.set(null);
     if (status === 'authenticated') {
       this.prefillFromContact();
@@ -477,9 +499,12 @@ export class PublicBooking implements OnInit {
   }
   private move(step: number): void {
     this.step.set(step);
-    const el = this.heading()?.nativeElement;
-    if (el) el.focus();
-    else queueMicrotask(() => this.heading()?.nativeElement.focus());
+    afterNextRender(
+      () => {
+        if (this.step() === step) this.heading()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
   protected chooseService(id: string): void {
     if (this.sending()) return;
@@ -497,7 +522,8 @@ export class PublicBooking implements OnInit {
     void this.loadSlots();
   }
   protected chooseDate(value: string): void {
-    if (!value || value < this.firstDay() || value > this.lastDay()) return;
+    if (!value || value === this.date() || value < this.firstDay() || value > this.lastDay())
+      return;
     this.date.set(value);
     void this.loadSlots();
   }
@@ -508,14 +534,7 @@ export class PublicBooking implements OnInit {
     return timeLabel(instant, this.page()!.timeZone);
   }
   protected longDate(instant: string): string {
-    return capitalizeLabel(
-      new Intl.DateTimeFormat('pt-PT', {
-        timeZone: this.page()!.timeZone,
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-      }).format(new Date(instant)),
-    );
+    return capitalizeLabel(instantDateLabel(instant, this.page()!.timeZone));
   }
   protected longDay(day: string): string {
     return dateLabel(day);
@@ -527,6 +546,7 @@ export class PublicBooking implements OnInit {
     return dateLabel(day, true);
   }
   protected selectSlot(slot: PublicSlot): void {
+    if (this.pendingResume) this.clearResumeUrl();
     this.chosen.set(slot);
     this.error.set(null);
     this.move(2);
@@ -551,11 +571,17 @@ export class PublicBooking implements OnInit {
     if (!this.loadingSlots()) await this.loadSlots(true);
   }
   protected retrySlots(): void {
-    void this.loadSlots();
+    if (this.loadingSlots()) return;
+    if (this.pendingResume) void this.tryApplyResume();
+    else void this.loadSlots();
   }
-  private async loadSlots(findNext = false): Promise<void> {
+  private async loadSlots(findNext = false, resuming = false): Promise<void> {
     const service = this.serviceId();
     if (!service || !this.date()) return;
+    if (!resuming && this.pendingResume) this.clearResumeUrl();
+    this.loadingResultsHeight.set(
+      this.slotResults()?.nativeElement.getBoundingClientRect().height ?? null,
+    );
     const revision = ++this.revision;
     this.cancelSlots.next();
     this.chosen.set(null);
@@ -563,13 +589,20 @@ export class PublicBooking implements OnInit {
     this.slotsReadAt.set(null);
     this.slotError.set(null);
     this.searchNotice.set(null);
+    this.searchProgress.set(null);
     this.loadingSlots.set(true);
     const start = findNext ? addDays(this.date(), 1) : this.date();
+    const days = Array.from({ length: findNext ? 7 : 1 }, (_, i) => addDays(start, i)).filter(
+      (day) => day <= this.lastDay(),
+    );
     let lastChecked = '';
     try {
-      for (let i = 0; i < (findNext ? 7 : 1); i++) {
-        const day = addDays(start, i);
-        if (day > this.lastDay()) break;
+      for (const [index, day] of days.entries()) {
+        if (findNext) {
+          this.searchProgress.set(
+            `A procurar horários livres… Dia ${index + 1} de ${days.length}.`,
+          );
+        }
         const found = await firstValueFrom(
           this.api
             .slots(this.slug(), service, day, this.practitionerId())
@@ -596,7 +629,10 @@ export class PublicBooking implements OnInit {
       if (revision === this.revision && !this.destroy.destroyed)
         this.slotError.set(errorMessage(error));
     } finally {
-      if (revision === this.revision && !this.destroy.destroyed) this.loadingSlots.set(false);
+      if (revision === this.revision && !this.destroy.destroyed) {
+        this.searchProgress.set(null);
+        this.loadingSlots.set(false);
+      }
     }
   }
   protected async submit(): Promise<void> {

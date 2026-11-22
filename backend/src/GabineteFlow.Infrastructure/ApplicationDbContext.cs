@@ -46,6 +46,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     internal DbSet<PatientPortalLink> PatientPortalLinks => Set<PatientPortalLink>();
     public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries =>
         Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
+    public DbSet<SessionPackTemplate> SessionPackTemplates => Set<SessionPackTemplate>();
+    public DbSet<PatientSessionPack> PatientSessionPacks => Set<PatientSessionPack>();
+    public DbSet<SessionPackLedgerEntry> SessionPackLedgerEntries => Set<SessionPackLedgerEntry>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
@@ -100,6 +103,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             if (entry.Entity is AuditEntry && entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
                     "A auditoria é imutável: não pode ser alterada nem eliminada."
+                );
+            if (
+                entry.Entity is SessionPackLedgerEntry
+                && entry.State is EntityState.Modified or EntityState.Deleted
+            )
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "O extrato de sessões é imutável: não pode ser alterado nem eliminado."
                 );
             if (
                 entry.State == EntityState.Deleted
@@ -189,6 +199,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new OnlineBookingPhotoConfiguration());
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
+        model.ApplyConfiguration(new SessionPackTemplateConfiguration());
+        model.ApplyConfiguration(new PatientSessionPackConfiguration());
+        model.ApplyConfiguration(new SessionPackLedgerEntryConfiguration());
 
         model.ApplyCommunications();
     }

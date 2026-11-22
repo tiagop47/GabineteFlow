@@ -21,3 +21,14 @@
 .sticky-cta-bar {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+/* The homepage scrolls on the document, outside the component's scoped styles. */
+::ng-deep html:has(gf-public-home > gf-public-header) {
+  scroll-padding-top: 4.25rem;
+}
+
+@media (width < 40rem) {
+  ::ng-deep html:has(gf-public-home > .sticky-cta-bar) {
+    scroll-padding-bottom: calc(3.75rem + max(0.75rem, env(safe-area-inset-bottom)));
+  }
+}

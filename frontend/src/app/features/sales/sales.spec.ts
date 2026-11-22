@@ -6,6 +6,7 @@ import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article, ArticleFamily, Sale } from '../../core/models';
 import { Sales } from './sales';
+import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 beforeEach(() =>
@@ -44,6 +45,31 @@ const family = (id: string, parentId: string | null = null): ArticleFamily => ({
   fromXd: false,
 });
 
+const packTemplate = (
+  articleId: string,
+  sessionCount: number,
+  active = true,
+): SessionPackTemplate => ({
+  id: `t-${articleId}`,
+  articleId,
+  articleName: `Pack ${articleId}`,
+  serviceId: null,
+  serviceName: null,
+  sessionCount,
+  validityDays: null,
+  active,
+  version: 1,
+});
+
+const patient = {
+  id: 'p1',
+  name: 'Ana Silva',
+  email: null,
+  phone: null,
+  taxNumber: null,
+  active: true,
+};
+
 const sold: Sale = {
   id: 's',
   reference: 'ABC12345',
@@ -67,6 +93,7 @@ describe('Sales', () => {
     workspace: vi.fn(),
     cashOpening: vi.fn(),
   };
+  const packs = { templates: vi.fn() };
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -82,9 +109,15 @@ describe('Sales', () => {
     );
     api.workspace.mockReturnValue(of({ ticketWidthMm: 80 }));
     api.cashOpening.mockReturnValue(of({ opened: true }));
+    packs.templates.mockReturnValue(of([]));
     TestBed.configureTestingModule({
       imports: [Sales],
-      providers: [provideRouter([]), Session, { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        Session,
+        { provide: ClinicApi, useValue: api },
+        { provide: SessionPacksApi, useValue: packs },
+      ],
     });
     TestBed.inject(Session).user.set({
       id: 'operator',
@@ -102,6 +135,8 @@ describe('Sales', () => {
     const fixture = TestBed.createComponent(Sales);
     fixture.detectChanges();
     await fixture.whenStable();
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
     return { fixture, page: fixture.componentInstance as unknown as Page };
   }
@@ -131,10 +166,13 @@ describe('Sales', () => {
     error: { (): string; set(value: string): void };
     ticket(): Sale | null;
     saleKey: string;
-    choosePatient(patient: null): void;
+    choosePatient(patient: unknown): void;
     method: { (): string; set(value: string): void };
     pending(): unknown;
     recover(): Promise<void>;
+    packTemplatesLoading(): boolean;
+    packTemplatesFailed(): boolean;
+    paymentError(): string;
   }
 
   it('navigates families, hides empty ones and never offers unsellable articles', async () => {
@@ -304,6 +342,45 @@ describe('Sales', () => {
     });
   });
 
+  it('marks session packs in the catalogue and in the basket', async () => {
+    packs.templates.mockReturnValue(of([packTemplate('solto', 10)]));
+    const { fixture, page } = await start();
+    await settle(fixture);
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Pack · 10 sessões');
+    page.add(page.tiles().articles[0]);
+    fixture.detectChanges();
+    expect(element.querySelector('.sales-lines')?.textContent).toContain('Pack · 10 sessões');
+  });
+
+  it('ignores inactive pack templates', async () => {
+    packs.templates.mockReturnValue(of([packTemplate('solto', 10, false)]));
+    const { fixture } = await start();
+    await settle(fixture);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Artigo solto');
+    expect(text).not.toContain('Pack ·');
+  });
+
+  it('warns and blocks a pack sale without a patient, then sells once one is chosen', async () => {
+    packs.templates.mockReturnValue(of([packTemplate('solto', 5)]));
+    api.sell.mockReturnValue(of(sold));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    fixture.detectChanges();
+    const basket = fixture.nativeElement.querySelector('.sales-basket') as HTMLElement;
+    expect(basket.textContent).toContain('Selecione um paciente para vender um pack de sessões.');
+
+    await page.finish();
+    expect(api.sell).not.toHaveBeenCalled();
+
+    page.choosePatient(patient);
+    fixture.detectChanges();
+    await page.finish();
+    expect(api.sell).toHaveBeenCalledOnce();
+    expect(api.sell.mock.calls[0][0].patientId).toBe('p1');
+  });
+
   it('never sends prices and clears the basket after the sale', async () => {
     api.sell.mockReturnValue(of(sold));
     const { page } = await start();
@@ -448,6 +525,87 @@ describe('Sales', () => {
       expect(api.saleByKey).toHaveBeenCalledWith(key);
     },
   );
+
+  it('does not repeat a pending sale before the pack templates finish loading', async () => {
+    const templates = new Subject<SessionPackTemplate[]>();
+    packs.templates.mockReturnValue(templates);
+    sessionStorage.setItem(
+      'gabineteflow.sale-recovery.v1:operator:clinic',
+      JSON.stringify({
+        key: 'pending-key',
+        body: {
+          method: 'Cash',
+          patientId: 'p1',
+          items: [{ articleId: 'solto', quantity: 1 }],
+        },
+      }),
+    );
+    api.sell.mockReturnValue(of(sold));
+    const fixture = TestBed.createComponent(Sales);
+    fixture.detectChanges();
+    const page = fixture.componentInstance as unknown as Page;
+    expect(page.pending()).not.toBeNull();
+    expect(page.packTemplatesLoading()).toBe(true);
+
+    await page.finish();
+    expect(api.sell).not.toHaveBeenCalled();
+
+    templates.next([]);
+    templates.complete();
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    expect(page.packTemplatesLoading()).toBe(false);
+    await page.finish();
+    expect(api.sell).toHaveBeenCalledOnce();
+    expect(api.sell.mock.calls[0][1]).toBe('pending-key');
+  });
+
+  it('requires a patient for any new sale while the pack templates cannot be read', async () => {
+    packs.templates.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    api.sell.mockReturnValue(of(sold));
+    const { page } = await start();
+    expect(page.packTemplatesFailed()).toBe(true);
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(page.paymentError()).toContain('packs de sessões');
+
+    page.choosePatient(patient);
+    await page.finish();
+    expect(api.sell).toHaveBeenCalledOnce();
+    expect(api.sell.mock.calls[0][0].patientId).toBe('p1');
+  });
+
+  it('releases the frozen intention when a 409 sale was not written, so the patient can be fixed', async () => {
+    packs.templates.mockReturnValue(of([packTemplate('solto', 5)]));
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { page } = await start();
+    page.add(page.tiles().articles[0]);
+    page.choosePatient(patient);
+    await page.finish();
+    expect(api.saleByKey).toHaveBeenCalledWith(api.sell.mock.calls[0][1]);
+    expect(page.pending()).toBeNull();
+
+    // The basket and patient are editable again: a corrected sale uses a fresh key.
+    page.choosePatient(null);
+    page.choosePatient(patient);
+    api.sell.mockReturnValue(of(sold));
+    await page.finish();
+    expect(api.sell).toHaveBeenCalledTimes(2);
+    expect(api.sell.mock.calls[1][0].patientId).toBe('p1');
+    expect(api.sell.mock.calls[1][1]).not.toBe(api.sell.mock.calls[0][1]);
+  });
+
+  it('confirms the sale when a 409 retry finds it was already written', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    api.saleByKey.mockReturnValue(of(sold));
+    const { page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    expect(page.ticket()).toEqual(sold);
+    expect(page.pending()).toBeNull();
+  });
 
   it('impede descartar a recuperação enquanto finish() está em voo', async () => {
     const response = new Subject<Sale>();

@@ -15,7 +15,17 @@
     description="Modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email."
   />
 
-  @if (summary(); as s) {
+  @let summaryState = summaryRead(); @let templatesState = templatesRead(); @let settingsState =
+  settingsRead(); @let logsState = logsRead(); @if (summaryState.status === 'error') {
+  <gf-alert tone="danger">
+    Não foi possível confirmar o estado dos envios. {{ summaryState.message }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="loadSummary()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (summaryState.status === 'loading') {
+  <p class="text-sm text-muted" role="status">A carregar o estado dos envios…</p>
+  } @else if (summary(); as s) {
   <section gfCard class="p-5 md:p-6" aria-labelledby="delivery-status">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="delivery-status" class="m-0 text-base font-semibold">Estado dos envios</h2>
@@ -94,7 +104,31 @@
       </dd>
     </div>
   </dl>
-  } @if (error()) {
+  }
+
+  <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
+    @for (tab of tabs; track tab.id) {
+    <button
+      gfButton
+      [variant]="activeTab() === tab.id ? 'primary' : 'quiet'"
+      [attr.aria-current]="activeTab() === tab.id ? 'page' : null"
+      (click)="selectTab(tab.id)"
+    >
+      {{ tab.label }}
+    </button>
+    }
+  </nav>
+
+  @switch (activeTab()) { @case ('templates') { @if (templatesState.status === 'error') {
+  <gf-alert tone="danger">
+    Não foi possível carregar os modelos. {{ templatesState.message }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadTemplates()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (templatesState.status !== 'ready') {
+  <p class="text-sm text-muted" role="status">A carregar modelos de mensagem…</p>
+  } @else { @if (error()) {
   <gf-alert tone="danger">
     {{ error() }} @if (templateStale()) {
     <p class="m-0 mt-1 text-xs">
@@ -112,27 +146,7 @@
     </button>
     }
   </gf-alert>
-  } @if (loadError(); as failure) {
-  <gf-alert tone="danger">
-    {{ failure }}
-    <button gfButton variant="secondary" class="mt-2" (click)="load()">Tentar novamente</button>
-  </gf-alert>
-  } @if (!loadError()) {
-  <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
-    @for (tab of tabs; track tab.id) {
-    <button
-      gfButton
-      [variant]="activeTab() === tab.id ? 'primary' : 'quiet'"
-      [attr.aria-current]="activeTab() === tab.id ? 'page' : null"
-      (click)="activeTab.set(tab.id)"
-    >
-      {{ tab.label }}
-    </button>
-    }
-  </nav>
-  } @if (loading()) {
-  <p class="text-sm text-muted" role="status">A carregar…</p>
-  } @else if (!loadError()) { @switch (activeTab()) { @case ('templates') {
+  }
   <div class="grid items-start gap-6 md:grid-cols-12">
     <div gfCard class="p-4 md:col-span-4">
       <div class="mb-3 flex items-center justify-between gap-2">
@@ -260,7 +274,25 @@
       }
     </form>
   </div>
-  } @case ('automatic') {
+  } } @case ('automatic') { @if (settingsState.status === 'error') {
+  <gf-alert tone="danger">
+    Não foi possível carregar as definições de envio. {{ settingsState.message }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadSettings()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (templatesState.status === 'error') {
+  <gf-alert tone="danger">
+    Não foi possível carregar os modelos dos envios automáticos. {{ templatesState.message }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadTemplates()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (settingsState.status !== 'ready' || templatesState.status !== 'ready') {
+  <p class="text-sm text-muted" role="status">
+    A carregar definições e modelos dos envios automáticos…
+  </p>
+  } @else {
   <form
     gfCard
     class="flex flex-col gap-4 p-4"
@@ -306,7 +338,7 @@
       (9xxxxxxxx ou +351…), exceto quem recusou na ficha (Preferências de comunicação). Cada SMS
       gasta créditos da organização.
     </p>
-    @if (!summary()?.sendingEnabled) {
+    @if (summaryState.status === 'ready' && summary()?.sendingEnabled === false) {
     <gf-alert tone="warning"
       >Nenhum canal está pronto a enviar (ver Estado dos envios): as definições ficam guardadas, mas
       nenhuma mensagem é colocada em fila nem enviada.</gf-alert
@@ -398,7 +430,16 @@
     </div>
     }
   </form>
-  } @case ('logs') {
+  } } @case ('logs') { @if (logsState.status === 'error') {
+  <gf-alert tone="danger">
+    Não foi possível carregar o histórico de envios. {{ logsState.message }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="loadLogs()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (logsState.status !== 'ready') {
+  <p class="text-sm text-muted" role="status">A carregar o histórico de envios…</p>
+  } @else {
   <div gfCard class="overflow-x-auto">
     @if (logs().length) {
     <table gfTable class="table-cards">

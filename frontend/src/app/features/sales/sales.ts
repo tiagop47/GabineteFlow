@@ -30,8 +30,9 @@ import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import { UiAlert, UiBadge, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
+import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 interface CartLine {
   article: Article;
@@ -55,6 +56,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
     Pagination,
     ThermalTicket,
     UiAlert,
+    UiBadge,
     UiEmptyState,
     UiField,
     UiSkeleton,
@@ -65,6 +67,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 })
 export class Sales implements OnInit {
   private readonly api = inject(ClinicApi);
+  private readonly packs = inject(SessionPacksApi);
   private readonly store = inject(SaleRecoveryStore);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
@@ -96,6 +99,9 @@ export class Sales implements OnInit {
   protected readonly pending = signal<SaleAttempt | null>(null);
   protected readonly recoveryUnreadable = signal(false);
   protected readonly recoveryNote = signal('');
+  protected readonly packTemplates = signal<SessionPackTemplate[]>([]);
+  protected readonly packTemplatesLoading = signal(true);
+  protected readonly packTemplatesFailed = signal(false);
   private readonly compact = compactScreen();
   private readonly requestedPage = signal(1);
   // The page each open family was left on, so that going back returns to it.
@@ -111,6 +117,26 @@ export class Sales implements OnInit {
     this.cart().reduce((sum, line) => sum + line.article.price * line.quantity, 0),
   );
   protected readonly isAdmin = computed(() => this.session.can('Clinical.Manage'));
+
+  // Only active templates turn an article into a pack; a failed read never blocks the POS.
+  private readonly packSessionsByArticle = computed(() => {
+    const sessions = new Map<string, number>();
+    for (const template of this.packTemplates()) {
+      if (template.active) sessions.set(template.articleId, template.sessionCount);
+    }
+    return sessions;
+  });
+
+  protected packSessions(articleId: string): number | null {
+    return this.packSessionsByArticle().get(articleId) ?? null;
+  }
+
+  // Without the template list we cannot rule a pack out, so a new sale fails closed.
+  protected readonly needsPatientForPack = computed(() => {
+    if (this.patient() || this.pending() || !this.cart().length) return false;
+    if (this.packTemplatesFailed()) return true;
+    return this.cart().some((line) => this.packSessionsByArticle().has(line.article.id));
+  });
 
   private readonly familiesWithStock = computed(() => {
     const parents = new Map(this.families().map((x) => [x.id, x.parentId]));
@@ -187,10 +213,26 @@ export class Sales implements OnInit {
   protected async load(): Promise<void> {
     this.loading.set(true);
     this.error.set('');
+    this.packTemplatesLoading.set(true);
     try {
+      // A failed read never blocks the POS, but it is tracked: an unknown catalog cannot
+      // prove that an article is not a pack, so sales then require a patient.
+      const templatesRequest = firstValueFrom(this.packs.templates())
+        .then(
+          (templates) => {
+            this.packTemplatesFailed.set(false);
+            this.packTemplates.set(templates);
+          },
+          () => {
+            this.packTemplatesFailed.set(true);
+            this.packTemplates.set([]);
+          },
+        )
+        .finally(() => this.packTemplatesLoading.set(false));
       const [families, articles] = await Promise.all([
         firstValueFrom(this.api.articleFamilies()),
         firstValueFrom(this.api.articles()),
+        templatesRequest,
       ]);
       this.families.set(families);
       this.articles.set(articles.filter((x) => x.sellable));
@@ -325,10 +367,27 @@ export class Sales implements OnInit {
   }
 
   protected async finish(): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || this.packTemplatesLoading()) return;
     const context = this.context();
     if (!context) return;
-    const attempt = this.pending() ?? { key: this.saleKey, body: this.body() };
+    const stored = this.pending();
+    const attempt = stored ?? { key: this.saleKey, body: this.body() };
+    // Packs always need a patient: the backend rejects the sale without one. A frozen
+    // intention keeps the body it was recorded with; a failed template read cannot rule
+    // a pack out, so a new sale then requires a patient.
+    const unknownTemplates = !stored && this.packTemplatesFailed();
+    const needsPatient =
+      attempt.body.items.length > 0 &&
+      (unknownTemplates ||
+        attempt.body.items.some((item) => this.packSessionsByArticle().has(item.articleId)));
+    if (!attempt.body.patientId && needsPatient) {
+      this.paymentError.set(
+        unknownTemplates
+          ? 'Não foi possível verificar os packs de sessões. Selecione um paciente para continuar.'
+          : 'Selecione um paciente para vender um pack de sessões.',
+      );
+      return;
+    }
     if (!this.pending()) {
       if (!this.cart().length) return;
       try {
@@ -384,8 +443,35 @@ export class Sales implements OnInit {
       this.paymentError.set(errorMessage(error));
       return;
     }
+    if (error instanceof HttpErrorResponse && error.status === 409) {
+      await this.verifyConflict(error);
+      return;
+    }
     this.paymentError.set('O resultado ficou por confirmar. Verifique antes de repetir.');
     await this.verify();
+  }
+
+  /** A 409 is a definitive answer: release the intention only when the sale was not written. */
+  private async verifyConflict(error: HttpErrorResponse): Promise<void> {
+    const attempt = this.pending();
+    const context = this.context();
+    if (!attempt || !context) return;
+    try {
+      const sale = await firstValueFrom(this.api.saleByKey(attempt.key));
+      this.confirm(sale, attempt);
+    } catch (lookup) {
+      if (lookup instanceof HttpErrorResponse && lookup.status === 404) {
+        // Nothing was written: the basket and patient stay editable for a corrected retry.
+        this.clearAttempt(attempt.key);
+        this.recoveryNote.set('');
+        this.paymentError.set(errorMessage(error));
+        return;
+      }
+      this.paymentError.set('O resultado ficou por confirmar. Verifique antes de repetir.');
+      this.recoveryNote.set(
+        'Não foi possível verificar a venda anterior. Tente verificar novamente.',
+      );
+    }
   }
 
   private async verify(): Promise<void> {

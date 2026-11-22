@@ -1,9 +1,10 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -43,6 +44,30 @@ import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
+interface PatientSessionPackView {
+  id: string;
+  name: string;
+  serviceId: string | null;
+  serviceName?: string | null;
+  grantedSessions: number;
+  consumedSessions: number;
+  remainingSessions: number;
+  status: 'Active' | 'Exhausted' | 'Expired' | 'Voided';
+  purchasedAtUtc: string;
+  expiresAtUtc: string | null;
+  lowBalance: boolean;
+  version: number;
+}
+
+interface SettleWithPackResponse {
+  appointmentId: string;
+  packId: string;
+  packName: string;
+  remainingSessions: number;
+  grantedSessions: number;
+  consumedSessions: number;
+}
+
 /**
  * A 4xx reply (except 408/429 and the 409/412 replay cases) means the server wrote nothing:
  * the next attempt is a new payment and gets a new key.
@@ -78,6 +103,8 @@ export class AppointmentDetail {
   readonly closed = output<void>();
   readonly changed = output<void>();
   private readonly api = inject(ClinicApi);
+  private readonly http = inject(HttpClient);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
   protected readonly data = signal<AppointmentDetails | null>(null);
   protected readonly loading = signal(true);
@@ -102,6 +129,12 @@ export class AppointmentDetail {
   } | null>(null);
   protected readonly paymentMethodOptions = PAYMENT_METHOD_OPTIONS;
   protected readonly euros = euros;
+  protected readonly packs = signal<PatientSessionPackView[]>([]);
+  protected readonly selectedPackId = signal('');
+  protected readonly settlePackResult = signal<SettleWithPackResponse | null>(null);
+  private settlePackAttempt: { key: string; packId: string } | null = null;
+  private lastAppointmentId = '';
+  private lastPackKey = '';
   protected readonly whatsappConfirmationUrl = computed<string | null>(() => {
     this.now();
     const details = this.data();
@@ -135,6 +168,37 @@ export class AppointmentDetail {
       appointment.clinicalAccessAuthorized === true
     );
   });
+  protected readonly canSettleWithPack = computed(() => {
+    const roles = this.session.user()?.roles ?? [];
+    if (!roles.includes('Admin') && !roles.includes('Reception')) return false;
+    if (roles.includes('Practitioner')) return false;
+    const a = this.data()?.appointment;
+    if (!a) return false;
+    return (
+      !a.paymentRecorded &&
+      !a.pendingApproval &&
+      (a.status === 'Scheduled' || a.status === 'Confirmed' || a.status === 'Completed') &&
+      (a.expectedPrice ?? 0) > 0
+    );
+  });
+
+  protected readonly eligiblePacks = computed(() => {
+    const a = this.data()?.appointment;
+    if (!a) return [];
+    return this.packs().filter(
+      (pack) =>
+        pack.status === 'Active' &&
+        pack.remainingSessions > 0 &&
+        (!pack.serviceId || pack.serviceId === a.serviceId),
+    );
+  });
+
+  protected readonly selectedEligiblePack = computed(() => {
+    const eligible = this.eligiblePacks();
+    if (eligible.length === 0) return null;
+    return eligible.find((pack) => pack.id === this.selectedPackId()) ?? eligible[0];
+  });
+
   protected readonly dateLabel = dateLabel;
   protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;
@@ -175,6 +239,14 @@ export class AppointmentDetail {
       this.error.set('');
       this.stale.set(false);
       this.confirming.set(null);
+      this.packs.set([]);
+      this.selectedPackId.set('');
+      this.lastPackKey = '';
+      if (this.lastAppointmentId !== id) {
+        this.settlePackResult.set(null);
+        this.settlePackAttempt = null;
+        this.lastAppointmentId = id;
+      }
       const subscription = this.api.appointment(id).subscribe({
         next: (data) => {
           this.data.set(data);
@@ -192,6 +264,52 @@ export class AppointmentDetail {
         },
       });
       onCleanup(() => subscription.unsubscribe());
+    });
+    effect((onCleanup) => {
+      const currentId = this.id();
+      const refresh = this.refresh();
+      const appointment = this.data()?.appointment;
+      const patientId = appointment?.patientId;
+      const serviceId = appointment?.serviceId;
+      const canSettle = this.canSettleWithPack();
+      const eligibleToFetch = canSettle && appointment?.id === currentId && !!patientId;
+      const key = eligibleToFetch ? `${refresh}|${patientId}|${serviceId ?? ''}` : `${refresh}|`;
+      if (key === this.lastPackKey) return;
+      this.lastPackKey = key;
+      if (!eligibleToFetch || !patientId || !appointment || appointment.id !== currentId) {
+        this.packs.set([]);
+        this.selectedPackId.set('');
+        return;
+      }
+      const sub = this.http
+        .get<PatientSessionPackView[]>(`/api/session-packs/patients/${patientId}`)
+        .subscribe({
+          next: (packs) => {
+            if (this.id() !== currentId) return;
+            this.packs.set(packs);
+            const eligible = packs.filter(
+              (pack) =>
+                pack.status === 'Active' &&
+                pack.remainingSessions > 0 &&
+                (!pack.serviceId || pack.serviceId === serviceId),
+            );
+            const current = this.selectedPackId();
+            this.selectedPackId.set(
+              eligible.some((pack) => pack.id === current) ? current : (eligible[0]?.id ?? ''),
+            );
+          },
+          error: (err) => {
+            if (this.id() !== currentId) return;
+            if (err instanceof HttpErrorResponse && [403, 404].includes(err.status)) {
+              this.packs.set([]);
+              this.selectedPackId.set('');
+              return;
+            }
+            this.packs.set([]);
+            this.selectedPackId.set('');
+          },
+        });
+      onCleanup(() => sub.unsubscribe());
     });
   }
   started(): boolean {
@@ -296,6 +414,48 @@ export class AppointmentDetail {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  settleWithPack(): void {
+    const appointment = this.data()?.appointment;
+    const packId = this.selectedPackId() || this.eligiblePacks()[0]?.id;
+    if (!appointment || !packId || this.busy() || !this.canSettleWithPack()) return;
+    if (!this.settlePackAttempt || this.settlePackAttempt.packId !== packId) {
+      this.settlePackAttempt = { key: crypto.randomUUID(), packId };
+    }
+    const targetId = appointment.id;
+    const attemptKey = this.settlePackAttempt.key;
+    this.busy.set(true);
+    this.error.set('');
+    this.http
+      .post<SettleWithPackResponse>(
+        `/api/appointments/${targetId}/settle-pack`,
+        { packId },
+        { headers: { 'Idempotency-Key': attemptKey } },
+      )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          if (this.id() !== targetId) return;
+          this.settlePackAttempt = null;
+          this.settlePackResult.set(result);
+          this.packs.set([]);
+          this.selectedPackId.set('');
+          this.busy.set(false);
+          this.reload();
+          this.changed.emit();
+        },
+        error: (err) => {
+          if (this.id() !== targetId) return;
+          if (err instanceof HttpErrorResponse && err.status === 409) {
+            this.settlePackAttempt = null;
+            this.error.set('A consulta já está liquidada ou não pode ser liquidada com pack.');
+          } else {
+            this.error.set(errorMessage(err));
+          }
+          this.busy.set(false);
+        },
+      });
   }
 
   async authorizeClinicalAccess(): Promise<void> {

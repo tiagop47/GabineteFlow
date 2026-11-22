@@ -314,6 +314,12 @@ describe('Marcação online para o cliente', () => {
   it('atualiza os cartões sem repetir pedidos de marcação', async () => {
     click('Avaliação');
     await settle();
+    buttons()
+      .find((button) => button.getAttribute('aria-pressed') === 'true')!
+      .click();
+    await settle();
+    expect(api.slots).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('Próxima vaga neste dia');
     api.slots.mockReturnValue(of([]));
     click('Atualizar horários');
     await settle();
@@ -321,6 +327,14 @@ describe('Marcação online para o cliente', () => {
     expect(text()).toContain('Sem vagas neste dia');
     expect(text()).not.toContain('Próxima vaga neste dia');
     expect(api.request).not.toHaveBeenCalled();
+  });
+  it('foca o título com o texto da nova etapa', async () => {
+    const heading = fixture.nativeElement.querySelector('#step-title') as HTMLHeadingElement;
+    const focused: string[] = [];
+    vi.spyOn(heading, 'focus').mockImplementation(() => focused.push(heading.textContent!.trim()));
+    click('Avaliação');
+    await settle();
+    expect(focused).toEqual(['Horário']);
   });
   it('cancela a pesquisa antiga e não mostra horários de outro profissional', async () => {
     const old = new Subject<PublicSlot[]>();
@@ -350,6 +364,27 @@ describe('Marcação online para o cliente', () => {
     expect(api.slots).toHaveBeenCalledTimes(7);
     expect(api.slots.mock.calls[0][2]).toBe(addDays(today('Europe/Lisbon'), 1));
     expect(text()).toContain('Sem vagas nos dias pesquisados');
+  });
+  it('anuncia o avanço da procura na mesma região de estado enquanto mostra o esqueleto', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    const status = root.querySelector('[role="status"][aria-atomic="true"]')!;
+    const first = new Subject<PublicSlot[]>();
+    const second = new Subject<PublicSlot[]>();
+    api.slots.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+    click('Procurar disponibilidade');
+    expect(status.textContent).toContain('Dia 1 de 7');
+    expect(root.querySelector('gf-skeleton')).not.toBeNull();
+    first.next([]);
+    await settle();
+    expect(status.textContent).toContain('Dia 2 de 7');
+    second.next([slot]);
+    await settle();
+    expect(status.textContent).toContain('Encontrámos horários');
+    expect(root.querySelector('gf-skeleton')).toBeNull();
   });
   it('pára na primeira vaga e pára perante rate limiting, sem simular falta de vagas', async () => {
     api.slots.mockReturnValue(of([]));
@@ -728,7 +763,7 @@ describe('Marcação online para o cliente', () => {
     );
   });
 
-  it('retoma marcação com retomar válido após consulta fresca e limpa o URL', async () => {
+  it('verifica sessão e vagas em paralelo e repete a retoma se a leitura de vagas falhar', async () => {
     fixture.destroy();
     const day = addDays(today('UTC'), 2);
     const startsAt = `${day}T09:00:00Z`;
@@ -760,7 +795,9 @@ describe('Marcação online para o cliente', () => {
         ],
       }),
     );
-    api.slots.mockReturnValue(of([resumeSlot]));
+    const first = new Subject<PublicSlot[]>();
+    const retry = new Subject<PublicSlot[]>();
+    api.slots.mockReturnValueOnce(first).mockReturnValueOnce(retry);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       imports: [PublicBooking],
@@ -780,12 +817,22 @@ describe('Marcação online para o cliente', () => {
     fixture.detectChanges();
     await settle();
     const http = TestBed.inject(HttpTestingController);
+    expect(first.observed).toBe(true);
+    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    first.error(new HttpErrorResponse({ status: 503 }));
+    await settle();
+    click('Tentar carregar horários novamente');
+    expect(retry.observed).toBe(true);
     http.expectOne('/api/patient-portal/session/gabinete').flush({
       token: 'portal-csrf',
       contact: { name: 'Maria Silva', phone: '+351912345678', email: null },
     });
     await settle();
-    expect(api.slots).toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
+    retry.next([{ ...resumeSlot, startsAt: `${day}T08:00:00Z` }, resumeSlot]);
+    await settle();
+    expect(api.slots).toHaveBeenNthCalledWith(1, 'gabinete', 'service', day, 'ana');
+    expect(api.slots).toHaveBeenNthCalledWith(2, 'gabinete', 'service', day, 'ana');
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain(
       'Rever pedido',
     );
