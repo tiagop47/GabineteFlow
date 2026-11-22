@@ -24,6 +24,7 @@ const routes = [
   'equipa',
   'funcionarios',
   'gabinetes',
+  'equipamentos',
 ];
 const viewports = [
   { width: 390, height: 844 },

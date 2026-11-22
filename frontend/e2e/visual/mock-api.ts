@@ -92,6 +92,7 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   '/api/workspace',
   '/api/catalog-types',
   '/api/equipment',
+  '/api/equipment/utilization',
   '/api/services/page',
   '/api/practitioners/page',
   '/api/team/members',
@@ -104,6 +105,53 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   /^\/api\/public\/booking\/[^/]+\/privacy$/,
   /^\/api\/public\/booking\/[^/]+\/slots$/,
 ];
+
+const EQUIPMENT_UTILIZATION_RANGES: Record<string, { fromDate: string; toDate: string }> = {
+  '7d': { fromDate: '2026-11-16', toDate: '2026-11-22' },
+  '30d': { fromDate: '2026-10-24', toDate: '2026-11-22' },
+  month: { fromDate: '2026-11-01', toDate: '2026-11-30' },
+};
+
+const EQUIPMENT_UTILIZATION_FIXTURE = {
+  period: '30d',
+  fromDate: '2026-10-24',
+  toDate: '2026-11-22',
+  timeZone: 'Europe/Lisbon',
+  items: [
+    {
+      id: 'eq-laser',
+      name: 'Laser Terapêutico L1',
+      active: true,
+      inMaintenance: false,
+      published: true,
+      publicDescription: null,
+      version: 1,
+      completedSessions: 12,
+      scheduledSessions: 18,
+      bookedHours: 9.5,
+      availableHours: 80,
+      utilizationPercent: 11.9,
+      nextAppointmentStartsAtUtc: '2026-11-23T09:30:00.000Z',
+      futureScheduledCount: 3,
+    },
+    {
+      id: 'eq-ondas',
+      name: 'Ondas de Choque OC2',
+      active: false,
+      inMaintenance: false,
+      published: false,
+      publicDescription: null,
+      version: 2,
+      completedSessions: 0,
+      scheduledSessions: 0,
+      bookedHours: 0,
+      availableHours: 0,
+      utilizationPercent: null,
+      nextAppointmentStartsAtUtc: null,
+      futureScheduledCount: 0,
+    },
+  ],
+};
 
 function matchesAny(path: string, patterns: (string | RegExp)[]): boolean {
   return patterns.some((pattern) =>
@@ -409,6 +457,19 @@ export async function installMockApi(
     if (method === 'GET' && path === '/api/equipment') {
       await route.fulfill({
         json: state === 'empty' ? [] : EQUIPMENT_FIXTURE,
+      });
+      return;
+    }
+    if (method === 'GET' && path === '/api/equipment/utilization') {
+      const requested = url.searchParams.get('period') ?? '30d';
+      const period = requested in EQUIPMENT_UTILIZATION_RANGES ? requested : '30d';
+      const range = EQUIPMENT_UTILIZATION_RANGES[period];
+      const base =
+        state === 'empty'
+          ? { ...EQUIPMENT_UTILIZATION_FIXTURE, items: [] }
+          : EQUIPMENT_UTILIZATION_FIXTURE;
+      await route.fulfill({
+        json: { ...base, period, ...range },
       });
       return;
     }

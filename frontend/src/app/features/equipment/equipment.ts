@@ -1,0 +1,239 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { DecimalPipe } from '@angular/common';
+import { Subscription, firstValueFrom } from 'rxjs';
+import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
+import { errorMessage } from '../../core/errors';
+import {
+  Equipment,
+  EquipmentUtilizationItem,
+  EquipmentUtilizationPeriod,
+  EquipmentUtilizationReport,
+} from '../../core/models';
+import { dateLabel, instantDateLabel, timeLabel } from '../../core/clinic-time';
+import { PageHeader } from '../../shared/ui/page-header';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { ToastService } from '../../shared/ui/toast';
+
+type EquipmentState = 'active' | 'maintenance' | 'inactive';
+type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
+
+const PERIOD_OPTIONS: { value: EquipmentUtilizationPeriod; label: string }[] = [
+  { value: '7d', label: 'Últimos 7 dias' },
+  { value: '30d', label: 'Últimos 30 dias' },
+  { value: 'month', label: 'Mês atual' },
+];
+
+const STATE_OPTIONS: { value: EquipmentState; label: string }[] = [
+  { value: 'active', label: 'Ativo' },
+  { value: 'maintenance', label: 'Em manutenção' },
+  { value: 'inactive', label: 'Inativo' },
+];
+
+// POST cannot create an inactive machine, so creation only offers states it supports atomically.
+const CREATE_STATE_OPTIONS = STATE_OPTIONS.filter((option) => option.value !== 'inactive');
+
+@Component({
+  selector: 'gf-equipment',
+  imports: [ReactiveFormsModule, DecimalPipe, PageHeader, UI_PRIMITIVES],
+  templateUrl: './equipment.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class EquipmentPage {
+  private readonly api = inject(ClinicApi);
+  protected readonly session = inject(Session);
+  private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly fb = inject(FormBuilder);
+
+  protected readonly periodOptions = PERIOD_OPTIONS;
+  protected readonly stateOptions = computed(() =>
+    this.editing() ? STATE_OPTIONS : CREATE_STATE_OPTIONS,
+  );
+
+  protected readonly report = signal<EquipmentUtilizationReport | null>(null);
+  protected readonly period = signal<EquipmentUtilizationPeriod>('30d');
+  protected readonly loading = signal(true);
+  protected readonly refreshing = signal(false);
+  protected readonly error = signal('');
+
+  protected readonly formOpen = signal(false);
+  protected readonly editing = signal<EquipmentUtilizationItem | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly formError = signal('');
+
+  protected readonly form = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(100)]],
+    state: ['active' as EquipmentState, Validators.required],
+    published: [false],
+    publicDescription: ['', [Validators.maxLength(300)]],
+  });
+
+  private requestId = 0;
+  private loadSubscription: Subscription | null = null;
+
+  constructor() {
+    this.load();
+    // «Mostrar na página pública» só faz sentido com o equipamento ativo.
+    this.form.controls.state.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((state) => {
+        const published = this.form.controls.published;
+        if (state === 'inactive' && published.enabled) {
+          published.disable({ emitEvent: false });
+        } else if (state !== 'inactive' && published.disabled) {
+          published.enable({ emitEvent: false });
+        }
+      });
+  }
+
+  protected load(silent = false): void {
+    const request = ++this.requestId;
+    if (silent) this.refreshing.set(true);
+    else {
+      this.loading.set(true);
+      this.error.set('');
+    }
+    // A newer load supersedes this one: unsubscribe so the stale HTTP request is cancelled.
+    this.loadSubscription?.unsubscribe();
+    this.loadSubscription = this.api
+      .equipmentUtilization(this.period())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          if (request !== this.requestId) return;
+          this.report.set(report);
+          this.error.set('');
+          this.loading.set(false);
+          this.refreshing.set(false);
+        },
+        error: (e) => {
+          if (request !== this.requestId) return;
+          this.error.set(errorMessage(e));
+          this.loading.set(false);
+          this.refreshing.set(false);
+        },
+      });
+  }
+
+  protected retry(): void {
+    // Silent when cards are already rendered so the retry does not replace them with skeletons.
+    this.load(this.report() !== null);
+  }
+
+  protected setPeriod(period: EquipmentUtilizationPeriod): void {
+    if (this.period() === period) return;
+    this.period.set(period);
+    // Silent reload: keep the current cards while the new period arrives.
+    this.load(true);
+  }
+
+  protected stateBadge(item: EquipmentUtilizationItem): { label: string; tone: BadgeTone } {
+    if (!item.active) return { label: 'Inativo', tone: 'neutral' };
+    return item.inMaintenance
+      ? { label: 'Em manutenção', tone: 'warning' }
+      : { label: 'Ativo', tone: 'success' };
+  }
+
+  protected clampedPercent(percent: number): number {
+    return Math.min(100, Math.max(0, percent));
+  }
+
+  protected maintenanceWarning(item: EquipmentUtilizationItem): string {
+    return item.futureScheduledCount === 1
+      ? 'Existe 1 marcação futura associada a este equipamento em manutenção.'
+      : `Existem ${item.futureScheduledCount} marcações futuras associadas a este equipamento em manutenção.`;
+  }
+
+  protected nextAppointmentLabel(item: EquipmentUtilizationItem): string {
+    if (!item.nextAppointmentStartsAtUtc) return 'Sem marcações futuras';
+    const zone = this.report()?.timeZone ?? this.session.timeZone();
+    const instant = item.nextAppointmentStartsAtUtc;
+    return `${instantDateLabel(instant, zone)} às ${timeLabel(instant, zone)}`;
+  }
+
+  protected rangeLabel(): string {
+    const report = this.report();
+    if (!report) return '';
+    return `${dateLabel(report.fromDate, true)} – ${dateLabel(report.toDate, true)}`;
+  }
+
+  protected openCreate(): void {
+    this.editing.set(null);
+    this.formError.set('');
+    this.form.reset({ name: '', state: 'active', published: false, publicDescription: '' });
+    this.formOpen.set(true);
+  }
+
+  protected edit(item: EquipmentUtilizationItem): void {
+    this.editing.set(item);
+    this.formError.set('');
+    this.form.reset({
+      name: item.name,
+      state: !item.active ? 'inactive' : item.inMaintenance ? 'maintenance' : 'active',
+      published: item.published,
+      publicDescription: item.publicDescription ?? '',
+    });
+    this.formOpen.set(true);
+  }
+
+  protected cancelForm(): void {
+    this.formOpen.set(false);
+    this.editing.set(null);
+    this.form.reset({ name: '', state: 'active', published: false, publicDescription: '' });
+    this.formError.set('');
+  }
+
+  protected async save(): Promise<void> {
+    this.form.markAllAsTouched();
+    if (this.form.invalid || this.saving()) return;
+    const raw = this.form.getRawValue();
+    const active = raw.state !== 'inactive';
+    const value = {
+      name: raw.name,
+      active,
+      // The 3-state selector makes active=false && inMaintenance=true impossible.
+      inMaintenance: raw.state === 'maintenance',
+      published: raw.published,
+      publicDescription: raw.publicDescription.trim() || null,
+    };
+    const original = this.editing();
+    this.saving.set(true);
+    this.formError.set('');
+    try {
+      await this.persist(value, original);
+      this.cancelForm();
+      this.toast.show(original ? `«${value.name}» guardado.` : `«${value.name}» criado.`, {
+        tone: 'success',
+      });
+      this.load(true);
+    } catch (e) {
+      this.formError.set(errorMessage(e));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private async persist(
+    value: {
+      name: string;
+      active: boolean;
+      inMaintenance: boolean;
+      published?: boolean;
+      publicDescription?: string | null;
+    },
+    original: EquipmentUtilizationItem | null,
+  ): Promise<Equipment> {
+    // Creation only offers active/maintenance, both accepted by the atomic POST.
+    return firstValueFrom(this.api.saveEquipment(value, original));
+  }
+}

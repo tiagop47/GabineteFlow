@@ -59,7 +59,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                     x.DurationMinutes,
                     x.EquipmentId,
                     EquipmentActive = db.Equipment.Any(e =>
-                        e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active
+                        e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active && !e.InMaintenance
                     ),
                 })
                 .SingleOrDefaultAsync(ct)

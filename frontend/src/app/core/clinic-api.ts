@@ -3,6 +3,8 @@ import { HttpClient } from '@angular/common/http';
 import {
   CatalogType,
   Equipment,
+  EquipmentUtilizationPeriod,
+  EquipmentUtilizationReport,
   CashOpeningStatus,
   CommunicationsHealth,
   Article,
@@ -87,6 +89,7 @@ export class ClinicApi {
     value: {
       name: string;
       active: boolean;
+      inMaintenance?: boolean;
       published?: boolean;
       publicDescription?: string | null;
     },
@@ -101,7 +104,13 @@ export class ClinicApi {
           name: value.name,
           published: value.published,
           publicDescription: value.publicDescription,
+          ...(value.inMaintenance !== undefined ? { inMaintenance: value.inMaintenance } : {}),
         });
+  }
+  equipmentUtilization(period: EquipmentUtilizationPeriod = '30d') {
+    return this.http.get<EquipmentUtilizationReport>('/api/equipment/utilization', {
+      params: { period },
+    });
   }
   catalogTypes() {
     return this.http.get<CatalogType[]>('/api/catalog-types');

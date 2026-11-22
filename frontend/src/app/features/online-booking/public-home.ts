@@ -225,7 +225,7 @@ export class PublicHome {
   protected readonly mapUrl = computed(() => {
     const address = this.formattedAddress();
     return address
-      ? `https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
       : null;
   });
 

@@ -41,7 +41,7 @@ describe('Gaveta da navegação', () => {
       const html = fixture.nativeElement as HTMLElement;
       const menu = html.querySelector<HTMLButtonElement>('.topbar .menu-button')!;
       const workspace = html.querySelector('.workspace')!;
-      for (const path of ['/agenda', '/pacientes', '/vendas', '/caixa'])
+      for (const path of ['/agenda', '/pacientes', '/vendas', '/caixa', '/equipamentos'])
         expect(html.querySelector('nav > a[href="' + path + '"]')).not.toBeNull();
 
       menu.click();

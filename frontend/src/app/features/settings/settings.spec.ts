@@ -225,7 +225,13 @@ describe('Máquinas na configuração', () => {
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenCalledWith(
-      { name: 'Laser novo', active: true, published: true, publicDescription: 'Terapia laser' },
+      {
+        name: 'Laser novo',
+        active: true,
+        inMaintenance: false,
+        published: true,
+        publicDescription: 'Terapia laser',
+      },
       null,
     );
   });
@@ -235,13 +241,25 @@ describe('Máquinas na configuração', () => {
     button(el, 'Desativar').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenCalledWith(
-      { name: 'Laser 1', active: false, published: false, publicDescription: null },
+      {
+        name: 'Laser 1',
+        active: false,
+        inMaintenance: false,
+        published: false,
+        publicDescription: null,
+      },
       laser,
     );
     button(el, 'Reativar').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenLastCalledWith(
-      { name: 'Laser antigo', active: true, published: false, publicDescription: null },
+      {
+        name: 'Laser antigo',
+        active: true,
+        inMaintenance: false,
+        published: false,
+        publicDescription: null,
+      },
       old,
     );
   });
@@ -351,6 +369,7 @@ describe('Máquinas na configuração', () => {
       {
         name: 'Laser 1',
         active: true,
+        inMaintenance: false,
         published: true,
         publicDescription: 'Laser de díodo clínico.',
       },

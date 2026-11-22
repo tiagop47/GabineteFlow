@@ -1,0 +1,221 @@
+<gf-page-header
+  title="Equipamentos"
+  description="Máquinas e aparelhos do gabinete: estado, utilização e marcações associadas."
+>
+  <button actions gfButton variant="primary" type="button" (click)="openCreate()">
+    Novo equipamento
+  </button>
+</gf-page-header>
+
+<div class="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Período do relatório">
+  @for (option of periodOptions; track option.value) {
+  <button
+    gfButton
+    type="button"
+    [variant]="period() === option.value ? 'primary' : 'secondary'"
+    [attr.aria-pressed]="period() === option.value"
+    (click)="setPeriod(option.value)"
+  >
+    {{ option.label }}
+  </button>
+  } @if (refreshing()) {
+  <span class="text-sm text-muted" role="status">A atualizar…</span>
+  }
+</div>
+
+@if (report(); as report) {
+<p class="mb-4 text-sm text-muted">
+  {{ rangeLabel() }} · Horas agendadas vs. disponibilidade do período
+</p>
+} @else if (!loading()) {
+<p class="mb-4 text-sm text-muted">Horas agendadas vs. disponibilidade do período</p>
+} @if (formOpen()) {
+<section gfCard class="mb-6 p-4 md:p-6" aria-labelledby="equipment-form-heading">
+  <h2 id="equipment-form-heading" class="m-0 mb-4 text-lg font-semibold text-ink">
+    {{ editing() ? 'Editar equipamento' : 'Novo equipamento' }}
+  </h2>
+  <form [formGroup]="form" (ngSubmit)="save()">
+    <fieldset class="plain-fieldset form-grid" [disabled]="saving()">
+      <label class="full"
+        >Nome do equipamento<input
+          gfField
+          formControlName="name"
+          required
+          maxlength="100"
+          placeholder="Ex.: Laser 1"
+          [attr.aria-invalid]="
+            form.controls.name.touched && form.controls.name.invalid ? true : null
+          "
+          [attr.aria-describedby]="
+            form.controls.name.touched && form.controls.name.invalid
+              ? 'equipment-name-error'
+              : null
+          "
+      /></label>
+      <label class="full"
+        >Estado<select gfField formControlName="state">
+          @for (option of stateOptions(); track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+          }
+        </select></label
+      >
+      <label
+        class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+        [class.opacity-60]="form.controls.state.value === 'inactive'"
+      >
+        <input
+          type="checkbox"
+          formControlName="published"
+          class="size-5 shrink-0 accent-brand-700"
+        />
+        <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
+      </label>
+      <label class="full"
+        >Descrição pública (opcional)<textarea
+          gfField
+          rows="2"
+          maxlength="300"
+          formControlName="publicDescription"
+          placeholder="Ex.: Laser para recuperação muscular."
+          [attr.aria-invalid]="
+            form.controls.publicDescription.touched && form.controls.publicDescription.invalid
+              ? true
+              : null
+          "
+          [attr.aria-describedby]="
+            form.controls.publicDescription.touched && form.controls.publicDescription.invalid
+              ? 'equipment-description-error'
+              : null
+          "
+        ></textarea>
+      </label>
+    </fieldset>
+    @if (formError()) {
+    <gf-alert tone="danger" class="my-3">{{ formError() }}</gf-alert>
+    } @if (form.controls.name.touched && form.controls.name.invalid) {
+    <p class="field-error" id="equipment-name-error" role="alert">
+      Indique o nome do equipamento (até 100 caracteres).
+    </p>
+    } @if ( form.controls.publicDescription.touched && form.controls.publicDescription.invalid ) {
+    <p class="field-error" id="equipment-description-error" role="alert">
+      A descrição pública não pode exceder 300 caracteres.
+    </p>
+    }
+    <div class="form-actions">
+      <button gfButton variant="primary" type="submit" [disabled]="saving()">
+        {{ editing() ? 'Guardar equipamento' : 'Adicionar equipamento' }}
+      </button>
+      <button gfButton type="button" [disabled]="saving()" (click)="cancelForm()">Cancelar</button>
+    </div>
+  </form>
+</section>
+} @if (loading()) {
+<p class="sr-only" role="status">A carregar equipamentos.</p>
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-hidden="true">
+  @for (row of [1, 2]; track row) {
+  <div gfCard class="p-4 md:p-6">
+    <gf-skeleton width="half" />
+    <div class="mt-4"><gf-skeleton /></div>
+    <div class="mt-2"><gf-skeleton width="three-quarters" /></div>
+    <div class="mt-4"><gf-skeleton width="quarter" /></div>
+  </div>
+  }
+</div>
+} @else if (error() && !report()) {
+<gf-alert tone="danger">
+  {{ error() }}
+  <button gfButton variant="secondary" class="mt-2 block" type="button" (click)="retry()">
+    Tentar novamente
+  </button>
+</gf-alert>
+} @else if (report(); as report) { @if (error()) {
+<gf-alert tone="danger" class="mb-4">
+  {{ error() }}
+  <button gfButton variant="secondary" class="mt-2 block" type="button" (click)="retry()">
+    Tentar novamente
+  </button>
+</gf-alert>
+} @if (report.items.length === 0) {
+<gf-empty-state
+  title="Ainda não há equipamentos"
+  description="Registe as máquinas que os serviços podem precisar."
+>
+  <button gfButton variant="primary" type="button" class="mt-4" (click)="openCreate()">
+    Novo equipamento
+  </button>
+</gf-empty-state>
+} @else {
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+  @for (item of report.items; track item.id) {
+  <article gfCard class="flex flex-col gap-4 p-4 md:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="m-0 text-lg font-semibold text-ink">{{ item.name }}</h2>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <gf-badge [tone]="stateBadge(item).tone">{{ stateBadge(item).label }}</gf-badge>
+          <gf-badge [tone]="item.active && item.published ? 'info' : 'neutral'">
+            {{ item.active && item.published ? 'Visível na página pública' : 'Oculto na página
+            pública' }}
+          </gf-badge>
+        </div>
+      </div>
+      <button gfButton type="button" (click)="edit(item)">Editar</button>
+    </div>
+
+    @if (item.inMaintenance && item.futureScheduledCount > 0) {
+    <gf-alert tone="warning">{{ maintenanceWarning(item) }}</gf-alert>
+    }
+
+    <div>
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="text-sm font-medium text-ink">Taxa de utilização</span>
+        @if (item.utilizationPercent !== null) {
+        <span class="text-lg font-semibold text-ink tabular-nums">
+          {{ item.utilizationPercent | number: '1.0-1' }} %
+        </span>
+        } @else {
+        <span class="text-lg font-semibold text-muted tabular-nums">—</span>
+        }
+      </div>
+      @if (item.utilizationPercent !== null) {
+      <div
+        class="mt-2 h-2 w-full overflow-hidden rounded-full bg-subtle"
+        role="progressbar"
+        [attr.aria-valuenow]="clampedPercent(item.utilizationPercent)"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        [attr.aria-label]="'Taxa de utilização de ' + item.name"
+      >
+        <div
+          class="h-full rounded-full bg-brand-700"
+          [style.width.%]="clampedPercent(item.utilizationPercent)"
+        ></div>
+      </div>
+      <p class="mt-1 mb-0 text-xs text-muted">Horas agendadas vs. disponibilidade do período</p>
+      } @else {
+      <p class="mt-1 mb-0 text-xs text-muted">Sem disponibilidade configurada no período</p>
+      }
+    </div>
+
+    <dl class="m-0 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div>
+        <dt class="text-xs text-muted">Sessões realizadas</dt>
+        <dd class="m-0 text-base font-semibold text-ink tabular-nums">
+          {{ item.completedSessions }}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">Horas de utilização</dt>
+        <dd class="m-0 text-base font-semibold text-ink tabular-nums">
+          {{ item.bookedHours | number: '1.0-1' }} h
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">Próxima marcação</dt>
+        <dd class="m-0 text-base font-semibold text-ink">{{ nextAppointmentLabel(item) }}</dd>
+      </div>
+    </dl>
+  </article>
+  }
+</div>
+} }

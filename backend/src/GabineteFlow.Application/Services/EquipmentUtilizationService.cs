@@ -1,0 +1,50 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Exceptions;
+
+namespace GabineteFlow.Application.Services;
+
+/// <summary>Equipment usage over a recent period; the clinic timezone defines the day boundaries.</summary>
+public sealed class EquipmentUtilizationService(
+    IEquipmentRepository store,
+    IClinicRepository clinicStore,
+    TimeProvider clock
+)
+{
+    public async Task<EquipmentUtilizationReport> GetAsync(
+        Guid clinicId,
+        string? period,
+        CancellationToken ct
+    )
+    {
+        // Only an omitted parameter selects the default; a supplied blank value is invalid input.
+        if (period is not null && string.IsNullOrWhiteSpace(period))
+            throw new DomainException("Período inválido. Use 7d, 30d ou month.");
+        var key = period ?? "30d";
+        var workspace = await clinicStore.GetWorkspaceAsync(clinicId, ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+        var (fromDate, toDate) = key switch
+        {
+            "7d" => (today.AddDays(-6), today),
+            "30d" => (today.AddDays(-29), today),
+            "month" => (new DateOnly(today.Year, today.Month, 1), today),
+            _ => throw new DomainException("Período inválido. Use 7d, 30d ou month."),
+        };
+        var periodStartUtc = ToUtc(fromDate, zone);
+        var periodEndUtc = ToUtc(toDate.AddDays(1), zone);
+        var items = await store.GetUtilizationAsync(
+            clinicId,
+            fromDate,
+            toDate,
+            periodStartUtc,
+            periodEndUtc,
+            clock.GetUtcNow(),
+            ct
+        );
+        return new(key, fromDate, toDate, workspace.TimeZone, items);
+    }
+
+    private static DateTimeOffset ToUtc(DateOnly date, TimeZoneInfo zone) =>
+        new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.MinValue), zone), TimeSpan.Zero);
+}

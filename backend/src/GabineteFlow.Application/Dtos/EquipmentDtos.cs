@@ -6,10 +6,16 @@ public sealed record EquipmentView(
     bool Active,
     int Version,
     bool Published = false,
-    string? PublicDescription = null
+    string? PublicDescription = null,
+    bool InMaintenance = false
 );
 
-public sealed record CreateEquipment(string Name, bool Published = false, string? PublicDescription = null);
+public sealed record CreateEquipment(
+    string Name,
+    bool Published = false,
+    string? PublicDescription = null,
+    bool InMaintenance = false
+);
 
 public sealed record UpdateEquipment(string Name, bool Active, int Version)
 {
@@ -41,4 +47,44 @@ public sealed record UpdateEquipment(string Name, bool Active, int Version)
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool PublicDescriptionSpecified { get; private init; }
+
+    // Omitted keeps the current flag, so unrelated edits never clear an ongoing maintenance.
+    private bool? inMaintenance;
+    public bool? InMaintenance
+    {
+        get => inMaintenance;
+        init
+        {
+            inMaintenance = value;
+            InMaintenanceSpecified = true;
+        }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool InMaintenanceSpecified { get; private init; }
 }
+
+public sealed record EquipmentUtilizationReport(
+    string Period,
+    DateOnly FromDate,
+    DateOnly ToDate,
+    string TimeZone,
+    IReadOnlyList<EquipmentUtilizationItem> Items
+);
+
+public sealed record EquipmentUtilizationItem(
+    Guid Id,
+    string Name,
+    bool Active,
+    bool InMaintenance,
+    bool Published,
+    string? PublicDescription,
+    int Version,
+    int CompletedSessions,
+    int ScheduledSessions,
+    double BookedHours,
+    double AvailableHours,
+    double? UtilizationPercent,
+    DateTimeOffset? NextAppointmentStartsAtUtc,
+    int FutureScheduledCount
+);

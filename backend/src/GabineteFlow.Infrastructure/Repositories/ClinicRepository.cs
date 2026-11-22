@@ -2318,12 +2318,20 @@ public sealed class ClinicRepository(
     // Checked under the equipment lock; the exclusion constraint still arbitrates overlaps.
     private async Task EnsureBookableEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
     {
-        if (
-            equipment.HasValue
-            && !await db.Equipment.AnyAsync(x => x.ClinicId == clinic && x.Id == equipment && x.Active, ct)
-        )
+        if (!equipment.HasValue)
+            return;
+        var state = await db
+            .Equipment.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Id == equipment)
+            .Select(x => new { x.Active, x.InMaintenance })
+            .SingleOrDefaultAsync(ct);
+        if (state is null || !state.Active)
             throw new ConflictException(
                 "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
+            );
+        if (state.InMaintenance)
+            throw new ConflictException(
+                "Este equipamento encontra-se em manutenção e não aceita novas marcações."
             );
     }
 

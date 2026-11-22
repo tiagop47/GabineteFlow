@@ -14,4 +14,14 @@ public interface IEquipmentRepository
         UpdateEquipment request,
         CancellationToken ct
     );
+
+    Task<IReadOnlyList<EquipmentUtilizationItem>> GetUtilizationAsync(
+        Guid clinicId,
+        DateOnly fromDate,
+        DateOnly toDate,
+        DateTimeOffset periodStartUtc,
+        DateTimeOffset periodEndUtc,
+        DateTimeOffset nowUtc,
+        CancellationToken ct
+    );
 }
