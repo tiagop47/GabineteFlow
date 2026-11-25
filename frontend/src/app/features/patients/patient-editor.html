@@ -1,7 +1,7 @@
 <gf-dialog
   [title]="patient() ? 'Editar paciente' : 'Novo paciente'"
   [busy]="busy()"
-  (closed)="closed.emit()"
+  (closed)="requestClose()"
   ><p class="subtle">Comece pelo essencial. Só o nome é obrigatório.</p>
   @if (contextMessage()) {
   <p class="help">{{ contextMessage() }}</p>
@@ -54,11 +54,22 @@
     <p class="alert" role="alert">{{ error() }}</p>
     }
     <div class="form-actions">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="closed.emit()">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="requestClose()">
         {{ cancelLabel() }}</button
       ><button type="submit" class="primary" [disabled]="busy() || birthDateLoading()">
         {{ busy() ? 'A guardar…' : (patient() ? 'Guardar alterações' : 'Criar paciente') }}
       </button>
     </div>
-  </form></gf-dialog
+  </form>
+  @if (confirmDiscard()) {
+  <gf-dialog title="Descartar paciente?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
+    <p class="m-0">Os dados que introduziu ainda não foram guardados e serão perdidos.</p>
+    <div class="form-actions">
+      <button type="button" class="secondary" (click)="confirmDiscard.set(false)">
+        Continuar a editar
+      </button>
+      <button type="button" class="primary" (click)="discardAndClose()">Descartar e fechar</button>
+    </div>
+  </gf-dialog>
+  }</gf-dialog
 >

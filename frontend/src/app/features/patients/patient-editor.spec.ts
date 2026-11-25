@@ -47,6 +47,17 @@ async function setup(patient: Patient | null = null) {
   return { fixture, api, component: fixture.componentInstance };
 }
 
+function backdropClick(dialog: Element): void {
+  dialog.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+}
+
+function buttonByText(root: ParentNode, label: string): HTMLButtonElement {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+    (button) => button.textContent?.trim() === label,
+  )!;
+}
+
 describe('Data de nascimento na ficha', () => {
   it('permite criar um paciente sem XD com data opcional', async () => {
     const { component, api } = await setup();
@@ -116,5 +127,42 @@ describe('Data de nascimento na ficha', () => {
       expect.objectContaining({ id: 'patient', version: 5 }),
       expect.objectContaining({ birthDate: '1988-04-12' }),
     );
+  });
+
+  it('pede confirmação ao fechar por backdrop com dados por guardar', async () => {
+    const { fixture, component } = await setup();
+    const closed = vi.fn();
+    fixture.componentInstance.closed.subscribe(closed);
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+
+    component['form'].controls.name.setValue('Nome por guardar');
+    component['form'].controls.name.markAsDirty();
+    fixture.detectChanges();
+    backdropClick(dialog);
+    fixture.detectChanges();
+
+    expect(closed).not.toHaveBeenCalled();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Descartar paciente?');
+
+    buttonByText(fixture.nativeElement as HTMLElement, 'Continuar a editar').click();
+    fixture.detectChanges();
+    expect(closed).not.toHaveBeenCalled();
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('dialog')).toHaveLength(1);
+
+    backdropClick(dialog);
+    fixture.detectChanges();
+    buttonByText(fixture.nativeElement as HTMLElement, 'Descartar e fechar').click();
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('fecha por backdrop quando o formulário está limpo', async () => {
+    const { fixture } = await setup();
+    const closed = vi.fn();
+    fixture.componentInstance.closed.subscribe(closed);
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+
+    backdropClick(dialog);
+
+    expect(closed).toHaveBeenCalledOnce();
   });
 });

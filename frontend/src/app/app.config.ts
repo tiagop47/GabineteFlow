@@ -19,6 +19,7 @@ import localePt from '@angular/common/locales/pt-PT';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
 import { routes } from './app.routes';
 import { Auth, apiInterceptor } from './core/auth';
+import { httpReadTimeoutInterceptor } from './core/http-timeout';
 import { PublicErrorHandler } from './core/public-error-handler';
 
 // Numbers, currency and dates in Portuguese format everywhere (1 234,50 €, 89,7 %).
@@ -40,6 +41,9 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       inject(Auth);
     }),
-    provideHttpClient(withNoXsrfProtection(), withInterceptors([apiInterceptor])),
+    provideHttpClient(
+      withNoXsrfProtection(),
+      withInterceptors([apiInterceptor, httpReadTimeoutInterceptor]),
+    ),
   ],
 };

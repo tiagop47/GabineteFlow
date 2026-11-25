@@ -6,6 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 import { User } from '../core/models';
+import { ToastService } from '../shared/ui/toast';
 import { Shell } from './shell';
 
 const leader: User = {
@@ -180,7 +181,7 @@ describe('Seletor de gabinete', () => {
     expect(options()).toHaveLength(2);
   });
 
-  it('predefinir anuncia a alteração e mantém o foco na mesma linha', async () => {
+  it('predefinir anuncia a alteração, emite aviso visível e mantém o foco na mesma linha', async () => {
     await open();
     panel()!.querySelector<HTMLButtonElement>('[aria-label="Predefinir Gabinete B"]')!.click();
     await settle();
@@ -190,6 +191,40 @@ describe('Seletor de gabinete', () => {
     expect(panel()!.querySelector('[role="status"]')?.textContent).toContain(
       'Gabinete B é agora o gabinete predefinido.',
     );
+    expect(TestBed.inject(ToastService).toasts()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: 'Gabinete B é agora o gabinete predefinido.',
+          tone: 'success',
+        }),
+      ]),
+    );
+    expect(el().querySelector('gf-toast-outlet')?.textContent).toContain(
+      'Gabinete B é agora o gabinete predefinido.',
+    );
+  });
+
+  it('expõe nomes completos em title e mostra «A mudar…» durante a troca de gabinete', async () => {
+    let resolveSwitch!: () => void;
+    auth.selectEstablishment.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveSwitch = resolve)),
+    );
+    await open();
+
+    expect(el().querySelector('.establishment-name')?.getAttribute('title')).toBe('Gabinete A');
+    const optionB = options().find((option) => option.dataset['establishmentId'] === 'clinic-b')!;
+    expect(optionB.querySelector('.dropdown-item-name')?.getAttribute('title')).toBe('Gabinete B');
+
+    optionB.click();
+    fixture.detectChanges();
+    expect(trigger().disabled).toBe(true);
+    expect(trigger().textContent).toContain('A mudar…');
+    expect(optionB.textContent).toContain('A mudar…');
+
+    resolveSwitch();
+    await settle();
+    expect(trigger().disabled).toBe(false);
+    expect(trigger().textContent).not.toContain('A mudar…');
   });
 
   it('acesso recusado ao mudar mantém o gabinete, devolve o foco e atualiza a lista', async () => {

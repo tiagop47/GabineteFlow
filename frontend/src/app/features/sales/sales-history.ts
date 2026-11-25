@@ -120,7 +120,7 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
     </section>
 
     @if (voiding(); as sale) {
-      <gf-dialog title="Anular venda" [busy]="busy()" (closed)="closeVoidDialog()">
+      <gf-dialog title="Anular venda" [busy]="busy()" (closed)="requestCloseVoidDialog()">
         <form (ngSubmit)="confirmVoid(sale)">
           @if (voidStatus(); as status) {
             <gf-alert [tone]="sale.voidedAt ? 'success' : 'warning'">{{ status }}</gf-alert>
@@ -153,7 +153,7 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
               gfButton
               variant="secondary"
               [disabled]="busy()"
-              (click)="closeVoidDialog()"
+              (click)="requestCloseVoidDialog()"
             >
               {{ voidStatus() ? 'Fechar' : 'Cancelar' }}
             </button>
@@ -170,6 +170,28 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
           </div>
         </form>
       </gf-dialog>
+      @if (confirmVoidDiscard()) {
+        <gf-dialog
+          title="Descartar motivo?"
+          [busy]="busy()"
+          (closed)="confirmVoidDiscard.set(false)"
+        >
+          <p class="m-0">O motivo da anulação ainda não foi guardado e será perdido.</p>
+          <div class="form-actions mt-6">
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              (click)="confirmVoidDiscard.set(false)"
+            >
+              Continuar a editar
+            </button>
+            <button gfButton variant="danger" type="button" (click)="discardVoidDialog()">
+              Descartar e fechar
+            </button>
+          </div>
+        </gf-dialog>
+      }
     }
     @if (ticket(); as sale) {
       <gf-thermal-ticket
@@ -203,6 +225,7 @@ export class SalesHistory implements OnInit {
   protected readonly notice = signal('');
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly voiding = signal<Sale | null>(null);
+  protected readonly confirmVoidDiscard = signal(false);
   protected readonly reason = signal('');
   protected readonly voidError = signal('');
   private readonly cancelVoidButton = viewChild<ElementRef<HTMLButtonElement>>('cancelVoidButton');
@@ -268,7 +291,22 @@ export class SalesHistory implements OnInit {
     this.voidError.set('');
     this.notice.set('');
     this.voidTargetMissing.set(false);
+    this.confirmVoidDiscard.set(false);
     this.voiding.set(sale);
+  }
+
+  protected requestCloseVoidDialog(): void {
+    if (this.busy()) return;
+    if (!this.voidStatus() && this.reason().trim()) {
+      this.confirmVoidDiscard.set(true);
+      return;
+    }
+    this.closeVoidDialog();
+  }
+
+  protected discardVoidDialog(): void {
+    this.confirmVoidDiscard.set(false);
+    this.closeVoidDialog();
   }
 
   protected closeVoidDialog(): void {

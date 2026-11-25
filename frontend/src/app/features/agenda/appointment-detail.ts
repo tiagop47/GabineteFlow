@@ -117,6 +117,7 @@ export class AppointmentDetail {
   protected readonly rescheduling = signal(false);
   protected readonly confirming = signal<Action | null>(null);
   protected readonly paying = signal(false);
+  protected readonly confirmDiscard = signal(false);
   /** The payment attempt in flight: one idempotency key per attempt, kept for retries. */
   private paymentAttempt: { key: string; body: CreateCashMovement } | null = null;
   protected readonly paymentTicket = signal<{
@@ -494,6 +495,26 @@ export class AppointmentDetail {
 
   cancelPayment(): void {
     this.paying.set(false);
+  }
+
+  protected requestClose(): void {
+    if (this.busy()) return;
+    const rescheduleDraft = this.rescheduling() && this.form.dirty;
+    const paymentDraft = this.paying() && (this.paymentForm.dirty || this.paymentAttempt !== null);
+    if (rescheduleDraft || paymentDraft) {
+      this.confirmDiscard.set(true);
+      return;
+    }
+    this.closed.emit();
+  }
+
+  protected discardAndClose(): void {
+    this.confirmDiscard.set(false);
+    this.closed.emit();
+  }
+
+  protected hasUncertainPayment(): boolean {
+    return this.paymentAttempt !== null;
   }
 
   async submitPayment(): Promise<void> {

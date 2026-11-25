@@ -37,6 +37,7 @@ export class XdImport {
   protected readonly loading = signal(false);
   protected readonly searched = signal(false);
   protected readonly error = signal('');
+  protected readonly confirmDiscard = signal(false);
   constructor() {
     this.query.valueChanges
       .pipe(
@@ -65,6 +66,20 @@ export class XdImport {
         this.loading.set(false);
       });
   }
+  protected requestClose(): void {
+    if (this.busy()) return;
+    if (this.query.value.trim().length > 0 || this.selected()) {
+      this.confirmDiscard.set(true);
+      return;
+    }
+    this.closed.emit();
+  }
+
+  protected discardAndClose(): void {
+    this.confirmDiscard.set(false);
+    this.closed.emit();
+  }
+
   async import(): Promise<void> {
     const selected = this.selected();
     if (!selected || this.busy()) return;

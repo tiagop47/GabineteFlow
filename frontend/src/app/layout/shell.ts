@@ -7,6 +7,7 @@ import {
   ElementRef,
   HostListener,
   inject,
+  InjectionToken,
   OnInit,
   signal,
   viewChild,
@@ -17,12 +18,20 @@ import { filter } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
+import { InternalCrashState } from '../core/public-error-handler';
+import { acquireBodyScrollLock } from '../core/scroll-lock';
 import { Icon, type IconName } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
 import { compactScreen } from '../shared/paged';
-import { ToastOutlet } from '../shared/ui/toast';
+import { UiAlert, UiButton } from '../shared/ui/primitives';
+import { ToastOutlet, ToastService } from '../shared/ui/toast';
+
+export const PAGE_RELOAD = new InjectionToken<() => void>('PAGE_RELOAD', {
+  providedIn: 'root',
+  factory: () => () => window.location.reload(),
+});
 
 interface NavItem {
   path: string;
@@ -50,6 +59,8 @@ const NAV_EXPANDED_STORAGE_KEY = 'gf.nav.expanded';
     CommunicationAlerts,
     InstallApp,
     ToastOutlet,
+    UiAlert,
+    UiButton,
   ],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
@@ -69,11 +80,16 @@ export class Shell implements OnInit {
   });
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
+  private readonly triggerReload = inject(PAGE_RELOAD);
+  protected readonly internalCrash = inject(InternalCrashState);
   protected readonly error = signal('');
-  protected readonly busy = signal(false);
+  protected readonly busyAction = signal<'lock' | 'logout' | null>(null);
+  protected readonly busy = computed(() => this.busyAction() !== null);
   protected readonly routeAnnouncement = signal('');
   protected readonly isSwitcherOpen = signal(false);
   protected readonly switching = signal(false);
+  protected readonly switchingToId = signal<string | null>(null);
   protected readonly loadingEstablishments = signal(false);
   protected readonly establishments = signal<EstablishmentChoice[]>([]);
   protected readonly establishmentsError = signal(false);
@@ -229,6 +245,7 @@ export class Shell implements OnInit {
       ],
     },
   ]);
+  private readonly sidebar = viewChild<ElementRef<HTMLElement>>('sidebar');
   private readonly navigation = viewChild<ElementRef<HTMLElement>>('navigation');
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
   private readonly switcher = viewChild<ElementRef<HTMLElement>>('switcher');
@@ -242,9 +259,9 @@ export class Shell implements OnInit {
 
   constructor() {
     effect((onCleanup) => {
-      if (!this.modalNavOpen() || document.body.classList.contains('overflow-hidden')) return;
-      document.body.classList.add('overflow-hidden');
-      onCleanup(() => document.body.classList.remove('overflow-hidden'));
+      if (!this.modalNavOpen()) return;
+      const release = acquireBodyScrollLock();
+      onCleanup(release);
     });
     this.router.events
       .pipe(
@@ -255,6 +272,7 @@ export class Shell implements OnInit {
         const previousUrl = this.currentUrl();
         const currentUrl = (event as NavigationEnd).urlAfterRedirects;
         this.currentUrl.set(currentUrl);
+        this.internalCrash.reset();
         this.syncActiveGroup();
         this.navOpen.set(false);
         const bookingTabChanged =
@@ -361,6 +379,41 @@ export class Shell implements OnInit {
     if (!this.navOpen()) return;
     this.navOpen.set(false);
     setTimeout(() => this.menuButton()?.nativeElement.focus());
+  }
+
+  /** Keeps Tab / Shift+Tab inside the mobile drawer so keyboard focus never leaves the modal. */
+  @HostListener('document:keydown', ['$event'])
+  onDocumentKeydown(event: KeyboardEvent): void {
+    if (!this.modalNavOpen() || event.key !== 'Tab') return;
+    const sidebar = this.sidebar()?.nativeElement;
+    if (!sidebar) return;
+    const focusable = Array.from(
+      sidebar.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => !el.closest('[hidden]'));
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey) {
+      if (!active || active === first || !sidebar.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !sidebar.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  protected reloadPage(): void {
+    this.triggerReload();
+  }
+
+  protected async returnHome(): Promise<void> {
+    this.internalCrash.reset();
+    await this.router.navigateByUrl('/hoje', { onSameUrlNavigation: 'reload' });
   }
 
   async ngOnInit(): Promise<void> {
@@ -492,7 +545,9 @@ export class Shell implements OnInit {
   setDefaultEstablishment(id: string): void {
     this.session.setDefaultEstablishment(id);
     const name = this.establishments().find((est) => est.id === id)?.name ?? 'Gabinete';
-    this.switcherStatus.set(`${name} é agora o gabinete predefinido.`);
+    const message = `${name} é agora o gabinete predefinido.`;
+    this.switcherStatus.set(message);
+    this.toast.show(message, { tone: 'success' });
     // The pressed button disappears; keep focus on the same row instead of dropping it on the body.
     setTimeout(() =>
       this.switcherOptions()
@@ -508,6 +563,7 @@ export class Shell implements OnInit {
       return;
     }
     this.switching.set(true);
+    this.switchingToId.set(id);
     this.error.set('');
     try {
       if (typeof this.auth.selectEstablishment === 'function') {
@@ -523,11 +579,13 @@ export class Shell implements OnInit {
       void this.fetchEstablishments();
     } finally {
       this.switching.set(false);
+      this.switchingToId.set(null);
     }
   }
 
   async logout(): Promise<void> {
-    this.busy.set(true);
+    if (this.busy()) return;
+    this.busyAction.set('logout');
     this.error.set('');
     try {
       await this.auth.logout();
@@ -535,20 +593,20 @@ export class Shell implements OnInit {
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(false);
+      this.busyAction.set(null);
     }
   }
 
   async lockScreen(): Promise<void> {
     if (this.busy()) return;
-    this.busy.set(true);
+    this.busyAction.set('lock');
     this.error.set('');
     try {
       await this.screenLock.lock();
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(false);
+      this.busyAction.set(null);
     }
   }
 }
