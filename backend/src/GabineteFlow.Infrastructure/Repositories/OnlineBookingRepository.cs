@@ -950,7 +950,7 @@ public sealed class OnlineBookingRepository(
             throw new ConflictException("A máquina associada a este serviço foi alterada.");
         var utcEnd = utcStart.AddMinutes(service.DurationMinutes);
 
-        await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
+        await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct);
         if (
             !await TeamPractitioners
                 .Active(db, context.ClinicId)
@@ -971,14 +971,7 @@ public sealed class OnlineBookingRepository(
         )
             throw new ConflictException("O profissional não tem horário publicado para marcação online.");
 
-        await EnsurePublishedSlotAvailableAsync(
-            context.ClinicId,
-            appointment.PractitionerId,
-            appointment.ServiceId,
-            utcStart,
-            utcEnd,
-            ct
-        );
+        await EnsurePublishedSlotAvailableAsync(context.ClinicId, appointment, utcStart, utcEnd, ct);
         if (
             await db
                 .Appointments.AsNoTracking()
@@ -1145,7 +1138,12 @@ public sealed class OnlineBookingRepository(
             throw new ConflictException("As condições do serviço foram alteradas. Escolha outro horário.");
         if (proposedEnd - proposedStart != TimeSpan.FromMinutes(service.DurationMinutes))
             throw new ConflictException("A duração do serviço foi alterada. Escolha outro horário.");
-        await EnsureBookableEquipmentAsync(target.ClinicId, appointment.EquipmentId, ct);
+        var cleanupMinutes = await EquipmentBooking.GetCleanupMinutesAsync(
+            db,
+            target.ClinicId,
+            appointment.EquipmentId,
+            ct
+        );
         if (
             !await TeamPractitioners
                 .Active(db, target.ClinicId)
@@ -1170,19 +1168,13 @@ public sealed class OnlineBookingRepository(
         )
             throw new ConflictException("A disponibilidade publicada mudou. Escolha outro horário.");
 
-        await EnsurePublishedSlotAvailableAsync(
-            target.ClinicId,
-            appointment.PractitionerId,
-            appointment.ServiceId,
-            proposedStart,
-            proposedEnd,
-            ct
-        );
+        await EnsurePublishedSlotAvailableAsync(target.ClinicId, appointment, proposedStart, proposedEnd, ct);
 
         now = FreshNow(now);
         if (appointment.ProposalExpiresAt.Value <= now || proposedStart <= now)
             throw new ConflictException("O prazo desta proposta terminou.");
         appointment.AcceptProposal(proposalVersion, now);
+        appointment.SetEquipmentCleanup(cleanupMinutes);
         if (staff is not null)
         {
             await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
@@ -1355,29 +1347,9 @@ public sealed class OnlineBookingRepository(
         return declined;
     }
 
-    private async Task EnsureBookableEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
-    {
-        if (!equipment.HasValue)
-            return;
-        var state = await db
-            .Equipment.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.Id == equipment)
-            .Select(x => new { x.Active, x.InMaintenance })
-            .SingleOrDefaultAsync(ct);
-        if (state is null || !state.Active)
-            throw new ConflictException(
-                "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
-            );
-        if (state.InMaintenance)
-            throw new ConflictException(
-                "Este equipamento encontra-se em manutenção e não aceita novas marcações."
-            );
-    }
-
     private async Task EnsurePublishedSlotAvailableAsync(
         Guid clinic,
-        Guid practitionerId,
-        Guid serviceId,
+        Appointment appointment,
         DateTimeOffset start,
         DateTimeOffset end,
         CancellationToken ct
@@ -1386,10 +1358,9 @@ public sealed class OnlineBookingRepository(
         SlotSearchResult result;
         try
         {
-            result = await Slots.SearchAsync(
+            result = await Slots.SearchForAppointmentAsync(
                 clinic,
-                practitionerId,
-                serviceId,
+                appointment,
                 start,
                 end,
                 OnlineBookingService.StepMinutes,

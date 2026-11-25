@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Scheduling.Availability;
 using Npgsql;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -13,6 +15,176 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
     private const string Busy = "A máquina deste serviço já está ocupada neste horário.";
     private const string Inactive =
         "A máquina deste serviço está desativada. Escolha outro horário ou serviço.";
+
+    [PostgresFact]
+    public async Task Machine_only_sessions_and_a_normal_appointment_can_share_the_responsible_practitioner()
+    {
+        var s = await Seed("2032-03-08", patients: 4, cleanupMinutes: 5, machineOnly: true);
+        var secondMachine = await Created(
+            await Send(s.Client, HttpMethod.Post, "/api/equipment", new { name = "Solário B" })
+        );
+        var secondService = await Created(
+            await Send(
+                s.Client,
+                HttpMethod.Post,
+                "/api/services",
+                new
+                {
+                    name = "Solário B",
+                    durationMinutes = 20,
+                    price = 20,
+                    equipmentId = secondMachine,
+                    occupiesPractitioner = false,
+                }
+            )
+        );
+        var practitioner = s.Practitioners[0];
+        await Read(await Book(s, practitioner, s.Patients[0], s.MachineService, "10:00"));
+        Assert.Contains(At(s.Day, "10:00"), await Starts(s, practitioner, secondService));
+        Assert.Contains(At(s.Day, "10:00"), await Starts(s, practitioner, s.PlainService));
+        var machineSlots = await Starts(s, practitioner, s.MachineService);
+        Assert.DoesNotContain(At(s.Day, "09:40"), machineSlots);
+        Assert.DoesNotContain(At(s.Day, "10:20"), machineSlots);
+        Assert.Contains(At(s.Day, "10:25"), machineSlots);
+
+        await Read(await Book(s, practitioner, s.Patients[1], secondService, "10:00"));
+        await Read(await Book(s, practitioner, s.Patients[2], s.PlainService, "10:00"));
+        Assert.DoesNotContain(At(s.Day, "10:00"), await Starts(s, practitioner, s.PlainService));
+        var normalClash = await Book(s, practitioner, s.Patients[3], s.PlainService, "10:00");
+        Assert.Equal(HttpStatusCode.Conflict, normalClash.StatusCode);
+        var cleaning = await Book(s, practitioner, s.Patients[3], s.MachineService, "10:20");
+        Assert.Equal(HttpStatusCode.Conflict, cleaning.StatusCode);
+        Assert.Contains(Busy, await cleaning.Content.ReadAsStringAsync());
+        await Read(await Book(s, practitioner, s.Patients[3], s.MachineService, "10:25"));
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_machine_only_sessions_overlapping_only_in_cleanup_leave_one_winner()
+    {
+        var s = await Seed("2032-03-09", cleanupMinutes: 5, machineOnly: true);
+        var responses = await Task.WhenAll(
+            Book(s, s.Practitioners[0], s.Patients[0], s.MachineService, "10:00"),
+            Book(s, s.Practitioners[1], s.Patients[1], s.MachineService, "10:20")
+        );
+        Assert.Single(responses, x => x.StatusCode == HttpStatusCode.Created);
+        var rejected = Assert.Single(responses, x => x.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains(Busy, await rejected.Content.ReadAsStringAsync());
+        var appointments = await s.Client.GetFromJsonAsync<JsonElement>(
+            $"/api/appointments?from={Uri.EscapeDataString(At(s.Day, "08:00"))}&to={Uri.EscapeDataString(At(s.Day, "18:00"))}"
+        );
+        Assert.Single(appointments.EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task Public_search_honours_published_hours_parallel_use_and_cleanup()
+    {
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(7));
+        var s = await Seed(day.ToString("yyyy-MM-dd"), cleanupMinutes: 5, machineOnly: true);
+        var practitioner = s.Practitioners[0];
+        var hours = await Send(
+            s.Client,
+            HttpMethod.Put,
+            $"/api/practitioners/{practitioner}/availability",
+            new AvailabilityDefinition(true, [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)], [], 0)
+        );
+        Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        const string slug = "solarios-teste";
+        var settings = await Send(
+            s.Client,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(true, slug, 0, 30, [s.MachineService], null, 0)
+        );
+        Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+        var visitor = fixture.Client();
+        async Task<DateTimeOffset[]> PublicStarts() =>
+            (
+                await visitor.GetFromJsonAsync<JsonElement[]>(
+                    $"/api/public/booking/{slug}/slots?serviceId={s.MachineService}&date={s.Day}&practitionerId={practitioner}"
+                )
+            )!
+                .Select(slot => slot.GetProperty("startsAt").GetDateTimeOffset())
+                .ToArray();
+
+        var opening = (await PublicStarts()).Min();
+        await Read(
+            await Book(
+                s,
+                practitioner,
+                s.Patients[0],
+                s.MachineService,
+                opening.AddMinutes(10).UtcDateTime.ToString("HH:mm")
+            )
+        );
+        await Read(
+            await Book(
+                s,
+                practitioner,
+                s.Patients[1],
+                s.PlainService,
+                opening.AddMinutes(60).UtcDateTime.ToString("HH:mm")
+            )
+        );
+
+        var slots = await PublicStarts();
+        Assert.DoesNotContain(opening, slots);
+        Assert.DoesNotContain(opening.AddMinutes(30), slots);
+        Assert.Contains(opening.AddMinutes(45), slots);
+        Assert.Contains(opening.AddMinutes(60), slots);
+        Assert.All(slots, slot => Assert.InRange(slot, opening, opening.AddHours(3).AddMinutes(-20)));
+    }
+
+    [PostgresFact]
+    public async Task Rescheduling_keeps_practitioner_rule_and_uses_current_cleanup_without_changing_other_bookings()
+    {
+        var s = await Seed("2032-03-10", patients: 4, cleanupMinutes: 5, machineOnly: true);
+        var practitioner = s.Practitioners[0];
+        var mover = await Read(await Book(s, practitioner, s.Patients[0], s.MachineService, "09:00"));
+        await Read(await Book(s, practitioner, s.Patients[1], s.MachineService, "10:00"));
+
+        var machine = await Send(
+            s.Client,
+            HttpMethod.Put,
+            $"/api/equipment/{s.Machine}",
+            new
+            {
+                name = s.MachineName,
+                active = true,
+                version = 1,
+                cleanupMinutes = 10,
+            }
+        );
+        Assert.Equal(HttpStatusCode.OK, machine.StatusCode);
+        var service = await Send(
+            s.Client,
+            HttpMethod.Put,
+            $"/api/services/{s.MachineService}",
+            new
+            {
+                name = "Solário",
+                durationMinutes = 20,
+                price = 40,
+                version = 1,
+                occupiesPractitioner = true,
+            }
+        );
+        Assert.Equal(HttpStatusCode.OK, service.StatusCode);
+        await Read(await Book(s, practitioner, s.Patients[2], s.PlainService, "10:25"));
+
+        var moved = await Send(
+            s.Client,
+            HttpMethod.Post,
+            $"/api/appointments/{mover.Id}/reschedule",
+            new { startsAt = At(s.Day, "10:25"), durationMinutes = 20 },
+            version: mover.Version
+        );
+        Assert.True(moved.StatusCode == HttpStatusCode.OK, await moved.Content.ReadAsStringAsync());
+
+        var busy = await Book(s, s.Practitioners[1], s.Patients[3], s.MachineService, "10:50");
+        Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
+        Assert.Contains(Busy, await busy.Content.ReadAsStringAsync());
+        await Read(await Book(s, s.Practitioners[1], s.Patients[3], s.MachineService, "10:55"));
+    }
 
     [PostgresFact]
     public async Task Machine_is_shared_by_practitioners_and_never_double_booked()
@@ -29,7 +201,7 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         var plain = await Book(s, s.Practitioners[1], s.Patients[1], s.PlainService, "10:15");
         Assert.Equal(HttpStatusCode.Created, plain.StatusCode);
 
-        // Back-to-back use is allowed: ranges are half-open and there is no cleaning time.
+        // Back-to-back use is allowed with the default zero cleanup.
         var next = await Book(s, s.Practitioners[2], s.Patients[2], s.MachineService, "10:30");
         Assert.Equal(HttpStatusCode.Created, next.StatusCode);
     }
@@ -225,7 +397,13 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
 
     private sealed record Booking(Guid Id, int Version);
 
-    private async Task<Setup> Seed(string day, int practitioners = 3, int patients = 3)
+    private async Task<Setup> Seed(
+        string day,
+        int practitioners = 3,
+        int patients = 3,
+        int cleanupMinutes = 0,
+        bool machineOnly = false
+    )
     {
         var client = fixture.Client();
         var login = await Send(
@@ -236,7 +414,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         );
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var name = "Laser " + Guid.NewGuid().ToString("N")[..6];
-        var machine = await Created(await Send(client, HttpMethod.Post, "/api/equipment", new { name }));
+        var machine = await Created(
+            await Send(client, HttpMethod.Post, "/api/equipment", new { name, cleanupMinutes })
+        );
         var machineService = await Created(
             await Send(
                 client,
@@ -245,7 +425,8 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 new
                 {
                     name = "Depilação laser " + day,
-                    durationMinutes = 30,
+                    durationMinutes = machineOnly ? 20 : 30,
+                    occupiesPractitioner = !machineOnly,
                     price = 40,
                     equipmentId = machine,
                 }
@@ -302,7 +483,7 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
     {
         var result = await s.Client.GetFromJsonAsync<JsonElement>(
             $"/api/availability/slots?practitionerId={practitioner}&serviceId={service}"
-                + $"&from={Uri.EscapeDataString(At(s.Day, "08:00"))}&to={Uri.EscapeDataString(At(s.Day, "18:00"))}"
+                + $"&from={Uri.EscapeDataString(At(s.Day, "08:00"))}&to={Uri.EscapeDataString(At(s.Day, "18:00"))}&stepMinutes=5"
         );
         return result
             .GetProperty("items")

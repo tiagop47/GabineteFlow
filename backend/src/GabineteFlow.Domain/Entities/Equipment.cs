@@ -6,6 +6,7 @@ namespace GabineteFlow.Domain.Entities;
 public sealed class Equipment : ClinicEntity
 {
     public const int PublicDescriptionMaxLength = 300;
+    public const int MaxCleanupMinutes = 60;
 
     private Equipment() { }
 
@@ -14,7 +15,8 @@ public sealed class Equipment : ClinicEntity
         string name,
         bool published = false,
         string? publicDescription = null,
-        bool inMaintenance = false
+        bool inMaintenance = false,
+        int cleanupMinutes = 0
     )
         : base(clinicId)
     {
@@ -22,6 +24,7 @@ public sealed class Equipment : ClinicEntity
         Published = published;
         PublicDescription = ValidDescription(publicDescription);
         InMaintenance = inMaintenance;
+        CleanupMinutes = ValidateCleanupMinutes(cleanupMinutes);
     }
 
     public string Name { get; private set; } = "";
@@ -29,6 +32,7 @@ public sealed class Equipment : ClinicEntity
 
     /// <summary>Blocks new bookings while repairs happen; existing appointments stay untouched.</summary>
     public bool InMaintenance { get; private set; }
+    public int CleanupMinutes { get; private set; }
 
     /// <summary>Shown on the public homepage only when explicitly published (and active).</summary>
     public bool Published { get; private set; }
@@ -43,18 +47,30 @@ public sealed class Equipment : ClinicEntity
         bool active,
         bool published,
         string? publicDescription,
-        bool inMaintenance = false
+        bool inMaintenance = false,
+        int? cleanupMinutes = null
     )
     {
         if (!active && inMaintenance)
             throw new DomainException("Um equipamento inativo não pode ficar em manutenção.");
         var text = ValidDescription(publicDescription);
+        var cleanup = ValidateCleanupMinutes(cleanupMinutes ?? CleanupMinutes);
         Name = Rules.Text(name, 100, "Máquina");
         Active = active;
         Published = published;
         PublicDescription = text;
         InMaintenance = inMaintenance;
+        CleanupMinutes = cleanup;
         Version++;
+    }
+
+    public static int ValidateCleanupMinutes(int minutes)
+    {
+        if (minutes is < 0 or > MaxCleanupMinutes)
+            throw new DomainException(
+                $"O tempo de limpeza deve estar entre 0 e {MaxCleanupMinutes} minutos."
+            );
+        return minutes;
     }
 
     private static string? ValidDescription(string? value) =>

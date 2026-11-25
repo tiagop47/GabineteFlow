@@ -236,6 +236,29 @@
               : null
           "
       /></label>
+      <label class="full">
+        Limpeza entre sessões (min)
+        <input
+          gfField
+          type="number"
+          min="0"
+          max="60"
+          step="1"
+          required
+          formControlName="cleanupMinutes"
+          [attr.aria-describedby]="
+            equipmentForm.controls.cleanupMinutes.touched && equipmentForm.controls.cleanupMinutes.invalid
+              ? 'equipment-cleanup-error'
+              : null
+          "
+        />
+      </label>
+      @if (equipmentForm.controls.cleanupMinutes.touched &&
+      equipmentForm.controls.cleanupMinutes.invalid) {
+      <p class="full field-error" id="equipment-cleanup-error" role="alert">
+        Indique um número inteiro entre 0 e 60 minutos.
+      </p>
+      }
       <label
         class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
       >
@@ -415,6 +438,20 @@
               }
             </select></label
           >
+          @if (serviceForm.controls.equipmentId.value) {
+          <label
+            class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+          >
+            <input
+              type="checkbox"
+              formControlName="machineOnly"
+              class="size-5 shrink-0 accent-brand-700"
+            />
+            <span class="text-sm font-medium text-ink"
+              >Ocupa só a máquina (o profissional fica livre)</span
+            >
+          </label>
+          }
           <label class="full"
             >Nome do serviço<input
               gfField

@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { ClinicApi } from './clinic-api';
 
 describe('ClinicApi', () => {
-  it('envia os campos públicos na criação de uma máquina', () => {
+  it('envia os campos públicos e o tempo de limpeza na criação de uma máquina', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -13,7 +13,13 @@ describe('ClinicApi', () => {
 
     api
       .saveEquipment(
-        { name: 'Laser', active: true, published: true, publicDescription: 'Terapia laser' },
+        {
+          name: 'Laser',
+          active: true,
+          published: true,
+          publicDescription: 'Terapia laser',
+          cleanupMinutes: 5,
+        },
         null,
       )
       .subscribe();
@@ -23,6 +29,7 @@ describe('ClinicApi', () => {
       name: 'Laser',
       published: true,
       publicDescription: 'Terapia laser',
+      cleanupMinutes: 5,
     });
     request.flush({ id: 'laser', version: 1, active: true, ...request.request.body });
     http.verify();

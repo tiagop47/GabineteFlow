@@ -6,5 +6,6 @@ public sealed record CreateService(
     decimal Price,
     Guid? TypeId = null,
     Guid? EquipmentId = null,
-    string? Description = null
+    string? Description = null,
+    bool OccupiesPractitioner = true
 );

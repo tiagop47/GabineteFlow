@@ -9,6 +9,7 @@ public sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
     public void Configure(EntityTypeBuilder<Service> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
+        builder.Property(x => x.OccupiesPractitioner).HasDefaultValue(true).HasSentinel(true);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder
             .HasOne<CatalogType>()
@@ -29,6 +30,10 @@ public sealed class ServiceConfiguration : IEntityTypeConfiguration<Service>
         {
             t.HasCheckConstraint("service_duration", "\"DurationMinutes\" BETWEEN 5 AND 480");
             t.HasCheckConstraint("service_price", "\"Price\" >= 0");
+            t.HasCheckConstraint(
+                "service_practitioner_or_equipment",
+                """ "OccupiesPractitioner" OR "EquipmentId" IS NOT NULL """
+            );
         });
     }
 }
