@@ -7,7 +7,25 @@
   >Peça ao líder da empresa para associar a sua conta a um profissional ativo neste gabinete. Assim
   que estiver associada, o dia de hoje aparece aqui.</gf-alert
 >
-} @else if (loading()) {
+} @else { @if (data() || (loading() && !error())) {
+<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <p class="m-0 min-h-10 min-w-0 flex-1 text-sm text-muted sm:flex sm:flex-col sm:justify-center">
+    @if (loading()) {
+    <gf-skeleton width="three-quarters" />
+    <gf-skeleton width="half" class="mt-1" />
+    } @else { Atualizado em {{ updatedAt() }} (hora do gabinete). Contagens desta leitura. }
+  </p>
+  <button
+    gfButton
+    variant="secondary"
+    class="w-32 shrink-0 self-start aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:self-auto"
+    [attr.aria-disabled]="refreshing()"
+    (click)="load()"
+  >
+    {{ refreshing() ? 'A atualizar…' : 'Atualizar' }}
+  </button>
+</div>
+} @if (loading() && !error()) {
 <p class="sr-only" role="status">A carregar o dia de hoje.</p>
 <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-hidden="true">
   @for (item of skeletons; track item) {
@@ -25,18 +43,16 @@
 </div>
 } @else if (error() && !data()) {
 <gf-alert tone="danger" class="mb-4">{{ error() }}</gf-alert>
-<button gfButton variant="secondary" (click)="load()">Tentar novamente</button>
-} @else if (data(); as day) {
-<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-  <p class="m-0 text-sm text-muted">
-    Resumo atualizado em {{ updatedAt() }} (hora do gabinete). As contagens correspondem a essa
-    leitura.
-  </p>
-  <button gfButton variant="secondary" [disabled]="refreshing()" (click)="load()">
-    {{ refreshing() ? 'A atualizar…' : 'Atualizar' }}
-  </button>
-</div>
-@if (previousDay()) {
+<button
+  gfButton
+  variant="secondary"
+  class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+  [attr.aria-disabled]="refreshing()"
+  (click)="load()"
+>
+  {{ refreshing() ? 'A tentar…' : 'Tentar novamente' }}
+</button>
+} @else if (data(); as day) { @if (previousDay()) {
 <gf-alert tone="warning" class="mb-4"
   >O dia mudou. O resumo apresentado é de uma data anterior, não de hoje. Atualize para consultar o
   novo dia.</gf-alert
@@ -47,28 +63,35 @@
   }}</gf-alert
 >
 }
-<div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-  <div gfCard class="p-4">
-    <p class="m-0 text-sm text-muted">
-      {{ previousDay() ? 'Marcações na data do resumo' : 'Marcações hoje' }}
-    </p>
-    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.total }}</p>
+<section class="mb-6" [attr.aria-labelledby]="previousDay() ? 'today-summary-title' : null">
+  @if (previousDay()) {
+  <h2 id="today-summary-title" class="m-0 mb-3 text-lg font-semibold">
+    Contagens de {{ summaryDate() }}
+  </h2>
+  }
+  <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div gfCard class="p-4">
+      <p class="m-0 text-sm text-muted">
+        {{ previousDay() ? 'Marcações na data do resumo' : 'Marcações hoje' }}
+      </p>
+      <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.total }}</p>
+    </div>
+    <div gfCard class="p-4">
+      <p class="m-0 text-sm text-muted">Por confirmar</p>
+      <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">
+        {{ day.agenda.pendingConfirmation }}
+      </p>
+    </div>
+    <div gfCard class="p-4">
+      <p class="m-0 text-sm text-muted">Concluídas</p>
+      <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.completed }}</p>
+    </div>
+    <div gfCard class="p-4">
+      <p class="m-0 text-sm text-muted">Ainda por vir</p>
+      <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.remaining }}</p>
+    </div>
   </div>
-  <div gfCard class="p-4">
-    <p class="m-0 text-sm text-muted">Por confirmar</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">
-      {{ day.agenda.pendingConfirmation }}
-    </p>
-  </div>
-  <div gfCard class="p-4">
-    <p class="m-0 text-sm text-muted">Concluídas</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.completed }}</p>
-  </div>
-  <div gfCard class="p-4">
-    <p class="m-0 text-sm text-muted">Ainda por vir</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">{{ day.agenda.remaining }}</p>
-  </div>
-</div>
+</section>
 
 @if (attention().length || expiringPacks()) {
 <section class="mb-6" aria-labelledby="today-attention-title">
@@ -106,8 +129,8 @@
         class="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
       >
         <div class="min-w-0">
-          <p class="m-0 font-medium">{{ item.patientName }}</p>
-          <p class="m-0 text-sm text-muted">
+          <p class="m-0 font-medium wrap-anywhere">{{ item.patientName }}</p>
+          <p class="m-0 text-sm wrap-anywhere text-muted">
             {{ item.remainingSessions }} {{ item.remainingSessions === 1 ? 'sessão' : 'sessões' }} ·
             expira em {{ expiresLabel(item.expiresAt) }}
           </p>
@@ -116,7 +139,9 @@
           }
         </div>
         <a
-          class="shrink-0 text-sm font-semibold text-brand-700"
+          gfButton
+          variant="quiet"
+          class="shrink-0 self-start sm:self-center"
           [routerLink]="['/pacientes', item.patientId]"
           >Ver ficha</a
         >
@@ -124,11 +149,13 @@
       }
     </ul>
     @if (packs.count > packs.items.length) {
-    <p class="m-0 mt-3 text-sm text-muted">
-      Mais {{ packs.count - packs.items.length }} {{ packs.count - packs.items.length === 1 ? 'pack'
-      : 'packs' }} a expirar ·
-      <a class="font-semibold text-brand-700" routerLink="/pacientes">Ver todos os pacientes</a>
-    </p>
+    <div class="mt-3 flex flex-wrap items-center gap-2">
+      <p class="m-0 text-sm text-muted">
+        Mais {{ packs.count - packs.items.length }} {{ packs.count - packs.items.length === 1 ?
+        'pack' : 'packs' }} a expirar.
+      </p>
+      <a gfButton variant="quiet" routerLink="/pacientes">Ver todos os pacientes</a>
+    </div>
     }
   </article>
   }
@@ -151,8 +178,8 @@
           >{{ time(appointment.startsAt) }}</span
         >
         <div class="min-w-0">
-          <p class="m-0 font-medium">{{ appointment.patientName }}</p>
-          <p class="m-0 text-sm text-muted">
+          <p class="m-0 font-medium wrap-anywhere">{{ appointment.patientName }}</p>
+          <p class="m-0 text-sm wrap-anywhere text-muted">
             {{ appointment.serviceName }} · {{ appointment.practitionerName }}
           </p>
           @if (appointment.hasPreIntake) {
@@ -183,4 +210,4 @@
 
 @if (session.ownAgendaOnly()) {
 <p class="mt-4 text-sm text-muted">Está a ver apenas a sua agenda.</p>
-} }
+} } }

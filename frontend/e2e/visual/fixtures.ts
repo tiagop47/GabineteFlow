@@ -387,7 +387,28 @@ export const TODAY_VIEW_FIXTURE: TodayView = {
     { kind: 'appointments-to-confirm', count: 1 },
     { kind: 'cash-not-open', count: 1 },
   ],
-  expiringPacks: null,
+  expiringPacks: {
+    count: 3,
+    items: [
+      {
+        packId: 'pack-1',
+        patientId: 'pat-1',
+        patientName: 'Beatriz Almeida Costa',
+        remainingSessions: 2,
+        expiresAt: '2026-10-22T14:30:00.000Z',
+        emailFailed: false,
+      },
+      {
+        packId: 'pack-2',
+        patientId: 'pat-2',
+        patientName:
+          'PacienteComNomeExtremamenteLongoSemEspacosParaExercitarAQuebraDeLinhaNoMobile',
+        remainingSessions: 1,
+        expiresAt: '2026-10-25T09:00:00.000Z',
+        emailFailed: true,
+      },
+    ],
+  },
 };
 
 export const TODAY_EMPTY_FIXTURE: TodayView = {

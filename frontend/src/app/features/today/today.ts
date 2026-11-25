@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize, Subscription, take } from 'rxjs';
+import { finalize, Subscription, take, timeout } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
@@ -62,6 +62,11 @@ const ATTENTION: Record<TodayAttentionKind, AttentionPresentation> = {
   },
 };
 
+// Bounds a hung read so the screen always recovers; the global HTTP timeout is handled by the shell.
+const REQUEST_TIMEOUT_MS = 15_000;
+// Minimum gap between day-roll retries: a server clock still behind local midnight must not be polled every second.
+const DAY_ROLL_RETRY_MS = 5_000;
+
 /** Default screen: the clinic day, the next appointments and what needs a person now. */
 @Component({
   selector: 'gf-today',
@@ -81,7 +86,9 @@ export class Today {
   private destroyed = false;
   private denied = false;
   private anchor = 0;
+  private clockCarry = 0;
   private lastRequest = 0;
+  private lastDayRoll = Number.NEGATIVE_INFINITY;
   private requestedDate = '';
   protected readonly now = signal(0);
   protected readonly refreshing = signal(false);
@@ -108,6 +115,11 @@ export class Today {
           minute: '2-digit',
         }).format(new Date(data.now))
       : '';
+  });
+  protected readonly summaryDate = computed(() => {
+    const data = this.data();
+    // The full date disambiguates the summary across a year boundary.
+    return data ? `${this.dayLabel()} de ${data.date.slice(0, 4)}` : '';
   });
   protected readonly description = computed(() =>
     this.data() && !this.previousDay()
@@ -159,6 +171,8 @@ export class Today {
         this.loading.set(false);
         this.refreshing.set(false);
         this.denied = false;
+        this.clockCarry = 0;
+        this.lastDayRoll = Number.NEGATIVE_INFINITY;
         this.requestedDate = '';
         if (this.currentContext() && !this.profileRequired()) {
           this.load();
@@ -204,6 +218,7 @@ export class Today {
     this.request = this.api
       .today()
       .pipe(
+        timeout({ first: REQUEST_TIMEOUT_MS }),
         take(1),
         finalize(() => {
           if (current()) {
@@ -215,8 +230,15 @@ export class Today {
       .subscribe({
         next: (day) => {
           if (!current()) return;
+          // A late response must not move the estimated clock back (e.g. across midnight):
+          // keep the lead it already had over the server timestamp.
+          const data = this.data();
+          const estimated = data
+            ? Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry
+            : 0;
           this.anchor = performance.now();
-          this.now.set(Date.parse(day.now));
+          this.clockCarry = Math.max(0, estimated - Date.parse(day.now));
+          this.now.set(Date.parse(day.now) + this.clockCarry);
           this.snapshot.set(day);
           this.requestedDate = day.date;
           this.error.set('');
@@ -247,7 +269,10 @@ export class Today {
     this.stopTimer();
     if (document.visibilityState !== 'hidden') {
       const data = this.data();
-      if (data) this.now.set(Date.parse(data.now) + Math.max(0, performance.now() - this.anchor));
+      if (data)
+        this.now.set(
+          Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry,
+        );
       if (!this.denied) this.load();
       this.startTimer();
     }
@@ -275,13 +300,21 @@ export class Today {
     if (!this.currentContext() || this.profileRequired() || document.visibilityState === 'hidden')
       return;
     const data = this.data();
-    if (data) this.now.set(Date.parse(data.now) + Math.max(0, performance.now() - this.anchor));
+    if (data)
+      this.now.set(
+        Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry,
+      );
     const date = data ? localDate(new Date(this.now()).toISOString(), data.timeZone) : '';
+    const rolled = !!date && date !== this.requestedDate;
     if (
       !this.denied &&
-      (performance.now() - this.lastRequest >= 60_000 || (!!date && date !== this.requestedDate))
-    )
+      !this.refreshing() &&
+      (performance.now() - this.lastRequest >= 60_000 ||
+        (rolled && performance.now() - this.lastDayRoll >= DAY_ROLL_RETRY_MS))
+    ) {
+      if (rolled) this.lastDayRoll = performance.now();
       this.load();
+    }
   }
 
   protected expiresLabel(instant: string): string {
