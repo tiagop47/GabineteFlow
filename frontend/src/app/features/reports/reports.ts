@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -8,8 +9,10 @@ import {
   untracked,
 } from '@angular/core';
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -19,7 +22,16 @@ import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { ActivityReport, BlindCashCloseResult } from '../../core/models';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiField } from '../../shared/ui/primitives';
+import { UiAlert, UiButton, UiField, UiSkeleton } from '../../shared/ui/primitives';
+
+interface ActivityPeriod {
+  from: string;
+  to: string;
+}
+
+function accessDenied(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
+}
 
 @Component({
   selector: 'gf-reports',
@@ -31,7 +43,10 @@ import { UiField } from '../../shared/ui/primitives';
     Icon,
     ThermalTicket,
     PageHeader,
+    UiAlert,
+    UiButton,
     UiField,
+    UiSkeleton,
   ],
   templateUrl: './reports.html',
   styleUrls: ['./reports.css'],
@@ -39,17 +54,23 @@ import { UiField } from '../../shared/ui/primitives';
 })
 export class Reports {
   private readonly api = inject(ClinicApi);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
 
   protected readonly activeTab = signal<'cash-close' | 'activity'>('cash-close');
   protected readonly busy = signal(false);
-  protected readonly error = signal('');
+  protected readonly cashError = signal<{ message: string; canRetry: boolean } | null>(null);
 
   // Tab 1: Cash Close State
   protected readonly cashDate = signal<string>(today(this.session.timeZone()));
   protected readonly blindResult = signal<BlindCashCloseResult | null>(null);
+  // The count form only opens after the API confirms the day has no saved close.
+  protected readonly cashRead = signal<'loading' | 'closed' | 'absent' | 'error'>('loading');
   protected readonly showThermalClose = signal(false);
   protected readonly reopenReason = signal('');
+  protected readonly cashConfirmed = computed(
+    () => this.cashRead() === 'closed' && !!this.blindResult() && !this.busy(),
+  );
   private cashRequestVersion = 0;
 
   protected readonly blindForm = inject(FormBuilder).nonNullable.group({
@@ -70,30 +91,54 @@ export class Reports {
     ]),
     notes: [''],
   });
+  private readonly cashDrafts = new Map<string, ReturnType<typeof this.blindForm.getRawValue>>();
 
   // Tab 2: Activity Report State
   protected readonly actFrom = signal<string>(
     Temporal.PlainDate.from(this.cashDate()).with({ day: 1 }).toString(),
   );
   protected readonly actTo = signal<string>(this.cashDate());
-  private readonly activityResult = signal<{
-    from: string;
-    to: string;
-    report: ActivityReport;
-  } | null>(null);
+  private readonly activityResult = signal<
+    | (ActivityPeriod & {
+        report: ActivityReport;
+        updatedAt: string;
+        version: number;
+      })
+    | null
+  >(null);
   protected readonly activity = computed(() => {
     const result = this.activityResult();
-    return result?.from === this.actFrom() && result.to === this.actTo() ? result : null;
+    return result && this.isSelectedPeriod(result) ? result : null;
   });
-  protected readonly loadingActivity = signal(false);
-  protected readonly activityError = signal('');
-  private activityRequestVersion = 0;
+  private readonly pendingActivity = signal<ActivityPeriod | null>(null);
+  protected readonly loadingActivity = computed(() => {
+    const pending = this.pendingActivity();
+    return !!pending && this.isSelectedPeriod(pending);
+  });
+  private readonly activityFailure = signal<
+    | (ActivityPeriod & {
+        message: string;
+        canRetry: boolean;
+      })
+    | null
+  >(null);
+  protected readonly activityError = computed(() => {
+    const failure = this.activityFailure();
+    return failure && this.isSelectedPeriod(failure) ? failure : null;
+  });
+  private readonly activityRequestVersion = signal(0);
+  private readonly replaceActivityRequest = new Subject<void>();
+  protected readonly canPrintActivity = computed(
+    () => this.activity()?.version === this.activityRequestVersion(),
+  );
 
   constructor() {
     effect(() => {
       if (this.session.hasModule('Reports') && this.activeTab() === 'activity') {
         untracked(() => {
-          if (!this.activityResult() && !this.loadingActivity()) void this.loadActivity();
+          if (!this.activityResult() && !this.pendingActivity() && !this.activityFailure()) {
+            void this.loadActivity();
+          }
         });
       }
     });
@@ -104,59 +149,83 @@ export class Reports {
   private async loadCashClosure(): Promise<void> {
     if (!this.session.hasModule('Reports')) return;
     const requestVersion = ++this.cashRequestVersion;
+    this.cashRead.set('loading');
+    this.cashError.set(null);
     try {
       const saved = await firstValueFrom(this.api.cashClosure(this.cashDate()));
-      if (requestVersion === this.cashRequestVersion) this.blindResult.set(saved);
+      if (requestVersion !== this.cashRequestVersion) return;
+      this.setCashClosure(saved);
     } catch (err) {
-      if (requestVersion === this.cashRequestVersion) this.error.set(errorMessage(err));
+      if (requestVersion !== this.cashRequestVersion) return;
+      this.setCashError(err);
+    }
+  }
+
+  private setCashClosure(saved: BlindCashCloseResult | null): void {
+    this.blindResult.set(saved);
+    this.cashRead.set(saved ? 'closed' : 'absent');
+    if (saved) {
+      this.cashDrafts.delete(this.cashDate());
+      this.blindForm.reset();
+    } else {
+      this.reopenReason.set('');
+    }
+  }
+
+  private setCashError(err: unknown, afterWrite = false): void {
+    this.blindResult.set(null);
+    this.cashRead.set('error');
+    const canRetry = !accessDenied(err);
+    const recovery =
+      afterWrite && canRetry ? ' Consulte o fecho guardado para confirmar o estado deste dia.' : '';
+    this.cashError.set({ message: errorMessage(err) + recovery, canRetry });
+  }
+
+  retryCashRead(): void {
+    if (this.cashRead() === 'error' && this.cashError()?.canRetry && !this.busy()) {
+      void this.loadCashClosure();
     }
   }
 
   async reopenCashClose(): Promise<void> {
     const reason = this.reopenReason().trim();
-    if (!reason || this.busy()) return;
-    const requestVersion = ++this.cashRequestVersion;
+    if (!reason || !this.cashConfirmed() || !this.session.isAdmin()) return;
     this.busy.set(true);
-    this.error.set('');
+    this.showThermalClose.set(false);
     try {
       await firstValueFrom(this.api.reopenCashClosure(this.cashDate(), reason));
-      if (requestVersion !== this.cashRequestVersion) return;
-      this.blindResult.set(null);
-      this.showThermalClose.set(false);
-      this.reopenReason.set('');
-      this.blindForm.reset();
+      this.setCashClosure(null);
     } catch (err) {
-      if (requestVersion === this.cashRequestVersion) this.error.set(errorMessage(err));
+      this.setCashError(err, true);
     } finally {
-      if (requestVersion === this.cashRequestVersion) this.busy.set(false);
+      this.busy.set(false);
     }
   }
 
   onCashDateChange(event: Event): void {
     const input = event.target as HTMLInputElement;
-    if (input.value && input.value !== this.cashDate()) {
-      // Invalidate in-flight responses, including a switch away from and back to the same date.
-      this.cashRequestVersion++;
-      this.cashDate.set(input.value);
-      this.blindResult.set(null);
-      this.showThermalClose.set(false);
-      this.blindForm.reset();
-      this.reopenReason.set('');
-      this.error.set('');
-      this.busy.set(false);
-      void this.loadCashClosure();
+    const date = this.cashDate();
+    if (this.busy() || !input.value) {
+      input.value = date;
+      return;
     }
+    if (input.value === date) return;
+    if (this.blindForm.dirty) this.cashDrafts.set(date, this.blindForm.getRawValue());
+    this.cashDate.set(input.value);
+    this.blindResult.set(null);
+    this.showThermalClose.set(false);
+    const draft = this.cashDrafts.get(input.value);
+    this.blindForm.reset(draft);
+    if (draft) this.blindForm.markAsDirty();
+    this.reopenReason.set('');
+    void this.loadCashClosure();
   }
 
   async submitBlindClose(): Promise<void> {
-    if (this.blindForm.invalid || this.busy()) return;
+    if (this.cashRead() !== 'absent' || this.blindForm.invalid || this.busy()) return;
     const { countedCash, countedCard, countedMbWay, notes } = this.blindForm.getRawValue();
     if (countedCash === null || countedCard === null || countedMbWay === null) return;
-    const requestVersion = ++this.cashRequestVersion;
     this.busy.set(true);
-    this.error.set('');
-    this.blindResult.set(null);
-    this.showThermalClose.set(false);
 
     try {
       const res = await firstValueFrom(
@@ -168,11 +237,11 @@ export class Reports {
           notes,
         }),
       );
-      if (requestVersion === this.cashRequestVersion) this.blindResult.set(res);
+      this.setCashClosure(res);
     } catch (err) {
-      if (requestVersion === this.cashRequestVersion) this.error.set(errorMessage(err));
+      this.setCashError(err, true);
     } finally {
-      if (requestVersion === this.cashRequestVersion) this.busy.set(false);
+      this.busy.set(false);
     }
   }
 
@@ -189,24 +258,30 @@ export class Reports {
   }
 
   printA4(): void {
-    if (this.activeTab() === 'cash-close' && (!this.blindResult() || this.busy())) return;
-    if (this.activeTab() === 'activity' && !this.activity()) return;
+    if (this.activeTab() === 'cash-close' ? !this.cashConfirmed() : !this.canPrintActivity())
+      return;
     window.print();
   }
 
   openThermalClose(): void {
-    if (!this.blindResult() || this.busy()) return;
+    if (!this.cashConfirmed()) return;
     this.showThermalClose.set(true);
+  }
+
+  private isSelectedPeriod(period: ActivityPeriod): boolean {
+    return period.from === this.actFrom() && period.to === this.actTo();
   }
 
   // Activity Report methods
   async loadActivity(): Promise<void> {
-    const requestVersion = ++this.activityRequestVersion;
+    if (this.loadingActivity()) return;
+    const version = this.activityRequestVersion() + 1;
+    this.activityRequestVersion.set(version);
+    this.replaceActivityRequest.next();
     const from = this.actFrom();
     const to = this.actTo();
-    this.activityResult.set(null);
-    this.loadingActivity.set(true);
-    this.activityError.set('');
+    this.pendingActivity.set({ from, to });
+    this.activityFailure.set(null);
     try {
       const zone = this.session.timeZone();
       const start = Temporal.PlainDate.from(from).toZonedDateTime(zone).toInstant().toString();
@@ -215,13 +290,22 @@ export class Reports {
         .toZonedDateTime(zone)
         .toInstant()
         .toString();
-      const report = await firstValueFrom(this.api.activityReport(start, end));
-      if (requestVersion === this.activityRequestVersion)
-        this.activityResult.set({ from, to, report });
+      const report = await firstValueFrom(
+        this.api
+          .activityReport(start, end)
+          .pipe(takeUntil(this.replaceActivityRequest), takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: null },
+      );
+      if (version === this.activityRequestVersion() && report) {
+        this.activityResult.set({ from, to, report, updatedAt: this.nowFormatted(), version });
+      }
     } catch (err) {
-      if (requestVersion === this.activityRequestVersion) this.activityError.set(errorMessage(err));
+      if (version !== this.activityRequestVersion()) return;
+      const denied = accessDenied(err);
+      if (denied) this.activityResult.set(null);
+      this.activityFailure.set({ from, to, message: errorMessage(err), canRetry: !denied });
     } finally {
-      if (requestVersion === this.activityRequestVersion) this.loadingActivity.set(false);
+      if (version === this.activityRequestVersion()) this.pendingActivity.set(null);
     }
   }
 
