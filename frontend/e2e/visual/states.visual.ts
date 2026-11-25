@@ -18,6 +18,7 @@ interface StateScreenCase {
   viewports?: readonly { width: number; height: number }[];
   prepare?: (page: Page) => Promise<void>;
   ready: (page: Page) => Promise<void>;
+  recover?: (page: Page) => Promise<void>;
 }
 
 const PUBLIC_STATE_VIEWPORTS = VISUAL_VIEWPORTS;
@@ -229,7 +230,26 @@ const STATE_CASES: StateScreenCase[] = [
     route: '/relatorios',
     options: { state: 'error' },
     ready: async (page) => {
-      await expect(page.locator('.error[role="alert"]')).toBeVisible();
+      const alert = page.getByRole('alert').filter({
+        hasText: 'O serviço está temporariamente indisponível.',
+      });
+      await expect(alert).toBeVisible();
+      await expect(alert.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
+    },
+    recover: async (page) => {
+      const date = await page.getByLabel('Data do caixa:').inputValue();
+      await page.route(
+        `**/api/reports/blind-close/${date}`,
+        (route) => route.fulfill({ status: 204 }),
+        { times: 1 },
+      );
+      await page.getByRole('button', { name: 'Tentar novamente' }).click();
+      await expect(
+        page.getByRole('button', { name: 'Conferir e gerar relatório de fecho' }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'O serviço está temporariamente indisponível.' }),
+      ).toHaveCount(0);
     },
   },
   {
@@ -625,6 +645,7 @@ for (const screen of STATE_CASES) {
       expect.soft(axe, `Violações axe WCAG em ${label}`).toEqual([]);
     }
 
+    await screen.recover?.(page);
     await api.releasePending();
     api.assertClean();
   });

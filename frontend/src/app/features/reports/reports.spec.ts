@@ -6,6 +6,19 @@ import { Session } from '../../core/auth';
 import { ActivityReport } from '../../core/models';
 import { Reports } from './reports';
 
+function button(page: HTMLElement, label: string): HTMLButtonElement {
+  const match = Array.from(page.querySelectorAll('button')).find((b) =>
+    b.textContent?.includes(label),
+  );
+  if (!match) throw new Error(`Botão em falta: ${label}`);
+  return match;
+}
+
+function enterValue(input: HTMLInputElement, value: string, event = 'input'): void {
+  input.value = value;
+  input.dispatchEvent(new Event(event));
+}
+
 describe('Datas dos relatórios no fuso do gabinete', () => {
   const api = { cashClosure: vi.fn(), activityReport: vi.fn() };
 
@@ -214,6 +227,7 @@ describe('Operador na conferência de caixa', () => {
     );
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    await fixture.whenStable();
     enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     await fixture.whenStable();
@@ -236,6 +250,7 @@ describe('Operador na conferência de caixa', () => {
     );
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    await fixture.whenStable();
     enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     await fixture.whenStable();
@@ -269,6 +284,7 @@ describe('Operador na conferência de caixa', () => {
     );
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    await fixture.whenStable();
     enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     await fixture.whenStable();
@@ -299,13 +315,14 @@ describe('Operador na conferência de caixa', () => {
 
   function changeDate(page: HTMLElement, date: string): void {
     const input = page.querySelector('#cash-date-input') as HTMLInputElement;
-    input.value = date;
-    input.dispatchEvent(new Event('change'));
+    enterValue(input, date, 'change');
   }
 
   it('só envia zeros depois de os introduzir nos três campos', async () => {
     api.blindCashClose.mockReturnValue(of(saved));
     const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     const fields = Array.from(page.querySelectorAll<HTMLInputElement>('input[type="number"]'));
@@ -355,6 +372,8 @@ describe('Operador na conferência de caixa', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     changeDate(page, result.date);
+    await fixture.whenStable();
+    fixture.detectChanges();
     for (const [name, value] of Object.entries({
       countedCash: '25',
       countedCard: '40',
@@ -365,9 +384,8 @@ describe('Operador na conferência de caixa', () => {
       input.value = value;
       input.dispatchEvent(new Event('input'));
     }
-    page
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    button(page, 'Conferir e gerar relatório de fecho').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(api.blindCashClose).toHaveBeenCalledExactlyOnceWith({
@@ -384,6 +402,7 @@ describe('Operador na conferência de caixa', () => {
     api.blindCashClose.mockReturnValue(of(result));
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    await fixture.whenStable();
     const page = fixture.nativeElement as HTMLElement;
     for (const [name, value] of Object.entries({
       countedCash: '0',
@@ -410,6 +429,7 @@ describe('Operador na conferência de caixa', () => {
   ])('recusa uma contagem fora dos limites em %s', async (name, value) => {
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    await fixture.whenStable();
     enterCount(fixture.componentInstance);
     const input = fixture.nativeElement.querySelector(
       `[formControlName="${name}"]`,
@@ -426,6 +446,7 @@ describe('Operador na conferência de caixa', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     changeDate(page, result.date);
+    await fixture.whenStable();
     enterCount(fixture.componentInstance);
     const cash = page.querySelector('[formControlName="countedCash"]') as HTMLInputElement;
     cash.value = '25';
@@ -449,55 +470,49 @@ describe('Operador na conferência de caixa', () => {
   });
 
   it.each(['success', 'error'])(
-    'ignora uma resposta antiga (%s) sem afetar a nova conferência em curso',
+    'ignora uma leitura antiga (%s) sem afetar a leitura mais recente da mesma data',
     async (outcome) => {
       const old = new Subject<unknown>();
       const current = new Subject<unknown>();
-      api.blindCashClose.mockReturnValueOnce(old).mockReturnValueOnce(current);
+      api.cashClosure
+        .mockReturnValueOnce(old)
+        .mockReturnValueOnce(of(null))
+        .mockReturnValueOnce(current);
       const fixture = TestBed.createComponent(Reports);
       fixture.detectChanges();
       const page = fixture.nativeElement as HTMLElement;
-      changeDate(page, result.date);
-      enterCount(fixture.componentInstance);
-      const first = fixture.componentInstance.submitBlindClose();
+      const date = page.querySelector<HTMLInputElement>('#cash-date-input')!.value;
       changeDate(page, '2026-10-21');
       // Returning to the original date must not revive its previous request.
-      changeDate(page, result.date);
-      enterCount(fixture.componentInstance);
-      const second = fixture.componentInstance.submitBlindClose();
+      changeDate(page, date);
       if (outcome === 'success') old.next({ ...result, status: 'Quebra', totalDifference: -100 });
       else old.error(new Error('Resposta antiga'));
-      await first;
+      await fixture.whenStable();
       fixture.detectChanges();
       expect(page.querySelector('.diff-banner')).toBeNull();
       expect(page.querySelector('[role="alert"]')).toBeNull();
-      expect((page.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(
-        true,
-      );
+      expect(page.querySelector('form')?.hidden).toBe(true);
       current.next(result);
-      await second;
+      await fixture.whenStable();
       fixture.detectChanges();
       expect(page.querySelector('.diff-banner')?.textContent).toContain('Contagens conferidas');
-      expect((page.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(
-        false,
-      );
+      expect(page.querySelector('form')?.hidden).toBe(true);
     },
   );
 
-  it('retira o resultado anterior se uma nova conferência falhar', async () => {
-    api.blindCashClose
-      .mockReturnValueOnce(of(result))
-      .mockReturnValueOnce(throwError(() => new Error('Falha de rede')));
+  it('recusa nova submissão direta após o fecho confirmado', async () => {
+    api.blindCashClose.mockReturnValue(of(result));
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
+    await fixture.whenStable();
     enterCount(fixture.componentInstance);
     await fixture.componentInstance.submitBlindClose();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.diff-banner')).not.toBeNull();
     await fixture.componentInstance.submitBlindClose();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.diff-banner')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.diff-banner')).not.toBeNull();
+    expect(api.blindCashClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -559,5 +574,440 @@ describe('Período dos resultados de atividade', () => {
     expect(page.querySelector('.kpi-value')).toBeNull();
     expect(page.querySelector<HTMLButtonElement>('.cash-actions button')?.disabled).toBe(true);
     expect(activityReport).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Estados de leitura dos relatórios', () => {
+  const api = {
+    cashClosure: vi.fn(),
+    blindCashClose: vi.fn(),
+    reopenCashClosure: vi.fn(),
+    activityReport: vi.fn(),
+  };
+
+  const savedClose = {
+    date: '2026-10-18',
+    closedBy: 'operator',
+    closedAt: '2026-10-18T01:52:00Z',
+    countedCash: 0,
+    countedCard: 0,
+    countedMbWay: 0,
+    totalCounted: 0,
+    expectedCash: 0,
+    expectedCard: 0,
+    expectedMbWay: 0,
+    expectedTotal: 0,
+    cashDifference: 0,
+    totalDifference: 0,
+    status: 'Exato',
+    reconciliation: { xdTotal: 0, xdConnected: false, xdTotalsByMethod: [], discrepancies: [] },
+  };
+
+  const report = (totalAppointments: number): ActivityReport => ({
+    from: '2026-11-01T00:00:00Z',
+    to: '2026-11-03T00:00:00Z',
+    totalAppointments,
+    completedAppointments: 0,
+    cancelledAppointments: 0,
+    noShowAppointments: 0,
+    totalExpectedRevenue: 0,
+    totalCompletedRevenue: 0,
+    attendanceRatePercent: 0,
+    byPractitioner: [],
+    byService: [],
+  });
+
+  beforeEach(() => {
+    api.cashClosure.mockReset().mockReturnValue(of(null));
+    api.blindCashClose.mockReset();
+    api.reopenCashClosure.mockReset();
+    api.activityReport.mockReset().mockReturnValue(of(null));
+    TestBed.configureTestingModule({
+      imports: [Reports],
+      providers: [{ provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'operator',
+      name: 'Operador',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      activeModules: ['Core', 'Reports'],
+    });
+  });
+
+  it('só mostra o formulário de fecho depois de a API confirmar a ausência de fecho', async () => {
+    const pending = new Subject<unknown>();
+    api.cashClosure.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const form = page.querySelector('form') as HTMLFormElement;
+
+    expect(form.hidden).toBe(true);
+    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+    const status = page.querySelector('[role="status"]')!;
+    expect(status.textContent).toContain('A consultar o fecho guardado');
+    expect(status.closest('[aria-busy="true"]')).toBeNull();
+    fixture.componentInstance['blindForm'].patchValue({
+      countedCash: 0,
+      countedCard: 0,
+      countedMbWay: 0,
+    });
+    await fixture.componentInstance.submitBlindClose();
+    expect(api.blindCashClose).not.toHaveBeenCalled();
+
+    pending.next(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(form.hidden).toBe(false);
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+  });
+
+  it('mostra o resultado guardado sem formulário quando o dia já tem fecho', async () => {
+    api.cashClosure.mockReturnValue(of(savedClose));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(page.querySelector('form')!.hidden).toBe(true);
+    expect(page.querySelector('.diff-banner')).not.toBeNull();
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+  });
+
+  it('mostra uma observação longa na região que permite a sua quebra', async () => {
+    const notes = 'R'.repeat(1000);
+    api.cashClosure.mockReturnValue(of({ ...savedClose, notes }));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('.diff-banner > .min-w-0.wrap-anywhere')?.textContent).toContain(
+      notes,
+    );
+    expect(button(page, 'Talão térmico').disabled).toBe(false);
+    expect(button(page, 'Imprimir relatório de fecho').disabled).toBe(false);
+  });
+
+  it('guarda contagens e observações independentes ao trocar a data do caixa', async () => {
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const date = page.querySelector<HTMLInputElement>('#cash-date-input')!;
+    const start = date.value;
+    const other = start === '2026-10-19' ? '2026-10-20' : '2026-10-19';
+    const cash = page.querySelector<HTMLInputElement>('[formControlName="countedCash"]')!;
+    const notes = page.querySelector<HTMLInputElement>('[formControlName="notes"]')!;
+    enterValue(cash, '42');
+    enterValue(notes, 'Contagem da primeira data');
+
+    enterValue(date, other, 'change');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(cash.value).toBe('');
+    expect(notes.value).toBe('');
+    enterValue(cash, '3');
+
+    enterValue(date, start, 'change');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(cash.value).toBe('42');
+    expect(notes.value).toBe('Contagem da primeira data');
+
+    enterValue(date, other, 'change');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(cash.value).toBe('3');
+    expect(notes.value).toBe('');
+    expect(api.blindCashClose).not.toHaveBeenCalled();
+  });
+
+  it('protege a reabertura e as duas impressões durante a recuperação após falha', async () => {
+    const verify = new Subject<unknown>();
+    api.cashClosure.mockReturnValueOnce(of(savedClose)).mockReturnValueOnce(verify);
+    api.reopenCashClosure.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    try {
+      enterValue(page.querySelector('input[maxlength="500"]')!, 'Reconferir caixa');
+      fixture.detectChanges();
+      button(page, 'Reabrir fecho').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.querySelector('gf-alert')?.textContent).toContain('Consulte o fecho guardado');
+
+      button(page, 'Tentar novamente').click();
+      fixture.detectChanges();
+      expect(page.querySelector('gf-skeleton')).not.toBeNull();
+      expect(button(page, 'Talão térmico').disabled).toBe(true);
+      expect(button(page, 'Imprimir relatório de fecho').disabled).toBe(true);
+      await fixture.componentInstance.reopenCashClose();
+      fixture.componentInstance.printA4();
+      fixture.componentInstance.openThermalClose();
+      expect(api.reopenCashClosure).toHaveBeenCalledTimes(1);
+      expect(print).not.toHaveBeenCalled();
+      expect(page.querySelector('gf-thermal-ticket')).toBeNull();
+
+      verify.next(savedClose);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.querySelector('gf-skeleton')).toBeNull();
+      expect(button(page, 'Reabrir fecho').disabled).toBe(false);
+      expect(button(page, 'Talão térmico').disabled).toBe(false);
+      button(page, 'Imprimir relatório de fecho').click();
+      expect(print).toHaveBeenCalledTimes(1);
+    } finally {
+      print.mockRestore();
+    }
+  });
+
+  it.each([
+    [0, savedClose],
+    [409, null],
+  ] as const)(
+    'confirma o estado persistido após falha de gravação HTTP %s',
+    async (status, saved) => {
+      const write = new Subject<unknown>();
+      const verify = new Subject<unknown>();
+      api.blindCashClose.mockReturnValue(write);
+      api.cashClosure.mockReturnValueOnce(of(null)).mockReturnValueOnce(verify);
+      const fixture = TestBed.createComponent(Reports);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      const date = page.querySelector<HTMLInputElement>('#cash-date-input')!;
+      const selected = date.value;
+      const form = page.querySelector('form')!;
+      const amounts = Array.from(form.querySelectorAll<HTMLInputElement>('input[type="number"]'));
+      for (const input of amounts) enterValue(input, '12');
+      const notes = form.querySelector<HTMLInputElement>('[formControlName="notes"]')!;
+      enterValue(notes, 'Contagem por confirmar');
+      fixture.detectChanges();
+      button(page, 'Conferir e gerar relatório de fecho').click();
+      fixture.detectChanges();
+      expect(date.disabled).toBe(true);
+      expect(form.querySelector('fieldset')?.disabled).toBe(true);
+      expect(button(page, 'A conferir').disabled).toBe(true);
+      enterValue(date, selected === '2026-10-21' ? '2026-10-22' : '2026-10-21', 'change');
+      expect(date.value).toBe(selected);
+      expect(api.cashClosure).toHaveBeenCalledTimes(1);
+
+      write.error(new HttpErrorResponse({ status }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(form.hidden).toBe(true);
+      expect(page.querySelector('gf-alert')?.textContent).toContain('Consulte o fecho guardado');
+      await fixture.componentInstance.submitBlindClose();
+      button(page, 'Tentar novamente').click();
+      fixture.detectChanges();
+      await fixture.componentInstance.submitBlindClose();
+      expect(api.blindCashClose).toHaveBeenCalledTimes(1);
+      expect(api.cashClosure.mock.calls).toEqual([[selected], [selected]]);
+
+      verify.next(saved);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(form.hidden).toBe(!!saved);
+      if (saved) {
+        expect(page.querySelector('.diff-banner')).not.toBeNull();
+      } else {
+        expect(amounts.map((input) => input.value)).toEqual(['12', '12', '12']);
+        expect(notes.value).toBe('Contagem por confirmar');
+        expect(button(page, 'Conferir e gerar relatório de fecho').disabled).toBe(false);
+      }
+    },
+  );
+
+  it('esconde o formulário após falha de leitura e «Tentar novamente» repete a leitura da data', async () => {
+    api.cashClosure
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValueOnce(of(null));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(page.querySelector('form')!.hidden).toBe(true);
+    const alert = page.querySelector<HTMLElement>('gf-alert [role="alert"]');
+    expect(alert?.textContent).toContain('Não foi possível contactar o gabinete');
+    expect(alert?.closest('.blind-box')).not.toBeNull();
+    const retry = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(api.cashClosure).toHaveBeenCalledTimes(1);
+
+    retry.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.cashClosure).toHaveBeenCalledTimes(2);
+    expect(api.cashClosure.mock.calls[1]).toEqual(api.cashClosure.mock.calls[0]);
+    expect(page.querySelector('form')!.hidden).toBe(false);
+  });
+
+  it('as abas anunciam o estado ativo com aria-pressed num grupo', async () => {
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    const nav = page.querySelector('.tab-nav')!;
+    expect(nav.getAttribute('role')).toBe('group');
+    const tabs = Array.from(nav.querySelectorAll('button'));
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
+    expect(tabs[1].getAttribute('aria-pressed')).toBe('false');
+
+    tabs[1].click();
+    fixture.detectChanges();
+
+    expect(tabs[0].getAttribute('aria-pressed')).toBe('false');
+    expect(tabs[1].getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('mantém os indicadores durante o recálculo e só imprime após uma leitura bem-sucedida', async () => {
+    const first = new Subject<ActivityReport>();
+    const second = new Subject<ActivityReport>();
+    const recovery = new Subject<ActivityReport>();
+    api.activityReport
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(second)
+      .mockReturnValueOnce(recovery)
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const fixture = TestBed.createComponent(Reports);
+    const component = fixture.componentInstance;
+    component['actFrom'].set('2026-11-01');
+    component['actTo'].set('2026-11-02');
+    component['activeTab'].set('activity');
+    fixture.detectChanges();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    // First read still pending: skeleton instead of an empty report.
+    expect(page.querySelector('.kpi-value')).toBeNull();
+    expect(page.querySelector('section[aria-busy="true"]')).not.toBeNull();
+    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+
+    first.next(report(1));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('.kpi-value')?.textContent).toBe('1');
+
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const printButton = button(page, 'Imprimir relatório de atividade');
+    try {
+      printButton.click();
+      expect(print).toHaveBeenCalledTimes(1);
+      const refresh = button(page, 'Atualizar relatório');
+      refresh.click();
+      refresh.click();
+      fixture.detectChanges();
+
+      expect(api.activityReport).toHaveBeenCalledTimes(2);
+      expect(page.querySelector('.kpi-value')?.textContent).toBe('1');
+      const results = page.querySelector('section[aria-busy="true"]')!;
+      expect(results.classList.contains('no-print')).toBe(true);
+      expect(page.querySelector('gf-skeleton')).toBeNull();
+      const status = page.querySelector('[role="status"]')!;
+      expect(status.textContent).toContain('Última atualização');
+      expect(status.textContent).toContain('Dados da última consulta');
+      expect(status.closest('[aria-busy]')).toBeNull();
+      expect(button(page, 'A calcular').disabled).toBe(true);
+      expect(printButton.disabled).toBe(true);
+      expect(page.querySelector('.print-only')).toBeNull();
+      component.printA4();
+
+      second.error(new HttpErrorResponse({ status: 0 }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.querySelector('.kpi-value')?.textContent).toBe('1');
+      const alert = page.querySelector('[role="alert"]')!;
+      expect(alert.closest('.blind-box')).not.toBeNull();
+      expect(alert.textContent).toContain('Período 01/11/2026 a 02/11/2026');
+      expect(alert.textContent).toContain('Não foi possível contactar o gabinete');
+      expect(printButton.disabled).toBe(true);
+      component.printA4();
+      expect(print).toHaveBeenCalledTimes(1);
+
+      button(page, 'Tentar novamente').click();
+      expect(api.activityReport.mock.calls[2]).toEqual(api.activityReport.mock.calls[1]);
+      recovery.next(report(2));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.querySelector('.kpi-value')?.textContent).toBe('2');
+      expect(printButton.disabled).toBe(false);
+      expect(page.querySelector('[role="alert"]')).toBeNull();
+
+      button(page, 'Atualizar relatório').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.querySelector('.kpi-value')).toBeNull();
+      expect(page.querySelector('[role="alert"]')?.textContent).toContain('Não tem permissão');
+      expect(page.querySelector('[role="alert"] button')).toBeNull();
+      expect(printButton.disabled).toBe(true);
+    } finally {
+      print.mockRestore();
+    }
+  });
+
+  it('permite substituir pedidos pendentes pelos filtros e deduplica toques no mesmo período', async () => {
+    const first = new Subject<ActivityReport>();
+    const todayReport = new Subject<ActivityReport>();
+    const custom = new Subject<ActivityReport>();
+    api.activityReport
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(todayReport)
+      .mockReturnValueOnce(custom);
+    const fixture = TestBed.createComponent(Reports);
+    fixture.componentInstance['actFrom'].set('2026-11-01');
+    fixture.componentInstance['actTo'].set('2026-11-02');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    button(page, 'Produtividade e vendas').click();
+    fixture.detectChanges();
+    expect(api.activityReport).toHaveBeenCalledTimes(1);
+    expect(first.observed).toBe(true);
+    for (const label of ['Hoje', 'Esta semana', 'Este mês']) {
+      expect(button(page, label).disabled).toBe(false);
+    }
+    button(page, 'Hoje').click();
+    button(page, 'Hoje').click();
+    fixture.detectChanges();
+    expect(first.observed).toBe(false);
+    expect(api.activityReport).toHaveBeenCalledTimes(2);
+
+    const [from, to] = Array.from(page.querySelectorAll<HTMLInputElement>('input[type="date"]'));
+    expect(from.disabled).toBe(false);
+    expect(to.disabled).toBe(false);
+    enterValue(from, '2026-10-18', 'change');
+    enterValue(to, '2026-10-19', 'change');
+    fixture.detectChanges();
+    button(page, 'Atualizar relatório').click();
+    button(page, 'Atualizar relatório').click();
+    expect(todayReport.observed).toBe(false);
+    expect(api.activityReport).toHaveBeenCalledTimes(3);
+    expect(from.value).toBe('2026-10-18');
+    expect(to.value).toBe('2026-10-19');
+    custom.next(report(3));
+    first.next(report(1));
+    todayReport.next(report(2));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('.kpi-value')?.textContent).toBe('3');
+    expect(page.querySelector('section[aria-busy="true"]')).toBeNull();
   });
 });
