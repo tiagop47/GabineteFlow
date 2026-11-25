@@ -1,11 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -19,7 +23,7 @@ import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-sales-history',
@@ -32,6 +36,7 @@ import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/prim
     PageHeader,
     ThermalTicket,
     UiAlert,
+    UiButton,
     UiEmptyState,
     UiField,
     UiSkeleton,
@@ -61,7 +66,12 @@ import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/prim
         <gf-alert tone="success">{{ notice() }}</gf-alert>
       }
       @if (error()) {
-        <gf-alert tone="danger">{{ error() }}</gf-alert>
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
+          <button gfButton variant="secondary" [disabled]="loading()" (click)="load()">
+            {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
+          </button>
+        </div>
       }
       @if (loading()) {
         <p class="sr-only" role="status">A carregar vendas.</p>
@@ -110,36 +120,55 @@ import { UiAlert, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/prim
     </section>
 
     @if (voiding(); as sale) {
-      <gf-dialog title="Anular venda" [busy]="busy()" (closed)="voiding.set(null)">
-        <p>
-          Venda {{ sale.reference }}, de {{ euros(sale.total) }}. O valor sai da caixa de hoje, em
-          {{ methodLabels[sale.method] }}.
-        </p>
-        <label>
-          Motivo
-          <input
-            gfField
-            type="text"
-            name="reason"
-            maxlength="500"
-            required
-            [ngModel]="reason()"
-            (ngModelChange)="reason.set($event)"
-          />
-        </label>
-        <div class="form-actions mt-6">
-          <button type="button" class="secondary" [disabled]="busy()" (click)="voiding.set(null)">
-            Cancelar
-          </button>
-          <button
-            type="button"
-            class="primary"
-            [disabled]="busy() || !reason().trim()"
-            (click)="confirmVoid(sale)"
-          >
-            {{ busy() ? 'A anular…' : 'Anular venda' }}
-          </button>
-        </div>
+      <gf-dialog title="Anular venda" [busy]="busy()" (closed)="closeVoidDialog()">
+        <form (ngSubmit)="confirmVoid(sale)">
+          @if (voidStatus(); as status) {
+            <gf-alert [tone]="sale.voidedAt ? 'success' : 'warning'">{{ status }}</gf-alert>
+          } @else {
+            <p>
+              Venda {{ sale.reference }}, de {{ euros(sale.total) }}. O valor sai da caixa de hoje,
+              em {{ methodLabels[sale.method] }}.
+            </p>
+          }
+          <label>
+            Motivo
+            <input
+              gfField
+              type="text"
+              name="reason"
+              maxlength="500"
+              required
+              [readOnly]="busy() || !!voidStatus()"
+              [ngModel]="reason()"
+              (ngModelChange)="reason.set($event)"
+              [attr.aria-describedby]="voidError() ? 'void-sale-error' : null"
+            />
+          </label>
+          @if (voidError()) {
+            <gf-alert id="void-sale-error" tone="danger" class="mt-4">{{ voidError() }}</gf-alert>
+          }
+          <div class="form-actions mt-6">
+            <button
+              #cancelVoidButton
+              gfButton
+              variant="secondary"
+              [disabled]="busy()"
+              (click)="closeVoidDialog()"
+            >
+              {{ voidStatus() ? 'Fechar' : 'Cancelar' }}
+            </button>
+            @if (!voidStatus()) {
+              <button
+                gfButton
+                type="submit"
+                variant="danger"
+                [disabled]="busy() || !reason().trim()"
+              >
+                {{ busy() ? 'A anular…' : 'Anular venda' }}
+              </button>
+            }
+          </div>
+        </form>
       </gf-dialog>
     }
     @if (ticket(); as sale) {
@@ -175,8 +204,20 @@ export class SalesHistory implements OnInit {
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly voiding = signal<Sale | null>(null);
   protected readonly reason = signal('');
+  protected readonly voidError = signal('');
+  private readonly cancelVoidButton = viewChild<ElementRef<HTMLButtonElement>>('cancelVoidButton');
   protected readonly pages = paged(() => this.sales(), { resetWhen: () => this.day() });
-  protected readonly canVoid = computed(() => this.session.isAdmin());
+  private readonly voidAccessDenied = signal(false);
+  private readonly voidTargetMissing = signal(false);
+  protected readonly canVoid = computed(() => this.session.isAdmin() && !this.voidAccessDenied());
+  protected readonly voidStatus = computed(() => {
+    const sale = this.voiding();
+    if (!sale) return '';
+    if (sale.voidedAt) return `A venda ${sale.reference} já está anulada.`;
+    if (this.voidTargetMissing()) return 'A venda deixou de estar disponível neste dia.';
+    if (!this.canVoid()) return 'Já não tem permissão para anular vendas.';
+    return '';
+  });
   private readonly active = computed(() => this.sales().filter((x) => !x.voidedAt));
   protected readonly activeCount = computed(() => this.active().length);
   protected readonly dayTotal = computed(() =>
@@ -184,29 +225,39 @@ export class SalesHistory implements OnInit {
   );
   private loadVersion = 0;
 
+  constructor() {
+    effect(() => {
+      this.cancelVoidButton()?.nativeElement.focus();
+    });
+  }
+
   ngOnInit(): void {
     void this.load();
   }
 
   protected changeDay(day: string): void {
-    if (!day) return;
+    if (!day || day === this.day()) return;
     this.day.set(day);
     this.notice.set('');
+    this.error.set('');
     void this.load();
   }
 
-  protected async load(): Promise<void> {
+  protected async load(): Promise<Sale[] | null> {
     const version = ++this.loadVersion;
     this.loading.set(true);
-    this.error.set('');
     try {
       const sales = await firstValueFrom(this.api.sales(this.day()));
-      if (version === this.loadVersion) this.sales.set(sales);
+      if (version !== this.loadVersion) return null;
+      this.sales.set(sales);
+      this.error.set('');
+      return sales;
     } catch (error) {
       if (version === this.loadVersion) {
         this.sales.set([]);
         this.error.set(errorMessage(error));
       }
+      return null;
     } finally {
       if (version === this.loadVersion) this.loading.set(false);
     }
@@ -214,25 +265,42 @@ export class SalesHistory implements OnInit {
 
   protected startVoid(sale: Sale): void {
     this.reason.set('');
+    this.voidError.set('');
     this.notice.set('');
-    this.error.set('');
+    this.voidTargetMissing.set(false);
     this.voiding.set(sale);
+  }
+
+  protected closeVoidDialog(): void {
+    if (this.busy()) return;
+    this.voiding.set(null);
+    this.voidError.set('');
   }
 
   protected async confirmVoid(sale: Sale): Promise<void> {
     const reason = this.reason().trim();
-    if (this.busy() || !reason) return;
+    if (this.busy() || !reason || this.voidStatus() || this.voiding()?.id !== sale.id) return;
     this.busy.set(true);
+    this.voidError.set('');
     try {
       await firstValueFrom(this.api.voidSale(sale.id, reason));
       this.notice.set(`Venda ${sale.reference} anulada.`);
+      this.reason.set('');
+      this.voidError.set('');
       this.voiding.set(null);
       await this.load();
     } catch (error) {
-      this.voiding.set(null);
-      // Reloads first, because loading clears the message: the refusal must stay visible.
-      await this.load();
-      this.error.set(errorMessage(error));
+      this.voidError.set(errorMessage(error));
+      if (error instanceof HttpErrorResponse && error.status === 403) {
+        this.voidAccessDenied.set(true);
+      }
+      const refreshed = await this.load();
+      if (refreshed) {
+        const latest = refreshed.find((item) => item.id === sale.id);
+        if (latest) this.voiding.set(latest);
+        else this.voidTargetMissing.set(true);
+        if (latest?.voidedAt) this.voidError.set('');
+      }
     } finally {
       this.busy.set(false);
     }

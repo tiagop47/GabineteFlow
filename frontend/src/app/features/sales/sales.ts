@@ -31,7 +31,14 @@ import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiBadge, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import {
+  UiAlert,
+  UiBadge,
+  UiButton,
+  UiEmptyState,
+  UiField,
+  UiSkeleton,
+} from '../../shared/ui/primitives';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
@@ -39,6 +46,8 @@ interface CartLine {
   article: Article;
   quantity: number;
 }
+
+type RecoveryContext = { userId: string; clinicId: string };
 
 const MAX_QUANTITY = 999;
 // Few enough on a phone to stay within a screen or two, above the basket.
@@ -58,6 +67,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
     ThermalTicket,
     UiAlert,
     UiBadge,
+    UiButton,
     UiEmptyState,
     UiField,
     UiSkeleton,
@@ -100,8 +110,10 @@ export class Sales implements OnInit {
   protected readonly cashClosedToday = signal(false);
   // Intenção congelada enquanto o resultado do registo ficar por confirmar.
   protected readonly pending = signal<SaleAttempt | null>(null);
+  private recoveryContext: RecoveryContext | null = null;
   protected readonly recoveryUnreadable = signal(false);
   protected readonly recoveryNote = signal('');
+  protected readonly recoveryAction = signal<'verifying' | 'retrying' | null>(null);
   protected readonly packTemplates = signal<SessionPackTemplate[]>([]);
   protected readonly packTemplatesLoading = signal(true);
   protected readonly packTemplatesFailed = signal(false);
@@ -235,7 +247,6 @@ export class Sales implements OnInit {
 
   protected async load(): Promise<void> {
     this.loading.set(true);
-    this.error.set('');
     this.packTemplatesLoading.set(true);
     try {
       // A failed read never blocks the POS, but it is tracked: an unknown catalog cannot
@@ -257,6 +268,7 @@ export class Sales implements OnInit {
         firstValueFrom(this.api.articles()),
         templatesRequest,
       ]);
+      this.error.set('');
       this.families.set(families);
       this.articles.set(articles.filter((x) => x.sellable));
       const attempt = this.pending();
@@ -367,6 +379,12 @@ export class Sales implements OnInit {
     }
   }
 
+  protected openPatientDialog(): void {
+    if (this.frozen() || this.busy()) return;
+    this.patientError.set('');
+    this.choosingPatient.set(true);
+  }
+
   protected closePatientDialog(): void {
     if (this.busy()) return;
     this.resetPatientDialog();
@@ -395,10 +413,18 @@ export class Sales implements OnInit {
   }
 
   protected async finish(): Promise<void> {
-    if (this.busy() || this.packTemplatesLoading()) return;
+    if (this.busy() || this.packTemplatesLoading() || this.recoveryUnreadable()) return;
     const context = this.context();
-    if (!context) return;
+    if (!context) {
+      const message = 'Não foi possível identificar o gabinete. Atualize a página.';
+      this.paymentError.set(message);
+      return;
+    }
     const stored = this.pending();
+    if (stored && !this.isCurrentRecoveryContext(context)) {
+      this.paymentError.set('Volte ao gabinete da venda anterior para recuperar o registo.');
+      return;
+    }
     const attempt = stored ?? { key: this.saleKey, body: this.body() };
     // Packs always need a patient: the backend rejects the sale without one. A frozen
     // intention keeps the body it was recorded with; a failed template read cannot rule
@@ -427,98 +453,87 @@ export class Sales implements OnInit {
         );
         return;
       }
+      this.recoveryContext = context;
       this.pending.set(attempt);
     }
     this.busy.set(true);
+    this.recoveryAction.set('retrying');
     this.paymentError.set('');
     try {
       const sale = await firstValueFrom(this.api.sell(attempt.body, attempt.key));
       this.confirm(sale, attempt);
     } catch (error) {
-      await this.settle(error);
+      await this.settle(error, stored !== null);
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (!this.destroyed) {
+        this.busy.set(false);
+        this.recoveryAction.set(null);
+      }
     }
   }
 
   /** Reads the sale by its key instead of assuming that an unknown result means failure. */
   protected async recover(): Promise<void> {
     if (this.busy()) return;
-    await this.verify();
-  }
-
-  protected discardRecovery(): void {
-    if (this.busy()) return;
-    const context = this.context();
-    if (context) {
-      try {
-        this.store.discard(context.userId, context.clinicId);
-      } catch {
-        /* Storage is unavailable; the local state still returns to normal. */
+    this.busy.set(true);
+    this.paymentError.set('');
+    this.recoveryAction.set('verifying');
+    try {
+      await this.verify();
+    } finally {
+      if (!this.destroyed) {
+        this.busy.set(false);
+        this.recoveryAction.set(null);
       }
     }
-    this.pending.set(null);
-    this.recoveryUnreadable.set(false);
-    this.recoveryNote.set('');
-    this.saleKey = crypto.randomUUID();
   }
 
-  private async settle(error: unknown): Promise<void> {
+  private async settle(error: unknown, retry: boolean): Promise<void> {
+    if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
     if (definitelyRejected(error)) {
-      // The server answered: no sale was written, so the basket stays editable.
+      // A rejection can rule out this request only. A previous request may still commit.
       const attempt = this.pending();
-      if (attempt) this.clearAttempt(attempt.key);
+      if (!retry && attempt) this.clearAttempt(attempt.key);
       this.paymentError.set(errorMessage(error));
       return;
     }
     if (error instanceof HttpErrorResponse && error.status === 409) {
-      await this.verifyConflict(error);
+      await this.verify(error);
       return;
     }
     this.paymentError.set('O resultado ficou por confirmar. Verifique antes de repetir.');
     await this.verify();
   }
 
-  /** A 409 is a definitive answer: release the intention only when the sale was not written. */
-  private async verifyConflict(error: HttpErrorResponse): Promise<void> {
+  private async verify(conflictError?: HttpErrorResponse): Promise<void> {
     const attempt = this.pending();
-    const context = this.context();
-    if (!attempt || !context) return;
-    try {
-      const sale = await firstValueFrom(this.api.saleByKey(attempt.key));
-      this.confirm(sale, attempt);
-    } catch (lookup) {
-      if (lookup instanceof HttpErrorResponse && lookup.status === 404) {
-        // Nothing was written: the basket and patient stay editable for a corrected retry.
-        this.clearAttempt(attempt.key);
-        this.recoveryNote.set('');
-        this.paymentError.set(errorMessage(error));
-        return;
-      }
-      this.paymentError.set('O resultado ficou por confirmar. Verifique antes de repetir.');
-      this.recoveryNote.set(
-        'Não foi possível verificar a venda anterior. Tente verificar novamente.',
-      );
+    if (!attempt) return;
+    if (!this.isCurrentRecoveryContext()) {
+      this.recoveryNote.set('Volte ao gabinete da venda anterior para recuperar o registo.');
+      return;
     }
-  }
-
-  private async verify(): Promise<void> {
-    const attempt = this.pending();
-    const context = this.context();
-    if (!attempt || !context) return;
     try {
       const sale = await firstValueFrom(this.api.saleByKey(attempt.key));
       this.confirm(sale, attempt);
     } catch (error) {
-      this.recoveryNote.set(
-        error instanceof HttpErrorResponse && error.status === 404
-          ? 'A venda ainda não foi registada. Pode repetir a venda ou descartar a intenção.'
-          : 'Não foi possível verificar a venda anterior. Tente verificar novamente.',
-      );
+      if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
+      if (conflictError) {
+        this.paymentError.set(errorMessage(conflictError));
+      }
+      this.showLookupResult(error);
     }
   }
 
+  private showLookupResult(error: unknown): void {
+    this.recoveryNote.set(
+      error instanceof HttpErrorResponse && error.status === 404
+        ? 'A venda ainda não foi encontrada. Repita com a mesma chave.'
+        : 'Não foi possível verificar a venda anterior. Tente verificar novamente.',
+    );
+  }
+
   private confirm(sale: Sale, attempt: SaleAttempt): void {
+    if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
     this.clearAttempt(attempt.key);
     if (this.destroyed) return;
     this.ticket.set(sale);
@@ -531,7 +546,7 @@ export class Sales implements OnInit {
   }
 
   private clearAttempt(key: string): void {
-    const context = this.context();
+    const context = this.recoveryContext;
     if (context && key) {
       try {
         this.store.clear(context.userId, context.clinicId, key);
@@ -539,10 +554,21 @@ export class Sales implements OnInit {
         /* Keep the marker: verifying it later resolves it without charging twice. */
       }
     }
-    if (this.pending()?.key === key) this.pending.set(null);
+    if (this.pending()?.key === key) {
+      this.pending.set(null);
+      this.recoveryContext = null;
+    }
   }
 
-  private context(): { userId: string; clinicId: string } | null {
+  private isCurrentRecoveryContext(context = this.context()): boolean {
+    return (
+      !!context &&
+      this.recoveryContext?.userId === context.userId &&
+      this.recoveryContext.clinicId === context.clinicId
+    );
+  }
+
+  private context(): RecoveryContext | null {
     const user = this.session.user();
     const clinicId = this.session.establishmentId() ?? user?.clinicId ?? null;
     return user?.id && clinicId ? { userId: user.id, clinicId } : null;
@@ -553,7 +579,10 @@ export class Sales implements OnInit {
     if (!context) return;
     try {
       const attempt = this.store.read(context.userId, context.clinicId);
-      if (attempt) this.pending.set(attempt);
+      if (attempt) {
+        this.recoveryContext = context;
+        this.pending.set(attempt);
+      }
     } catch {
       // Fail closed: an unreadable intention must be resolved before a new sale.
       this.recoveryUnreadable.set(true);
