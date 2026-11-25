@@ -280,7 +280,10 @@ describe('Sales', () => {
   });
 
   it('shows a load failure as an alert, without the empty catalogue, and retries the read', async () => {
-    api.articles.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const response = new Subject<Article[]>();
+    api.articles
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(response);
     const { fixture } = await start();
     await settle(fixture);
     const element = fixture.nativeElement as HTMLElement;
@@ -290,6 +293,11 @@ describe('Sales', () => {
       b.textContent?.includes('Tentar novamente'),
     )!;
     retry.click();
+    fixture.detectChanges();
+    expect(element.contains(retry)).toBe(true);
+    expect(retry.disabled).toBe(true);
+    expect(retry.textContent).toContain('A tentar…');
+    response.next([article('solto', 10)]);
     await settle(fixture);
     expect(api.articles).toHaveBeenCalledTimes(2);
     expect(element.querySelector('gf-alert [role="alert"]')).toBeNull();
@@ -625,24 +633,45 @@ describe('Sales', () => {
     expect(api.sell.mock.calls[0][0].patientId).toBe('p1');
   });
 
-  it('releases the frozen intention when a 409 sale was not written, so the patient can be fixed', async () => {
+  it('keeps the frozen intention and idempotency key when 409 lookup returns 404', async () => {
     packs.templates.mockReturnValue(of([packTemplate('solto', 5)]));
-    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
-    const { page } = await start();
+    api.sell
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(of(sold));
+    const { fixture, page } = await start();
+    const root = fixture.nativeElement as HTMLElement;
     page.add(page.tiles().articles[0]);
     page.choosePatient(patient);
-    await page.finish();
-    expect(api.saleByKey).toHaveBeenCalledWith(api.sell.mock.calls[0][1]);
-    expect(page.pending()).toBeNull();
+    fixture.detectChanges();
 
-    // The basket and patient are editable again: a corrected sale uses a fresh key.
+    saleButton(root, 'Finalizar')!.click();
+    fixture.detectChanges();
+    saleButton(root.querySelector('dialog')!, 'Confirmar venda')!.click();
+    await settle(fixture);
+
+    const firstKey = api.sell.mock.calls[0][1];
+    expect(api.saleByKey).toHaveBeenCalledWith(firstKey);
+    expect(page.pending()).not.toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toContain(firstKey);
+    expect(root.textContent).toContain(
+      'A venda ainda não foi encontrada. Repita com a mesma chave',
+    );
+
+    // Intention stays frozen: edits cannot mutate the pending sale or rotate its key.
     page.choosePatient(null);
-    page.choosePatient(patient);
-    api.sell.mockReturnValue(of(sold));
-    await page.finish();
+    saleButton(root.querySelector('dialog')!, 'Cancelar')!.click();
+    fixture.detectChanges();
+    const retryBtn = saleButton(root, 'Repetir venda')!;
+    expect(retryBtn).toBeDefined();
+    expect(retryBtn.className).toContain('bg-brand-700');
+
+    retryBtn.click();
+    await settle(fixture);
     expect(api.sell).toHaveBeenCalledTimes(2);
-    expect(api.sell.mock.calls[1][0].patientId).toBe('p1');
-    expect(api.sell.mock.calls[1][1]).not.toBe(api.sell.mock.calls[0][1]);
+    expect(api.sell.mock.calls[1]).toEqual(api.sell.mock.calls[0]);
+    expect(page.ticket()).toEqual(sold);
+    expect(page.pending()).toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
   });
 
   it('confirms the sale when a 409 retry finds it was already written', async () => {
@@ -655,21 +684,204 @@ describe('Sales', () => {
     expect(page.pending()).toBeNull();
   });
 
-  it('impede descartar a recuperação enquanto finish() está em voo', async () => {
-    const response = new Subject<Sale>();
-    api.sell.mockReturnValue(response);
-    const { page } = await start();
+  it('mostra erro inline ao confirmar venda quando o contexto do gabinete está em falta (CX-08)', async () => {
+    const { fixture, page } = await start();
     page.add(page.tiles().articles[0]);
-    const inFlight = page.finish();
-    const pendingBefore = page.pending();
-    expect(pendingBefore).not.toBeNull();
+    fixture.detectChanges();
+    const openBtn = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll('button'),
+    ).find((b) => b.textContent?.trim() === 'Finalizar')!;
+    openBtn.click();
+    fixture.detectChanges();
 
-    (page as unknown as { discardRecovery(): void }).discardRecovery();
-    expect(page.pending()).toEqual(pendingBefore);
+    TestBed.inject(Session).user.set(null);
+    saleButton(fixture.nativeElement.querySelector('dialog'), 'Confirmar venda')!.click();
+    await settle(fixture);
 
-    response.next(sold);
-    response.complete();
-    await inFlight;
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(page.paymentError()).toContain('Não foi possível identificar o gabinete');
+    expect(fixture.nativeElement.querySelector('dialog gf-alert')?.textContent).toContain(
+      'Não foi possível identificar o gabinete',
+    );
+  });
+
+  const recoveryStorageKey = 'gabineteflow.sale-recovery.v1:operator:clinic';
+
+  function saleButton(root: ParentNode, label: string): HTMLButtonElement | undefined {
+    return Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === label,
+    );
+  }
+
+  function storeSale() {
+    const attempt = {
+      key: 'pending-key',
+      body: { method: 'Cash', patientId: null, items: [{ articleId: 'solto', quantity: 1 }] },
+    };
+    sessionStorage.setItem(recoveryStorageKey, JSON.stringify(attempt));
+    return attempt;
+  }
+
+  it('keeps one sale intent if lookup returns 404 before the original sale commits', async () => {
+    const attempt = storeSale();
+    const lookup = new Subject<Sale>();
+    api.saleByKey.mockReturnValueOnce(lookup).mockReturnValueOnce(of(sold));
+    const { fixture, page } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+
+    saleButton(root, 'Verificar')!.click();
+    fixture.detectChanges();
+    expect(saleButton(root, 'A verificar…')?.disabled).toBe(true);
+    expect(saleButton(root, 'Descartar')).toBeUndefined();
+    lookup.error(new HttpErrorResponse({ status: 404 }));
+    await settle(fixture);
+
+    expect(root.textContent).toContain(
+      'A venda ainda não foi encontrada. Repita com a mesma chave',
+    );
+    expect(saleButton(root, 'Descartar')).toBeUndefined();
+    expect(saleButton(root, 'Repetir venda')).toBeDefined();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(JSON.stringify(attempt));
+    expect(page.pending()).toEqual(attempt);
+
+    // The original POST commits after the first lookup and before the next one.
+    saleButton(root, 'Verificar')!.click();
+    await settle(fixture);
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(api.saleByKey.mock.calls).toEqual([[attempt.key], [attempt.key]]);
+    expect(page.ticket()).toEqual(sold);
     expect(page.pending()).toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+  });
+
+  it.each([403, 409])(
+    'shows an exterior refusal and preserves the original sale after retry returns %s',
+    async (status) => {
+      const attempt = storeSale();
+      api.sell
+        .mockReturnValueOnce(
+          throwError(
+            () =>
+              new HttpErrorResponse({
+                status,
+                error: { code: 'DomainRule', title: 'Registo de venda recusado.' },
+              }),
+          ),
+        )
+        .mockReturnValueOnce(of(sold));
+      const { fixture, page } = await start();
+      const root = fixture.nativeElement as HTMLElement;
+      saleButton(root, 'Repetir venda')!.click();
+      await settle(fixture);
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(root.querySelector('gf-alert [role="alert"]')?.textContent).toContain(
+        'Registo de venda recusado.',
+      );
+      expect(saleButton(root, 'Tentar novamente')).toBeUndefined();
+      expect(page.cart()).toHaveLength(1);
+      expect(sessionStorage.getItem(recoveryStorageKey)).toBe(JSON.stringify(attempt));
+      saleButton(root, 'Repetir venda')!.click();
+      await settle(fixture);
+      expect(api.sell.mock.calls).toEqual([
+        [attempt.body, attempt.key],
+        [attempt.body, attempt.key],
+      ]);
+      expect(page.ticket()).toEqual(sold);
+    },
+  );
+
+  it('does not verify or resend a pending sale in another establishment', async () => {
+    const attempt = storeSale();
+    const { fixture } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    TestBed.inject(Session).selectEstablishment('elsewhere');
+    saleButton(root, 'Verificar')!.click();
+    await settle(fixture);
+    saleButton(root, 'Repetir venda')!.click();
+    await settle(fixture);
+    expect(root.textContent).toContain('Volte ao gabinete da venda anterior');
+    expect(api.saleByKey).not.toHaveBeenCalled();
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(JSON.stringify(attempt));
+  });
+
+  it('blocks a new sale when its persisted intent is unreadable', async () => {
+    sessionStorage.setItem(recoveryStorageKey, '{');
+    const { fixture } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(saleButton(root, 'Descartar')).toBeUndefined();
+    expect(root.textContent).toContain('Contacte o suporte');
+    const tile = Array.from(root.querySelectorAll<HTMLButtonElement>('button.sales-tile')).find(
+      (item) => item.textContent?.includes('Artigo solto'),
+    )!;
+    expect(tile.disabled).toBe(true);
+    tile.click();
+    expect(saleButton(root, 'Finalizar')?.disabled).not.toBe(false);
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe('{');
+  });
+
+  it('desativa e mostra estado ocupado nos botões Verificar e Repetir venda (CX-10)', async () => {
+    api.sell.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+
+    const lookupPending = new Subject<Sale>();
+    api.saleByKey.mockReturnValueOnce(lookupPending);
+    saleButton(fixture.nativeElement, 'Verificar')!.click();
+    fixture.detectChanges();
+    const verifyBtn = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('A verificar…'));
+    expect(verifyBtn).toBeTruthy();
+    expect(verifyBtn!.disabled).toBe(true);
+    lookupPending.error(new HttpErrorResponse({ status: 404 }));
+    await settle(fixture);
+
+    const retryPending = new Subject<Sale>();
+    api.sell.mockReturnValueOnce(retryPending);
+    saleButton(fixture.nativeElement, 'Repetir venda')!.click();
+    fixture.detectChanges();
+    const retryBtn = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('A repetir…'));
+    expect(retryBtn).toBeTruthy();
+    expect(retryBtn!.disabled).toBe(true);
+    retryPending.next(sold);
+    retryPending.complete();
+    await settle(fixture);
+    expect(page.pending()).toBeNull();
+  });
+
+  it('clears a stale patient error when reopening the customer dialog from catalog or payment', async () => {
+    const { fixture } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    const component = fixture.componentInstance as unknown as {
+      patientError: { (): string; set(value: string): void };
+      add(article: Article): void;
+      tiles(): { articles: Article[] };
+    };
+    component.patientError.set('Falha anterior ao procurar cliente.');
+    fixture.detectChanges();
+
+    saleButton(root, 'Selecionar')!.click();
+    fixture.detectChanges();
+    expect(component.patientError()).toBe('');
+    expect(root.querySelector('dialog .alert[role="alert"]')).toBeNull();
+
+    // Also clears when opened from the payment dialog.
+    fixture.componentInstance['closePatientDialog']();
+    component.add(component.tiles().articles[0]);
+    component.patientError.set('Outro erro anterior.');
+    fixture.detectChanges();
+    saleButton(root, 'Finalizar')!.click();
+    fixture.detectChanges();
+    saleButton(root.querySelector('dialog')!, 'Indicar cliente')!.click();
+    fixture.detectChanges();
+    expect(component.patientError()).toBe('');
+    expect(root.querySelectorAll('dialog .alert[role="alert"]').length).toBe(0);
   });
 });
