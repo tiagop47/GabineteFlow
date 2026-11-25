@@ -219,8 +219,294 @@ describe('Horário do profissional', () => {
 
     button('Fechar horário').click();
     fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(button('Continuar a editar'));
+    expect(button('Descartar e fechar').classList).toContain('border-danger');
     button('Descartar e fechar').click();
     fixture.detectChanges();
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirma antes de substituir intervalos e associa o anular de remoções ao rascunho', async () => {
+    api.get.mockReturnValue(
+      of({
+        ...initial,
+        windows: [
+          { dayOfWeek: 1, startMinute: 600, endMinute: 720 },
+          { dayOfWeek: 2, startMinute: 600, endMinute: 720 },
+        ],
+        closedDates: ['2030-05-01'],
+      }),
+    );
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+
+    // Preset over existing windows asks for confirmation with a danger button and focuses Cancelar.
+    button('Preencher dias úteis')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Substituir intervalos?');
+    expect(document.activeElement).toBe(button('Cancelar'));
+    expect(button('Substituir intervalos')!.classList).toContain('border-danger');
+    expect(element.querySelectorAll('.window-row').length).toBe(2);
+
+    button('Substituir intervalos')!.click();
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.window-row').length).toBe(10);
+    // Replacing the grid uses confirmation only, with no undo that could wipe later edits.
+    expect(button('Anular')).toBeUndefined();
+
+    // Removing an interval shows an inline undo inside the editor that restores it.
+    element.querySelector<HTMLButtonElement>('button[aria-label="Remover intervalo 1"]')!.click();
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.window-row').length).toBe(9);
+    expect(button('Anular')).toBeDefined();
+    expect(element.textContent).toContain('Última remoção');
+    button('Anular')!.click();
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.window-row').length).toBe(10);
+    expect(button('Anular')).toBeUndefined();
+
+    // Editing another field invalidates the pending undo so later work cannot be overwritten.
+    element.querySelector<HTMLButtonElement>('button[aria-label="Remover intervalo 1"]')!.click();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeDefined();
+    const startInput = element.querySelector<HTMLInputElement>('#start-0')!;
+    startInput.value = '08:30';
+    startInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(button('Anular')).toBeUndefined();
+
+    // Removing a closed date can be undone inline; starting a save clears undo while pending and after completion.
+    element
+      .querySelector<HTMLButtonElement>('button[aria-label="Remover ausência de 2030-05-01"]')!
+      .click();
+    fixture.detectChanges();
+    expect(element.querySelector('ul')?.textContent).not.toContain('2030-05-01');
+    button('Anular')!.click();
+    fixture.detectChanges();
+    expect(element.querySelector('ul')?.textContent).toContain('2030-05-01');
+
+    element
+      .querySelector<HTMLButtonElement>('button[aria-label="Remover ausência de 2030-05-01"]')!
+      .click();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeDefined();
+
+    const pendingSave = new Subject<Availability>();
+    api.update.mockReturnValueOnce(pendingSave);
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeUndefined();
+
+    pendingSave.next({ ...initial, version: 1, closedDates: [] });
+    pendingSave.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeUndefined();
+
+    // Switching practitioner also clears any pending inline undo.
+    api.get.mockReturnValueOnce(
+      of({ ...initial, practitionerId: 'professional-b', closedDates: ['2030-06-01'] }),
+    );
+    element.querySelector<HTMLButtonElement>('button[aria-label="Remover intervalo 1"]')?.click();
+    fixture.componentRef.setInput('practitioner', { id: 'professional-b', name: 'Bruno' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeUndefined();
+  });
+
+  it('mantém o anular disponível quando a tentativa de guardar falha na validação', async () => {
+    api.get.mockReturnValue(
+      of({
+        ...initial,
+        windows: [{ dayOfWeek: 1, startMinute: 600, endMinute: 720 }],
+      }),
+    );
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+
+    const dateInput = element.querySelector<HTMLInputElement>('#closed-date')!;
+    dateInput.value = '2101-01-01';
+    dateInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Adicionar ausência')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelector('#closed-date-error')?.textContent).toContain('2000 e 2100');
+
+    element.querySelector<HTMLButtonElement>('button[aria-label="Remover intervalo 1"]')!.click();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeDefined();
+
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.update).not.toHaveBeenCalled();
+    expect(element.querySelector('#closed-date-error')?.textContent).toContain('2000 e 2100');
+    expect(button('Anular')).toBeDefined();
+  });
+
+  it('assinala erro inline, limpa o erro do fim ao corrigir o início e aceita 24:00', async () => {
+    api.get.mockReturnValue(
+      of({
+        ...initial,
+        windows: [{ dayOfWeek: 1, startMinute: 600, endMinute: 720 }],
+      }),
+    );
+    api.update.mockReturnValue(of({ ...initial, version: 1 }));
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const startInput = element.querySelector<HTMLInputElement>('#start-0')!;
+    const endInput = element.querySelector<HTMLInputElement>('#end-0')!;
+    endInput.value = '09:00';
+    endInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.update).not.toHaveBeenCalled();
+    expect(endInput.getAttribute('aria-invalid')).toBe('true');
+    expect(endInput.getAttribute('aria-describedby')).toBe('end-error-0');
+    expect(element.querySelector('#end-error-0')?.textContent).toContain('posterior');
+    expect(document.activeElement).toBe(endInput);
+
+    // Fixing start to be earlier than end clears the stale end error immediately.
+    startInput.value = '08:00';
+    startInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(endInput.getAttribute('aria-invalid')).toBeNull();
+    expect(element.querySelector('#end-error-0')).toBeNull();
+
+    // End 24:00 is accepted and sent as minute 1440.
+    endInput.value = '24:00';
+    endInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+    expect(api.update).toHaveBeenCalledWith(
+      'professional-a',
+      expect.objectContaining({
+        windows: [{ dayOfWeek: 1, startMinute: 480, endMinute: 1440 }],
+      }),
+    );
+  });
+
+  it('valida datas de ausência ao adicionar e ao guardar, incluindo limites de ano e máximo de 400', async () => {
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const dateInput = element.querySelector<HTMLInputElement>('#closed-date')!;
+    const addBtn = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Adicionar ausência'),
+    )!;
+    const saveBtn = element.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+    dateInput.value = '2101-01-01';
+    dateInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    addBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(dateInput.getAttribute('aria-invalid')).toBe('true');
+    expect(element.querySelector('#closed-date-error')?.textContent).toContain('2000 e 2100');
+    expect(document.activeElement).toBe(dateInput);
+
+    // Saving with the invalid pending closed date still blocks the API call.
+    saveBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.update).not.toHaveBeenCalled();
+    expect(element.querySelector('#closed-date-error')?.textContent).toContain('2000 e 2100');
+
+    // Exceeding 400 closed dates on save is also rejected inline before calling the API.
+    const fourHundred = Array.from({ length: 400 }, (_, i) => {
+      const d = new Date(Date.UTC(2030, 0, 1 + i));
+      return d.toISOString().slice(0, 10);
+    });
+    fixture.componentInstance['closedDates'] = fourHundred;
+    dateInput.value = '2035-01-01';
+    dateInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    saveBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.update).not.toHaveBeenCalled();
+    expect(element.querySelector('#closed-date-error')?.textContent).toContain('400');
+  });
+
+  it('conserva o formulário e o rascunho quando a atualização após 412 falha', async () => {
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: 780 }],
+        version: 3,
+      }),
+    );
+    api.update.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+
+    const startInput = element.querySelector<HTMLInputElement>('#start-0')!;
+    startInput.value = '08:30';
+    startInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    element.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Atualizar dados');
+    });
+
+    api.get.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const reloadBtn = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Atualizar dados'),
+    )!;
+    reloadBtn.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('[role="alert"]')).not.toBeNull();
+    });
+
+    // Draft remains mounted and editable after the failed refresh.
+    expect(element.querySelector('form')).not.toBeNull();
+    expect((element.querySelector('#start-0') as HTMLInputElement).value).toBe('08:30');
+    expect(element.textContent).toContain('Atualizar dados');
+  });
+
+  it('permite tentar novamente quando a leitura inicial do horário falha', async () => {
+    api.get
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of(initial));
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const retry = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(retry).toBeDefined();
+
+    retry.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('form')).not.toBeNull();
   });
 });

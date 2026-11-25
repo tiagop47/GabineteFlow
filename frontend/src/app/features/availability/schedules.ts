@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Practitioner } from '../../core/models';
@@ -10,7 +20,16 @@ import { AvailabilityEditor } from './availability-editor';
 
 @Component({
   selector: 'gf-schedules',
-  imports: [AvailabilityEditor, Dialog, PageHeader, UiAlert, UiButton, UiEmptyState, UiSkeleton],
+  imports: [
+    AvailabilityEditor,
+    Dialog,
+    PageHeader,
+    RouterLink,
+    UiAlert,
+    UiButton,
+    UiEmptyState,
+    UiSkeleton,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <gf-page-header
@@ -48,8 +67,18 @@ import { AvailabilityEditor } from './availability-editor';
         @if (!loading() && !error()) {
           <gf-empty-state
             title="Sem perfis de agenda"
-            description="Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe acesso a este gabinete."
-          />
+            [description]="
+              session.canManageTeam()
+                ? 'Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe acesso a este gabinete.'
+                : 'Ainda não existem perfis de agenda neste gabinete. Peça ao responsável da equipa para criar um funcionário ou atribuir-lhe acesso a este gabinete.'
+            "
+          >
+            @if (session.canManageTeam()) {
+              <a gfButton variant="primary" routerLink="/funcionarios" class="mt-4">
+                Gerir funcionários
+              </a>
+            }
+          </gf-empty-state>
         }
       }
     </section>
@@ -65,12 +94,10 @@ import { AvailabilityEditor } from './availability-editor';
           escolher {{ person.name }}, o que introduziu é perdido.
         </p>
         <div class="mt-6 flex flex-wrap justify-end gap-2">
-          <button type="button" class="secondary" (click)="pendingPerson.set(null)">
+          <button #keepEditingBtn gfButton variant="secondary" (click)="pendingPerson.set(null)">
             Continuar a editar
           </button>
-          <button type="button" class="primary" (click)="confirmPerson()">
-            Descartar e trocar
-          </button>
+          <button gfButton variant="danger" (click)="confirmPerson()">Descartar e trocar</button>
         </div>
       </gf-dialog>
     }
@@ -105,7 +132,9 @@ export class Schedules {
   protected readonly error = signal('');
   protected readonly pendingPerson = signal<Practitioner | null>(null);
   private readonly api = inject(ClinicApi);
+  private readonly injector = inject(Injector);
   private readonly editor = viewChild(AvailabilityEditor);
+  private readonly keepEditingBtn = viewChild<ElementRef<HTMLButtonElement>>('keepEditingBtn');
 
   constructor() {
     this.load();
@@ -116,6 +145,9 @@ export class Schedules {
     if (this.selected()?.id === person.id) return;
     if (this.editor()?.hasUnsavedChanges()) {
       this.pendingPerson.set(person);
+      afterNextRender(() => this.keepEditingBtn()?.nativeElement.focus(), {
+        injector: this.injector,
+      });
       return;
     }
     this.selected.set(person);
