@@ -16,6 +16,7 @@ import {
   User,
 } from '../../core/models';
 import { Pagination } from '../../shared/pagination';
+import { ToastService } from '../../shared/ui/toast';
 import { PatientDetail } from './patient-detail';
 
 function userWith(roles: string[]): User {
@@ -29,11 +30,18 @@ function userWith(roles: string[]): User {
   };
 }
 
-function setup(roles: string[], patientRead?: () => Observable<Patient>) {
+function setup(
+  roles: string[],
+  patientRead?: () => Observable<Patient>,
+  access?: { capabilities?: string[]; modules?: string[] },
+) {
   const clinicalTimeline = vi.fn(() => of<ClinicalRecord[]>([]));
   const session = {
     user: signal<User | null>(userWith(roles)),
-    can: () => true,
+    can: (capability: string) =>
+      access?.capabilities ? access.capabilities.includes(capability) : true,
+    hasModule: (moduleCode: string) =>
+      access?.modules ? access.modules.includes(moduleCode) : true,
     isAdmin: () => roles.includes('Admin'),
     timeZone: () => 'Europe/Lisbon',
   };
@@ -121,6 +129,84 @@ describe('Ficha do paciente', () => {
     expect(clinicalTimeline).toHaveBeenCalledWith('patient');
     expect(text).toContain('Registo clínico e evolução');
     expect(text).toContain('Evolução e anamnese');
+    fixture.destroy();
+  });
+
+  it('marca as secções como tabs com painéis associados, mudança de seleção e navegação', async () => {
+    const { fixture } = setup(['Practitioner']);
+    await settle(fixture);
+    const element = fixture.nativeElement as HTMLElement;
+
+    const tablist = element.querySelector('[role="tablist"]')!;
+    expect(tablist).not.toBeNull();
+    const tabs = Array.from(element.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(tabs.length).toBeGreaterThanOrEqual(2);
+    const clinicalTab = tabs.find((tab) => tab.id === 'tab-clinical')!;
+    const appointmentsTab = tabs.find((tab) => tab.id === 'tab-appointments')!;
+    expect(clinicalTab.getAttribute('aria-selected')).toBe('true');
+    expect(clinicalTab.getAttribute('aria-controls')).toBe('panel-clinical');
+    expect(clinicalTab.getAttribute('tabindex')).toBe('0');
+    expect(appointmentsTab.getAttribute('tabindex')).toBe('-1');
+    const panel = element.querySelector('[role="tabpanel"]')!;
+    expect(panel.id).toBe('panel-clinical');
+    expect(panel.getAttribute('aria-labelledby')).toBe('tab-clinical');
+
+    // Clicking the appointments tab updates selection and tabpanel linkage.
+    appointmentsTab.click();
+    fixture.detectChanges();
+    expect(appointmentsTab.getAttribute('aria-selected')).toBe('true');
+    expect(clinicalTab.getAttribute('aria-selected')).toBe('false');
+    expect(element.querySelector('[role="tabpanel"]')?.id).toBe('panel-appointments');
+
+    // Keyboard ArrowLeft moves back to clinical tab.
+    tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    fixture.detectChanges();
+    expect(clinicalTab.getAttribute('aria-selected')).toBe('true');
+    fixture.destroy();
+  });
+
+  it('mostra o link «Comunicações» apenas com capacidade Communications.Manage e módulo Communications', async () => {
+    const withAccess = setup(['Admin'], undefined, {
+      capabilities: ['Communications.Manage'],
+      modules: ['Communications'],
+    });
+    await settle(withAccess.fixture);
+    const link = (withAccess.fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      'a[href="/comunicacoes"]',
+    );
+    expect(link?.textContent).toContain('Comunicações');
+    withAccess.fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const withoutCap = setup(['Reception'], undefined, {
+      capabilities: ['Patients.Manage'],
+      modules: ['Communications'],
+    });
+    await settle(withoutCap.fixture);
+    expect(
+      (withoutCap.fixture.nativeElement as HTMLElement).querySelector('a[href="/comunicacoes"]'),
+    ).toBeNull();
+    withoutCap.fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const withoutModule = setup(['Admin'], undefined, {
+      capabilities: ['Communications.Manage'],
+      modules: ['Core'],
+    });
+    await settle(withoutModule.fixture);
+    expect(
+      (withoutModule.fixture.nativeElement as HTMLElement).querySelector('a[href="/comunicacoes"]'),
+    ).toBeNull();
+    withoutModule.fixture.destroy();
+  });
+
+  it('coloca a ação principal «Marcar consulta» antes das secundárias', async () => {
+    const { fixture } = setup(['Reception']);
+    await settle(fixture);
+    const header = (fixture.nativeElement as HTMLElement).querySelector('header')!;
+    const first = header.querySelector('button, a')!;
+    expect(first.textContent).toContain('Marcar consulta');
+    expect(first.className).toContain('brand-700');
     fixture.destroy();
   });
 
@@ -530,6 +616,30 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     fixture.destroy();
   });
 
+  it('explica em texto visível e no título porque «Editar paciente» está desativado numa ficha anonimizada', async () => {
+    const anonymized: Patient = {
+      id: 'pat-anon-edit',
+      name: 'Paciente Anonimizado',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: false,
+      isAnonymized: true,
+      version: 5,
+    };
+    const { fixture, element } = setupArchive(anonymized, ['Admin']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const edit = findButton(element, 'Editar paciente');
+    expect(edit?.disabled).toBe(true);
+    expect(edit?.getAttribute('title')).toContain('anonimizada');
+    expect(edit?.getAttribute('aria-describedby')).toBe('anonymized-edit-note');
+    const note = element.querySelector('#anonymized-edit-note');
+    expect(note?.textContent).toContain('não é possível editar os dados pessoais');
+    fixture.destroy();
+  });
+
   it('não mostra «Arquivar cliente» nem «Reativar cliente» a perfis sem papel de administrador', async () => {
     const archivedPatient: Patient = {
       id: 'pat-2',
@@ -612,6 +722,15 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
     expect(findButton(element, 'Reativar cliente')).toBeUndefined();
     expect(element.textContent).not.toContain(patient.name);
+    // Notice and toast are already visible BEFORE the reload GET resolves.
+    expect(element.textContent).toContain(
+      'identificadores da ficha e as cópias nas mensagens foram removidos',
+    );
+    expect(
+      TestBed.inject(ToastService)
+        .toasts()
+        .some((t) => t.message.includes('Paciente anonimizado')),
+    ).toBe(true);
 
     reloaded.next({
       ...patient,
@@ -623,11 +742,60 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     });
     fixture.detectChanges();
     expect(element.textContent).toContain('Anonimizado');
+    expect(element.textContent).toContain(
+      'identificadores da ficha e as cópias nas mensagens foram removidos',
+    );
     expect(element.textContent).not.toContain('Arquivado');
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
     expect(findButton(element, 'Reativar cliente')).toBeUndefined();
     http
       .match({ method: 'GET', url: '/api/session-packs/patients/pat-anonymize' })
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush([]));
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('mantém o aviso de anonimização e o toast visíveis mesmo se a recarga da ficha falhar', async () => {
+    const patient: Patient = {
+      id: 'pat-anon-reload-fail',
+      name: 'Paciente Falha Recarga',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 2,
+    };
+    const { fixture, element, patientLoader } = setupArchive(patient);
+    patientLoader.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const http = TestBed.inject(HttpTestingController);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    findButton(element, 'Anonimizar paciente')!.click();
+    fixture.detectChanges();
+    const confirm = element.querySelector<HTMLInputElement>(
+      'gf-patient-privacy input[autocomplete="off"]',
+    )!;
+    confirm.value = patient.name;
+    findButton(element, 'Confirmar anonimização')!.click();
+    http
+      .expectOne({ method: 'POST', url: '/api/patients/pat-anon-reload-fail/anonymize' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain(
+      'identificadores da ficha e as cópias nas mensagens foram removidos',
+    );
+    expect(element.textContent).toContain('Tentar novamente');
+    expect(
+      TestBed.inject(ToastService)
+        .toasts()
+        .some((t) => t.message.includes('Paciente anonimizado')),
+    ).toBe(true);
+    http
+      .match({ method: 'GET', url: '/api/session-packs/patients/pat-anon-reload-fail' })
       .filter((r) => !r.cancelled)
       .forEach((r) => r.flush([]));
     http.verify();

@@ -1,5 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, output, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { Subscription } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { Patient, XdSyncPreview, XdSyncResult } from '../../core/models';
@@ -14,9 +22,12 @@ import { Pagination } from '../../shared/pagination';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class XdSync {
+  readonly canWriteContacts = input<boolean | null>(null);
   readonly closed = output<void>();
   readonly synced = output<XdSyncResult>();
   private readonly api = inject(ClinicApi);
+  private readonly destroyRef = inject(DestroyRef);
+
   protected readonly preview = signal<XdSyncPreview | null>(null);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
@@ -25,43 +36,90 @@ export class XdSync {
   protected readonly appOnly = signal<Patient[]>([]);
   protected readonly appOnlyPage = signal(1);
   protected readonly appOnlyTotal = signal(0);
+  protected readonly appOnlyLoading = signal(false);
+  protected readonly appOnlyError = signal('');
+  protected readonly appOnlyRequestedPage = signal(1);
+
+  private destroyed = false;
+  private previewSeq = 0;
+  private appOnlySeq = 0;
+  private previewSub: Subscription | null = null;
+  private appOnlySub: Subscription | null = null;
+  private syncSub: Subscription | null = null;
 
   constructor() {
-    void this.load();
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.previewSub?.unsubscribe();
+      this.appOnlySub?.unsubscribe();
+      this.syncSub?.unsubscribe();
+    });
+    this.load();
   }
 
-  private async load(): Promise<void> {
-    try {
-      this.preview.set(await firstValueFrom(this.api.xdSyncPreview()));
-    } catch (error) {
-      this.error.set(errorMessage(error));
-    } finally {
-      this.loading.set(false);
-    }
+  protected retry(): void {
+    if (this.loading()) return;
+    this.load();
   }
 
-  protected async loadAppOnly(page: number): Promise<void> {
+  private load(): void {
+    this.previewSub?.unsubscribe();
+    const seq = ++this.previewSeq;
+    this.loading.set(true);
+    this.error.set('');
+    this.previewSub = this.api.xdSyncPreview().subscribe({
+      next: (result) => {
+        if (this.destroyed || seq !== this.previewSeq) return;
+        this.preview.set(result);
+        this.loading.set(false);
+      },
+      error: (error) => {
+        if (this.destroyed || seq !== this.previewSeq) return;
+        this.error.set(errorMessage(error));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  protected loadAppOnly(page: number): void {
     this.showAppOnly.set(true);
-    try {
-      const result = await firstValueFrom(this.api.patientsNotInXd(page, 10));
-      this.appOnly.set(result.items);
-      this.appOnlyPage.set(result.page);
-      this.appOnlyTotal.set(result.totalCount);
-    } catch (error) {
-      this.error.set(errorMessage(error));
-    }
+    this.appOnlyRequestedPage.set(page);
+    this.appOnlyLoading.set(true);
+    this.appOnlyError.set('');
+    this.appOnlySub?.unsubscribe();
+    const seq = ++this.appOnlySeq;
+    this.appOnlySub = this.api.patientsNotInXd(page, 10).subscribe({
+      next: (result) => {
+        if (this.destroyed || seq !== this.appOnlySeq) return;
+        this.appOnly.set(result.items);
+        this.appOnlyPage.set(result.page);
+        this.appOnlyTotal.set(result.totalCount);
+        this.appOnlyLoading.set(false);
+      },
+      error: (error) => {
+        if (this.destroyed || seq !== this.appOnlySeq) return;
+        this.appOnlyError.set(errorMessage(error));
+        this.appOnlyLoading.set(false);
+      },
+    });
   }
 
-  protected async confirm(): Promise<void> {
-    if (this.busy()) return;
+  protected confirm(): void {
+    if (this.busy() || !this.preview()) return;
     this.busy.set(true);
     this.error.set('');
-    try {
-      this.synced.emit(await firstValueFrom(this.api.syncXdCustomers()));
-    } catch (error) {
-      this.error.set(errorMessage(error));
-    } finally {
-      this.busy.set(false);
-    }
+    this.syncSub?.unsubscribe();
+    this.syncSub = this.api.syncXdCustomers().subscribe({
+      next: (result) => {
+        if (this.destroyed) return;
+        this.busy.set(false);
+        this.synced.emit(result);
+      },
+      error: (error) => {
+        if (this.destroyed) return;
+        this.error.set(errorMessage(error));
+        this.busy.set(false);
+      },
+    });
   }
 }
