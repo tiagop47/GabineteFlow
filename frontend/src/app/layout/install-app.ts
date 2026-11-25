@@ -9,29 +9,27 @@ import { Icon } from '../shared/icon';
   selector: 'gf-install-app',
   imports: [Icon],
   template: `
-    @if (!publicPage && (prompt.visible() || error())) {
+    @if (!publicPage && (prompt.visible() || installing() || error())) {
       <div class="install-app">
-        @if (prompt.visible()) {
+        @if (prompt.visible() || installing()) {
           <div class="install-row">
             <button
               type="button"
               class="install-button"
               [disabled]="installing()"
               [attr.aria-busy]="installing() ? 'true' : null"
-              [attr.aria-expanded]="prompt.canPrompt() ? null : showHint()"
+              [attr.aria-expanded]="prompt.canPrompt() || installing() ? null : showHint()"
               (click)="install()"
             >
               <gf-icon name="smartphone" />{{ installing() ? 'A instalar…' : 'Instalar aplicação' }}
             </button>
             <button
               type="button"
-              class="install-dismiss"
-              aria-label="Não mostrar novamente"
-              title="Não mostrar novamente"
+              class="install-dismiss install-dismiss-preference"
               [disabled]="installing()"
               (click)="dismiss()"
             >
-              <gf-icon name="close" />
+              Não mostrar novamente
             </button>
           </div>
           @if (showHint()) {
@@ -69,12 +67,9 @@ import { Icon } from '../shared/icon';
       background: var(--color-brand-50);
     }
     .install-row {
-      display: flex;
-      align-items: center;
-      gap: 4px;
+      display: grid;
     }
     .install-button {
-      flex: 1;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -116,6 +111,14 @@ import { Icon } from '../shared/icon';
       background: transparent;
       color: var(--color-muted);
       cursor: pointer;
+    }
+    .install-dismiss-preference {
+      width: auto;
+      height: auto;
+      justify-self: start;
+      padding: 6px 8px;
+      font-size: 0.75rem;
+      text-align: left;
     }
     .install-hint {
       margin: 4px 8px 6px;

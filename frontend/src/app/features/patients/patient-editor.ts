@@ -114,6 +114,7 @@ export class PatientEditor implements OnInit {
   }
 
   protected discardAndClose(): void {
+    if (this.busy()) return;
     this.confirmDiscard.set(false);
     this.closed.emit();
   }

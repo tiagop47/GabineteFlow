@@ -1,4 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Location } from '@angular/common';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import {
   ChangeDetectionStrategy,
@@ -14,7 +15,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { firstValueFrom, interval } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -87,7 +88,6 @@ function definitivePaymentRejection(error: unknown): boolean {
   imports: [
     Dialog,
     StatusBadge,
-    RouterLink,
     ReactiveFormsModule,
     ThermalTicket,
     OwnClinicalRecords,
@@ -105,9 +105,19 @@ export class AppointmentDetail {
   readonly changed = output<void>();
   private readonly api = inject(ClinicApi);
   private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
   protected readonly data = signal<AppointmentDetails | null>(null);
+  protected readonly patientHref = computed(() => {
+    const patientId = this.data()?.appointment.patientId;
+    return patientId
+      ? this.location.prepareExternalUrl(
+          this.router.serializeUrl(this.router.createUrlTree(['/pacientes', patientId])),
+        )
+      : null;
+  });
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -118,8 +128,10 @@ export class AppointmentDetail {
   protected readonly confirming = signal<Action | null>(null);
   protected readonly paying = signal(false);
   protected readonly confirmDiscard = signal(false);
+  private patientAfterDiscard: string | null = null;
   /** The payment attempt in flight: one idempotency key per attempt, kept for retries. */
-  private paymentAttempt: { key: string; body: CreateCashMovement } | null = null;
+  private readonly paymentAttempt = signal<{ key: string; body: CreateCashMovement } | null>(null);
+  protected readonly hasUncertainPayment = computed(() => this.paymentAttempt() !== null);
   protected readonly paymentTicket = signal<{
     patientName: string;
     serviceName: string;
@@ -178,6 +190,7 @@ export class AppointmentDetail {
     if (!a) return false;
     return (
       !a.paymentRecorded &&
+      !this.hasUncertainPayment() &&
       !a.pendingApproval &&
       (a.status === 'Scheduled' || a.status === 'Confirmed' || a.status === 'Completed') &&
       (a.expectedPrice ?? 0) > 0
@@ -246,6 +259,8 @@ export class AppointmentDetail {
       this.selectedPackId.set('');
       this.lastPackKey = '';
       if (this.lastAppointmentId !== id) {
+        this.paymentAttempt.set(null);
+        this.paying.set(false);
         this.settlePackResult.set(null);
         this.settlePackAttempt = null;
         this.lastAppointmentId = id;
@@ -253,6 +268,10 @@ export class AppointmentDetail {
       const subscription = this.api.appointment(id).subscribe({
         next: (data) => {
           this.data.set(data);
+          if (data.payment || data.appointment.paymentRecorded) {
+            this.paymentAttempt.set(null);
+            this.paying.set(false);
+          }
           if (conflict) this.rescheduleConflict.set('confirm');
           else
             this.form.patchValue({
@@ -409,16 +428,24 @@ export class AppointmentDetail {
       void this.settleFree();
       return;
     }
-    this.paymentForm.patchValue({
-      amount: appt.expectedPrice ?? 0,
-      method: 'Cash',
-      notes: `Consulta: ${appt.serviceName}`,
-    });
+    if (!this.hasUncertainPayment()) {
+      this.paymentForm.patchValue({
+        amount: appt.expectedPrice ?? 0,
+        method: 'Cash',
+        notes: `Consulta: ${appt.serviceName}`,
+      });
+    }
     this.paying.set(true);
   }
 
   async settleFree(): Promise<void> {
-    if (!this.session.can('Finance.Read') || this.busy() || !this.data()) return;
+    if (
+      !this.session.can('Finance.Read') ||
+      this.busy() ||
+      this.hasUncertainPayment() ||
+      !this.data()
+    )
+      return;
     const appt = this.data()?.appointment;
     if (!appt || this.data()?.payment || appt.paymentRecorded) return;
     this.busy.set(true);
@@ -497,24 +524,41 @@ export class AppointmentDetail {
     this.paying.set(false);
   }
 
-  protected requestClose(): void {
+  protected openPatient(event: MouseEvent, patientId: string): void {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    this.requestClose(patientId);
+  }
+
+  protected requestClose(patientId: string | null = null): void {
     if (this.busy()) return;
     const rescheduleDraft = this.rescheduling() && this.form.dirty;
-    const paymentDraft = this.paying() && (this.paymentForm.dirty || this.paymentAttempt !== null);
+    const paymentDraft = this.hasUncertainPayment() || (this.paying() && this.paymentForm.dirty);
     if (rescheduleDraft || paymentDraft) {
+      this.patientAfterDiscard = patientId;
       this.confirmDiscard.set(true);
       return;
     }
-    this.closed.emit();
+    this.closeDetail(patientId);
+  }
+
+  protected dismissDiscard(): void {
+    this.patientAfterDiscard = null;
+    this.confirmDiscard.set(false);
   }
 
   protected discardAndClose(): void {
-    this.confirmDiscard.set(false);
-    this.closed.emit();
+    if (this.busy()) return;
+    const patientId = this.patientAfterDiscard;
+    this.dismissDiscard();
+    this.closeDetail(patientId);
   }
 
-  protected hasUncertainPayment(): boolean {
-    return this.paymentAttempt !== null;
+  private closeDetail(patientId: string | null): void {
+    this.closed.emit();
+    if (patientId) void this.router.navigate(['/pacientes', patientId]);
   }
 
   async submitPayment(): Promise<void> {
@@ -523,6 +567,7 @@ export class AppointmentDetail {
       !this.session.can('Finance.Read') ||
       this.busy() ||
       this.data()?.payment ||
+      this.data()?.appointment.paymentRecorded ||
       this.paymentForm.invalid ||
       !this.data()
     )
@@ -537,17 +582,14 @@ export class AppointmentDetail {
       appointmentId: appt.id,
       description: val.notes || `Consulta: ${appt.serviceName}`,
     };
-    if (!this.paymentAttempt || JSON.stringify(this.paymentAttempt.body) !== JSON.stringify(body)) {
-      // One key per attempt: editing the payment data or a confirmed rejection starts a new one.
-      this.paymentAttempt = { key: crypto.randomUUID(), body };
-    }
+    const previousAttempt = this.paymentAttempt();
+    const attempt = previousAttempt ?? { key: crypto.randomUUID(), body };
+    this.paymentAttempt.set(attempt);
     this.error.set('');
     this.busy.set(true);
     try {
-      const payment = await firstValueFrom(
-        this.api.addCashMovement(body, this.paymentAttempt!.key),
-      );
-      this.paymentAttempt = null;
+      const payment = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
+      this.paymentAttempt.set(null);
       this.data.update((data) =>
         data
           ? {
@@ -562,19 +604,21 @@ export class AppointmentDetail {
       this.changed.emit();
     } catch (error) {
       if (definitivePaymentRejection(error)) {
-        // The write was not committed: the next attempt is a new payment.
-        this.paymentAttempt = null;
+        // A rejected retry does not resolve an earlier attempt with an unknown outcome.
+        if (!previousAttempt) this.paymentAttempt.set(null);
         this.error.set(errorMessage(error));
       } else {
         // Uncertain outcome: keep the dialog open and let the retry reuse the same key.
-        this.error.set('O resultado do pagamento ficou por confirmar. Repita a operação.');
+        this.error.set(
+          'O resultado do pagamento ficou por confirmar. Para verificar, use a mesma referência no registo de pagamento.',
+        );
       }
       // A lost response or a competing operator may already have committed the receipt.
       try {
         const data = await firstValueFrom(this.api.appointment(this.id()));
         this.data.set(data);
-        if (data.payment) {
-          // The replay was confirmed by the reconciliation read: handled as success.
+        if (data.payment || data.appointment.paymentRecorded) {
+          this.paymentAttempt.set(null);
           this.error.set('');
           this.paying.set(false);
         }

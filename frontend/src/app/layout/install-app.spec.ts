@@ -72,10 +72,40 @@ describe('Install app entry', () => {
     const fixture = start();
     const dismiss = button(fixture, 'Não mostrar novamente');
     expect(dismiss).toBeDefined();
-    expect(dismiss.getAttribute('title')).toBe('Não mostrar novamente');
+    expect(dismiss.textContent?.trim()).toBe('Não mostrar novamente');
     dismiss.click();
     fixture.detectChanges();
     expect(prompt.dismiss).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.querySelector('button')).toBeNull();
+  });
+
+  it('mantém a ação visível enquanto o InstallPrompt real espera pelo navegador', async () => {
+    const target = new EventTarget();
+    const service = new InstallPrompt({ target, standalone: false, ios: false, storage: null });
+    let resolvePrompt!: () => void;
+    const browserPrompt = vi.fn(() => new Promise<void>((resolve) => (resolvePrompt = resolve)));
+    target.dispatchEvent(
+      Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+        prompt: browserPrompt,
+        userChoice: Promise.resolve({ outcome: 'accepted' }),
+      }),
+    );
+    TestBed.configureTestingModule({
+      imports: [InstallApp],
+      providers: [{ provide: INSTALL_PROMPT, useValue: service }],
+    });
+    const fixture = TestBed.createComponent(InstallApp);
+    fixture.detectChanges();
+    const install = vi.spyOn(fixture.componentInstance, 'install');
+    button(fixture, 'Instalar aplicação').click();
+    fixture.detectChanges();
+    expect(service.visible()).toBe(false);
+    expect(browserPrompt).toHaveBeenCalledOnce();
+    expect(button(fixture, 'A instalar…').getAttribute('aria-busy')).toBe('true');
+    expect(button(fixture, 'Não mostrar novamente').disabled).toBe(true);
+    resolvePrompt();
+    await install.mock.results[0].value;
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('button')).toBeNull();
   });
 

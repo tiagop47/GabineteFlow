@@ -8,7 +8,6 @@ describe('PublicErrorHandler', () => {
       providers: [PublicErrorHandler],
     });
     TestBed.inject(PublicCrashState).reset();
-    TestBed.inject(InternalCrashState).reset();
   });
 
   afterEach(() => {
@@ -57,6 +56,10 @@ describe('PublicErrorHandler', () => {
 
     expect(internal.crashed()).toBe(true);
     expect(internal.reference()).toBe(reference);
+  });
+
+  it('não expõe uma forma de limpar a falha interna sem sair da página', () => {
+    expect(TestBed.inject(InternalCrashState)).not.toHaveProperty('reset');
   });
 
   it('reutiliza X-Correlation-Id válido de HttpErrorResponse sem registar corpo HTTP', () => {

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
@@ -75,6 +75,75 @@ describe('Recebimento da consulta', () => {
     fixture.detectChanges();
     return fixture;
   }
+  it('mostra a recusa da repetição e conserva a referência da tentativa original', async () => {
+    const { componentInstance: component } = mount();
+    api.addCashMovement
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    component.startPayment();
+    await component.submitPayment();
+    await component.submitPayment();
+    expect(component['error']()).toContain('Não tem permissão para esta ação');
+    expect(component['hasUncertainPayment']()).toBe(true);
+    expect(api.addCashMovement.mock.calls[1]).toEqual(api.addCashMovement.mock.calls[0]);
+  });
+
+  it('protege o rascunho ao abrir a ficha e só permite descartar quando a operação termina', () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    const root: HTMLElement = fixture.nativeElement;
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+    const closed = vi.fn();
+    component.closed.subscribe(closed);
+    component.startPayment();
+    fixture.detectChanges();
+    const notes = root.querySelector<HTMLInputElement>('input[formcontrolname="notes"]')!;
+    notes.value = 'Nota fictícia';
+    notes.dispatchEvent(new Event('input'));
+    root.querySelector<HTMLAnchorElement>('a[href="/pacientes/patient"]')!.click();
+    fixture.detectChanges();
+    expect(closed).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    const browserNavigation = vi.mocked(router.navigateByUrl);
+    expect(browserNavigation).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('Descartar alterações?');
+    const discard = Array.from(root.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Descartar e fechar',
+    )!;
+    component['busy'].set(true);
+    fixture.detectChanges();
+    expect(discard.disabled).toBe(true);
+    discard.click();
+    expect(closed).not.toHaveBeenCalled();
+    expect(notes.value).toBe('Nota fictícia');
+    component['busy'].set(false);
+    fixture.detectChanges();
+    discard.click();
+    expect(closed).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith(['/pacientes', 'patient']);
+  });
+
+  it('impede descartar um rascunho enquanto uma operação está ocupada', () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    const closed = vi.fn();
+    component.closed.subscribe(closed);
+    component['confirmDiscard'].set(true);
+    component['busy'].set(true);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const buttons = Array.from(
+      root.querySelectorAll<HTMLButtonElement>('gf-dialog:last-of-type button'),
+    ).filter((button) =>
+      ['Continuar a editar', 'Descartar e fechar'].includes(button.textContent!.trim()),
+    );
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+    component['discardAndClose']();
+    expect(closed).not.toHaveBeenCalled();
+  });
   it('mostra contactos e preserva o recebimento depois de fechar e reimprimir o talão', async () => {
     const fixture = mount();
     const component = fixture.componentInstance;
@@ -129,7 +198,7 @@ describe('Recebimento da consulta', () => {
     expect(firstKey).toBeTruthy();
     expect(component['paying']()).toBe(true);
     expect(fixture.nativeElement.textContent).toContain(
-      'O resultado do pagamento ficou por confirmar. Repita a operação.',
+      'O resultado do pagamento ficou por confirmar.',
     );
     await component.submitPayment();
     fixture.detectChanges();
@@ -140,7 +209,7 @@ describe('Recebimento da consulta', () => {
     expect(component['paying']()).toBe(false);
   });
 
-  it('gera chave nova após alterar o valor do pagamento', async () => {
+  it('preserva a chave e o corpo originais, mesmo se o formulário mudar após uma falha de rede', async () => {
     const fixture = mount();
     const component = fixture.componentInstance;
     api.addCashMovement
@@ -155,10 +224,46 @@ describe('Recebimento da consulta', () => {
     fixture.detectChanges();
     expect(api.addCashMovement).toHaveBeenCalledTimes(2);
     const secondCall = api.addCashMovement.mock.calls[1];
-    expect(secondCall[0].amount).toBe(50);
-    expect(secondCall[1]).toBeTruthy();
-    expect(secondCall[1]).not.toBe(firstKey);
+    expect(secondCall[0].amount).toBe(35);
+    expect(secondCall[1]).toBe(firstKey);
   });
+
+  it.each(['toque no fundo', 'Escape'])(
+    'pede confirmação ao fechar com %s depois de Voltar de um pagamento incerto',
+    async (gesture) => {
+      const fixture = mount();
+      const element: HTMLElement = fixture.nativeElement;
+      const component = fixture.componentInstance;
+      const close = vi.fn();
+      component.closed.subscribe(close);
+      api.addCashMovement.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 0 })),
+      );
+      component.startPayment();
+      await component.submitPayment();
+      fixture.detectChanges();
+      const button = (text: string) =>
+        Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)!;
+      button('Voltar').click();
+      fixture.detectChanges();
+      const dialog = element.querySelector('dialog')!;
+      if (gesture === 'Escape') {
+        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+      } else {
+        for (const event of ['pointerdown', 'pointerup', 'click']) {
+          dialog.dispatchEvent(new MouseEvent(event, { bubbles: true, clientX: -1 }));
+        }
+      }
+      fixture.detectChanges();
+      expect(close).not.toHaveBeenCalled();
+      expect(element.textContent).toContain('Descartar alterações?');
+      expect(element.textContent).toContain('proteção contra duplicação');
+      button('Continuar a editar').click();
+      component.startPayment();
+      await component.submitPayment();
+      expect(api.addCashMovement.mock.calls[1]).toEqual(api.addCashMovement.mock.calls[0]);
+    },
+  );
 
   it('trata a repetição de pagamento já registado como sucesso', async () => {
     const fixture = mount();

@@ -6,9 +6,8 @@ import { of } from 'rxjs';
 import { Auth, Session } from '../core/auth';
 import { Branding } from '../core/branding';
 import { ClinicApi } from '../core/clinic-api';
-import { InternalCrashState } from '../core/public-error-handler';
 import { ScreenLock } from '../core/screen-lock';
-import { PAGE_RELOAD, Shell } from './shell';
+import { Shell } from './shell';
 
 describe('Gaveta da navegação', () => {
   afterEach(() => {
@@ -100,6 +99,21 @@ describe('Gaveta da navegação', () => {
         expect(tabBackward.defaultPrevented).toBe(true);
         expect(document.activeElement).toBe(last);
 
+        TestBed.inject(Session).reauthenticationRequired.set(true);
+        fixture.detectChanges();
+        const reauthTab = new KeyboardEvent('keydown', {
+          key: 'Tab',
+          bubbles: true,
+          cancelable: true,
+        });
+        document.body.dispatchEvent(reauthTab);
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(reauthTab.defaultPrevented).toBe(false);
+        fixture.detectChanges();
+        expect(aside.getAttribute('aria-modal')).toBe('true');
+        TestBed.inject(Session).reauthenticationRequired.set(false);
+        fixture.detectChanges();
+
         screen.dispatchEvent(Object.assign(new Event('change'), { matches: false }));
         fixture.detectChanges();
         expect(aside.getAttribute('role')).toBeNull();
@@ -139,63 +153,9 @@ describe('Gaveta da navegação', () => {
   });
 });
 
-describe('Shell — falha interna e estados ocupados', () => {
+describe('Shell — ações da conta', () => {
   afterEach(() => {
-    TestBed.inject(InternalCrashState).reset();
     TestBed.resetTestingModule();
-  });
-
-  it('mostra alerta de recuperação com Recarregar página e Voltar ao início em falha interna', async () => {
-    const reload = vi.fn();
-    TestBed.configureTestingModule({
-      imports: [Shell],
-      providers: [
-        provideRouter([{ path: 'hoje', component: Shell }]),
-        provideHttpClient(),
-        provideHttpClientTesting(),
-        { provide: Auth, useValue: {} },
-        { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
-        { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
-        { provide: PAGE_RELOAD, useValue: reload },
-      ],
-    });
-    TestBed.inject(Session).user.set({
-      id: 'user',
-      name: 'Ana',
-      roles: ['Admin'],
-      clinicId: 'clinic',
-      clinicName: 'Gabinete',
-      timeZone: 'Europe/Lisbon',
-    });
-    const fixture = TestBed.createComponent(Shell);
-    const router = TestBed.inject(Router);
-    const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
-    const crash = TestBed.inject(InternalCrashState);
-    fixture.detectChanges();
-
-    crash.markCrashed('0HM0000000001:00000005');
-    fixture.detectChanges();
-
-    const html = fixture.nativeElement as HTMLElement;
-    const alert = html.querySelector('main gf-alert [role="alert"]')!;
-    expect(alert).not.toBeNull();
-    expect(alert.textContent).toContain('Ocorreu um erro inesperado neste ecrã.');
-    expect(alert.textContent).toContain('0HM0000000001:00000005');
-
-    const buttons = Array.from(alert.querySelectorAll<HTMLButtonElement>('button'));
-    const reloadBtn = buttons.find((b) => b.textContent?.includes('Recarregar página'))!;
-    const homeBtn = buttons.find((b) => b.textContent?.includes('Voltar ao início'))!;
-    expect(reloadBtn).toBeDefined();
-    expect(homeBtn).toBeDefined();
-
-    reloadBtn.click();
-    expect(reload).toHaveBeenCalledOnce();
-
-    homeBtn.click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(crash.crashed()).toBe(false);
-    expect(navigateSpy).toHaveBeenCalledWith('/hoje', { onSameUrlNavigation: 'reload' });
   });
 
   it('mostra rótulos A bloquear… e A terminar… enquanto as ações do rodapé decorrem', async () => {

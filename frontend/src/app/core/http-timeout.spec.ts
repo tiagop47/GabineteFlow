@@ -7,7 +7,10 @@ import {
 } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { Observable } from 'rxjs';
+import { ClinicApi } from './clinic-api';
 import { errorMessage } from './errors';
+import { TeamApi } from './team-api';
 import {
   DEFAULT_HTTP_READ_TIMEOUT_MS,
   SKIP_HTTP_READ_TIMEOUT,
@@ -127,5 +130,61 @@ describe('httpReadTimeoutInterceptor', () => {
     );
     expect(received).toHaveLength(1);
     expect((received[0] as HttpErrorResponse).status).toBe(503);
+  });
+
+  it.each([
+    [
+      'pesquisa XD',
+      () => TestBed.inject(ClinicApi).xdCustomers('Fictício'),
+      '/api/integrations/xd/customers',
+    ],
+    [
+      'pré-visualização XD',
+      () => TestBed.inject(ClinicApi).xdSyncPreview(),
+      '/api/integrations/xd/sync/preview',
+    ],
+    [
+      'conferência XD',
+      () => TestBed.inject(ClinicApi).cashReconciliation(),
+      '/api/cash-register/reconciliation',
+    ],
+    [
+      'fecho de caixa',
+      () => TestBed.inject(ClinicApi).cashClosure('2026-11-25'),
+      '/api/reports/blind-close/2026-11-25',
+    ],
+    [
+      'relatório de atividade',
+      () => TestBed.inject(ClinicApi).activityReport('2026-11-01', '2026-11-25'),
+      '/api/reports/activity',
+    ],
+    [
+      'utilização de equipamentos',
+      () => TestBed.inject(ClinicApi).equipmentUtilization(),
+      '/api/equipment/utilization',
+    ],
+    [
+      'período da agenda',
+      () => TestBed.inject(ClinicApi).teamAgenda('2026-11-25', '2026-11-26'),
+      '/api/agenda/team',
+    ],
+    [
+      'perfis de agenda',
+      () => TestBed.inject(TeamApi).agendaProfiles('clinic'),
+      '/api/team/establishments/clinic/agenda-profiles',
+    ],
+  ] as const)('aceita uma resposta em %s depois dos 20 s', (_description, read, url) => {
+    const result = vi.fn();
+    const failed = vi.fn();
+    const response: Observable<unknown> = read();
+    response.subscribe({ next: result, error: failed });
+    const request = controller.expectOne(
+      (request) => request.method === 'GET' && request.url === url,
+    );
+    vi.advanceTimersByTime(DEFAULT_HTTP_READ_TIMEOUT_MS + 1);
+    expect(request.cancelled).toBe(false);
+    request.flush({});
+    expect(result).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
   });
 });

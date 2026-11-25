@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { longReadContext } from './http-timeout';
 import {
   CatalogType,
   Equipment,
@@ -110,6 +111,7 @@ export class ClinicApi {
   equipmentUtilization(period: EquipmentUtilizationPeriod = '30d') {
     return this.http.get<EquipmentUtilizationReport>('/api/equipment/utilization', {
       params: { period },
+      context: longReadContext(),
     });
   }
   catalogTypes() {
@@ -211,7 +213,10 @@ export class ClinicApi {
     return this.http.get<TodayView>('/api/today');
   }
   teamAgenda(from: string, to: string) {
-    return this.http.get<TeamAgenda>('/api/agenda/team', { params: { from, to } });
+    return this.http.get<TeamAgenda>('/api/agenda/team', {
+      params: { from, to },
+      context: longReadContext(),
+    });
   }
   attendance(appointment: Appointment, state: 'Arrived' | 'InService') {
     return this.http.post<Appointment>(
@@ -271,6 +276,7 @@ export class ClinicApi {
   xdCustomers(query: string, afterId = 0) {
     return this.http.get<XdCustomer[]>('/api/integrations/xd/customers', {
       params: { query, afterId },
+      context: longReadContext(),
     });
   }
   importPatient(customerId: number) {
@@ -280,7 +286,9 @@ export class ClinicApi {
     return this.http.post<XdSyncResult>('/api/integrations/xd/sync', {});
   }
   xdSyncPreview() {
-    return this.http.get<XdSyncPreview>('/api/integrations/xd/sync/preview');
+    return this.http.get<XdSyncPreview>('/api/integrations/xd/sync/preview', {
+      context: longReadContext(),
+    });
   }
   patientsNotInXd(page: number, pageSize: number) {
     return this.http.get<PagedResult<Patient>>('/api/integrations/xd/patients-not-in-xd', {
@@ -359,13 +367,16 @@ export class ClinicApi {
   cashReconciliation(date?: string) {
     return this.http.get<CashReconciliationReport>('/api/cash-register/reconciliation', {
       params: date ? { date } : {},
+      context: longReadContext(),
     });
   }
   blindCashClose(request: BlindCashCloseRequest) {
     return this.http.post<BlindCashCloseResult>('/api/reports/blind-close', request);
   }
   cashClosure(date: string) {
-    return this.http.get<BlindCashCloseResult | null>(`/api/reports/blind-close/${date}`);
+    return this.http.get<BlindCashCloseResult | null>(`/api/reports/blind-close/${date}`, {
+      context: longReadContext(),
+    });
   }
   reopenCashClosure(date: string, reason: string) {
     return this.http.post<void>(`/api/reports/blind-close/${date}/reopen`, { reason });
@@ -373,6 +384,7 @@ export class ClinicApi {
   activityReport(from: string, to: string) {
     return this.http.get<ActivityReport>('/api/reports/activity', {
       params: { from, to },
+      context: longReadContext(),
     });
   }
   clinicalTimeline(patientId: string) {

@@ -322,6 +322,13 @@
   box-shadow: var(--shadow-overlay);
   animation: dropdownFadeIn var(--duration-panel) var(--ease-motion);
 }
+.switcher-error {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.topbar:has(.switcher-error) {
+  flex-wrap: wrap;
+}
 @keyframes dropdownFadeIn {
   from {
     opacity: 0;
@@ -408,12 +415,11 @@
   cursor: progress;
 }
 .dropdown-item-name {
-  overflow: hidden;
+  min-width: 0;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .dropdown-item.selected .dropdown-item-name {
   font-weight: 600;

@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { longReadContext } from './http-timeout';
 import { PagedResult } from './models';
 
 export interface TeamAssignment {
@@ -125,6 +126,7 @@ export class TeamApi {
   agendaProfiles(establishmentId: string) {
     return this.http.get<AgendaProfile[]>(
       `/api/team/establishments/${establishmentId}/agenda-profiles`,
+      { context: longReadContext() },
     );
   }
   revoke(member: TeamMember, assignment: TeamAssignment) {

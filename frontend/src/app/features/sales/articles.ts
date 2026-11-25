@@ -258,6 +258,7 @@ export class Articles implements OnInit {
   }
 
   protected discardArticleForm(): void {
+    if (this.busy()) return;
     this.confirmArticleDiscard.set(false);
     this.formOpen.set(false);
   }
@@ -272,6 +273,7 @@ export class Articles implements OnInit {
   }
 
   protected discardPackForm(): void {
+    if (this.busy()) return;
     this.confirmPackDiscard.set(false);
     this.packFormOpen.set(false);
   }

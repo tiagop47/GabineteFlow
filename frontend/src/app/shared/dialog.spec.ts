@@ -42,6 +42,16 @@ describe('gf-dialog', () => {
   let originalShowModal: typeof HTMLDialogElement.prototype.showModal | undefined;
   let originalClose: typeof HTMLDialogElement.prototype.close | undefined;
 
+  function pointer(target: Element, type: string, x: number): void {
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 20 }));
+  }
+
+  function clickBackdrop(dialog: HTMLDialogElement): void {
+    pointer(dialog, 'pointerdown', 0);
+    pointer(dialog, 'pointerup', 0);
+    pointer(dialog, 'click', 0);
+  }
+
   beforeEach(() => {
     document.body.classList.remove('overflow-hidden');
     // jsdom does not implement HTMLDialogElement.showModal/close natively.
@@ -56,11 +66,11 @@ describe('gf-dialog', () => {
   });
 
   afterEach(() => {
+    TestBed.resetTestingModule();
     HTMLDialogElement.prototype.showModal = originalShowModal as never;
     HTMLDialogElement.prototype.close = originalClose as never;
     vi.restoreAllMocks();
     document.body.classList.remove('overflow-hidden');
-    TestBed.resetTestingModule();
   });
 
   it('fecha ao clicar no backdrop quando dismissible e não ocupado, e ignora cliques internos', () => {
@@ -69,22 +79,40 @@ describe('gf-dialog', () => {
     const host = fixture.componentInstance;
     const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
     const body = (fixture.nativeElement as HTMLElement).querySelector('.dialog-body')!;
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 100, 100));
 
     // Clicking inside the dialog must never close it.
     body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(host.closedSpy).not.toHaveBeenCalled();
 
     // Dragging pointer from inside and releasing on backdrop must not close it.
-    body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    pointer(body, 'pointerdown', 20);
+    pointer(dialog, 'pointerup', 0);
+    pointer(dialog, 'click', 0);
+    expect(host.closedSpy).not.toHaveBeenCalled();
+
+    // A captured gesture can report the dialog as target even when it ends inside its bounds.
+    pointer(dialog, 'pointerdown', 0);
+    pointer(dialog, 'pointerup', 20);
+    pointer(dialog, 'click', 0);
     expect(host.closedSpy).not.toHaveBeenCalled();
 
     // Clicking directly on the backdrop closes the dialog.
-    dialog.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    clickBackdrop(dialog);
     fixture.detectChanges();
     expect(host.closedSpy).toHaveBeenCalledOnce();
     expect(fixture.nativeElement.querySelector('dialog')).toBeNull();
+  });
+
+  it('limpa o gesto de fundo quando o navegador cancela o ponteiro', () => {
+    const fixture = TestBed.createComponent(DialogHost);
+    fixture.detectChanges();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+    for (const event of ['pointerdown', 'pointercancel', 'pointerup', 'click']) {
+      pointer(dialog, event, 0);
+    }
+    expect(fixture.componentInstance.closedSpy).not.toHaveBeenCalled();
+    fixture.destroy();
   });
 
   it('não fecha ao clicar no backdrop quando ocupado, não dismissible ou backdropDismiss=false', () => {
@@ -95,19 +123,19 @@ describe('gf-dialog', () => {
 
     host.busy.set(true);
     fixture.detectChanges();
-    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    clickBackdrop(dialog);
     expect(host.closedSpy).not.toHaveBeenCalled();
 
     host.busy.set(false);
     host.dismissible.set(false);
     fixture.detectChanges();
-    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    clickBackdrop(dialog);
     expect(host.closedSpy).not.toHaveBeenCalled();
 
     host.dismissible.set(true);
     host.backdropDismiss.set(false);
     fixture.detectChanges();
-    dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    clickBackdrop(dialog);
     expect(host.closedSpy).not.toHaveBeenCalled();
 
     fixture.destroy();

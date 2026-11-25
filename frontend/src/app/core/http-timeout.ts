@@ -1,4 +1,9 @@
-import { HttpContextToken, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import {
+  HttpContext,
+  HttpContextToken,
+  HttpErrorResponse,
+  HttpInterceptorFn,
+} from '@angular/common/http';
 import { InjectionToken, inject } from '@angular/core';
 import { TimeoutError, catchError, throwError, timeout } from 'rxjs';
 
@@ -11,6 +16,10 @@ export const HTTP_READ_TIMEOUT_MS = new InjectionToken<number>('HTTP_READ_TIMEOU
 
 /** Opts a long-running read request out of the global read timeout. */
 export const SKIP_HTTP_READ_TIMEOUT = new HttpContextToken(() => false);
+
+export function longReadContext(): HttpContext {
+  return new HttpContext().set(SKIP_HTTP_READ_TIMEOUT, true);
+}
 
 /**
  * Bounds read-only HTTP requests (GET/HEAD) so hung connections recover with a retryable error.

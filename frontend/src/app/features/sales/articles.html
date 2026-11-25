@@ -452,10 +452,22 @@
   <gf-dialog title="Descartar artigo?" [busy]="busy()" (closed)="confirmArticleDiscard.set(false)">
     <p class="m-0">As alterações do artigo ainda não foram guardadas e serão perdidas.</p>
     <div class="form-actions mt-6">
-      <button gfButton variant="secondary" type="button" (click)="confirmArticleDiscard.set(false)">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmArticleDiscard.set(false)"
+      >
         Continuar a editar
       </button>
-      <button gfButton variant="danger" type="button" (click)="discardArticleForm()">
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardArticleForm()"
+      >
         Descartar e fechar
       </button>
     </div>
@@ -599,10 +611,22 @@
   >
     <p class="m-0">As alterações do pack ainda não foram guardadas e serão perdidas.</p>
     <div class="form-actions mt-6">
-      <button gfButton variant="secondary" type="button" (click)="confirmPackDiscard.set(false)">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmPackDiscard.set(false)"
+      >
         Continuar a editar
       </button>
-      <button gfButton variant="danger" type="button" (click)="discardPackForm()">
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardPackForm()"
+      >
         Descartar e fechar
       </button>
     </div>

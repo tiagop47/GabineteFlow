@@ -236,6 +236,7 @@ export class CashRegister {
   }
 
   protected discardOpening(): void {
+    if (this.busy()) return;
     this.confirmOpeningDiscard.set(false);
     this.closeOpening();
   }
@@ -448,6 +449,7 @@ export class CashRegister {
   }
 
   protected discardManualModal(): void {
+    if (this.busy()) return;
     this.confirmManualDiscard.set(false);
     this.manualForm.reset();
     this.closeManualModal();

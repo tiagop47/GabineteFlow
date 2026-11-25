@@ -46,11 +46,6 @@ export class InternalCrashState {
     this.crashed.set(true);
     return id;
   }
-
-  reset(): void {
-    this.crashed.set(false);
-    this.reference.set(null);
-  }
 }
 
 @Injectable()

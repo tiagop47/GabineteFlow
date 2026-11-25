@@ -182,11 +182,18 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
               gfButton
               variant="secondary"
               type="button"
+              [disabled]="busy()"
               (click)="confirmVoidDiscard.set(false)"
             >
               Continuar a editar
             </button>
-            <button gfButton variant="danger" type="button" (click)="discardVoidDialog()">
+            <button
+              gfButton
+              variant="danger"
+              type="button"
+              [disabled]="busy()"
+              (click)="discardVoidDialog()"
+            >
               Descartar e fechar
             </button>
           </div>
@@ -305,6 +312,7 @@ export class SalesHistory implements OnInit {
   }
 
   protected discardVoidDialog(): void {
+    if (this.busy()) return;
     this.confirmVoidDiscard.set(false);
     this.closeVoidDialog();
   }
