@@ -39,8 +39,14 @@
     >Abrir configuração</a
   >
   } } @else {
-  <form [hidden]="confirmDiscard()" [formGroup]="form" (ngSubmit)="submit()">
-    @if (slotSummary(); as summary) {
+  <form #validationForm [hidden]="confirmDiscard()" [formGroup]="form" (ngSubmit)="submit()">
+    @let fields = form.controls; @let serviceInvalid = fields.serviceId.touched &&
+    fields.serviceId.invalid; @let startInvalid = fields.startsAt.touched &&
+    fields.startsAt.invalid; @let practitionerInvalid = fields.practitionerId.touched &&
+    fields.practitionerId.invalid; @let durationInvalid = fields.durationMinutes.touched &&
+    fields.durationMinutes.invalid; @let priceInvalid = fields.expectedPrice.touched &&
+    fields.expectedPrice.invalid; @let notesInvalid = fields.administrativeNotes.touched &&
+    fields.administrativeNotes.invalid; @if (slotSummary(); as summary) {
     <p
       class="mb-4 flex items-center gap-2 rounded-md border border-line bg-subtle px-3 py-2 text-sm text-ink"
     >
@@ -55,12 +61,20 @@
             gfField
             #searchField
             [formControl]="search"
+            [attr.aria-invalid]="patientRequired() ? true : null"
+            [attr.aria-describedby]="patientRequired() ? 'booking-patient-error' : null"
             type="search"
+            enterkeyhint="search"
             placeholder="Pesquisar nome ou NIF"
             maxlength="100"
             autocomplete="off"
+            (keydown.enter)="$event.preventDefault()"
         /></label>
-        }
+        @if (patientRequired()) {
+        <p id="booking-patient-error" class="field-error m-0 mt-1">
+          Selecione um paciente nos resultados ou crie uma ficha.
+        </p>
+        } }
         <div class="patient-create">
           <button type="button" class="text-button" (click)="creatingPatient.set(true)">
             <gf-icon name="plus" />Novo paciente
@@ -99,56 +113,127 @@
         }
       </div>
       <div class="form-grid">
-        <label class="full"
-          >Serviço<select gfField formControlName="serviceId" required>
-            <option value="">Escolher serviço</option>
-            @for (service of services(); track service.id) {
-            <option [value]="service.id">{{ service.name }}</option>
-            }
-          </select></label
-        ><label
-          >Data e hora<input
-            gfField
-            type="datetime-local"
-            formControlName="startsAt"
-            required
-            min="2000-01-01T00:00"
-            max="2100-12-31T23:59" /></label
-        ><label
-          >Profissional<select gfField formControlName="practitionerId" required>
-            <option value="">Escolher profissional</option>
-            @for (practitioner of practitioners(); track practitioner.id) {
-            <option [value]="practitioner.id">{{ practitioner.name }}</option>
-            }
-          </select></label
-        ><label
-          >Duração (minutos)<input
-            gfField
-            type="number"
-            formControlName="durationMinutes"
-            min="5"
-            max="480"
-            required /></label
-        ><label
-          >Valor previsto (€)<input
-            gfField
-            type="number"
-            formControlName="expectedPrice"
-            min="0"
-            max="999999.99"
-            step="0.01"
-            required /></label
-        ><label class="full"
-          >Observações administrativas
-          <span class="help">Opcional. Não incluir informação clínica.</span
-          ><textarea
-            gfField
-            formControlName="administrativeNotes"
-            maxlength="1000"
-            rows="2"
-            placeholder="Por exemplo, contacto preferencial"
-          ></textarea>
-        </label>
+        <div class="full min-w-0">
+          <label>
+            Serviço
+            <select
+              gfField
+              formControlName="serviceId"
+              required
+              [attr.aria-invalid]="serviceInvalid ? true : null"
+              [attr.aria-describedby]="serviceInvalid ? 'booking-service-error' : null"
+            >
+              <option value="">Escolher serviço</option>
+              @for (service of services(); track service.id) {
+              <option [value]="service.id">{{ service.name }}</option>
+              }
+            </select>
+          </label>
+          @if (serviceInvalid) {
+          <p id="booking-service-error" class="field-error m-0 mt-1">Selecione um serviço.</p>
+          }
+        </div>
+        <div class="min-w-0">
+          <label>
+            Data e hora
+            <input
+              gfField
+              formControlName="startsAt"
+              type="datetime-local"
+              required
+              min="2000-01-01T00:00"
+              max="2100-12-31T23:59"
+              [attr.aria-invalid]="startInvalid ? true : null"
+              [attr.aria-describedby]="startInvalid ? 'booking-start-error' : null"
+            />
+          </label>
+          @if (startInvalid) {
+          <p id="booking-start-error" class="field-error m-0 mt-1">
+            {{ fields.startsAt.getError('localTime') || 'Indique a data e a hora.' }}
+          </p>
+          }
+        </div>
+        <div class="min-w-0">
+          <label>
+            Profissional
+            <select
+              gfField
+              formControlName="practitionerId"
+              required
+              [attr.aria-invalid]="practitionerInvalid ? true : null"
+              [attr.aria-describedby]="practitionerInvalid ? 'booking-practitioner-error' : null"
+            >
+              <option value="">Escolher profissional</option>
+              @for (practitioner of practitioners(); track practitioner.id) {
+              <option [value]="practitioner.id">{{ practitioner.name }}</option>
+              }
+            </select>
+          </label>
+          @if (practitionerInvalid) {
+          <p id="booking-practitioner-error" class="field-error m-0 mt-1">
+            Selecione um profissional.
+          </p>
+          }
+        </div>
+        <div class="min-w-0">
+          <label>
+            Duração (minutos)
+            <input
+              gfField
+              formControlName="durationMinutes"
+              type="number"
+              min="5"
+              max="480"
+              required
+              [attr.aria-invalid]="durationInvalid ? true : null"
+              [attr.aria-describedby]="durationInvalid ? 'booking-duration-error' : null"
+            />
+          </label>
+          @if (durationInvalid) {
+          <p id="booking-duration-error" class="field-error m-0 mt-1">
+            Indique uma duração entre 5 e 480 minutos.
+          </p>
+          }
+        </div>
+        <div class="min-w-0">
+          <label>
+            Valor previsto (€)
+            <input
+              gfField
+              formControlName="expectedPrice"
+              type="number"
+              min="0"
+              max="999999.99"
+              step="0.01"
+              required
+              [attr.aria-invalid]="priceInvalid ? true : null"
+              [attr.aria-describedby]="priceInvalid ? 'booking-price-error' : null"
+            />
+          </label>
+          @if (priceInvalid) {
+          <p id="booking-price-error" class="field-error m-0 mt-1">
+            Indique um valor entre 0 e 999 999,99 €.
+          </p>
+          }
+        </div>
+        <div class="full min-w-0">
+          <label>
+            Observações administrativas
+            <span class="help">Opcional. Não incluir informação clínica.</span>
+            <textarea
+              gfField
+              formControlName="administrativeNotes"
+              maxlength="1000"
+              rows="2"
+              placeholder="Por exemplo, contacto preferencial"
+              [attr.aria-invalid]="notesInvalid ? true : null"
+              [attr.aria-describedby]="notesInvalid ? 'booking-notes-error' : null"
+            ></textarea>
+          </label>
+          @if (notesInvalid) {
+          <p id="booking-notes-error" class="field-error m-0 mt-1">Use até 1000 caracteres.</p>
+          }
+        </div>
       </div>
     </fieldset>
     <p class="help">
@@ -184,7 +269,7 @@
   } @if (confirmDiscard()) {
   <p>Os dados que introduziu nesta marcação serão perdidos.</p>
   <div class="form-actions">
-    <button gfButton variant="secondary" type="button" (click)="closed.emit()">
+    <button gfButton variant="danger" type="button" (click)="closed.emit()">
       Descartar marcação
     </button>
     <button #continueButton gfButton variant="primary" type="button" (click)="continueEditing()">

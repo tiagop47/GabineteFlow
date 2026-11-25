@@ -35,6 +35,7 @@ import { AppointmentDetail } from './appointment-detail';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PageHeader } from '../../shared/ui/page-header';
+import { ToastService } from '../../shared/ui/toast';
 import { Dialog } from '../../shared/dialog';
 import { placeAgendaEntries } from './agenda-layout';
 import { OnlineRequests } from './online-requests';
@@ -60,6 +61,7 @@ import { ReceptionActions } from './reception-actions';
 })
 export class Agenda {
   private readonly api = inject(ClinicApi);
+  private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
   protected readonly date = signal(today(this.session.timeZone()));
   protected readonly mode = signal<'day' | 'week'>('day');
@@ -73,6 +75,7 @@ export class Agenda {
   protected readonly preview = signal<Appointment | null>(null);
   protected readonly cancelledGroup = signal<Appointment[]>([]);
   private readonly scroll = viewChild<ElementRef<HTMLElement>>('resourceScroll');
+  private readonly weekScroll = viewChild<ElementRef<HTMLElement>>('weekScroll');
   private scrollKey = '';
   private lastScrollElement?: HTMLElement;
   private loadedRange = '';
@@ -82,10 +85,10 @@ export class Agenda {
   protected readonly appointments = signal<Appointment[]>([]);
   protected readonly practitioners = signal<Practitioner[]>([]);
   protected readonly loading = signal(true);
+  protected readonly refreshing = signal(false);
   protected readonly error = signal('');
   /** A refresh failed: the board keeps what was last loaded for this period, from this instant. */
   protected readonly staleSince = signal<string | null>(null);
-  protected readonly notice = signal('');
   protected readonly receptionOpen = signal(false);
   private lastLoadedAt = '';
   protected readonly refresh = signal(0);
@@ -97,6 +100,13 @@ export class Agenda {
     practitioner: string;
     minute: number;
   } | null>(null);
+  private readonly weekSlotCursor = signal<{ day: string; hour: number } | null>(null);
+  protected readonly activeWeekSlot = computed(() => {
+    const stored = this.weekSlotCursor();
+    return stored && this.days().includes(stored.day)
+      ? stored
+      : { day: this.date(), hour: Math.floor(this.defaultSlotMinute() / 60) };
+  });
   protected readonly statusLabels = STATUS_LABELS;
   protected readonly skeletonRows = [1, 2, 3, 4, 5, 6];
   protected readonly dateLabel = dateLabel;
@@ -252,10 +262,13 @@ export class Agenda {
       slot.push(appointment);
       bySlot.set(key, slot);
     }
+    const columns = this.days().map((day) => ({ day, label: dateLabel(day) }));
     return this.hours().map((hour) => ({
       hour,
-      cells: this.days().map((day) => ({
+      label: this.minuteLabel(hour * 60),
+      cells: columns.map(({ day, label }) => ({
         day,
+        label,
         appointments: bySlot.get(`${day}T${String(hour).padStart(2, '0')}`) ?? [],
       })),
     }));
@@ -303,7 +316,13 @@ export class Agenda {
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(() => {
         this.now.set(Date.now());
-        if (!this.editor() && !this.detail() && !this.preview() && !this.cancelledGroup().length)
+        if (
+          !this.refreshing() &&
+          !this.editor() &&
+          !this.detail() &&
+          !this.preview() &&
+          !this.cancelledGroup().length
+        )
           this.refresh.update((value) => value + 1);
       });
     if (this.session.user()?.staffProfileRequired) {
@@ -327,6 +346,7 @@ export class Agenda {
         this.detail.set(null);
       }
       this.error.set('');
+      this.refreshing.set(true);
       const appointments = () => this.api.appointments(range.from, range.to);
       const source = team
         ? this.api.teamAgenda(range.from, range.to)
@@ -341,6 +361,7 @@ export class Agenda {
           this.staleSince.set(null);
           this.appointments.set(board.appointments);
           this.loading.set(false);
+          this.refreshing.set(false);
         },
         error: (error) => {
           const transient =
@@ -362,6 +383,7 @@ export class Agenda {
             this.error.set(errorMessage(error));
           }
           this.loading.set(false);
+          this.refreshing.set(false);
         },
       });
       onCleanup(() => subscription.unsubscribe());
@@ -516,6 +538,39 @@ export class Agenda {
       (a) => Date.parse(a.startsAt) < boundary && Date.parse(a.endsAt) > boundary,
     );
   }
+  protected rememberWeekSlot(day: string, hour: number): void {
+    this.weekSlotCursor.set({ day, hour });
+  }
+  protected onWeekSlotKeydown(event: KeyboardEvent, day: string, hour: number): void {
+    const days = this.days();
+    let column = days.indexOf(day);
+    switch (event.key) {
+      case 'ArrowDown':
+        hour = Math.min(23, hour + 1);
+        break;
+      case 'ArrowUp':
+        hour = Math.max(0, hour - 1);
+        break;
+      case 'ArrowLeft':
+        column = Math.max(0, column - 1);
+        break;
+      case 'ArrowRight':
+        column = Math.min(days.length - 1, column + 1);
+        break;
+      case 'Home':
+        hour = 0;
+        break;
+      case 'End':
+        hour = 23;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.weekScroll()
+      ?.nativeElement.querySelector<HTMLButtonElement>(`[data-week-slot="${days[column]}:${hour}"]`)
+      ?.focus();
+  }
   protected move(direction: number): void {
     this.date.update((d) => addDays(d, direction * (this.effectiveMode() === 'week' ? 7 : 1)));
   }
@@ -547,8 +602,13 @@ export class Agenda {
   }
   protected saved(): void {
     this.editor.set(null);
-    this.notice.set('Marcação guardada. Já está na agenda.');
-    this.refresh.update((v) => v + 1);
+    this.toast.show('Marcação guardada.', { tone: 'success' });
+    this.reload();
+  }
+  protected retry(): void {
+    if (this.refreshing()) return;
+    this.refreshing.set(true);
+    this.reload();
   }
   protected reload(): void {
     this.refresh.update((v) => v + 1);
