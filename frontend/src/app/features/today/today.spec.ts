@@ -1,9 +1,11 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
+import { DEFAULT_HTTP_READ_TIMEOUT_MS, httpReadTimeoutInterceptor } from '../../core/http-timeout';
 import { Appointment, TodayExpiringPacks, TodayView, User } from '../../core/models';
 import { Today } from './today';
 
@@ -340,8 +342,8 @@ describe('Hoje — atualização controlada', () => {
     expect(fixture.nativeElement.textContent).toContain('Maria Silva');
     expect(fixture.nativeElement.querySelector('gf-skeleton')).toBeNull();
 
-    // Um pedido que nunca responde liberta-se ao fim do limite e a ação volta.
-    vi.advanceTimersByTime(15_000);
+    // Um pedido que excede o limite HTTP liberta-se e a ação volta.
+    pending.error(new HttpErrorResponse({ status: 408, error: { code: 'RequestTimeout' } }));
     await render();
     expect(fixture.nativeElement.textContent).toContain('Não foi possível atualizar');
     expect(fixture.nativeElement.textContent).toContain('Maria Silva');
@@ -662,6 +664,61 @@ describe('Hoje — atualização controlada', () => {
     ]);
     expect(values).toEqual(['3', '1', '0', '2']);
     expect(section.textContent).not.toContain('Marcações hoje');
+  });
+});
+
+describe('Hoje — timeout HTTP global', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({
+      imports: [Today],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(withInterceptors([httpReadTimeoutInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    });
+    TestBed.inject(Session).establishmentId.set(null);
+    TestBed.inject(Session).user.set(reception);
+  });
+
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+  });
+
+  it('recupera de um pedido pendente através do timeout HTTP global e permite repetir', async () => {
+    const controller = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Today);
+    fixture.detectChanges();
+
+    controller.expectOne('/api/today').flush(day);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Maria Silva');
+
+    const refresh = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('Atualizar'))!;
+    refresh.click();
+    fixture.detectChanges();
+
+    const hung = controller.expectOne('/api/today');
+    vi.advanceTimersByTime(DEFAULT_HTTP_READ_TIMEOUT_MS);
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(hung.cancelled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível atualizar');
+    expect(fixture.nativeElement.textContent).toContain('demorou demasiado tempo');
+    expect(refresh.getAttribute('aria-disabled')).not.toBe('true');
+
+    refresh.click();
+    fixture.detectChanges();
+    controller.expectOne('/api/today').flush(day);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Não foi possível atualizar');
+    fixture.destroy();
   });
 });
 

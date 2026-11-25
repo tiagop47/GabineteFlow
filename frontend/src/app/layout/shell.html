@@ -11,7 +11,15 @@
     (click)="closeNav()"
   ></button>
   }
-  <aside id="main-navigation" class="sidebar" [class.open]="navOpen()">
+  <aside
+    #sidebar
+    id="main-navigation"
+    class="sidebar"
+    [class.open]="navOpen()"
+    [attr.role]="modalNavOpen() ? 'dialog' : null"
+    [attr.aria-modal]="modalNavOpen() ? 'true' : null"
+    [attr.aria-label]="modalNavOpen() ? 'Navegação principal' : null"
+  >
     <div class="brand-row">
       <a class="brand" routerLink="/hoje"
         ><span class="brand-mark">+</span
@@ -84,27 +92,46 @@
         <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
           <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
           <span class="user-identity-text"
-            ><strong>{{ session.user()?.name }}</strong><small>{{ roleLabel() }}</small></span
+            ><strong [title]="session.user()?.name ?? ''">{{ session.user()?.name }}</strong
+            ><small>{{ roleLabel() }}</small></span
           >
         </a>
         <button
           type="button"
           class="icon-button"
-          aria-label="Bloquear ecrã"
+          [class.is-busy]="busyAction() === 'lock'"
+          [attr.aria-label]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
+          [title]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
+          [attr.aria-busy]="busyAction() === 'lock' ? 'true' : null"
           [disabled]="busy()"
           (click)="lockScreen()"
         >
+          @if (busyAction() === 'lock') {
+          <span class="action-busy-label">A bloquear…</span>
+          } @else {
           <gf-icon name="lock" />
+          }
         </button>
         <button
+          type="button"
           class="icon-button"
-          aria-label="Terminar sessão"
+          [class.is-busy]="busyAction() === 'logout'"
+          [attr.aria-label]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
+          [title]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
+          [attr.aria-busy]="busyAction() === 'logout' ? 'true' : null"
           [disabled]="busy()"
           (click)="logout()"
         >
+          @if (busyAction() === 'logout') {
+          <span class="action-busy-label">A terminar…</span>
+          } @else {
           <gf-icon name="logout" />
+          }
         </button>
       </div>
+      @if (accountActionError()) {
+      <gf-alert tone="danger" class="mt-2 block">{{ accountActionError() }}</gf-alert>
+      }
     </div>
   </aside>
   <div class="workspace" [attr.inert]="modalNavOpen() ? '' : null">
@@ -134,6 +161,7 @@
             (click)="toggleSwitcher($event)"
             (keydown.arrowdown)="openSwitcherFromKeyboard($event)"
             [disabled]="switching()"
+            [attr.aria-busy]="switching() ? 'true' : null"
             aria-controls="establishment-panel"
             [attr.aria-expanded]="isSwitcherOpen()"
           >
@@ -142,8 +170,11 @@
             </span>
             <span class="establishment-meta">
               <span class="establishment-label">Gabinete</span>
-              <span class="establishment-name"
-                >{{ session.user()?.clinicName || 'O seu gabinete' }}</span
+              <span
+                class="establishment-name"
+                [title]="switching() ? 'A mudar…' : session.user()?.clinicName || 'O seu gabinete'"
+                >{{ switching() ? 'A mudar…' : session.user()?.clinicName || 'O seu gabinete'
+                }}</span
               >
             </span>
             <span
@@ -169,7 +200,9 @@
               <p class="dropdown-subtitle">O gabinete predefinido abre ao iniciar sessão.</p>
             </div>
 
-            @if (establishmentsError()) {
+            @if (switcherError()) {
+            <gf-alert tone="danger" class="mx-3 my-2 block">{{ switcherError() }}</gf-alert>
+            } @if (establishmentsError()) {
             <div class="dropdown-status" role="alert">
               <p>Não foi possível carregar os gabinetes.</p>
               <button type="button" class="dropdown-retry" (click)="retryEstablishments()">
@@ -193,19 +226,22 @@
                   [disabled]="switching()"
                   (click)="switchEstablishment(est.id)"
                 >
-                  <span class="dropdown-item-name">{{ est.name }}</span>
-                  @if (est.id === session.defaultEstablishmentId()) {
+                  <span class="dropdown-item-name" [title]="est.name">{{ est.name }}</span>
+                  @if (switchingToId() === est.id) {
+                  <span class="switching-badge">A mudar…</span>
+                  } @else { @if (est.id === session.defaultEstablishmentId()) {
                   <span class="default-badge">Predefinido</span>
                   } @if (est.id === session.user()?.clinicId) {
                   <span class="current-badge"
                     ><gf-icon name="check" /><span class="sr-only">Atual</span></span
                   >
-                  }
+                  } }
                 </button>
                 @if (est.id !== session.defaultEstablishmentId()) {
                 <button
                   type="button"
                   class="make-default-btn"
+                  [disabled]="switching()"
                   [attr.aria-label]="'Predefinir ' + est.name"
                   (click)="setDefaultEstablishment(est.id)"
                 >
@@ -230,12 +266,25 @@
         </div>
       </div>
       <span class="user-role" aria-label="Tipo de utilizador">{{ roleLabel() }}</span>
+      @if (!isSwitcherOpen() && switcherError()) {
+      <gf-alert tone="danger" class="switcher-error">
+        <div class="flex items-center justify-between gap-2">
+          <span>{{ switcherError() }}</span>
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="Fechar aviso"
+            (click)="closeSwitcher(true)"
+          >
+            <gf-icon name="close" />
+          </button>
+        </div>
+      </gf-alert>
+      }
     </header>
     <main id="main" tabindex="-1">
       <gf-communication-alerts />
-      @if (error()) {
-      <p class="alert" role="alert">{{ error() }}</p>
-      } @for (slot of activeEstablishmentSlots(); track slot.id) {
+      @for (slot of activeEstablishmentSlots(); track slot.id) {
       <router-outlet />
       }
     </main>

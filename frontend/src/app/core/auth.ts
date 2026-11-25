@@ -22,6 +22,7 @@ import { isPublicPageRoute } from './public-route';
 import { SessionSync, SessionSyncEvent } from './session-sync';
 
 const QUIET_AUTH = new HttpContextToken(() => false);
+const CANDIDATE_ESTABLISHMENT = new HttpContextToken<string | null>(() => null);
 export const PUBLIC_ANONYMOUS = new HttpContextToken(() => false);
 const selectionStorageKey = 'gabineteflow.establishment';
 const defaultStorageKey = 'gabineteflow.default_establishment';
@@ -170,6 +171,7 @@ export class Auth {
   private readonly router = inject(Router);
   private readonly sessionSync = inject(SessionSync);
   private readonly destroyRef = inject(DestroyRef);
+  private selectionRevision = 0;
 
   constructor() {
     const unsubscribe = this.sessionSync.onEvent((event) => this.handleSyncEvent(event));
@@ -361,6 +363,7 @@ export class Auth {
   }
 
   clearContext(): void {
+    this.selectionRevision++;
     this.session.reauthenticationRequired.set(false);
     this.session.user.set(null);
     this.session.selectEstablishment(null);
@@ -370,27 +373,37 @@ export class Auth {
     return firstValueFrom(this.http.get<EstablishmentChoice[]>('/api/auth/establishments'));
   }
   async selectEstablishment(id: string): Promise<void> {
+    const revision = ++this.selectionRevision;
     const previousUser = this.session.user();
     const previousId = this.session.establishmentId();
-    this.session.user.set(null);
-    this.session.selectEstablishment(id);
+    const sameContext = () =>
+      this.selectionRevision === revision &&
+      this.session.user() === previousUser &&
+      this.session.establishmentId() === previousId;
+    let user: User;
     try {
-      this.acceptSession(
-        await firstValueFrom(
-          this.http.get<User>('/api/auth/me', {
-            context: new HttpContext().set(QUIET_AUTH, true),
-          }),
-        ),
+      user = await firstValueFrom(
+        this.http.get<User>('/api/auth/me', {
+          context: new HttpContext().set(QUIET_AUTH, true).set(CANDIDATE_ESTABLISHMENT, id),
+        }),
       );
-      this.session.selectionRequired.set(false);
     } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 401) this.clearContext();
-      else {
-        this.session.user.set(previousUser);
-        this.session.selectEstablishment(previousUser ? previousId : null);
+      if (sameContext()) {
+        if (error instanceof HttpErrorResponse && error.status === 401) {
+          if (previousUser) this.session.reauthenticationRequired.set(true);
+          else this.clearContext();
+        } else if (!previousUser) {
+          this.session.selectEstablishment(null);
+        }
       }
       throw error;
     }
+    const identityChanged = previousUser && user.id !== previousUser.id;
+    if (sameContext() && identityChanged) this.session.reauthenticationRequired.set(true);
+    if (!sameContext() || this.session.reauthenticationRequired() || user.clinicId !== id) {
+      throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
+    }
+    this.acceptSession(user);
   }
   /** Replaces the user's own password; the server keeps this session and ends the others. */
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
@@ -435,6 +448,7 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
     return throwError(() => new HttpErrorResponse({ status: 401 }));
   const requestUser = session.user();
   const establishment = session.establishmentId() ?? requestUser?.clinicId ?? null;
+  const requestEstablishment = request.context.get(CANDIDATE_ESTABLISHMENT) ?? establishment;
   const discoveryRoute = [
     '/api/auth/login',
     '/api/auth/logout',
@@ -443,8 +457,8 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
   ].includes(request.url);
   const secured = request.clone({
     withCredentials: true,
-    ...(establishment && !discoveryRoute
-      ? { setHeaders: { 'X-Establishment-Id': establishment } }
+    ...(requestEstablishment && !discoveryRoute
+      ? { setHeaders: { 'X-Establishment-Id': requestEstablishment } }
       : {}),
   });
   // Get a fresh identity-bound token for every mutation (coalescing parallel writes). Never blindly retry a write.

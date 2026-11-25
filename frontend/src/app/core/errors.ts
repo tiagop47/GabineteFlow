@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { isTechnicalId } from './technical-ids';
 
 const subscriptionReasons = new Map([
   ['SubscriptionSuspended', 'A subscrição da organização foi suspensa.'],
@@ -50,6 +51,10 @@ const messagesByCode = new Map([
     'PersistenceUnavailable',
     'O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.',
   ],
+  [
+    'RequestTimeout',
+    'O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.',
+  ],
 ]);
 
 const messagesByStatus = new Map([
@@ -58,6 +63,7 @@ const messagesByStatus = new Map([
   [401, 'A sessão terminou ou os dados de acesso não estão corretos.'],
   [403, 'Não tem permissão para esta ação.'],
   [404, 'O registo pedido não está disponível.'],
+  [408, 'O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.'],
   [409, 'A operação entrou em conflito com os dados atuais. Reveja os dados e tente novamente.'],
   [412, 'Este registo foi alterado por outra pessoa. Atualize os dados antes de continuar.'],
   [413, 'O pedido excede o tamanho máximo permitido.'],
@@ -67,8 +73,6 @@ const messagesByStatus = new Map([
 
 const fallback = 'Não foi possível concluir a ação. Tente novamente.';
 const unavailable = 'O serviço está temporariamente indisponível. Tente novamente.';
-const tracePattern =
-  /^(?:[0-9A-Z]{13}:[0-9A-F]{8}|[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2})$/i;
 
 export function errorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
@@ -90,9 +94,7 @@ export function errorMessage(error: unknown): string {
           messagesByCode.get(code) ??
           messagesByStatus.get(error.status) ??
           (error.status >= 500 ? unavailable : fallback));
-    const reference = [error.headers.get('X-Correlation-Id'), traceId].find(
-      (value) => typeof value === 'string' && tracePattern.test(value),
-    );
+    const reference = [error.headers.get('X-Correlation-Id'), traceId].find(isTechnicalId);
     return reference ? message + ' Referência ' + reference + '.' : message;
   }
 

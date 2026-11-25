@@ -96,6 +96,7 @@ export class Articles implements OnInit {
   protected readonly articleConflict = signal<'reload' | 'confirm' | null>(null);
   protected readonly editing = signal<Article | null>(null);
   protected readonly formOpen = signal(false);
+  protected readonly confirmArticleDiscard = signal(false);
   protected readonly familyName = signal('');
   protected readonly familyParent = signal('');
   protected readonly pendingDeactivation = signal<
@@ -121,6 +122,7 @@ export class Articles implements OnInit {
   protected readonly packTemplatesFailed = signal(false);
   protected readonly services = signal<Service[]>([]);
   protected readonly packFormOpen = signal(false);
+  protected readonly confirmPackDiscard = signal(false);
   protected readonly packEditing = signal<SessionPackTemplate | null>(null);
   protected readonly packFormError = signal('');
 
@@ -233,6 +235,7 @@ export class Articles implements OnInit {
   protected openForm(article: Article | null): void {
     this.formError.set('');
     this.articleConflict.set(null);
+    this.confirmArticleDiscard.set(false);
     this.editing.set(article);
     this.form.reset({
       name: article?.name ?? '',
@@ -243,6 +246,36 @@ export class Articles implements OnInit {
       familyId: article?.familyId ?? '',
     });
     this.formOpen.set(true);
+  }
+
+  protected requestCloseArticleForm(): void {
+    if (this.busy()) return;
+    if (this.form.dirty || this.formError() || this.articleConflict()) {
+      this.confirmArticleDiscard.set(true);
+      return;
+    }
+    this.formOpen.set(false);
+  }
+
+  protected discardArticleForm(): void {
+    if (this.busy()) return;
+    this.confirmArticleDiscard.set(false);
+    this.formOpen.set(false);
+  }
+
+  protected requestClosePackForm(): void {
+    if (this.busy()) return;
+    if (this.packForm.dirty || this.packFormError()) {
+      this.confirmPackDiscard.set(true);
+      return;
+    }
+    this.packFormOpen.set(false);
+  }
+
+  protected discardPackForm(): void {
+    if (this.busy()) return;
+    this.confirmPackDiscard.set(false);
+    this.packFormOpen.set(false);
   }
 
   protected async save(confirmConflict = false): Promise<void> {
@@ -277,6 +310,7 @@ export class Articles implements OnInit {
       },
     );
     if (saved) {
+      this.confirmArticleDiscard.set(false);
       this.formOpen.set(false);
       this.notice.set(`Artigo «${saved.name}» guardado.`);
       await this.load();
@@ -490,6 +524,7 @@ export class Articles implements OnInit {
 
   protected openPackForm(template: SessionPackTemplate | null): void {
     this.packFormError.set('');
+    this.confirmPackDiscard.set(false);
     this.packEditing.set(template);
     this.packForm.reset({
       articleId: template?.articleId ?? '',
@@ -542,6 +577,7 @@ export class Articles implements OnInit {
       },
     );
     if (saved) {
+      this.confirmPackDiscard.set(false);
       this.packFormOpen.set(false);
       this.notice.set(`Pack de sessões de «${saved.articleName}» guardado.`);
       await this.load();

@@ -215,7 +215,7 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
           request.proposalStatus === 'Proposed' ? 'Alterar proposta' : 'Propor outro horário'
         "
         [busy]="isBusy(request.id)"
-        (closed)="closePropose()"
+        (closed)="requestClosePropose()"
       >
         <div class="flex flex-col gap-4">
           <div class="rounded-sm border border-line bg-subtle p-3 text-sm">
@@ -356,7 +356,7 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
               gfButton
               variant="secondary"
               [disabled]="isBusy(request.id)"
-              (click)="closePropose()"
+              (click)="requestClosePropose()"
             >
               Cancelar
             </button>
@@ -377,6 +377,28 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
             </button>
           </div>
         </div>
+        @if (confirmProposalDiscard()) {
+          <gf-dialog
+            title="Descartar proposta?"
+            [busy]="isBusy(request.id)"
+            (closed)="confirmProposalDiscard.set(false)"
+          >
+            <p class="m-0">O horário escolhido ainda não foi enviado e será perdido.</p>
+            <div class="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                gfButton
+                variant="secondary"
+                type="button"
+                (click)="confirmProposalDiscard.set(false)"
+              >
+                Continuar a editar
+              </button>
+              <button gfButton variant="danger" type="button" (click)="discardProposal()">
+                Descartar e fechar
+              </button>
+            </div>
+          </gf-dialog>
+        }
       </gf-dialog>
     }
   `,
@@ -398,6 +420,7 @@ export class OnlineRequests implements OnInit {
   protected readonly proposalSlotsError = signal<string | null>(null);
   protected readonly proposalSearchNotice = signal<string | null>(null);
   protected readonly selectedProposalSlot = signal<PublicSlot | null>(null);
+  protected readonly confirmProposalDiscard = signal(false);
   protected readonly proposalError = signal<string | null>(null);
   protected readonly minProposalDate = computed(() => today(this.timeZone()));
   protected readonly proposalDayHeading = computed(() =>
@@ -472,13 +495,30 @@ export class OnlineRequests implements OnInit {
     this.proposalSlotsError.set(null);
     this.proposalSearchNotice.set(null);
     this.selectedProposalSlot.set(null);
+    this.confirmProposalDiscard.set(false);
     this.proposalSlots.set([]);
     void this.loadProposalSlots(request.id, initialDate);
+  }
+
+  protected requestClosePropose(): void {
+    const request = this.proposing();
+    if (request && this.isBusy(request.id)) return;
+    if (this.selectedProposalSlot()) {
+      this.confirmProposalDiscard.set(true);
+      return;
+    }
+    this.closePropose();
+  }
+
+  protected discardProposal(): void {
+    this.confirmProposalDiscard.set(false);
+    this.closePropose();
   }
 
   protected closePropose(): void {
     const request = this.proposing();
     if (request && this.isBusy(request.id)) return;
+    this.confirmProposalDiscard.set(false);
     this.proposalSlotsGeneration++;
     this.proposing.set(null);
     this.proposalSlots.set([]);

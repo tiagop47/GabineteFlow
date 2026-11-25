@@ -138,7 +138,10 @@ export class CashRegister {
   });
   protected readonly opening = signal<CashOpeningStatus | null>(null);
   protected readonly showOpening = signal(false);
+  protected readonly confirmOpeningDiscard = signal(false);
   protected readonly openingAmount = signal<number | null>(null);
+  private readonly openingBaseline = signal<number | null>(null);
+  private readonly openingDirty = computed(() => this.openingAmount() !== this.openingBaseline());
   protected readonly openingFieldError = signal('');
   protected readonly ticketReconciliation = computed(() => {
     if (this.reconNeedsRefresh() || this.reconLoading() || this.reconError()) return null;
@@ -154,6 +157,7 @@ export class CashRegister {
 
   // Modals & Thermal Tickets
   protected readonly showManualModal = signal(false);
+  protected readonly confirmManualDiscard = signal(false);
   protected readonly showSummaryTicket = signal(false);
   protected readonly activeTicket = signal<{
     patientName: string;
@@ -216,9 +220,26 @@ export class CashRegister {
 
   protected startOpening(status: CashOpeningStatus): void {
     this.openingAmount.set(status.suggestedAmount || null);
+    this.openingBaseline.set(this.openingAmount());
+    this.confirmOpeningDiscard.set(false);
     this.openingFieldError.set('');
     this.openingError.set('');
     this.showOpening.set(true);
+  }
+
+  protected requestCloseOpening(): void {
+    if (this.busy()) return;
+    if (this.openingDirty()) {
+      this.confirmOpeningDiscard.set(true);
+      return;
+    }
+    this.closeOpening();
+  }
+
+  protected discardOpening(): void {
+    if (this.busy()) return;
+    this.confirmOpeningDiscard.set(false);
+    this.closeOpening();
   }
 
   protected closeOpening(): void {
@@ -445,6 +466,7 @@ export class CashRegister {
   openManualModal(): void {
     if (this.movementRecoveryUnreadable()) return;
     this.movementError.set('');
+    this.confirmManualDiscard.set(false);
     const pending = this.pendingMovement();
     if (pending) {
       this.manualForm.reset({
@@ -463,6 +485,22 @@ export class CashRegister {
       this.movementKey = crypto.randomUUID();
     }
     this.showManualModal.set(true);
+  }
+
+  protected requestCloseManualModal(): void {
+    if (this.busy()) return;
+    if (!this.pendingMovement() && this.manualForm.dirty) {
+      this.confirmManualDiscard.set(true);
+      return;
+    }
+    this.closeManualModal();
+  }
+
+  protected discardManualModal(): void {
+    if (this.busy()) return;
+    this.confirmManualDiscard.set(false);
+    this.manualForm.reset();
+    this.closeManualModal();
   }
 
   closeManualModal(): void {

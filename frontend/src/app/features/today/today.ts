@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize, Subscription, take, timeout } from 'rxjs';
+import { finalize, Subscription, take } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
@@ -62,8 +62,6 @@ const ATTENTION: Record<TodayAttentionKind, AttentionPresentation> = {
   },
 };
 
-// Bounds a hung read so the screen always recovers; the global HTTP timeout is handled by the shell.
-const REQUEST_TIMEOUT_MS = 15_000;
 // Minimum gap between day-roll retries: a server clock still behind local midnight must not be polled every second.
 const DAY_ROLL_RETRY_MS = 5_000;
 
@@ -218,7 +216,6 @@ export class Today {
     this.request = this.api
       .today()
       .pipe(
-        timeout({ first: REQUEST_TIMEOUT_MS }),
         take(1),
         finalize(() => {
           if (current()) {

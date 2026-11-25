@@ -460,7 +460,7 @@
 
 <!-- Manual Movement Dialog -->
 @if (showManualModal()) {
-<gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="closeManualModal()">
+<gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="requestCloseManualModal()">
   <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
     <fieldset class="plain-fieldset" [disabled]="busy() || !!pendingMovement()">
       <div class="form-grid">
@@ -520,7 +520,12 @@
         Descartar
       </button>
       }
-      <button type="button" class="secondary" [disabled]="busy()" (click)="closeManualModal()">
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy()"
+        (click)="requestCloseManualModal()"
+      >
         Cancelar
       </button>
       <button
@@ -533,9 +538,38 @@
       </button>
     </div>
   </form>
+  @if (confirmManualDiscard()) {
+  <gf-dialog
+    title="Descartar movimento?"
+    [busy]="busy()"
+    (closed)="confirmManualDiscard.set(false)"
+  >
+    <p class="m-0">Os dados do movimento ainda não foram guardados e serão perdidos.</p>
+    <div class="form-actions mt-6">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmManualDiscard.set(false)"
+      >
+        Continuar a editar
+      </button>
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardManualModal()"
+      >
+        Descartar e fechar
+      </button>
+    </div>
+  </gf-dialog>
+  }
 </gf-dialog>
 } @if (showOpening() && opening(); as status) {
-<gf-dialog title="Abrir caixa" [busy]="busy()" (closed)="closeOpening()">
+<gf-dialog title="Abrir caixa" [busy]="busy()" (closed)="requestCloseOpening()">
   @if (status.opened) {
   <gf-alert tone="success">
     A caixa já está aberta. @if ((status.openedAmount ?? null) !== null) { Valor registado: {{
@@ -543,7 +577,13 @@
     caixa. }
   </gf-alert>
   <div class="form-actions mt-6">
-    <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="closeOpening()">
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="requestCloseOpening()"
+    >
       Fechar
     </button>
   </div>
@@ -594,7 +634,7 @@
         gfButton
         variant="secondary"
         [disabled]="busy()"
-        (click)="closeOpening()"
+        (click)="requestCloseOpening()"
       >
         Cancelar
       </button>
@@ -609,6 +649,34 @@
       </button>
     </div>
   </form>
+  } @if (confirmOpeningDiscard()) {
+  <gf-dialog
+    title="Descartar abertura?"
+    [busy]="busy()"
+    (closed)="confirmOpeningDiscard.set(false)"
+  >
+    <p class="m-0">O valor introduzido ainda não foi guardado e será perdido.</p>
+    <div class="form-actions mt-6">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmOpeningDiscard.set(false)"
+      >
+        Continuar a editar
+      </button>
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardOpening()"
+      >
+        Descartar e fechar
+      </button>
+    </div>
+  </gf-dialog>
   }
 </gf-dialog>
 } @if (showDiscardConfirm() && (pendingMovement() || movementRecoveryUnreadable())) {

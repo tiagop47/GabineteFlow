@@ -6,6 +6,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 import { User } from '../core/models';
+import { ToastService } from '../shared/ui/toast';
 import { Shell } from './shell';
 
 const leader: User = {
@@ -180,7 +181,7 @@ describe('Seletor de gabinete', () => {
     expect(options()).toHaveLength(2);
   });
 
-  it('predefinir anuncia a alteração e mantém o foco na mesma linha', async () => {
+  it('predefinir anuncia a alteração, emite aviso visível e mantém o foco na mesma linha', async () => {
     await open();
     panel()!.querySelector<HTMLButtonElement>('[aria-label="Predefinir Gabinete B"]')!.click();
     await settle();
@@ -190,9 +191,43 @@ describe('Seletor de gabinete', () => {
     expect(panel()!.querySelector('[role="status"]')?.textContent).toContain(
       'Gabinete B é agora o gabinete predefinido.',
     );
+    expect(TestBed.inject(ToastService).toasts()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: 'Gabinete B é agora o gabinete predefinido.',
+          tone: 'success',
+        }),
+      ]),
+    );
+    expect(el().querySelector('gf-toast-outlet')?.textContent).toContain(
+      'Gabinete B é agora o gabinete predefinido.',
+    );
   });
 
-  it('acesso recusado ao mudar mantém o gabinete, devolve o foco e atualiza a lista', async () => {
+  it('expõe nomes completos em title e mostra «A mudar…» durante a troca de gabinete', async () => {
+    let resolveSwitch!: () => void;
+    auth.selectEstablishment.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveSwitch = resolve)),
+    );
+    await open();
+
+    expect(el().querySelector('.establishment-name')?.getAttribute('title')).toBe('Gabinete A');
+    const optionB = options().find((option) => option.dataset['establishmentId'] === 'clinic-b')!;
+    expect(optionB.querySelector('.dropdown-item-name')?.getAttribute('title')).toBe('Gabinete B');
+
+    optionB.click();
+    fixture.detectChanges();
+    expect(trigger().disabled).toBe(true);
+    expect(trigger().textContent).toContain('A mudar…');
+    expect(optionB.textContent).toContain('A mudar…');
+
+    resolveSwitch();
+    await settle();
+    expect(trigger().disabled).toBe(false);
+    expect(trigger().textContent).not.toContain('A mudar…');
+  });
+
+  it('acesso recusado mantém o gabinete, mostra o erro no seletor e atualiza a lista', async () => {
     auth.selectEstablishment.mockRejectedValueOnce(
       new HttpErrorResponse({ status: 403, statusText: 'Forbidden' }),
     );
@@ -204,12 +239,44 @@ describe('Seletor de gabinete', () => {
     await settle();
 
     expect(auth.selectEstablishment).toHaveBeenCalledWith('clinic-b');
-    expect(panel()).toBeNull();
-    expect(document.activeElement).toBe(trigger());
+    expect(panel()?.contains(document.activeElement)).toBe(true);
     expect(trigger().disabled).toBe(false);
-    expect(el().querySelector('main [role="alert"]')).not.toBeNull();
+    expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não tem permissão para esta ação',
+    );
     expect(auth.establishments.mock.calls.length).toBeGreaterThan(callsBefore);
     expect(TestBed.inject(Session).user()?.clinicId).toBe('clinic-a');
+    key(document.body, 'Escape');
+    await settle();
+    expect(panel()).toBeNull();
+    expect(el().querySelector('.topbar [role="alert"]')).toBeNull();
+  });
+
+  it('mostra uma recusa tardia na barra e permite dispensá-la quando o seletor já fechou', async () => {
+    let reject!: (reason: unknown) => void;
+    auth.selectEstablishment.mockImplementationOnce(
+      () => new Promise<void>((_, fail) => (reject = fail)),
+    );
+    await open();
+    options()[1].click();
+    key(document.body, 'Escape');
+    await settle();
+    reject(new HttpErrorResponse({ status: 403 }));
+    await settle();
+
+    expect(panel()).toBeNull();
+    expect(el().querySelector('.topbar > .switcher-error [role="alert"]')?.textContent).toContain(
+      'Não tem permissão',
+    );
+    expect(el().querySelector('.establishment-dropdown')).toBeNull();
+    const dismiss = el().querySelector<HTMLButtonElement>('[aria-label="Fechar aviso"]')!;
+    trigger().focus();
+    dismiss.focus();
+    await settle();
+    expect(document.activeElement).toBe(dismiss);
+    document.body.click();
+    await settle();
+    expect(el().querySelector('.topbar [role="alert"]')).toBeNull();
   });
 
   it('sair do painel com Tab fecha-o sem roubar o foco', async () => {

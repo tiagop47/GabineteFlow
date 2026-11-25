@@ -406,6 +406,8 @@ describe('Criar paciente durante uma marcação', () => {
     );
     expect(api.book).not.toHaveBeenCalled();
     click('Voltar à marcação');
+    expect(fixture.nativeElement.textContent).toContain('Descartar paciente?');
+    click('Descartar e fechar');
     expect(input('durationMinutes').value).toBe('50');
   });
 });

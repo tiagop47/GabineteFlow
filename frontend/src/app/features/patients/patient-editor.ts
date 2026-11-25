@@ -43,6 +43,7 @@ export class PatientEditor implements OnInit {
   protected readonly birthDateReadOnly = signal(false);
   protected readonly birthDateLoading = signal(false);
   protected readonly birthDateUnavailable = signal(false);
+  protected readonly confirmDiscard = signal(false);
   protected readonly birthDateHelp = computed(() => {
     if (this.birthDateLoading()) return 'A consultar a origem da data…';
     if (this.birthDateUnavailable()) return 'Data por confirmar. Pode guardar os restantes dados.';
@@ -103,6 +104,21 @@ export class PatientEditor implements OnInit {
       this.form.controls.countryCode.setValue(DEFAULT_COUNTRY_CODE);
     }
   }
+  protected requestClose(): void {
+    if (this.busy()) return;
+    if (this.form.dirty) {
+      this.confirmDiscard.set(true);
+      return;
+    }
+    this.closed.emit();
+  }
+
+  protected discardAndClose(): void {
+    if (this.busy()) return;
+    this.confirmDiscard.set(false);
+    this.closed.emit();
+  }
+
   async submit(): Promise<void> {
     this.form.markAllAsTouched();
     if (this.form.invalid || this.busy() || this.birthDateLoading()) return;

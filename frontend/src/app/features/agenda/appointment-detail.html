@@ -1,4 +1,4 @@
-<gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="closed.emit()">
+<gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="requestClose()">
   @if (loading()) {
   <p class="sr-only" role="status">A carregar a marcação.</p>
   <div aria-hidden="true" data-detail-skeleton>
@@ -14,9 +14,9 @@
   <div class="detail-title">
     <div>
       <h3>{{ details.appointment.serviceName }}</h3>
-      @if (session.can('Patients.Manage')) {<a
-        [routerLink]="['/pacientes', details.appointment.patientId]"
-        (click)="closed.emit()"
+      @if (session.can('Patients.Manage') && !hasUncertainPayment()) {<a
+        [href]="patientHref()"
+        (click)="openPatient($event, details.appointment.patientId)"
         >{{ details.appointment.patientName }}</a
       >} @else {<span>{{ details.appointment.patientName }}</span>}
     </div>
@@ -37,7 +37,12 @@
           readonly
       /></label>
       <label
-        >Método de pagamento<select gfField formControlName="method" required>
+        >Método de pagamento<select
+          gfField
+          formControlName="method"
+          [attr.disabled]="hasUncertainPayment() ? '' : null"
+          required
+        >
           @for (opt of paymentMethodOptions; track opt.value) {
           <option [value]="opt.value">{{ opt.label }}</option>
           }
@@ -53,6 +58,7 @@
         gfField
         type="text"
         formControlName="notes"
+        [readOnly]="hasUncertainPayment()"
         placeholder="Ex: Consulta dentária, talão…"
     /></label>
     @if (paymentForm.touched && paymentForm.invalid) {
@@ -69,7 +75,8 @@
         Voltar
       </button>
       <button gfButton variant="primary" type="submit" [disabled]="busy()">
-        {{ busy() ? 'A registar…' : 'Confirmar e emitir talão' }}
+        {{ busy() ? 'A registar…' : hasUncertainPayment() ? 'Repetir com a mesma referência' :
+        'Confirmar e emitir talão' }}
       </button>
     </div>
   </form>
@@ -193,7 +200,7 @@
     >
       Liquidar consulta gratuita (0,00 €)</button
     >} @else {<button gfButton variant="secondary" (click)="startPayment()">
-      Registar pagamento</button
+      {{ hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento' }}</button
     >}} @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
     selectedPack) { @if (eligiblePacks().length > 1) {
     <label class="text-sm"
@@ -244,7 +251,7 @@
     </button>
     } @else {
     <button gfButton variant="primary" type="button" (click)="startPayment()">
-      Registar pagamento e emitir talão
+      {{ hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento e emitir talão' }}
     </button>
     } } @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
     selectedPack) { @if (eligiblePacks().length > 1) {
@@ -412,7 +419,32 @@
   }
 </gf-dialog>
 
-@if (session.can('Finance.Read') && paymentTicket(); as ticket) {
+@if (confirmDiscard()) {
+<gf-dialog title="Descartar alterações?" [busy]="busy()" (closed)="dismissDiscard()">
+  @if (hasUncertainPayment()) {
+  <p class="m-0">
+    O pagamento pode ter ficado registado e ainda não foi confirmado. Ao fechar, perde a
+    possibilidade de o repetir aqui com a mesma proteção contra duplicação.
+  </p>
+  } @else {
+  <p class="m-0">As alterações que introduziu ainda não foram guardadas e serão perdidas.</p>
+  }
+  <div class="form-actions mt-6">
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy()"
+      (click)="dismissDiscard()"
+    >
+      Continuar a editar
+    </button>
+    <button gfButton variant="danger" type="button" [disabled]="busy()" (click)="discardAndClose()">
+      Descartar e fechar
+    </button>
+  </div>
+</gf-dialog>
+} @if (session.can('Finance.Read') && paymentTicket(); as ticket) {
 <gf-thermal-ticket
   type="payment"
   [clinicName]="session.user()?.clinicName || 'GabineteFlow'"
