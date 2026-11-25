@@ -108,11 +108,23 @@ describe('A minha conta', () => {
     TestBed.inject(Session).user.set({ ...user, mustChangePassword: true });
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/conta', Account);
-    const link = Array.from(harness.routeNativeElement!.querySelectorAll('a')).find((a) =>
-      a.textContent?.includes('Terminar sessão'),
+    const logout = Array.from(harness.routeNativeElement!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Terminar sessão'),
     );
-    expect(link).toBeDefined();
-    link!.click();
+    expect(logout?.classList.contains('min-h-10')).toBe(true);
+    logout!.click();
+    logout!.click();
+    harness.detectChanges();
+    const submit =
+      harness.routeNativeElement!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.textContent).toContain('Guardar palavra-passe');
+    expect(submit.disabled).toBe(true);
+    expect(submit.getAttribute('aria-busy')).toBeNull();
+    expect(submit.classList.contains('disabled:opacity-100')).toBe(false);
+    expect(logout!.disabled).toBe(true);
+    expect(logout!.getAttribute('aria-busy')).toBe('true');
+    expect(logout!.classList.contains('disabled:opacity-100')).toBe(true);
+    expect(logout!.textContent).toContain('A terminar sessão…');
     const http = TestBed.inject(HttpTestingController);
     await vi.waitFor(() =>
       http
@@ -121,6 +133,65 @@ describe('A minha conta', () => {
     );
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/entrar'));
     http.expectNone('/api/auth/change-password');
+  });
+
+  it('só sinaliza a confirmação depois de passar pelo campo ou submeter', () => {
+    TestBed.inject(Session).user.set(user);
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const password = host.querySelector<HTMLInputElement>('#account-new')!;
+    const confirmation = host.querySelector<HTMLInputElement>('#account-confirm')!;
+    const error = () => host.querySelector('#account-confirm-error')?.textContent?.trim();
+    const type = (field: HTMLInputElement, value: string) => {
+      field.focus();
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    };
+
+    type(password, 'Forte-Palavra-123');
+    password.blur();
+    fixture.detectChanges();
+    expect(confirmation.getAttribute('aria-invalid')).toBeNull();
+    expect(error()).toBeUndefined();
+
+    host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    fixture.detectChanges();
+    expect(confirmation.getAttribute('aria-invalid')).toBe('true');
+    expect(error()).toBe('Confirme a nova palavra-passe.');
+
+    fixture.componentInstance['form'].reset();
+    type(password, 'Forte-Palavra-123');
+    type(confirmation, 'Outra-Palavra-456');
+    fixture.detectChanges();
+    expect(confirmation.getAttribute('aria-invalid')).toBeNull();
+    confirmation.blur();
+    fixture.detectChanges();
+    expect(error()).toBe('A confirmação não coincide.');
+  });
+
+  it('aplica a regra local de anel claro à marca focável de Conta', () => {
+    TestBed.inject(Session).user.set(user);
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    const brand = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      '.intro a',
+    )!;
+    brand.focus();
+    expect(document.activeElement).toBe(brand);
+    expect(brand.classList.contains('min-h-10')).toBe(true);
+    const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules));
+    expect(
+      rules.some(
+        (rule) =>
+          'selectorText' in rule &&
+          typeof rule.selectorText === 'string' &&
+          rule.selectorText.endsWith(':focus-visible') &&
+          brand.matches(rule.selectorText.replace(/:focus-visible$/, ':focus')) &&
+          (rule as CSSStyleRule).style.getPropertyValue('outline-color').trim() ===
+            'var(--color-brand-200)',
+      ),
+    ).toBe(true);
   });
 
   it('recusa palavras-passe fracas ou diferentes sem chamar a API', async () => {
@@ -185,6 +256,42 @@ describe('A minha conta', () => {
         attention: [],
       }),
     );
+  });
+
+  it('usa as primitivas e associa erros e a regra da palavra-passe aos campos', async () => {
+    TestBed.inject(Session).user.set(user);
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component['form'].setValue({
+      currentPassword: 'x',
+      newPassword: 'fraca',
+      confirmation: 'diferente',
+    });
+    await component['submit']();
+    fixture.detectChanges();
+
+    const input = fixture.nativeElement.querySelector('#account-new') as HTMLInputElement;
+    expect(input.className).toContain('min-h-10'); // gfField primitive applied
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = input.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).toContain('account-password-rules');
+    expect(describedBy).toContain('account-new-error');
+    expect(fixture.nativeElement.querySelector('#account-password-rules')?.textContent).toContain(
+      '15 caracteres',
+    );
+    expect(fixture.nativeElement.querySelector('#account-new-error')?.textContent).toContain(
+      '15 caracteres',
+    );
+
+    const confirm = fixture.nativeElement.querySelector('#account-confirm') as HTMLInputElement;
+    expect(confirm.getAttribute('aria-invalid')).toBe('true');
+    expect(fixture.nativeElement.querySelector('#account-confirm-error')?.textContent).toContain(
+      'não coincide',
+    );
+
+    const submit = fixture.nativeElement.querySelector('button[type="submit"]');
+    expect(submit.className).toContain('inline-flex'); // gfButton primitive applied
   });
 
   it('mostra o erro do servidor quando a palavra-passe atual está errada', async () => {
