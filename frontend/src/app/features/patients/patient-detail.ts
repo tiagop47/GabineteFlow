@@ -35,6 +35,7 @@ import { PatientEditor } from './patient-editor';
 import { ClinicalRecordEditor } from './clinical-record-editor';
 import { PatientSessionPacks } from './patient-session-packs';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { ToastService } from '../../shared/ui/toast';
 
 @Component({
   selector: 'gf-patient-detail',
@@ -60,6 +61,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 export class PatientDetail {
   readonly id = input.required<string>();
   private readonly api = inject(ClinicApi);
+  private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
 
   protected readonly patient = signal<Patient | null>(null);
@@ -75,6 +77,12 @@ export class PatientDetail {
     const roles = this.session.user()?.roles ?? [];
     return roles.includes('Admin') || roles.includes('Practitioner');
   });
+
+  protected readonly canOpenCommunications = computed(
+    () =>
+      this.session.can('Communications.Manage') &&
+      (this.session.hasModule?.('Communications') ?? false),
+  );
 
   protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>(
     this.canManageClinical() ? 'clinical' : 'appointments',
@@ -269,11 +277,35 @@ export class PatientDetail {
 
   protected patientAnonymized(patientId: string): void {
     if (patientId !== this.id()) return;
+    const notice =
+      'Paciente anonimizado. Os identificadores da ficha e as cópias nas mensagens foram removidos; o histórico clínico e financeiro mantém-se (notas clínicas e cópias de segurança anteriores exigem revisão própria).';
     this.patient.set(null);
     this.archiveDialog.set(null);
-    this.archiveNotice.set('');
+    this.archiveNotice.set(notice);
+    this.toast.show(notice, { tone: 'success' });
     this.reloadPatient();
     this.reload();
+  }
+
+  protected onTabKeydown(event: KeyboardEvent): void {
+    const tabs: Array<'clinical' | 'appointments' | 'purchases'> = [];
+    if (this.canManageClinical()) tabs.push('clinical');
+    tabs.push('appointments');
+    if (this.session.can('Finance.Read')) tabs.push('purchases');
+    if (tabs.length < 2) return;
+    const current = tabs.indexOf(this.activeTab());
+    if (current < 0) return;
+    let next = current;
+    if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    const targetTab = tabs[next];
+    this.activeTab.set(targetTab);
+    const list = event.currentTarget as HTMLElement | null;
+    list?.querySelector<HTMLButtonElement>(`#tab-${targetTab}`)?.focus();
   }
 
   protected openArchiveDialog(mode: 'archive' | 'reactivate'): void {

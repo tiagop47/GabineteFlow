@@ -7,14 +7,15 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { Patient } from '../../core/models';
+import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { ToastService } from '../../shared/ui/toast';
 
 interface PackLedgerEntry {
   kind: string;
@@ -43,7 +44,7 @@ interface SessionPack {
 
 @Component({
   selector: 'gf-patient-session-packs',
-  imports: [...UI_PRIMITIVES, FormsModule],
+  imports: [...UI_PRIMITIVES, FormsModule, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex flex-col gap-3" aria-label="Packs de sessões">
@@ -72,7 +73,11 @@ interface SessionPack {
       } @else {
         <div class="flex flex-col gap-3">
           @for (pack of packs(); track pack.id) {
-            <article gfCard class="rounded-md border border-line bg-surface p-4">
+            <article
+              gfCard
+              class="rounded-md border border-line bg-surface p-4"
+              [attr.data-pack-id]="pack.id"
+            >
               <header class="flex flex-wrap items-start justify-between gap-2">
                 <div class="min-w-0">
                   <strong class="block wrap-anywhere">{{ pack.name }}</strong>
@@ -100,9 +105,15 @@ interface SessionPack {
                 </p>
               }
 
-              <details class="mt-3">
-                <summary class="cursor-pointer text-sm font-medium text-brand-700">
-                  Histórico de movimentos
+              <details class="group mt-3">
+                <summary
+                  class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+                >
+                  <gf-icon
+                    name="chevron"
+                    class="transition-transform duration-150 ease-out group-open:rotate-90"
+                  />
+                  <span>Histórico de movimentos</span>
                 </summary>
                 <ul class="mt-2 flex flex-col gap-1">
                   @for (entry of pack.entries; track $index) {
@@ -118,9 +129,15 @@ interface SessionPack {
                 </ul>
               </details>
 
+              @if (adjustSuccess(); as success) {
+                @if (success.packId === pack.id) {
+                  <gf-alert tone="success" class="mt-3">{{ success.message }}</gf-alert>
+                }
+              }
+
               @if (canAdjust() && (pack.status === 'Active' || pack.status === 'Exhausted')) {
                 @if (adjustingId() === pack.id) {
-                  <form class="mt-3 flex flex-col gap-2" (ngSubmit)="submitAdjust(pack)">
+                  <form class="mt-3 flex flex-col gap-2" novalidate (ngSubmit)="submitAdjust(pack)">
                     <label class="flex flex-col gap-1 text-sm font-medium">
                       Ajuste de sessões (inteiro diferente de 0)
                       <input
@@ -129,10 +146,23 @@ interface SessionPack {
                         step="1"
                         name="delta"
                         [ngModel]="adjustDeltaInput"
-                        (ngModelChange)="adjustDeltaInput = $event"
+                        (ngModelChange)="onDeltaChange($event)"
+                        [attr.aria-invalid]="adjustDeltaError() ? 'true' : null"
+                        [attr.aria-describedby]="
+                          adjustDeltaError() ? 'adjust-delta-error-' + pack.id : null
+                        "
                         required
                       />
                     </label>
+                    @if (adjustDeltaError()) {
+                      <p
+                        [id]="'adjust-delta-error-' + pack.id"
+                        class="m-0 text-sm text-danger"
+                        role="alert"
+                      >
+                        {{ adjustDeltaError() }}
+                      </p>
+                    }
                     <label class="flex flex-col gap-1 text-sm font-medium">
                       Motivo (3 a 300 caracteres)
                       <textarea
@@ -140,14 +170,27 @@ interface SessionPack {
                         rows="2"
                         name="reason"
                         [ngModel]="adjustReasonInput"
-                        (ngModelChange)="adjustReasonInput = $event"
+                        (ngModelChange)="onReasonChange($event)"
+                        [attr.aria-invalid]="adjustReasonError() ? 'true' : null"
+                        [attr.aria-describedby]="
+                          adjustReasonError() ? 'adjust-reason-error-' + pack.id : null
+                        "
                         required
                         minlength="3"
                         maxlength="300"
                       ></textarea>
                     </label>
+                    @if (adjustReasonError()) {
+                      <p
+                        [id]="'adjust-reason-error-' + pack.id"
+                        class="m-0 text-sm text-danger"
+                        role="alert"
+                      >
+                        {{ adjustReasonError() }}
+                      </p>
+                    }
                     @if (adjustError()) {
-                      <gf-alert tone="danger">{{ adjustError() }}</gf-alert>
+                      <p class="m-0 text-sm text-danger" role="alert">{{ adjustError() }}</p>
                     }
                     <div class="flex flex-wrap gap-2">
                       <button gfButton variant="primary" type="submit" [disabled]="adjustBusy()">
@@ -191,6 +234,7 @@ export class PatientSessionPacks {
 
   private readonly http = inject(HttpClient, { optional: true });
   private readonly session = inject(Session, { optional: true });
+  private readonly toast = inject(ToastService);
 
   readonly packs = signal<SessionPack[]>([]);
   readonly loading = signal(false);
@@ -198,7 +242,10 @@ export class PatientSessionPacks {
   readonly refresh = signal(0);
   readonly adjustingId = signal<string | null>(null);
   readonly adjustBusy = signal(false);
+  readonly adjustDeltaError = signal('');
+  readonly adjustReasonError = signal('');
   readonly adjustError = signal('');
+  readonly adjustSuccess = signal<{ packId: string; message: string } | null>(null);
   readonly skeletonCards = [1, 2, 3];
 
   adjustDeltaInput: number | null = null;
@@ -248,17 +295,33 @@ export class PatientSessionPacks {
     this.refresh.update((v) => v + 1);
   }
 
+  onDeltaChange(value: number | null): void {
+    this.adjustDeltaInput = value;
+    this.adjustDeltaError.set('');
+  }
+
+  onReasonChange(value: string): void {
+    this.adjustReasonInput = value;
+    this.adjustReasonError.set('');
+  }
+
   startAdjust(id: string): void {
     if (this.adjustBusy()) return;
     this.adjustingId.set(id);
     this.adjustDeltaInput = null;
     this.adjustReasonInput = '';
+    this.adjustDeltaError.set('');
+    this.adjustReasonError.set('');
     this.adjustError.set('');
+    this.adjustSuccess.set(null);
   }
 
   cancelAdjust(): void {
     this.adjustingId.set(null);
+    this.adjustDeltaError.set('');
+    this.adjustReasonError.set('');
     this.adjustError.set('');
+    this.adjustSuccess.set(null);
   }
 
   async submitAdjust(pack: SessionPack): Promise<void> {
@@ -266,26 +329,36 @@ export class PatientSessionPacks {
     if (!http) return;
     const delta = Number(this.adjustDeltaInput);
     const reason = this.adjustReasonInput.trim();
-    if (!Number.isInteger(delta) || delta === 0) {
-      this.adjustError.set('O ajuste tem de ser um número inteiro diferente de zero.');
-      return;
-    }
-    if (reason.length < 3 || reason.length > 300) {
-      this.adjustError.set('O motivo é obrigatório (3 a 300 caracteres).');
+    const deltaInvalid =
+      this.adjustDeltaInput === null ||
+      this.adjustDeltaInput === undefined ||
+      !Number.isInteger(delta) ||
+      delta === 0;
+    const reasonInvalid = reason.length < 3 || reason.length > 300;
+    this.adjustDeltaError.set(
+      deltaInvalid ? 'O ajuste tem de ser um número inteiro diferente de zero.' : '',
+    );
+    this.adjustReasonError.set(reasonInvalid ? 'O motivo é obrigatório (3 a 300 caracteres).' : '');
+    if (deltaInvalid || reasonInvalid) {
+      this.adjustError.set('');
       return;
     }
     if (this.adjustBusy()) return;
     this.adjustBusy.set(true);
     this.adjustError.set('');
+    this.adjustSuccess.set(null);
     try {
-      await firstValueFrom(
+      const updated = await firstValueFrom(
         http.post<SessionPack>(`/api/session-packs/${pack.id}/adjust`, {
           delta,
           reason,
           version: pack.version,
         }),
       );
+      const message = `Sessões ajustadas. Saldo: ${updated.remainingSessions} de ${updated.grantedSessions}.`;
       this.adjustingId.set(null);
+      this.adjustSuccess.set({ packId: pack.id, message });
+      this.toast.show(message, { tone: 'success' });
       this.refresh.update((v) => v + 1);
     } catch (e) {
       if (e instanceof HttpErrorResponse && (e.status === 400 || e.status === 412)) {
