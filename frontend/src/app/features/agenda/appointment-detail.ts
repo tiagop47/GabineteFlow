@@ -1,16 +1,20 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -20,14 +24,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { AppointmentDetails } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import {
-  dateLabel,
-  euros,
-  localDate,
-  localInput,
-  timeLabel,
-  toInstant,
-} from '../../core/clinic-time';
+import { dateLabel, euros, localDate, localInput, timeLabel } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -42,6 +39,7 @@ import { AppointmentPreIntake } from './appointment-pre-intake';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Icon } from '../../shared/icon';
 import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
+import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-form-validation';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
@@ -97,6 +95,7 @@ function definitivePaymentRejection(error: unknown): boolean {
     ...UI_PRIMITIVES,
   ],
   templateUrl: './appointment-detail.html',
+  styleUrl: './appointment-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AppointmentDetail {
@@ -106,6 +105,10 @@ export class AppointmentDetail {
   private readonly api = inject(ClinicApi);
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly validationForm = viewChild<ElementRef<HTMLFormElement>>('validationForm');
+  private readonly confirmationBack = viewChild<ElementRef<HTMLButtonElement>>('confirmationBack');
+  private readonly errorMessageElement = viewChild<ElementRef<HTMLElement>>('errorMessageElement');
   protected readonly session = inject(Session);
   protected readonly data = signal<AppointmentDetails | null>(null);
   protected readonly loading = signal(true);
@@ -265,7 +268,7 @@ export class AppointmentDetail {
         },
         error: (error) => {
           this.data.set(null);
-          this.error.set(errorMessage(error));
+          this.showError(errorMessage(error));
           this.loading.set(false);
         },
       });
@@ -328,6 +331,23 @@ export class AppointmentDetail {
   reload(): void {
     this.refresh.update((value) => value + 1);
   }
+  protected startConfirmation(action: Action): void {
+    if (this.busy()) return;
+    this.confirming.set(action);
+    afterNextRender(() => this.confirmationBack()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+  private showError(message: string): void {
+    this.error.set(message);
+    this.focusError();
+  }
+  private focusError(): void {
+    if (this.destroyRef.destroyed) return;
+    afterNextRender(() => this.errorMessageElement()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
   async recordAttendance(state: 'Arrived' | 'InService'): Promise<void> {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
@@ -339,7 +359,7 @@ export class AppointmentDetail {
       this.data.update((data) => (data ? { ...data, appointment } : data));
       this.changed.emit();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.showError(errorMessage(error));
     } finally {
       this.busy.set(false);
     }
@@ -356,7 +376,7 @@ export class AppointmentDetail {
       this.confirming.set(null);
       this.changed.emit();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.showError(errorMessage(error));
     } finally {
       this.busy.set(false);
     }
@@ -368,7 +388,6 @@ export class AppointmentDetail {
     if (
       !this.session.can('Appointments.Manage') ||
       this.busy() ||
-      this.form.invalid ||
       this.loading() ||
       conflict === 'reload' ||
       (conflict === 'confirm' && !confirmConflict) ||
@@ -376,10 +395,18 @@ export class AppointmentDetail {
       (current.status !== 'Scheduled' && current.status !== 'Confirmed')
     )
       return;
+    if (this.form.invalid) {
+      focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
+      return;
+    }
     this.error.set('');
     try {
       const values = this.form.getRawValue();
-      const start = toInstant(values.startsAt, this.session.timeZone());
+      const start = resolveAppointmentStart(this.form.controls.startsAt, this.session.timeZone());
+      if (!start) {
+        focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
+        return;
+      }
       this.busy.set(true);
       const appointment = await firstValueFrom(
         this.api.reschedule(current, start, values.durationMinutes),
@@ -393,7 +420,7 @@ export class AppointmentDetail {
         this.rescheduleConflict.set('reload');
         this.reload();
       } else {
-        this.error.set(errorMessage(error));
+        this.showError(errorMessage(error));
       }
     } finally {
       this.busy.set(false);
@@ -427,7 +454,7 @@ export class AppointmentDetail {
       this.data.update((data) => (data ? { ...data, appointment } : data));
       this.changed.emit();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.showError(errorMessage(error));
     } finally {
       this.busy.set(false);
     }
@@ -466,9 +493,9 @@ export class AppointmentDetail {
           if (this.id() !== targetId) return;
           if (err instanceof HttpErrorResponse && err.status === 409) {
             this.settlePackAttempt = null;
-            this.error.set('A consulta já está liquidada ou não pode ser liquidada com pack.');
+            this.showError('A consulta já está liquidada ou não pode ser liquidada com pack.');
           } else {
-            this.error.set(errorMessage(err));
+            this.showError(errorMessage(err));
           }
           this.busy.set(false);
         },
@@ -486,7 +513,7 @@ export class AppointmentDetail {
       this.data.update((data) => (data ? { ...data, appointment } : data));
       this.changed.emit();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.showError(errorMessage(error));
     } finally {
       this.busy.set(false);
     }
@@ -498,14 +525,12 @@ export class AppointmentDetail {
 
   async submitPayment(): Promise<void> {
     this.paymentForm.markAllAsTouched();
-    if (
-      !this.session.can('Finance.Read') ||
-      this.busy() ||
-      this.data()?.payment ||
-      this.paymentForm.invalid ||
-      !this.data()
-    )
+    if (!this.session.can('Finance.Read') || this.busy() || this.data()?.payment || !this.data())
       return;
+    if (this.paymentForm.invalid) {
+      focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
+      return;
+    }
     const val = this.paymentForm.getRawValue();
     const appt = this.data()!.appointment;
     const body: CreateCashMovement = {
@@ -560,6 +585,7 @@ export class AppointmentDetail {
       } catch {
         /* Keep the original payment error when reconciliation is unavailable. */
       }
+      if (this.error()) this.focusError();
     } finally {
       this.busy.set(false);
     }

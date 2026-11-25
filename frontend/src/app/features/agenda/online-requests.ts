@@ -41,147 +41,189 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
   imports: [ListPages, Dialog, BookingProposal, Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (requests().length > 0 || error() || loadError()) {
-      <section gfCard class="mb-6 p-4 md:p-6" aria-labelledby="online-requests-title">
-        <h2
-          id="online-requests-title"
-          class="m-0 mb-3 flex items-center gap-2 text-lg font-semibold"
-        >
-          Pedidos de marcação online <gf-badge tone="info">{{ requests().length }}</gf-badge>
-        </h2>
-        @if (loadError()) {
-          <gf-alert tone="danger" class="mb-3">
-            {{ loadError() }}
-            <button
-              gfButton
-              variant="secondary"
-              class="ml-3"
-              [disabled]="loadingRequests()"
-              (click)="retryLoad()"
-            >
-              Tentar novamente
-            </button>
-          </gf-alert>
-          @if (loadingRequests()) {
-            <p role="status" class="sr-only">A carregar os pedidos de marcação online.</p>
+    <section gfCard class="mb-4 min-w-0" aria-labelledby="online-requests-title">
+      <h2
+        #requestsHeading
+        id="online-requests-title"
+        class="m-0 flex items-center gap-2 border-b border-line px-4 py-2 text-base font-semibold"
+        tabindex="-1"
+      >
+        Pedidos de marcação online
+        @if (requests().length) {
+          <gf-badge tone="info">{{ requests().length }}</gf-badge>
+        }
+      </h2>
+      <p class="sr-only" role="status">
+        @if (loadingRequests()) {
+          A carregar os pedidos de marcação online.
+        } @else if (!loadError()) {
+          @switch (requests().length) {
+            @case (0) {
+              Sem pedidos por tratar.
+            }
+            @case (1) {
+              Um pedido por tratar.
+            }
+            @default {
+              {{ requests().length }} pedidos por tratar.
+            }
           }
         }
-        @if (error()) {
-          <gf-alert tone="danger" class="mb-3">{{ error() }}</gf-alert>
+      </p>
+      <div class="h-40 overflow-y-auto px-4 py-2" [attr.aria-busy]="loadingRequests()">
+        @if (loadError()) {
+          <gf-alert tone="danger" class="mb-3">
+            <p class="m-0 wrap-anywhere">{{ loadError() }}</p>
+            <button
+              #retryButton
+              gfButton
+              variant="secondary"
+              class="mt-2 aria-disabled:opacity-50"
+              [attr.aria-disabled]="loadingRequests() ? 'true' : null"
+              (click)="retryLoad()"
+            >
+              {{ loadingRequests() ? 'A carregar…' : 'Tentar novamente' }}
+            </button>
+          </gf-alert>
         }
-        <p class="text-sm text-muted">
-          Confirme o contacto antes de aceitar. O horário só fica reservado após aprovação; pedidos
-          por aceitar expiram em 24 horas.
-        </p>
-        <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-          @for (r of requestPages.items(); track r.id) {
-            <li class="flex flex-col gap-3 py-3 md:flex-row md:items-start md:justify-between">
-              <div class="min-w-0 flex-1">
-                <p class="m-0 font-medium">
-                  {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
-                  {{ r.patientName }}
-                </p>
-                <p class="m-0 text-sm text-muted">
-                  {{ r.serviceName }} com {{ r.practitionerName }}
-                  @if (r.patientPhone) {
-                    ·
-                    <a class="font-medium text-brand-700" [href]="'tel:' + r.patientPhone">{{
-                      r.patientPhone
-                    }}</a>
+        @if (error()) {
+          <gf-alert tone="danger" class="mb-3 wrap-anywhere">{{ error() }}</gf-alert>
+        }
+        @if (requests().length) {
+          <p class="text-sm text-muted">
+            Confirme o contacto antes de aceitar. O horário só fica reservado após aprovação;
+            pedidos por aceitar expiram em 24 horas.
+          </p>
+          <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+            @for (r of requestPages.items(); track r.id) {
+              <li class="flex flex-col gap-3 py-3 md:flex-row md:items-start md:justify-between">
+                <div class="min-w-0 flex-1 wrap-anywhere">
+                  <p class="m-0 font-medium">
+                    {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
+                    {{ r.patientName }}
+                  </p>
+                  <p class="m-0 text-sm text-muted">
+                    {{ r.serviceName }} com {{ r.practitionerName }}
+                    @if (r.patientPhone) {
+                      ·
+                      <a class="font-medium text-brand-700" [href]="'tel:' + r.patientPhone">{{
+                        r.patientPhone
+                      }}</a>
+                    }
+                    @if (r.patientEmail) {
+                      · {{ r.patientEmail }}
+                    }
+                  </p>
+                  @if (r.proposalStatus === 'Proposed' && r.proposedStartsAt) {
+                    <gf-booking-proposal
+                      mode="reception"
+                      [originalStartsAt]="r.startsAt"
+                      [originalEndsAt]="r.endsAt"
+                      [proposedStartsAt]="r.proposedStartsAt"
+                      [proposedEndsAt]="r.proposedEndsAt ?? null"
+                      [expiresAt]="r.proposalExpiresAt ?? null"
+                      [timeZone]="timeZone()"
+                    />
                   }
-                  @if (r.patientEmail) {
-                    · {{ r.patientEmail }}
-                  }
-                </p>
-                @if (r.proposalStatus === 'Proposed' && r.proposedStartsAt) {
-                  <gf-booking-proposal
-                    mode="reception"
-                    [originalStartsAt]="r.startsAt"
-                    [originalEndsAt]="r.endsAt"
-                    [proposedStartsAt]="r.proposedStartsAt"
-                    [proposedEndsAt]="r.proposedEndsAt ?? null"
-                    [expiresAt]="r.proposalExpiresAt ?? null"
-                    [timeZone]="timeZone()"
-                  />
-                }
-                @if (r.possibleDuplicates?.length) {
-                  <fieldset class="m-0 mt-2 border-0 p-0">
-                    <legend class="p-0 text-sm font-medium">
-                      Este contacto já existe. Que ficha usar?
-                    </legend>
-                    <label class="mt-1 flex items-center gap-2 text-sm">
-                      <input
-                        type="radio"
-                        [name]="'ficha-' + r.id"
-                        [checked]="!chosen()[r.id]"
-                        (change)="choose(r.id, null)"
-                      />
-                      Criar ficha nova
-                    </label>
-                    @for (d of r.possibleDuplicates; track d.id) {
-                      <label class="mt-1 flex items-center gap-2 text-sm">
+                  @if (r.possibleDuplicates?.length) {
+                    <fieldset class="m-0 mt-2 border-0 p-0" [disabled]="isBusy(r.id)">
+                      <legend class="p-0 text-sm font-medium">
+                        Este contacto já existe. Que ficha usar?
+                      </legend>
+                      <label class="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
                         <input
                           type="radio"
                           [name]="'ficha-' + r.id"
-                          [checked]="chosen()[r.id] === d.id"
-                          (change)="choose(r.id, d.id)"
+                          [checked]="chosen()[r.id] === null"
+                          (change)="choose(r.id, null)"
                         />
-                        {{ d.name }}
-                        @if (d.phone) {
-                          · {{ d.phone }}
-                        }
-                        @if (d.email) {
-                          · {{ d.email }}
-                        }
+                        Criar ficha nova
                       </label>
-                    }
-                  </fieldset>
-                }
-              </div>
-              <div class="flex flex-wrap gap-2 md:shrink-0">
-                <button gfButton variant="secondary" [disabled]="isBusy(r.id)" (click)="decline(r)">
-                  Recusar
-                </button>
-                @if (r.canProposeInPortal) {
+                      @for (d of r.possibleDuplicates; track d.id) {
+                        <label class="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+                          <input
+                            type="radio"
+                            [name]="'ficha-' + r.id"
+                            [checked]="chosen()[r.id] === d.id"
+                            (change)="choose(r.id, d.id)"
+                          />
+                          {{ d.name }}
+                          @if (d.phone) {
+                            · {{ d.phone }}
+                          }
+                          @if (d.email) {
+                            · {{ d.email }}
+                          }
+                        </label>
+                      }
+                    </fieldset>
+                  }
+                </div>
+                <div class="flex flex-wrap gap-2 md:shrink-0">
                   <button
                     gfButton
                     variant="secondary"
                     [disabled]="isBusy(r.id)"
-                    (click)="openPropose(r)"
+                    (click)="decline(r)"
                   >
-                    {{
-                      r.proposalStatus === 'Proposed' ? 'Alterar proposta' : 'Propor outro horário'
-                    }}
+                    Recusar
                   </button>
-                }
-                @if (whatsappUrl(r); as url) {
-                  <a
+                  @if (r.canProposeInPortal) {
+                    <button
+                      gfButton
+                      variant="secondary"
+                      [disabled]="isBusy(r.id)"
+                      (click)="openPropose(r)"
+                    >
+                      {{
+                        r.proposalStatus === 'Proposed'
+                          ? 'Alterar proposta'
+                          : 'Propor outro horário'
+                      }}
+                    </button>
+                  }
+                  @if (whatsappUrl(r); as url) {
+                    <a
+                      gfButton
+                      variant="quiet"
+                      [attr.href]="isBusy(r.id) ? null : url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      [class.pointer-events-none]="isBusy(r.id)"
+                      [class.opacity-50]="isBusy(r.id)"
+                      [attr.role]="isBusy(r.id) ? 'link' : null"
+                      [attr.aria-disabled]="isBusy(r.id) ? 'true' : null"
+                      [attr.tabindex]="isBusy(r.id) ? -1 : null"
+                    >
+                      <gf-icon name="message" /> WhatsApp
+                      <span class="sr-only">
+                        — confirmar pedido de {{ r.patientName }} (abre numa nova janela)
+                      </span>
+                    </a>
+                  }
+                  <button
                     gfButton
-                    variant="quiet"
-                    [href]="url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    [class.pointer-events-none]="isBusy(r.id)"
-                    [class.opacity-50]="isBusy(r.id)"
-                    [attr.aria-disabled]="isBusy(r.id) ? 'true' : null"
-                    [attr.tabindex]="isBusy(r.id) ? -1 : null"
+                    variant="primary"
+                    [disabled]="!canApprove(r)"
+                    (click)="approve(r)"
                   >
-                    <gf-icon name="message" /> WhatsApp
-                    <span class="sr-only">
-                      — confirmar pedido de {{ r.patientName }} (abre numa nova janela)
-                    </span>
-                  </a>
-                }
-                <button gfButton variant="primary" [disabled]="isBusy(r.id)" (click)="approve(r)">
-                  Aceitar
-                </button>
-              </div>
-            </li>
-          }
-        </ul>
-        <gf-list-pages [list]="requestPages" label="Páginas de pedidos online" />
-      </section>
-    }
+                    Aceitar
+                  </button>
+                </div>
+              </li>
+            }
+          </ul>
+          <gf-list-pages [list]="requestPages" label="Páginas de pedidos online" />
+        } @else if (!loadError() && loadingRequests()) {
+          <div class="space-y-2">
+            <gf-skeleton width="three-quarters" />
+            <gf-skeleton width="half" />
+          </div>
+        } @else if (!loadError()) {
+          <gf-empty-state title="Sem pedidos por tratar" />
+        }
+      </div>
+    </section>
     @if (declining(); as request) {
       <gf-dialog title="Recusar pedido" [busy]="isBusy(request.id)" (closed)="declining.set(null)">
         <p class="m-0">
@@ -408,9 +450,11 @@ export class OnlineRequests implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly loadError = signal<string | null>(null);
   protected readonly loadingRequests = signal(false);
-  protected readonly chosen = signal<Record<string, string | null>>({});
+  protected readonly chosen = signal<Partial<Record<string, string | null>>>({});
   private readonly proposalDayHeadingEl =
     viewChild<ElementRef<HTMLElement>>('proposalDayHeadingEl');
+  private readonly requestsHeading = viewChild<ElementRef<HTMLElement>>('requestsHeading');
+  private readonly retryButton = viewChild<ElementRef<HTMLButtonElement>>('retryButton');
   private loadGeneration = 0;
   private proposalSlotsGeneration = 0;
 
@@ -450,9 +494,18 @@ export class OnlineRequests implements OnInit {
     this.chosen.update((current) => ({ ...current, [request]: patient }));
   }
 
+  protected canApprove(request: PendingOnlineRequest): boolean {
+    if (this.isBusy(request.id)) return false;
+    const duplicates = request.possibleDuplicates;
+    const choice = this.chosen()[request.id];
+    return !duplicates?.length || choice === null || duplicates.some((item) => item.id === choice);
+  }
+
   protected approve(request: PendingOnlineRequest): Promise<void> {
-    if (this.isBusy(request.id)) return Promise.resolve();
-    const existing = this.chosen()[request.id] ?? undefined;
+    if (!this.canApprove(request)) return Promise.resolve();
+    const existing = request.possibleDuplicates?.length
+      ? (this.chosen()[request.id] ?? undefined)
+      : undefined;
     return this.act(request, () => this.api.approve(request, existing), 'Pedido aceite.');
   }
   protected decline(request: PendingOnlineRequest): void {
@@ -670,6 +723,9 @@ export class OnlineRequests implements OnInit {
     try {
       const items = await firstValueFrom(this.api.pending());
       if (generation === this.loadGeneration) {
+        const retry = this.retryButton()?.nativeElement;
+        if (retry && retry.ownerDocument.activeElement === retry)
+          this.requestsHeading()?.nativeElement.focus();
         this.requests.set(items);
         this.loadError.set(null);
       }

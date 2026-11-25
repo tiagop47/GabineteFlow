@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { firstValueFrom } from 'rxjs';
+import { defer } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { CLINICAL_RECORD_TYPE_LABELS, ClinicalRecord } from '../../core/models';
@@ -23,8 +23,17 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
         <h4 id="own-clinical-title" class="m-0 text-sm font-semibold">Registos clínicos</h4>
         <button gfButton variant="secondary" (click)="edit(null)">Novo registo</button>
       </div>
-      @if (error()) {
-        <gf-alert tone="danger">{{ error() }}</gf-alert>
+      @if (error(); as message) {
+        <gf-alert tone="danger">
+          <p class="m-0">{{ message }}</p>
+          <button gfButton variant="secondary" class="mt-2" (click)="retry()">
+            Tentar novamente
+          </button>
+        </gf-alert>
+      }
+      @if (loading() && !records().length) {
+        <p class="sr-only" role="status">A carregar registos clínicos.</p>
+        <gf-skeleton width="three-quarters" />
       }
       @for (record of recordPages.items(); track record.id) {
         <article class="rounded-sm border border-line p-3 text-sm">
@@ -54,7 +63,9 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
           }
         </article>
       } @empty {
-        <gf-empty-state title="Sem registos clínicos" />
+        @if (!loading() && !error()) {
+          <gf-empty-state title="Sem registos clínicos" />
+        }
       }
       <gf-list-pages [list]="recordPages" label="Páginas de registos" />
     </section>
@@ -70,17 +81,40 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
 })
 export class OwnClinicalRecords {
   private readonly api = inject(ClinicApi);
+  private readonly refresh = signal(0);
+  private loadedPatientId = '';
   readonly patientId = input.required<string>();
   readonly practitionerId = input.required<string>();
   protected readonly typeLabels = CLINICAL_RECORD_TYPE_LABELS;
   protected readonly records = signal<ClinicalRecord[]>([]);
   protected readonly recordPages = paged(() => this.records());
   protected readonly error = signal<string | null>(null);
+  protected readonly loading = signal(true);
   /** undefined = closed; null = new record. */
   protected readonly editing = signal<ClinicalRecord | null | undefined>(undefined);
 
   constructor() {
-    effect(() => void this.load(this.patientId()));
+    effect((onCleanup) => {
+      const patientId = this.patientId();
+      this.refresh();
+      if (patientId !== this.loadedPatientId) {
+        this.records.set([]);
+        this.loadedPatientId = patientId;
+      }
+      this.error.set(null);
+      this.loading.set(true);
+      const subscription = defer(() => this.api.clinicalTimeline(patientId)).subscribe({
+        next: (records) => {
+          this.records.set(records);
+          this.loading.set(false);
+        },
+        error: (error) => {
+          this.error.set(errorMessage(error));
+          this.loading.set(false);
+        },
+      });
+      onCleanup(() => subscription.unsubscribe());
+    });
   }
 
   protected edit(record: ClinicalRecord | null): void {
@@ -89,15 +123,12 @@ export class OwnClinicalRecords {
 
   protected saved(): void {
     this.editing.set(undefined);
-    void this.load(this.patientId());
+    this.refresh.update((value) => value + 1);
   }
 
-  private async load(patientId: string): Promise<void> {
-    this.error.set(null);
-    try {
-      this.records.set(await firstValueFrom(this.api.clinicalTimeline(patientId)));
-    } catch (error) {
-      this.error.set(errorMessage(error));
-    }
+  protected retry(): void {
+    if (this.loading()) return;
+    this.loading.set(true);
+    this.refresh.update((value) => value + 1);
   }
 }

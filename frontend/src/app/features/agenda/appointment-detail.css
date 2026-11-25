@@ -1,0 +1,19 @@
+@media (max-width: 720px) {
+  .action-grid,
+  .details-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .action-grid button,
+  .action-grid label,
+  .detail-title > div,
+  .details-grid > div,
+  .details-grid dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .confirmation .form-actions {
+    flex-wrap: wrap;
+  }
+}

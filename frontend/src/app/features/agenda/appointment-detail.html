@@ -1,5 +1,21 @@
 <gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="closed.emit()">
-  @if (loading()) {
+  @if (error(); as message) {
+  <gf-alert tone="danger" class="mb-4">
+    <p #errorMessageElement tabindex="-1" class="m-0 wrap-anywhere">{{ message }}</p>
+    @if (rescheduleConflict() === 'reload') {
+    <p class="mt-2 mb-0">Atualize a marcação para comparar o horário atual com o seu rascunho.</p>
+    }
+    <button
+      gfButton
+      variant="secondary"
+      class="mt-2"
+      [disabled]="busy() || loading()"
+      (click)="reload()"
+    >
+      Atualizar dados da marcação
+    </button>
+  </gf-alert>
+  } @if (loading()) {
   <p class="sr-only" role="status">A carregar a marcação.</p>
   <div aria-hidden="true" data-detail-skeleton>
     <gf-skeleton width="half" />
@@ -23,26 +39,54 @@
     <gf-status [status]="details.appointment.status" />
   </div>
   @if (session.can('Appointments.Manage')) { @if (paying()) {
-  <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
+  <form #validationForm [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
+    @let amount = paymentForm.controls.amount; @let method = paymentForm.controls.method; @let
+    amountInvalid = amount.touched && amount.invalid; @let methodInvalid = method.touched &&
+    method.invalid;
     <h3>Registar pagamento</h3>
     <div class="form-grid">
-      <label
-        >Valor integral (€)<input
-          gfField
-          type="number"
-          step="0.01"
-          min="0.01"
-          formControlName="amount"
-          required
-          readonly
-      /></label>
-      <label
-        >Método de pagamento<select gfField formControlName="method" required>
-          @for (opt of paymentMethodOptions; track opt.value) {
-          <option [value]="opt.value">{{ opt.label }}</option>
-          }
-        </select></label
-      >
+      <div class="min-w-0">
+        <label>
+          Valor integral (€)
+          <input
+            gfField
+            type="number"
+            step="0.01"
+            min="0.01"
+            formControlName="amount"
+            required
+            readonly
+            [attr.aria-invalid]="amountInvalid ? true : null"
+            [attr.aria-describedby]="amountInvalid ? 'appointment-payment-amount-error' : null"
+          />
+        </label>
+        @if (amountInvalid) {
+        <p id="appointment-payment-amount-error" class="field-error m-0 mt-1">
+          O valor previsto tem de ser superior a zero para registar o pagamento.
+        </p>
+        }
+      </div>
+      <div class="min-w-0">
+        <label>
+          Método de pagamento
+          <select
+            gfField
+            formControlName="method"
+            required
+            [attr.aria-invalid]="methodInvalid ? true : null"
+            [attr.aria-describedby]="methodInvalid ? 'appointment-payment-method-error' : null"
+          >
+            @for (opt of paymentMethodOptions; track opt.value) {
+            <option [value]="opt.value">{{ opt.label }}</option>
+            }
+          </select>
+        </label>
+        @if (methodInvalid) {
+        <p id="appointment-payment-method-error" class="field-error m-0 mt-1">
+          Selecione o método de pagamento.
+        </p>
+        }
+      </div>
     </div>
     <p class="help">
       O recebimento deve corresponder ao valor previsto da consulta. Pagamentos parciais não são
@@ -55,9 +99,6 @@
         formControlName="notes"
         placeholder="Ex: Consulta dentária, talão…"
     /></label>
-    @if (paymentForm.touched && paymentForm.invalid) {
-    <p class="field-error">Indique um valor válido superior a zero.</p>
-    }
     <div class="form-actions">
       <button
         gfButton
@@ -75,7 +116,10 @@
   </form>
   } @else if (details.appointment.status === 'Scheduled' || details.appointment.status ===
   'Confirmed') { @if (rescheduling()) {
-  <form [formGroup]="form" (ngSubmit)="reschedule()">
+  <form #validationForm [formGroup]="form" (ngSubmit)="reschedule()">
+    @let start = form.controls.startsAt; @let duration = form.controls.durationMinutes; @let
+    startInvalid = start.touched && start.invalid; @let durationInvalid = duration.touched &&
+    duration.invalid;
     <h3>Novo horário</h3>
     @if (rescheduleConflict() === 'confirm') {
     <gf-alert tone="warning">
@@ -93,25 +137,45 @@
       continuam a ser verificados.
     </p>
     <div class="form-grid">
-      <label
-        >Data e hora<input
-          gfField
-          type="datetime-local"
-          formControlName="startsAt"
-          required /></label
-      ><label
-        >Duração (minutos)<input
-          gfField
-          type="number"
-          min="5"
-          max="480"
-          formControlName="durationMinutes"
-          required
-      /></label>
+      <div class="min-w-0">
+        <label>
+          Data e hora
+          <input
+            gfField
+            type="datetime-local"
+            formControlName="startsAt"
+            required
+            [attr.aria-invalid]="startInvalid ? true : null"
+            [attr.aria-describedby]="startInvalid ? 'appointment-reschedule-start-error' : null"
+          />
+        </label>
+        @if (startInvalid) {
+        <p id="appointment-reschedule-start-error" class="field-error m-0 mt-1">
+          {{ start.getError('localTime') || 'Indique a data e a hora.' }}
+        </p>
+        }
+      </div>
+      <div class="min-w-0">
+        <label>
+          Duração (minutos)
+          <input
+            gfField
+            type="number"
+            min="5"
+            max="480"
+            formControlName="durationMinutes"
+            required
+            [attr.aria-invalid]="durationInvalid ? true : null"
+            [attr.aria-describedby]="durationInvalid ? 'appointment-reschedule-duration-error' : null"
+          />
+        </label>
+        @if (durationInvalid) {
+        <p id="appointment-reschedule-duration-error" class="field-error m-0 mt-1">
+          Indique uma duração entre 5 e 480 minutos.
+        </p>
+        }
+      </div>
     </div>
-    @if (form.touched && form.invalid) {
-    <p class="field-error">Indique uma data e duração entre 5 e 480 minutos.</p>
-    }
     <div class="form-actions">
       <button
         gfButton
@@ -154,9 +218,20 @@
     </p>
     }
     <div class="form-actions">
-      <button gfButton variant="secondary" [disabled]="busy()" (click)="confirming.set(null)">
+      <button
+        #confirmationBack
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="confirming.set(null)"
+      >
         Voltar</button
-      ><button gfButton variant="primary" [disabled]="busy()" (click)="action(actionName)">
+      ><button
+        gfButton
+        [variant]="actionName === 'cancel' || actionName === 'no-show' ? 'danger' : 'primary'"
+        [disabled]="busy()"
+        (click)="action(actionName)"
+      >
         {{ busy() ? 'A guardar…' : 'Sim, continuar' }}
       </button>
     </div>
@@ -180,9 +255,10 @@
     <button
       gfButton
       [variant]="started() ? 'secondary' : 'primary'"
-      (click)="confirming.set('confirm')"
+      [disabled]="busy()"
+      (click)="startConfirmation('confirm')"
     >
-      Confirmar presença
+      {{ busy() ? 'A guardar…' : 'Confirmar presença' }}
     </button>
     } @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded)
     { @if (details.appointment.expectedPrice === 0) {<button
@@ -192,8 +268,8 @@
       (click)="settleFree()"
     >
       Liquidar consulta gratuita (0,00 €)</button
-    >} @else {<button gfButton variant="secondary" (click)="startPayment()">
-      Registar pagamento</button
+    >} @else {<button gfButton variant="secondary" [disabled]="busy()" (click)="startPayment()">
+      {{ busy() ? 'A guardar…' : 'Registar pagamento' }}</button
     >}} @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
     selectedPack) { @if (eligiblePacks().length > 1) {
     <label class="text-sm"
@@ -223,14 +299,30 @@
       >
       rest.)
     </button>
-    } } <button gfButton variant="secondary" (click)="rescheduling.set(true)">Reagendar</button>@if
-    (started()) {
-    <button gfButton variant="primary" [disabled]="busy()" (click)="confirming.set('complete')">
-      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
-    ><button gfButton variant="secondary" (click)="confirming.set('no-show')">
-      Registar falta
+    } }
+    <button
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="!busy() && rescheduling.set(true)"
+    >
+      {{ busy() ? 'A guardar…' : 'Reagendar' }}
     </button>
-    }<button gfButton variant="danger" (click)="confirming.set('cancel')">Cancelar marcação</button>
+    @if (started()) {
+    <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
+      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
+    ><button
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="startConfirmation('no-show')"
+    >
+      {{ busy() ? 'A guardar…' : 'Registar falta' }}
+    </button>
+    }
+    <button gfButton variant="danger" [disabled]="busy()" (click)="startConfirmation('cancel')">
+      {{ busy() ? 'A guardar…' : 'Cancelar marcação' }}
+    </button>
   </div>
   @if (!started()) {
   <p class="help">Pode concluir a consulta e libertar o tempo restante depois da hora de início.</p>
@@ -243,8 +335,8 @@
       Liquidar consulta gratuita (0,00 €)
     </button>
     } @else {
-    <button gfButton variant="primary" type="button" (click)="startPayment()">
-      Registar pagamento e emitir talão
+    <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="startPayment()">
+      {{ busy() ? 'A guardar…' : 'Registar pagamento e emitir talão' }}
     </button>
     } } @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
     selectedPack) { @if (eligiblePacks().length > 1) {
@@ -401,15 +493,7 @@
     [patientId]="own.appointment.patientId"
     [practitionerId]="own.appointment.practitionerId"
   />
-  } } } @if (error()) {
-  <p class="alert" role="alert">{{ error() }}</p>
-  @if (rescheduleConflict() === 'reload') {
-  <p class="help">Atualize a marcação para comparar o horário atual com o seu rascunho.</p>
-  }
-  <button class="text-button" [disabled]="busy() || loading()" (click)="reload()">
-    Atualizar dados da marcação
-  </button>
-  }
+  } } }
 </gf-dialog>
 
 @if (session.can('Finance.Read') && paymentTicket(); as ticket) {

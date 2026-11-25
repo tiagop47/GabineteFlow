@@ -32,6 +32,7 @@ describe('Autorização clínica e recebimento integral', () => {
   const api = {
     appointment: vi.fn(),
     authorizeClinicalAccess: vi.fn(),
+    attendance: vi.fn(),
     transition: vi.fn(),
     reschedule: vi.fn(),
   };
@@ -159,6 +160,97 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(confirm.classList).not.toContain('bg-brand-700');
   });
 
+  it('desativa as ações e mostra feedback enquanto o registo de chegada está em curso', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
+    const pending = new Subject<Appointment>();
+    api.attendance.mockReturnValue(pending);
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+    const actions = Array.from(html.querySelectorAll<HTMLButtonElement>('.action-grid button'));
+    const blocked = [
+      'Confirmar presença',
+      'Registar pagamento',
+      'Reagendar',
+      'Registar falta',
+      'Cancelar marcação',
+    ].map((label) => actions.find((button) => button.textContent?.trim() === label)!);
+    actions.find((button) => button.textContent?.includes('Registar chegada'))!.click();
+    fixture.detectChanges();
+    for (const button of blocked) {
+      expect(button.disabled).toBe(true);
+      expect(button.textContent).toContain('A guardar…');
+    }
+    pending.next({ ...appointment, attendance: 'Arrived' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(blocked.every((button) => !button.disabled)).toBe(true);
+  });
+
+  it.each(['Registar falta', 'Cancelar marcação'])(
+    'dá foco à ação segura e distingue a confirmação de %s',
+    async (label) => {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
+      const fixture = await render();
+      const html = fixture.nativeElement as HTMLElement;
+      Array.from(html.querySelectorAll<HTMLButtonElement>('.action-grid button'))
+        .find((button) => button.textContent?.includes(label))!
+        .click();
+      fixture.detectChanges();
+      const [back, confirm] = Array.from(
+        html.querySelectorAll<HTMLButtonElement>('.confirmation button'),
+      );
+      expect(back.textContent).toContain('Voltar');
+      expect(document.activeElement).toBe(back);
+      expect(confirm.classList).toContain('bg-danger-soft');
+      back.click();
+      fixture.detectChanges();
+      expect(api.transition).not.toHaveBeenCalled();
+    },
+  );
+
+  it('mostra e foca o erro de ação antes da informação da marcação', async () => {
+    const pending = new Subject<Appointment>();
+    api.transition.mockReturnValue(pending);
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+    const save = fixture.componentInstance.action('confirm');
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    await save;
+    fixture.detectChanges();
+    const alert = html.querySelector('gf-alert[tone="danger"]')!;
+    expect(alert).not.toBeNull();
+    expect(html.querySelector('.detail-title')!.compareDocumentPosition(alert)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    expect(alert.contains(document.activeElement)).toBe(true);
+    expect(alert.textContent).toContain('Atualizar dados da marcação');
+  });
+
+  it('define uma coluna e permite quebrar texto nos detalhes e nas ações até 720 px', async () => {
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+    const rules = Array.from(document.styleSheets)
+      .flatMap((sheet) => Array.from(sheet.cssRules))
+      .filter(
+        (rule): rule is CSSMediaRule =>
+          rule instanceof CSSMediaRule && rule.conditionText === '(max-width: 720px)',
+      )
+      .flatMap((rule) => Array.from(rule.cssRules))
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
+    const stylesFor = (selector: string) => {
+      const target = html.querySelector(selector)!;
+      return rules.find((rule) => target.matches(rule.selectorText))?.style;
+    };
+    for (const selector of ['.details-grid', '.action-grid']) {
+      expect(stylesFor(selector)?.getPropertyValue('grid-template-columns')).toBe('1fr');
+    }
+    for (const selector of ['.details-grid dd', '.action-grid button', '.detail-title > div']) {
+      expect(stylesFor(selector)?.getPropertyValue('min-width')).toMatch(/^0(?:px)?$/);
+      expect(stylesFor(selector)?.getPropertyValue('overflow-wrap')).toBe('anywhere');
+    }
+    expect(html.querySelector('.action-grid button')?.classList).toContain('min-h-10');
+  });
+
   it('usa minúsculas no recebimento e campos com o tamanho do produto', async () => {
     const fixture = await render();
     Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
@@ -189,6 +281,72 @@ describe('Autorização clínica e recebimento integral', () => {
     ) as HTMLInputElement;
     expect(amount.value).toBe('35');
     expect(amount.readOnly).toBe(true);
+  });
+
+  it('associa os erros de reagendamento aos campos e foca a data na submissão inválida', async () => {
+    const fixture = await render();
+    fixture.componentInstance['rescheduling'].set(true);
+    fixture.componentInstance['form'].setValue({ startsAt: '', durationMinutes: 4 });
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    html.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
+    fixture.detectChanges();
+    const date = html.querySelector('[formcontrolname="startsAt"]')!;
+    const duration = html.querySelector('[formcontrolname="durationMinutes"]')!;
+    expect(date.getAttribute('aria-invalid')).toBe('true');
+    expect(duration.getAttribute('aria-invalid')).toBe('true');
+    const dateError = date.getAttribute('aria-describedby');
+    const durationError = duration.getAttribute('aria-describedby');
+    expect(dateError).not.toBe(durationError);
+    expect(html.querySelector('#' + dateError)?.textContent).toContain('Indique a data e a hora');
+    const message = html.querySelector('#' + durationError)!;
+    expect(message.textContent).toContain('entre 5 e 480');
+    expect(message.hasAttribute('role')).toBe(false);
+    expect(document.activeElement).toBe(date);
+    expect(api.reschedule).not.toHaveBeenCalled();
+  });
+
+  it('associa ao novo horário uma hora ambígua na mudança da hora', async () => {
+    TestBed.inject(Session).user.update((user) => ({ ...user!, timeZone: 'Europe/Lisbon' }));
+    const fixture = await render();
+    fixture.componentInstance['rescheduling'].set(true);
+    fixture.componentInstance['form'].setValue({
+      startsAt: '2030-10-27T01:30',
+      durationMinutes: 45,
+    });
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    html.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
+    fixture.detectChanges();
+    const date = html.querySelector('[formcontrolname="startsAt"]')!;
+    expect(date.getAttribute('aria-invalid')).toBe('true');
+    expect(html.querySelector('#' + date.getAttribute('aria-describedby'))?.textContent).toContain(
+      'mudança da hora',
+    );
+    expect(document.activeElement).toBe(date);
+    expect(api.reschedule).not.toHaveBeenCalled();
+  });
+
+  it('associa o erro de valor integral ao campo e foca-o na submissão inválida', async () => {
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...appointment, expectedPrice: undefined } }),
+    );
+    const fixture = await render();
+    fixture.componentInstance.startPayment();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    html.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
+    fixture.detectChanges();
+    const amount = html.querySelector<HTMLInputElement>('[formcontrolname="amount"]')!;
+    expect(amount.readOnly).toBe(true);
+    expect(amount.getAttribute('aria-invalid')).toBe('true');
+    const message = html.querySelector('#' + amount.getAttribute('aria-describedby'))!;
+    expect(message.textContent).toContain('superior a zero');
+    expect(message.hasAttribute('role')).toBe(false);
+    expect(document.activeElement).toBe(amount);
+    expect(html.querySelector('[formcontrolname="method"]')?.hasAttribute('aria-invalid')).toBe(
+      false,
+    );
   });
 
   it('confirma a libertação do tempo restante e atualiza a consulta sem alterar o pagamento', async () => {
