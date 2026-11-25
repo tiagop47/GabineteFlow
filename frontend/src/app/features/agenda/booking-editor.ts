@@ -21,11 +21,12 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import { dateLabel, toInstant } from '../../core/clinic-time';
+import { dateLabel } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PatientEditor } from '../patients/patient-editor';
+import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-form-validation';
 
 @Component({
   selector: 'gf-booking-editor',
@@ -48,6 +49,7 @@ export class BookingEditor implements OnInit {
   protected readonly practitioners = signal<Practitioner[]>([]);
   protected readonly patients = signal<Patient[]>([]);
   protected readonly selected = signal<Patient | null>(null);
+  protected readonly patientRequired = signal(false);
   protected readonly creatingPatient = signal(false);
   protected readonly busy = signal(false);
   protected readonly loading = signal(true);
@@ -58,6 +60,7 @@ export class BookingEditor implements OnInit {
   protected readonly confirmDiscard = signal(false);
   private readonly injector = inject(Injector);
   private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
+  private readonly validationForm = viewChild<ElementRef<HTMLFormElement>>('validationForm');
   private readonly continueButton = viewChild<ElementRef<HTMLButtonElement>>('continueButton');
   private previousFocus: HTMLElement | null = null;
   protected readonly search = new FormControl('', { nonNullable: true });
@@ -86,6 +89,7 @@ export class BookingEditor implements OnInit {
   private lastBody = '';
   private key = crypto.randomUUID();
   protected changePatient(): void {
+    this.patientRequired.set(false);
     this.selected.set(null);
     this.search.setValue('');
     afterNextRender(() => this.searchField()?.nativeElement.focus(), { injector: this.injector });
@@ -196,18 +200,27 @@ export class BookingEditor implements OnInit {
       !this.practitioners().length
     )
       return;
+    this.error.set('');
     this.form.markAllAsTouched();
     if (this.form.invalid || !this.selected()) {
-      this.error.set('Selecione o paciente, o serviço e o profissional e verifique os campos.');
+      this.patientRequired.set(!this.selected());
+      focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
       return;
     }
-    this.error.set('');
     try {
       const values = this.form.getRawValue();
+      const startsAt = resolveAppointmentStart(
+        this.form.controls.startsAt,
+        this.session.timeZone(),
+      );
+      if (!startsAt) {
+        focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
+        return;
+      }
       const body: Booking = {
         ...values,
         patientId: this.selected()!.id,
-        startsAt: toInstant(values.startsAt, this.session.timeZone()),
+        startsAt,
         administrativeNotes: values.administrativeNotes.trim() || null,
       };
       const serialized = JSON.stringify(body);
