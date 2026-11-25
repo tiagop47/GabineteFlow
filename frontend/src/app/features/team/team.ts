@@ -3,11 +3,15 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   signal,
+  viewChild,
+  type WritableSignal,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
@@ -24,6 +28,23 @@ import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { TeamAgendaSetup } from './team-agenda-setup';
+import { ToastService } from '../../shared/ui/toast';
+
+/**
+ * Same strength rule the API enforces (PasswordPolicy): any upper-case letter and 3 decimal
+ * digits. Unicode property escapes match char.IsUpper/char.IsDigit, so accented capitals and
+ * non-Latin digits the server accepts are not rejected here.
+ */
+const strongPassword = (control: AbstractControl) => {
+  const value = String(control.value ?? '');
+  if (!value) return null;
+  return /\p{Lu}/u.test(value) && (value.match(/\p{Nd}/gu)?.length ?? 0) >= 3
+    ? null
+    : { weak: true };
+};
+
+/** 412 means the record changed since it was loaded: reload the fresh copy before offering retry. */
+const isConflict = (e: unknown) => e instanceof HttpErrorResponse && e.status === 412;
 
 @Component({
   selector: 'gf-team',
@@ -38,31 +59,46 @@ export class Team {
   private readonly auth = inject(Auth);
   protected readonly session = inject(Session);
   private readonly fb = inject(FormBuilder);
+  private readonly toast = inject(ToastService);
   protected readonly members = signal<TeamMember[]>([]);
   /** Identifies the newest list request; a slower older response never overwrites a newer filter. */
   private listRequest = 0;
   protected readonly mode =
     inject(ActivatedRoute, { optional: true })?.snapshot.data['mode'] ?? 'all';
   protected readonly establishments = signal<CreatedEstablishment[]>([]);
+  protected readonly establishmentsError = signal('');
+  protected readonly establishmentsLoading = signal(false);
+  /** Identifies the newest establishments request; a slower older response never wins. */
+  private establishmentsRequest = 0;
+  /** Establishment waiting for confirmation before its access is suspended. */
+  protected readonly suspending = signal<CreatedEstablishment | null>(null);
+  protected readonly suspensionError = signal('');
+  /** Member waiting for confirmation before the account is deactivated. */
+  protected readonly deactivating = signal<TeamMember | null>(null);
+  protected readonly deactivationError = signal('');
   protected readonly editingEstablishment = signal<CreatedEstablishment | null>(null);
   protected readonly establishmentEditForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     timeZone: ['Europe/Lisbon', Validators.required],
     active: [true],
   });
+  protected readonly memberDetails = viewChild<ElementRef<HTMLElement>>('memberDetails');
+  protected readonly createPanel = viewChild<ElementRef<HTMLElement>>('createPanel');
+  protected readonly establishmentEdit =
+    viewChild<ElementRef<HTMLFormElement>>('establishmentEdit');
   protected readonly selected = signal<TeamMember | null>(null);
   protected readonly revoking = signal<{ member: TeamMember; assignment: TeamAssignment } | null>(
     null,
   );
   protected readonly revokeError = signal('');
+  protected readonly resetError = signal('');
+  protected readonly removalError = signal('');
   protected readonly loading = signal(true);
   protected readonly listError = signal('');
   private leaderAssociation: Promise<unknown> | undefined;
   private requestedPage = 1;
   protected readonly busy = signal(false);
   protected readonly creatingEstablishment = signal(false);
-  protected readonly error = signal('');
-  protected readonly notice = signal('');
   protected readonly page = signal(1);
   protected readonly totalPages = signal(1);
   protected readonly showInactive = signal(false);
@@ -75,7 +111,10 @@ export class Team {
     name: ['', [Validators.required, Validators.maxLength(100)]],
     username: ['', [Validators.required, Validators.maxLength(100)]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
-    password: ['', [Validators.required, Validators.minLength(15)]],
+    password: [
+      '',
+      [Validators.required, Validators.minLength(15), Validators.maxLength(512), strongPassword],
+    ],
     establishmentId: ['', Validators.required],
     transferBufferMinutes: [0, [Validators.required, Validators.min(0), Validators.max(180)]],
   });
@@ -147,11 +186,15 @@ export class Team {
     return `${profile.name} — ${history}`;
   }
   protected async loadEstablishments(): Promise<void> {
+    const request = ++this.establishmentsRequest;
+    this.establishmentsLoading.set(true);
     try {
       const all = await firstValueFrom(this.api.establishments());
+      if (request !== this.establishmentsRequest) return;
       const orgId = this.session.user()?.organizationId;
       const list = orgId ? all.filter((e) => e.organizationId === orgId) : all;
       this.establishments.set(list);
+      this.establishmentsError.set('');
       if (!this.createForm.controls.establishmentId.value) {
         this.createForm.controls.establishmentId.setValue(
           list.find((e) => e.id === this.session.user()?.clinicId && e.active)?.id ??
@@ -165,9 +208,16 @@ export class Team {
         );
       }
     } catch (e) {
-      this.error.set(errorMessage(e));
+      if (request === this.establishmentsRequest) this.establishmentsError.set(errorMessage(e));
+    } finally {
+      if (request === this.establishmentsRequest) this.establishmentsLoading.set(false);
     }
   }
+  protected retryEstablishments(): void {
+    if (this.establishmentsLoading()) return;
+    void this.loadEstablishments();
+  }
+
   protected editEstablishment(establishment: CreatedEstablishment): void {
     this.editingEstablishment.set(establishment);
     this.establishmentEditForm.reset({
@@ -175,14 +225,34 @@ export class Team {
       timeZone: establishment.timeZone,
       active: establishment.active,
     });
+    this.focusEstablishmentEdit();
   }
   protected async saveEstablishment(): Promise<void> {
     const establishment = this.editingEstablishment();
     this.establishmentEditForm.markAllAsTouched();
     if (!establishment || this.busy() || this.establishmentEditForm.invalid) return;
+    // Suspending blocks access to the workspace: it always needs an explicit confirmation.
+    if (establishment.active && !this.establishmentEditForm.controls.active.value) {
+      this.suspensionError.set('');
+      this.suspending.set(establishment);
+      return;
+    }
+    await this.persistEstablishment(establishment);
+  }
+  protected async confirmSuspension(): Promise<void> {
+    const establishment = this.suspending();
+    if (!establishment || this.busy()) return;
+    // The dialog stays open until the request resolves: a failure keeps target and draft visible.
+    if (await this.persistEstablishment(establishment, this.suspensionError)) {
+      this.suspending.set(null);
+    }
+  }
+  private async persistEstablishment(
+    establishment: CreatedEstablishment,
+    inlineError?: WritableSignal<string>,
+  ): Promise<boolean> {
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
+    inlineError?.set('');
     try {
       const updated = await firstValueFrom(
         this.api.updateEstablishment(establishment, this.establishmentEditForm.getRawValue()),
@@ -191,30 +261,42 @@ export class Team {
       this.editingEstablishment.set(null);
       if (updated.id === this.session.user()?.clinicId)
         await this.auth.selectEstablishment(updated.id);
-      this.notice.set('Gabinete atualizado.');
+      this.toast.show('Gabinete atualizado.', { tone: 'success' });
+      return true;
     } catch (e) {
-      this.error.set(errorMessage(e));
+      if (isConflict(e)) await this.reloadEstablishment(establishment);
+      const message = errorMessage(e);
+      if (inlineError) inlineError.set(message);
+      else this.toast.show(message, { tone: 'danger' });
+      return false;
     } finally {
       this.busy.set(false);
     }
+  }
+  /** Reloads the list after a 412 and refreshes the open editors without touching the draft. */
+  private async reloadEstablishment(establishment: CreatedEstablishment): Promise<void> {
+    await this.loadEstablishments();
+    const fresh = this.establishments().find((e) => e.id === establishment.id);
+    if (!fresh) return;
+    this.editingEstablishment.update((current) => (current?.id === fresh.id ? fresh : current));
+    this.suspending.update((current) => (current?.id === fresh.id ? fresh : current));
   }
   protected async createEstablishment(): Promise<void> {
     this.establishmentForm.markAllAsTouched();
     if (this.busy() || this.creatingEstablishment() || this.establishmentForm.invalid) return;
     this.creatingEstablishment.set(true);
-    this.error.set('');
-    this.notice.set('');
     try {
       const res = await firstValueFrom(
         this.api.createEstablishment(this.establishmentForm.getRawValue()),
       );
       this.establishmentForm.reset({ name: '', timeZone: 'Europe/Lisbon' });
       await this.loadEstablishments();
-      this.notice.set(
+      this.toast.show(
         `Gabinete "${res.name}" criado com sucesso. Já pode atribuir funcionários a este gabinete.`,
+        { tone: 'success' },
       );
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.toast.show(errorMessage(e), { tone: 'danger' });
     } finally {
       this.creatingEstablishment.set(false);
     }
@@ -252,6 +334,7 @@ export class Team {
     }
   }
   protected select(member: TeamMember): void {
+    const changed = this.selected()?.id !== member.id;
     this.revoking.set(null);
     this.selected.set(member);
     this.synchronizeAssignment();
@@ -259,6 +342,30 @@ export class Team {
       name: member.name,
       active: member.active,
       transferBufferMinutes: member.transferBufferMinutes,
+    });
+    if (changed) this.focusMemberDetail();
+  }
+  /** Scrolls the detail panel into view and lands focus on its heading (mobile-first). */
+  private focusMemberDetail(): void {
+    setTimeout(() => {
+      const section = this.memberDetails()?.nativeElement;
+      section?.scrollIntoView?.({ block: 'start' });
+      section?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    });
+  }
+  /** The "empty team" action scrolls to the create form instead of leaving the button dead. */
+  protected focusCreatePanel(): void {
+    setTimeout(() => {
+      const panel = this.createPanel()?.nativeElement;
+      panel?.scrollIntoView?.({ block: 'start' });
+      panel?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+    });
+  }
+  private focusEstablishmentEdit(): void {
+    setTimeout(() => {
+      const form = this.establishmentEdit()?.nativeElement;
+      form?.scrollIntoView?.({ block: 'start' });
+      form?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
     });
   }
   private synchronizeAssignment(): void {
@@ -289,13 +396,11 @@ export class Team {
     if (granted) next.add(code);
     else next.delete(code);
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
     try {
       this.replace(await firstValueFrom(this.api.setPermissions(member, [...next].sort())));
-      this.notice.set(`Permissões de ${member.name} atualizadas.`);
+      this.toast.show(`Permissões de ${member.name} atualizadas.`, { tone: 'success' });
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.toast.show(errorMessage(e), { tone: 'danger' });
       this.select(member);
     } finally {
       this.busy.set(false);
@@ -320,8 +425,6 @@ export class Team {
     this.createForm.markAllAsTouched();
     if (this.busy() || this.createForm.invalid) return;
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
     try {
       const member = await firstValueFrom(this.api.create(this.createForm.getRawValue()));
       this.createForm.reset({
@@ -334,11 +437,12 @@ export class Team {
       });
       this.select(member);
       await this.load();
-      this.notice.set(
+      this.toast.show(
         'Conta de funcionário criada com acesso à sua agenda e ao gabinete escolhido.',
+        { tone: 'success' },
       );
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.toast.show(errorMessage(e), { tone: 'danger' });
     } finally {
       this.busy.set(false);
     }
@@ -347,38 +451,69 @@ export class Team {
     const member = this.selected();
     this.editForm.markAllAsTouched();
     if (!member || this.busy() || this.editForm.invalid) return;
+    // Deactivating the account blocks sign-in: it always needs an explicit confirmation.
+    if (member.active && !this.editForm.controls.active.value) {
+      this.deactivationError.set('');
+      this.deactivating.set(member);
+      return;
+    }
+    await this.persistMember(member);
+  }
+  protected async confirmDeactivation(): Promise<void> {
+    const member = this.deactivating();
+    if (!member || this.busy()) return;
+    // The dialog stays open until the request resolves: a failure keeps target and draft visible.
+    if (await this.persistMember(member, this.deactivationError)) {
+      this.deactivating.set(null);
+    }
+  }
+  private async persistMember(
+    member: TeamMember,
+    inlineError?: WritableSignal<string>,
+  ): Promise<boolean> {
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
+    inlineError?.set('');
     try {
       this.replace(await firstValueFrom(this.api.update(member, this.editForm.getRawValue())));
-      this.notice.set('Funcionário atualizado.');
+      this.toast.show('Funcionário atualizado.', { tone: 'success' });
+      return true;
     } catch (e) {
-      this.error.set(errorMessage(e));
+      if (isConflict(e)) await this.reloadMember(member);
+      const message = errorMessage(e);
+      if (inlineError) inlineError.set(message);
+      else this.toast.show(message, { tone: 'danger' });
+      return false;
     } finally {
       this.busy.set(false);
     }
+  }
+  /** Reloads the list after a 412 and refreshes the open editors without touching the draft. */
+  private async reloadMember(member: TeamMember): Promise<void> {
+    await this.load(this.page());
+    const fresh = this.members().find((m) => m.id === member.id);
+    if (!fresh) return;
+    this.selected.update((current) => (current?.id === fresh.id ? fresh : current));
+    this.deactivating.update((current) => (current?.id === fresh.id ? fresh : current));
   }
   protected async assign(): Promise<void> {
     const member = this.selected();
     if (!member || !member.active || this.busy() || this.assignmentForm.invalid) return;
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
     try {
       const { establishmentId, role, practitionerId } = this.assignmentForm.getRawValue();
       this.replace(
         await firstValueFrom(this.api.assign(member, establishmentId, role, practitionerId)),
       );
-      this.notice.set(
+      this.toast.show(
         practitionerId
           ? 'Perfil de agenda associado. As consultas desse perfil passam a aparecer na agenda desta pessoa.'
           : 'Acesso ao estabelecimento guardado.',
+        { tone: 'success' },
       );
       this.assignmentForm.controls.practitionerId.setValue('');
       await this.loadProfiles(establishmentId);
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.toast.show(errorMessage(e), { tone: 'danger' });
     } finally {
       this.busy.set(false);
     }
@@ -394,14 +529,12 @@ export class Team {
     if (!pending || this.busy()) return;
     this.busy.set(true);
     this.revokeError.set('');
-    this.error.set('');
-    this.notice.set('');
     try {
       await firstValueFrom(this.api.revoke(pending.member, pending.assignment));
       this.revoking.set(null);
       this.selected.set(null);
       await this.load();
-      this.notice.set('Acesso revogado. O histórico foi conservado.');
+      this.toast.show('Acesso revogado. O histórico foi conservado.', { tone: 'success' });
     } catch (e) {
       this.revokeError.set(errorMessage(e));
     } finally {
@@ -418,18 +551,24 @@ export class Team {
   /** Temporary password of the last reset, shown once in a dialog and dropped when it closes. */
   protected readonly reset = signal<{ name: string; password: string } | null>(null);
   protected readonly resetting = signal<TeamMember | null>(null);
+  /** Each new target starts with a clean dialog: an old failure never leaks into another person. */
+  protected askReset(member: TeamMember): void {
+    if (this.busy()) return;
+    this.resetError.set('');
+    this.resetting.set(member);
+  }
   protected async confirmReset(): Promise<void> {
     const member = this.resetting();
     if (!member || this.busy()) return;
     this.busy.set(true);
-    this.error.set('');
+    this.resetError.set('');
     try {
       const { temporaryPassword } = await firstValueFrom(this.api.resetPassword(member.id));
       this.resetting.set(null);
       this.reset.set({ name: member.name, password: temporaryPassword });
     } catch (e) {
-      this.resetting.set(null);
-      this.error.set(errorMessage(e));
+      // The dialog stays open with the failure inline: nothing was reset, nothing is hidden.
+      this.resetError.set(errorMessage(e));
     } finally {
       this.busy.set(false);
     }
@@ -437,22 +576,24 @@ export class Team {
   /** Member waiting for confirmation in the app's own dialog (no blocking browser confirm). */
   protected readonly removing = signal<TeamMember | null>(null);
   protected delete(member: TeamMember): void {
-    if (!this.busy()) this.removing.set(member);
+    if (this.busy()) return;
+    this.removalError.set('');
+    this.removing.set(member);
   }
   protected async confirmRemoval(): Promise<void> {
     const member = this.removing();
     if (!member || this.busy()) return;
     this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
+    this.removalError.set('');
     try {
       await firstValueFrom(this.api.delete(member.id));
       this.selected.set(null);
       await this.load(this.page());
       this.removing.set(null);
-      this.notice.set(`Funcionário "${member.name}" removido com sucesso.`);
+      this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, { tone: 'success' });
     } catch (e) {
-      this.error.set(errorMessage(e));
+      // The dialog stays open with the failure inline so the leader can retry or cancel.
+      this.removalError.set(errorMessage(e));
     } finally {
       this.busy.set(false);
     }

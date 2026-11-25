@@ -61,6 +61,12 @@ small {
 .details {
   margin-top: 1.5rem;
 }
+/* Scroll targets keep clear of the shell's sticky topbar when scrollIntoView runs. */
+.details,
+.create-panel,
+.establishment-edit {
+  scroll-margin-top: 5rem;
+}
 .edit-grid {
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   align-items: end;
