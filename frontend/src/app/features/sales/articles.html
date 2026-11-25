@@ -3,21 +3,50 @@
     <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
       ><gf-icon name="bag" /> POS</a
     >
-    @if (xdAvailable()) {
-    <button type="button" class="secondary" [disabled]="busy()" (click)="importFromXd()">
-      Importar do XD
+    <button
+      gfButton
+      variant="secondary"
+      [disabled]="busy() || xdStatus() !== 'available'"
+      [attr.aria-describedby]="
+        xdStatus() === 'unavailable' || xdStatus() === 'error' || xdStatus() === 'retrying'
+          ? 'xd-import-status'
+          : null
+      "
+      (click)="importFromXd()"
+    >
+      {{ importingXd() ? 'A importar…' : 'Importar do XD' }}
     </button>
-    }
     <button type="button" class="primary" (click)="openForm(null)">
       <gf-icon name="plus" /> Novo artigo
     </button>
   </div>
 </gf-page-header>
 
-@if (notice()) {
+@if (xdStatus() === 'unavailable') {
+<p id="xd-import-status" class="sales-note mb-4">Importação do XD indisponível nesta instalação.</p>
+} @else if (xdStatus() === 'error' || xdStatus() === 'retrying') {
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <gf-alert id="xd-import-status" tone="danger" class="min-w-0 flex-1">
+    Não foi possível verificar a disponibilidade da importação do XD.
+  </gf-alert>
+  <button
+    gfButton
+    variant="secondary"
+    [disabled]="xdStatus() === 'retrying'"
+    (click)="loadXdStatus()"
+  >
+    {{ xdStatus() === 'retrying' ? 'A verificar…' : 'Verificar ligação ao XD' }}
+  </button>
+</div>
+} @if (notice()) {
 <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
-<gf-alert tone="danger" class="mb-4">{{ error() }}</gf-alert>
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
+  <button gfButton variant="secondary" [disabled]="loading()" (click)="load()">
+    {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
+  </button>
+</div>
 } @if (initialLoading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div aria-hidden="true">
@@ -64,11 +93,16 @@
         }
       </select>
     </label>
-    <button type="submit" class="secondary" [disabled]="busy() || !familyName().trim()">
-      Adicionar família
+    <button
+      type="submit"
+      class="secondary"
+      [disabled]="busy() || !familyName().trim()"
+      [attr.aria-busy]="addingFamily()"
+    >
+      {{ addingFamily() ? 'A adicionar…' : 'Adicionar família' }}
     </button>
   </form>
-  @if (!familyPages.total()) {
+  @if (!familyPages.total() && !error()) {
   <gf-empty-state title="Ainda não há famílias" />
   }
   <ul class="sales-families">
@@ -83,7 +117,7 @@
         class="text-button"
         [disabled]="busy()"
         [attr.aria-label]="'Desativar a família ' + family.label"
-        (click)="removeFamily(family)"
+        (click)="requestDeactivateFamily(family)"
       >
         Desativar
       </button>
@@ -106,15 +140,15 @@
       >Não foi possível carregar os packs de sessões.</gf-alert
     >
     <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
-      Tentar novamente
+      {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
     </button>
   </div>
-  } @else { @if (!packTemplates().length) {
+  } @else { @if (!packTemplates().length) { @if (!error()) {
   <gf-empty-state
     title="Ainda não há packs de sessões"
     description="Configure um pack sobre um artigo local para o vender no POS."
   />
-  } @else {
+  } } @else {
   <div class="overflow-x-auto">
     <table gfTable class="table-cards">
       <caption class="sr-only">
@@ -148,9 +182,13 @@
               type="button"
               class="text-button"
               [disabled]="busy()"
-              (click)="togglePackActive(template)"
+              [attr.aria-busy]="!template.active && activatingPackId() === template.id"
+              (click)="
+                template.active ? requestDeactivatePack(template) : setPackActive(template, true)
+              "
             >
-              {{ template.active ? 'Desativar' : 'Ativar' }}
+              {{ template.active ? 'Desativar' : activatingPackId() === template.id ? 'A ativar…' :
+              'Ativar' }}
             </button>
           </td>
         </tr>
@@ -193,7 +231,7 @@
     description="Experimente outro nome ou código."
   />
   } @else {
-  <div>
+  <div class="overflow-x-auto">
     <table class="report-table table-cards">
       <thead>
         <tr>
@@ -216,7 +254,7 @@
           <td data-label="Família">{{ familyLabel(article.familyId) }}</td>
           <td data-label="Preço">{{ euros(article.price) }}</td>
           <td data-label="IVA">{{ article.taxRate }} %</td>
-          <td>
+          <td data-label="Estado">
             {{ article.sellable ? 'À venda' : !article.active ? 'Inativo' : article.price > 0 ?
             'Descontinuado no XD' : 'Sem preço' }}
           </td>
@@ -228,9 +266,11 @@
               type="button"
               class="text-button"
               [disabled]="busy()"
-              (click)="setActive(article, !article.active)"
+              [attr.aria-busy]="!article.active && activatingArticleId() === article.id"
+              (click)="article.active ? requestDeactivateArticle(article) : setActive(article, true)"
             >
-              {{ article.active ? 'Desativar' : 'Ativar' }}
+              {{ article.active ? 'Desativar' : activatingArticleId() === article.id ? 'A ativar…' :
+              'Ativar' }}
             </button>
           </td>
         </tr>
@@ -250,21 +290,71 @@
 >
   <form
     [formGroup]="form"
+    novalidate
     (ngSubmit)="save()"
     [attr.aria-describedby]="formError() ? 'article-form-error' : null"
   >
     <div class="form-grid">
       <label>
         Nome
-        <input gfField type="text" formControlName="name" maxlength="200" required />
+        <input
+          gfField
+          type="text"
+          formControlName="name"
+          maxlength="200"
+          required
+          [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid ? 'true' : null"
+          [attr.aria-describedby]="
+            form.controls.name.touched && form.controls.name.invalid ? 'article-name-error' : null
+          "
+        />
+        @if (form.controls.name.touched && form.controls.name.invalid) {
+        <p id="article-name-error" class="field-error m-0" role="alert">
+          Indique o nome do artigo.
+        </p>
+        }
       </label>
       <label>
         Código (opcional)
-        <input gfField type="text" formControlName="code" maxlength="25" />
+        <input
+          gfField
+          type="text"
+          formControlName="code"
+          maxlength="25"
+          [attr.aria-invalid]="form.controls.code.touched && form.controls.code.invalid ? 'true' : null"
+          [attr.aria-describedby]="
+            form.controls.code.touched && form.controls.code.invalid ? 'article-code-error' : null
+          "
+        />
+        @if (form.controls.code.touched && form.controls.code.invalid) {
+        <p id="article-code-error" class="field-error m-0" role="alert">
+          O código não pode exceder 25 caracteres.
+        </p>
+        }
       </label>
       <label>
         Preço com IVA (€)
-        <input gfField type="number" step="0.01" min="0" formControlName="price" required />
+        <input
+          gfField
+          type="number"
+          step="0.01"
+          min="0"
+          formControlName="price"
+          required
+          [attr.aria-invalid]="
+            form.controls.price.touched && form.controls.price.invalid ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            form.controls.price.touched && form.controls.price.invalid
+              ? 'article-price-error'
+              : null
+          "
+        />
+        @if (form.controls.price.touched && form.controls.price.invalid) {
+        <p id="article-price-error" class="field-error m-0" role="alert">
+          Indique um preço válido (0 € ou superior).
+        </p>
+        }
       </label>
       <label>
         Taxa de IVA (%)
@@ -276,7 +366,20 @@
           max="100"
           formControlName="taxRate"
           required
+          [attr.aria-invalid]="
+            form.controls.taxRate.touched && form.controls.taxRate.invalid ? 'true' : null
+          "
+          [attr.aria-describedby]="
+            form.controls.taxRate.touched && form.controls.taxRate.invalid
+              ? 'article-tax-error'
+              : null
+          "
         />
+        @if (form.controls.taxRate.touched && form.controls.taxRate.invalid) {
+        <p id="article-tax-error" class="field-error m-0" role="alert">
+          Indique uma taxa de IVA entre 0 e 100 %.
+        </p>
+        }
       </label>
       <label>
         Tipo
@@ -330,16 +433,11 @@
         Atualizar artigo
       </button>
       } @case ('confirm') {
-      <button
-        type="button"
-        class="primary"
-        [disabled]="busy() || form.invalid"
-        (click)="save(true)"
-      >
+      <button type="button" class="primary" [disabled]="busy()" (click)="save(true)">
         {{ busy() ? 'A guardar…' : 'Confirmar e guardar rascunho' }}
       </button>
       } @default {
-      <button type="submit" class="primary" [disabled]="busy() || form.invalid">
+      <button type="submit" class="primary" [disabled]="busy()">
         {{ busy() ? 'A guardar…' : 'Guardar' }}
       </button>
       } }
@@ -354,6 +452,7 @@
 >
   <form
     [formGroup]="packForm"
+    novalidate
     (ngSubmit)="savePack()"
     [attr.aria-describedby]="packFormError() ? 'pack-form-error' : null"
   >
@@ -363,12 +462,29 @@
       } @else {
       <label class="full">
         Artigo local
-        <select gfField formControlName="articleId" required>
+        <select
+          gfField
+          formControlName="articleId"
+          required
+          [attr.aria-invalid]="
+            packForm.controls.articleId.touched && packForm.controls.articleId.invalid
+              ? 'true'
+              : null
+          "
+          [attr.aria-describedby]="
+            packForm.controls.articleId.touched && packForm.controls.articleId.invalid
+              ? 'pack-article-error'
+              : null
+          "
+        >
           <option value="" disabled>Escolher artigo…</option>
           @for (article of packArticleOptions(); track article.id) {
           <option [value]="article.id">{{ article.name }}</option>
           }
         </select>
+        @if (packForm.controls.articleId.touched && packForm.controls.articleId.invalid) {
+        <p id="pack-article-error" class="field-error m-0" role="alert">Escolha um artigo local.</p>
+        }
       </label>
       }
       <label>
@@ -381,7 +497,22 @@
           max="200"
           formControlName="sessionCount"
           required
+          [attr.aria-invalid]="
+            packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid
+              ? 'true'
+              : null
+          "
+          [attr.aria-describedby]="
+            packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid
+              ? 'pack-sessions-error'
+              : null
+          "
         />
+        @if (packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid) {
+        <p id="pack-sessions-error" class="field-error m-0" role="alert">
+          Indique um número inteiro de sessões entre 1 e 200.
+        </p>
+        }
       </label>
       <label>
         Serviço
@@ -394,7 +525,29 @@
       </label>
       <label>
         Validade em dias (opcional)
-        <input gfField type="number" step="1" min="1" max="3650" formControlName="validityDays" />
+        <input
+          gfField
+          type="number"
+          step="1"
+          min="1"
+          max="3650"
+          formControlName="validityDays"
+          [attr.aria-invalid]="
+            packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid
+              ? 'true'
+              : null
+          "
+          [attr.aria-describedby]="
+            packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid
+              ? 'pack-validity-error'
+              : null
+          "
+        />
+        @if (packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid) {
+        <p id="pack-validity-error" class="field-error m-0" role="alert">
+          Indique um número inteiro de dias entre 1 e 3650.
+        </p>
+        }
       </label>
       @if (packEditing()) {
       <label class="flex items-center gap-2">
@@ -415,10 +568,67 @@
       <button type="button" class="secondary" [disabled]="busy()" (click)="packFormOpen.set(false)">
         Cancelar
       </button>
-      <button type="submit" class="primary" [disabled]="busy() || packForm.invalid">
+      <button type="submit" class="primary" [disabled]="busy()">
         {{ busy() ? 'A guardar…' : 'Guardar' }}
       </button>
     </div>
   </form>
+</gf-dialog>
+} @if (pendingDeactivation(); as target) {
+<gf-dialog
+  [title]="
+    target.kind === 'family'
+      ? 'Desativar família'
+      : target.kind === 'pack'
+        ? 'Desativar pack de sessões'
+        : 'Desativar artigo'
+  "
+  [busy]="busy()"
+  (closed)="closeDeactivationDialog()"
+>
+  @if (deactivationStatus(); as status) {
+  <gf-alert tone="warning">{{ status }}</gf-alert>
+  } @else { @switch (target.kind) { @case ('family') {
+  <p class="wrap-anywhere">
+    Tem a certeza de que pretende desativar a família «{{ target.family.name }}»? Deixa de aparecer
+    no POS para novas vendas.
+  </p>
+  } @case ('pack') {
+  <p class="wrap-anywhere">
+    Tem a certeza de que pretende desativar o pack «{{ target.template.articleName }}»? Deixa de
+    poder ser vendido como pack no POS.
+  </p>
+  <p class="wrap-anywhere">
+    {{ target.template.sessionCount }} sessões · {{ packServiceName(target.template) }}
+  </p>
+  } @case ('article') {
+  <p class="wrap-anywhere">
+    Tem a certeza de que pretende desativar o artigo «{{ target.article.name }}»? Deixa de aparecer
+    à venda no POS.
+  </p>
+  <p>Preço atual: {{ euros(target.article.price) }}</p>
+  } } } @if (deactivationError()) {
+  <gf-alert tone="danger" class="mt-4">{{ deactivationError() }}</gf-alert>
+  }
+  <div class="form-actions mt-6">
+    <button
+      #cancelDeactivationButton
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="closeDeactivationDialog()"
+    >
+      {{ deactivationStatus() ? 'Fechar' : 'Cancelar' }}
+    </button>
+    @if (deactivationNeedsRefresh()) {
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="retryDeactivationRefresh()">
+      {{ busy() ? 'A atualizar…' : 'Atualizar dados' }}
+    </button>
+    } @else if (!deactivationStatus()) {
+    <button gfButton variant="danger" [disabled]="busy()" (click)="confirmDeactivation()">
+      {{ busy() ? 'A desativar…' : 'Desativar' }}
+    </button>
+    }
+  </div>
 </gf-dialog>
 }
