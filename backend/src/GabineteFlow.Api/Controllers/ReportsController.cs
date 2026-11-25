@@ -21,6 +21,19 @@ public sealed class ReportsController(IClinicApplicationService service, ClinicC
         CancellationToken ct
     ) => Ok(await service.GetActivityReportAsync(context.ClinicId, from, to, ct));
 
+    /// <summary>Resumo do dia para o líder (receita por origem, sessões e valores por cliente).
+    /// Só Admin; os totais usam a mesma base do resumo de caixa do dia.</summary>
+    [HttpGet("daily-summary")]
+    [Authorize(Policy = "Admin")]
+    public async Task<ActionResult<DailySummaryReport>> GetDailySummary(
+        [FromQuery] string? date,
+        CancellationToken ct
+    )
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await service.GetDailySummaryAsync(context.ClinicId, date, ct));
+    }
+
     [HttpPost("blind-close")]
     public async Task<ActionResult<BlindCashCloseResult>> BlindClose(
         [FromBody] BlindCashCloseRequest request,
