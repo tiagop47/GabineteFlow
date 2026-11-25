@@ -272,7 +272,8 @@
     >
       Liquidar consulta gratuita (0,00 €)</button
     >} @else {<button gfButton variant="secondary" [disabled]="busy()" (click)="startPayment()">
-      {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento' }}</button
+      {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento'
+      }}</button
     >}} @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
     selectedPack) { @if (eligiblePacks().length > 1) {
     <label class="text-sm"
@@ -339,7 +340,8 @@
     </button>
     } @else {
     <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="startPayment()">
-      {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento e emitir talão' }}
+      {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento e
+      emitir talão' }}
     </button>
     } } @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
     selectedPack) { @if (eligiblePacks().length > 1) {

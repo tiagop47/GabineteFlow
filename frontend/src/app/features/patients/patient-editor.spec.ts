@@ -394,7 +394,7 @@ describe('Fecho da ficha', () => {
   it('fecha de imediato quando não houve edição', async () => {
     const { fixture, component } = await setup();
     const closed = vi.spyOn(component.closed, 'emit');
-    button(fixture.nativeElement, 'Cancelar').click();
+    buttonByText(fixture.nativeElement, 'Cancelar').click();
     expect(closed).toHaveBeenCalledTimes(1);
   });
 });
