@@ -68,6 +68,15 @@ export class EquipmentPage {
   protected readonly stateOptions = computed(() =>
     this.editing() ? STATE_OPTIONS : CREATE_STATE_OPTIONS,
   );
+  protected readonly submitLabel = computed(() =>
+    this.saving()
+      ? this.editing()
+        ? 'A guardar…'
+        : 'A adicionar…'
+      : this.editing()
+        ? 'Guardar equipamento'
+        : 'Adicionar equipamento',
+  );
 
   protected readonly report = signal<EquipmentUtilizationReport | null>(null);
   protected readonly period = signal<EquipmentUtilizationPeriod>('30d');
@@ -84,6 +93,9 @@ export class EquipmentPage {
   protected readonly editing = signal<EquipmentUtilizationItem | null>(null);
   protected readonly saving = signal(false);
   protected readonly formError = signal('');
+  protected readonly deactivationConfirm = signal(false);
+  // Bumped whenever the form is opened/closed so a late save cannot close a newer draft.
+  private formSession = 0;
 
   protected readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -102,10 +114,13 @@ export class EquipmentPage {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((state) => {
         const published = this.form.controls.published;
-        if (state === 'inactive' && published.enabled) {
-          published.disable({ emitEvent: false });
-        } else if (state !== 'inactive' && published.disabled) {
-          published.enable({ emitEvent: false });
+        if (state === 'inactive') {
+          if (published.enabled) published.disable({ emitEvent: false });
+          // The preference stays in the control: reactivating restores it, and the
+          // payload normalizes published to false while the state is inactive.
+        } else {
+          if (published.disabled) published.enable({ emitEvent: false });
+          this.deactivationConfirm.set(false);
         }
       });
   }
@@ -190,15 +205,21 @@ export class EquipmentPage {
   }
 
   protected openCreate(): void {
+    if (this.saving()) return;
+    this.formSession++;
     this.editing.set(null);
     this.formError.set('');
+    this.deactivationConfirm.set(false);
     this.form.reset({ name: '', state: 'active', published: false, publicDescription: '' });
     this.formOpen.set(true);
   }
 
   protected edit(item: EquipmentUtilizationItem): void {
+    if (this.saving()) return;
+    this.formSession++;
     this.editing.set(item);
     this.formError.set('');
+    this.deactivationConfirm.set(false);
     this.form.reset({
       name: item.name,
       state: !item.active ? 'inactive' : item.inMaintenance ? 'maintenance' : 'active',
@@ -209,31 +230,46 @@ export class EquipmentPage {
   }
 
   protected cancelForm(): void {
+    this.formSession++;
     this.formOpen.set(false);
     this.editing.set(null);
     this.form.reset({ name: '', state: 'active', published: false, publicDescription: '' });
     this.formError.set('');
+    this.deactivationConfirm.set(false);
   }
 
-  protected async save(): Promise<void> {
+  protected confirmDeactivation(): void {
+    void this.save(true);
+  }
+
+  protected async save(confirmedDeactivation = false): Promise<void> {
     this.form.markAllAsTouched();
     if (this.form.invalid || this.saving()) return;
     const raw = this.form.getRawValue();
+    const original = this.editing();
+    const session = this.formSession;
+    // Deactivating hides the machine from the public page: only the destructive
+    // confirmation button passes confirmedDeactivation, so plain submits stop here.
+    if (original?.active && raw.state === 'inactive' && !confirmedDeactivation) {
+      this.deactivationConfirm.set(true);
+      return;
+    }
     const active = raw.state !== 'inactive';
     const value = {
       name: raw.name,
       active,
       // The 3-state selector makes active=false && inMaintenance=true impossible.
       inMaintenance: raw.state === 'maintenance',
-      published: raw.published,
+      // An inactive machine is never published, whatever the stored preference says.
+      published: active ? raw.published : false,
       publicDescription: raw.publicDescription.trim() || null,
     };
-    const original = this.editing();
     this.saving.set(true);
     this.formError.set('');
     try {
       await this.persist(value, original);
-      this.cancelForm();
+      // A newer form opened meanwhile owns the screen: only close the draft that saved.
+      if (session === this.formSession) this.cancelForm();
       this.toast.show(original ? `«${value.name}» guardado.` : `«${value.name}» criado.`, {
         tone: 'success',
       });

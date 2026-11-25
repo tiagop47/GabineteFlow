@@ -1,0 +1,7 @@
+/* Touch targets stay at least 40px tall on tablets and landscape phones,
+   above the global 720px breakpoint that only covers small screens. */
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+}

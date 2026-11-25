@@ -75,12 +75,30 @@
   </div>
 </section>
 } @if (scheduleLoading()) {
-<p role="status" class="text-sm text-muted">A carregar o seu horário…</p>
-} @if (scheduleError()) {<gf-alert tone="warning"
-  >Não foi possível consultar o seu horário. {{ scheduleError() }}</gf-alert
->} @if (schedule(); as availability) {
+<p class="sr-only" role="status">A carregar o seu horário…</p>
+<section gfCard class="mb-6 p-4 md:p-6" aria-hidden="true">
+  <gf-skeleton width="half" />
+  <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+    @for (day of [1, 2, 3, 4, 5, 6, 7]; track day) {
+    <div>
+      <gf-skeleton width="quarter" />
+      <div class="mt-2"><gf-skeleton width="three-quarters" /></div>
+    </div>
+    }
+  </div>
+</section>
+} @if (scheduleError()) {
+<gf-alert tone="warning">
+  Não foi possível consultar o seu horário. {{ scheduleError() }}
+  <button gfButton variant="secondary" class="mt-2 block" type="button" (click)="retrySchedule()">
+    Tentar novamente
+  </button>
+</gf-alert>
+} @if (schedule(); as availability) {
 <section gfCard class="p-4 md:p-6" aria-labelledby="my-schedule">
-  <h2 id="my-schedule" class="m-0 text-base font-semibold">O meu horário habitual</h2>
+  <h2 #mySchedule id="my-schedule" tabindex="-1" class="m-0 text-base font-semibold">
+    O meu horário habitual
+  </h2>
   <p class="mt-2 text-sm text-muted">
     Referência para sugestões de vagas. Pode combinar marcações fora deste horário. Horas em {{
     availability.timeZone }}.
