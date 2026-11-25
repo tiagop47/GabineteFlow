@@ -13,6 +13,7 @@
       <p>{{ account.username }}</p>
       <label
         >Palavra-passe<input
+          #passwordInput
           type="password"
           formControlName="password"
           autocomplete="current-password"
@@ -20,7 +21,11 @@
           maxlength="512"
       /></label>
       @if (error()) {
-      <p class="alert" role="alert">{{ error() }}</p>
+      <div class="alert" role="alert">
+        {{ error() }} @if (navigationFailed()) {
+        <button class="text-button" type="button" (click)="reloadPage()">Recarregar página</button>
+        }
+      </div>
       }
       <button class="primary" type="submit" [disabled]="busy() || form.invalid">
         {{ busy() ? 'A desbloquear…' : 'Desbloquear' }}

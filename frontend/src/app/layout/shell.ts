@@ -144,12 +144,8 @@ export class Shell implements OnInit {
           icon: 'settings',
           visible: () => true,
         },
-        {
-          path: '/minhas-comunicacoes',
-          label: 'Os meus avisos',
-          icon: 'message',
-          visible: () => !this.session.can('Communications.Manage'),
-        },
+        // «Os meus avisos» stays reachable by URL but is not advertised: the destination
+        // is a permanent empty state until internal notices ship.
       ],
     },
     {

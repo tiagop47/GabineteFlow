@@ -360,6 +360,235 @@ describe('Equipamentos', () => {
     expect(options).toEqual(['active', 'maintenance', 'inactive']);
   });
 
+  it('só o botão destrutivo autoriza a desativação e envia published falso', async () => {
+    const { fixture, el } = await render();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    const state = form.querySelector<HTMLSelectElement>('select[formcontrolname="state"]')!;
+    state.value = 'inactive';
+    state.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    const publishedBox = form.querySelector<HTMLInputElement>(
+      'input[formcontrolname="published"]',
+    )!;
+    expect(publishedBox.disabled).toBe(true);
+    // A preferência fica visível e conservada; a explicação aparece junto ao estado.
+    expect(publishedBox.checked).toBe(true);
+    expect(el.textContent).toContain('deixa de aparecer na página pública');
+    // A nota tem de avisar que a publicação não é reposta ao reativar.
+    expect(el.textContent).toContain('terá de ativar novamente');
+    expect(el.textContent).not.toContain('mantém-se para quando for reativado');
+
+    // Dois submits ordinários seguidos nunca chegam à mutação.
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).not.toHaveBeenCalled();
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Confirmar desativação');
+
+    // Voltar exige confirmar outra vez: o submit seguinte volta a parar no alerta.
+    button(el, 'Voltar').click();
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Confirmar desativação');
+
+    button(el, 'Confirmar desativação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).toHaveBeenCalledTimes(1);
+    expect(api.saveEquipment).toHaveBeenCalledWith(
+      expect.objectContaining({ active: false, inMaintenance: false, published: false }),
+      expect.objectContaining({ id: 'eq-1' }),
+    );
+  });
+
+  it('não reutiliza uma confirmação de desativação cancelada após submissão inválida', async () => {
+    const { fixture, el } = await render();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    const state = form.querySelector<HTMLSelectElement>('select[formcontrolname="state"]')!;
+    state.value = 'inactive';
+    state.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    name.value = '';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    button(el, 'Confirmar desativação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).not.toHaveBeenCalled();
+
+    button(el, 'Voltar').click();
+    fixture.detectChanges();
+    name.value = 'Laser 1';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.saveEquipment).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Confirmar desativação');
+  });
+
+  it('ignora cliques repetidos na confirmação e submits durante a gravação', async () => {
+    const pending = new Subject<Equipment>();
+    api.saveEquipment.mockReturnValue(pending);
+    const { fixture, el } = await render();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    const state = form.querySelector<HTMLSelectElement>('select[formcontrolname="state"]')!;
+    state.value = 'inactive';
+    state.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const confirm = button(el, 'Confirmar desativação');
+    confirm.click();
+    fixture.detectChanges();
+    expect(api.saveEquipment).toHaveBeenCalledTimes(1);
+    expect(
+      form.querySelector<HTMLButtonElement>('button[type="submit"]')?.textContent?.trim(),
+    ).toBe('A guardar…');
+    // Botão desativado e submit extra não produzem uma segunda mutação.
+    expect(confirm.disabled).toBe(true);
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    expect(api.saveEquipment).toHaveBeenCalledTimes(1);
+
+    pending.next(item({ active: false, published: false }));
+    pending.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  });
+
+  it('preserva a preferência de publicação ao alternar o estado antes de guardar', async () => {
+    const { fixture, el } = await render();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    const state = form.querySelector<HTMLSelectElement>('select[formcontrolname="state"]')!;
+    const publishedBox = form.querySelector<HTMLInputElement>(
+      'input[formcontrolname="published"]',
+    )!;
+
+    state.value = 'inactive';
+    state.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    state.value = 'active';
+    state.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(publishedBox.disabled).toBe(false);
+    expect(publishedBox.checked).toBe(true);
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).toHaveBeenCalledWith(
+      expect.objectContaining({ active: true, published: true }),
+      expect.objectContaining({ id: 'eq-1' }),
+    );
+  });
+
+  it('envia published falso num registo antigo inativo com preferência gravada', async () => {
+    api.equipmentUtilization.mockReturnValue(
+      of(report([item({ active: false, published: true })])),
+    );
+    const { fixture, el } = await render();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).toHaveBeenCalledWith(
+      expect.objectContaining({ active: false, published: false }),
+      expect.objectContaining({ id: 'eq-1' }),
+    );
+  });
+
+  it('bloqueia a troca de formulário enquanto uma gravação está pendente', async () => {
+    const pending = new Subject<Equipment>();
+    api.saveEquipment.mockReturnValue(pending);
+    const { fixture, el } = await render();
+    button(el, 'Novo equipamento').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    name.value = 'Primeiro rascunho';
+    name.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    expect(
+      form.querySelector<HTMLButtonElement>('button[type="submit"]')?.textContent?.trim(),
+    ).toBe('A adicionar…');
+    expect(button(el, 'Editar').disabled).toBe(true);
+    expect(button(el, 'Novo equipamento').disabled).toBe(true);
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    // O formulário aberto continua a ser o rascunho que iniciou o pedido.
+    expect(form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')?.value).toBe(
+      'Primeiro rascunho',
+    );
+
+    pending.next({ id: 'eq-new', name: 'Primeiro rascunho', active: true, version: 1 });
+    pending.complete();
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(el.querySelector('form')).toBeNull();
+  });
+
+  it('não pede confirmação ao desativar um equipamento já inativo', async () => {
+    api.equipmentUtilization.mockReturnValue(
+      of(report([item({ active: false, published: false })])),
+    );
+    const { fixture, el } = await render();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    const form = el.querySelector<HTMLFormElement>('form')!;
+    form.dispatchEvent(new Event('submit'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.saveEquipment).toHaveBeenCalledWith(
+      expect.objectContaining({ active: false }),
+      expect.objectContaining({ id: 'eq-1' }),
+    );
+    expect(el.textContent).not.toContain('Confirmar desativação');
+  });
+
+  it('mostra a descrição pública completa no cartão, sem depender de title', async () => {
+    const description = 'Laser de diodo para fisioterapia. '.repeat(9).slice(0, 300);
+    expect(description.length).toBe(300);
+    api.equipmentUtilization.mockReturnValue(
+      of(report([item({ publicDescription: description })])),
+    );
+    const { el } = await render();
+    const paragraph = Array.from(el.querySelectorAll('article p')).find((p) =>
+      p.textContent?.includes('Laser de diodo'),
+    );
+    expect(paragraph?.textContent?.trim()).toBe(description.trim());
+    expect(paragraph?.hasAttribute('title')).toBe(false);
+  });
+
   it('edita um equipamento e envia a versão atual', async () => {
     api.saveEquipment.mockReturnValue(of(item({ version: 2 })));
     const { fixture, el } = await render();

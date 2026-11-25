@@ -2,7 +2,14 @@
   title="Equipamentos"
   description="Máquinas e aparelhos do gabinete: estado, utilização e marcações associadas."
 >
-  <button actions gfButton variant="primary" type="button" (click)="openCreate()">
+  <button
+    actions
+    gfButton
+    variant="primary"
+    type="button"
+    [disabled]="saving()"
+    (click)="openCreate()"
+  >
     Novo equipamento
   </button>
 </gf-page-header>
@@ -70,6 +77,12 @@
         />
         <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
       </label>
+      @if (form.controls.state.value === 'inactive') {
+      <p class="full text-xs text-muted">
+        Ao guardar como inativo, o equipamento deixa de aparecer na página pública. Quando o voltar
+        a ativar, terá de ativar novamente esta opção se quiser publicá-lo.
+      </p>
+      }
       <label class="full"
         >Descrição pública (opcional)<textarea
           gfField
@@ -96,14 +109,41 @@
     <p class="field-error" id="equipment-name-error" role="alert">
       Indique o nome do equipamento (até 100 caracteres).
     </p>
-    } @if ( form.controls.publicDescription.touched && form.controls.publicDescription.invalid ) {
+    } @if (form.controls.publicDescription.touched && form.controls.publicDescription.invalid) {
     <p class="field-error" id="equipment-description-error" role="alert">
       A descrição pública não pode exceder 300 caracteres.
     </p>
+    } @if (deactivationConfirm()) {
+    <gf-alert tone="warning" class="my-3">
+      <p class="m-0 font-medium">
+        Desativar «{{ editing()?.name }}»? O equipamento fica inativo e deixa de aparecer na página
+        pública.
+      </p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button
+          gfButton
+          variant="danger"
+          type="button"
+          [disabled]="saving()"
+          (click)="confirmDeactivation()"
+        >
+          {{ saving() ? 'A desativar…' : 'Confirmar desativação' }}
+        </button>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="saving()"
+          (click)="deactivationConfirm.set(false)"
+        >
+          Voltar
+        </button>
+      </div>
+    </gf-alert>
     }
     <div class="form-actions">
       <button gfButton variant="primary" type="submit" [disabled]="saving()">
-        {{ editing() ? 'Guardar equipamento' : 'Adicionar equipamento' }}
+        {{ submitLabel() }}
       </button>
       <button gfButton type="button" [disabled]="saving()" (click)="cancelForm()">Cancelar</button>
     </div>
@@ -140,7 +180,14 @@
   title="Ainda não há equipamentos"
   description="Registe as máquinas que os serviços podem precisar."
 >
-  <button gfButton variant="primary" type="button" class="mt-4" (click)="openCreate()">
+  <button
+    gfButton
+    variant="primary"
+    type="button"
+    class="mt-4"
+    [disabled]="saving()"
+    (click)="openCreate()"
+  >
     Novo equipamento
   </button>
 </gf-empty-state>
@@ -170,10 +217,13 @@
               pública' }}
             </gf-badge>
           </div>
+          @if (item.publicDescription) {
+          <p class="m-0 mt-2 text-sm wrap-anywhere text-muted">{{ item.publicDescription }}</p>
+          }
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button gfButton type="button" (click)="edit(item)">Editar</button>
+        <button gfButton type="button" [disabled]="saving()" (click)="edit(item)">Editar</button>
         @if (canManagePhotos()) {
         <button gfButton type="button" (click)="photoEquipment.set(item)">Fotografia</button>
         }
