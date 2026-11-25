@@ -5,9 +5,22 @@ import { provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { SmartSchedulingApi, Suggestion, Vacancy } from './smart-scheduling-api';
+import { SmartSchedulingApi, Suggestion, Vacancy, WaitlistEntry } from './smart-scheduling-api';
 import { SmartScheduling } from './smart-scheduling';
 import { Appointment } from '../../core/models';
+
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
 
 describe('Agenda Inteligente com aprovação humana', () => {
   const api = {
@@ -107,21 +120,39 @@ describe('Agenda Inteligente com aprovação humana', () => {
     expect(document.activeElement).toBe(heading);
   });
 
-  it('distingue carregamento, falha, repetição e vazio', async () => {
-    const loading = new Subject<Vacancy[]>();
-    api.vacancies.mockReturnValueOnce(loading).mockReturnValueOnce(of([]));
+  it('distingue carregamento, falha, repetição e vazio de forma independente por secção', async () => {
+    const loadingVacancies = new Subject<Vacancy[]>();
+    const entry: WaitlistEntry = {
+      id: 'w-keep',
+      patientId: 'p1',
+      patientName: 'Inês Costa',
+      patientPhone: null,
+      serviceId: 's1',
+      serviceName: 'Consulta',
+      preferredPractitionerId: null,
+      earliestStart: '2030-01-07T09:00:00Z',
+      latestEnd: '2030-01-07T18:00:00Z',
+      requestedAt: '2030-01-06T10:00:00Z',
+      status: 'Waiting',
+      version: 1,
+      appointmentId: null,
+    };
+    api.list.mockReturnValueOnce(of({ items: [entry], page: 1, totalPages: 1 }));
+    api.vacancies.mockReturnValueOnce(loadingVacancies).mockReturnValueOnce(of([]));
     const fixture = TestBed.createComponent(SmartScheduling);
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
-    expect(element.textContent).toContain('A carregar as vagas e a lista de espera');
+    expect(element.textContent).toContain('A carregar as vagas');
     expect(element.textContent).not.toContain('Sem vagas por preencher');
 
-    loading.error(new HttpErrorResponse({ status: 503 }));
+    loadingVacancies.error(new HttpErrorResponse({ status: 503 }));
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(element.textContent).toContain('Não foi possível carregar as vagas');
+      expect(element.textContent).toContain('Não foi possível carregar as vagas.');
     });
     expect(element.textContent).not.toContain('Sem vagas por preencher');
+    // Waitlist succeeded independently and stays visible even when vacancies failed.
+    expect(element.textContent).toContain('Inês Costa');
 
     Array.from(element.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Tentar novamente'))!
@@ -130,8 +161,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       fixture.detectChanges();
       expect(element.textContent).toContain('Sem vagas por preencher');
     });
-    expect(element.textContent).toContain('Sem pedidos na lista de espera');
-    expect(element.textContent).not.toContain('Não foi possível carregar as vagas');
+    expect(element.textContent).not.toContain('Não foi possível carregar as vagas.');
   });
 
   it('distingue horas locais iguais nos dois lados da mudança da hora', () => {
@@ -168,6 +198,370 @@ describe('Agenda Inteligente com aprovação humana', () => {
     expect(fixture.componentInstance['vacancies']()).toEqual([freshVacancy]);
     expect(fixture.componentInstance['page']()).toBe(2);
     expect(fixture.componentInstance['loading']()).toBe(false);
+  });
+
+  it('pede confirmação com botão de perigo ao retirar da lista e mostra aviso inline de sucesso ou erro', async () => {
+    const entry: WaitlistEntry = {
+      id: 'w1',
+      patientId: 'p1',
+      patientName: 'Carla Dias',
+      patientPhone: null,
+      serviceId: 's1',
+      serviceName: 'Consulta',
+      preferredPractitionerId: null,
+      earliestStart: '2030-01-07T09:00:00Z',
+      latestEnd: '2030-01-07T18:00:00Z',
+      requestedAt: '2030-01-06T10:00:00Z',
+      status: 'Waiting',
+      version: 1,
+      appointmentId: null,
+    };
+    api.list.mockReturnValue(of({ items: [entry], page: 1, totalPages: 1 }));
+    api.cancel
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+      .mockReturnValueOnce(of(void 0));
+
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const element = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Carla Dias');
+    });
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
+
+    button('Retirar da lista').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.cancel).not.toHaveBeenCalled();
+    expect(element.textContent).toContain('Retirar da lista de espera?');
+    expect(document.activeElement).toBe(button('Manter na lista'));
+    const confirmBtn = Array.from(
+      element.querySelectorAll<HTMLButtonElement>('gf-dialog button'),
+    ).find((b) => b.textContent?.includes('Retirar'))!;
+    expect(confirmBtn.classList).toContain('border-danger');
+
+    // Error keeps dialog open with inline alert.
+    confirmBtn.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('gf-dialog [role="alert"]')).not.toBeNull();
+    });
+    expect(element.querySelector('gf-dialog')).not.toBeNull();
+
+    // Retry succeeds, closes dialog, focuses heading after modal closes and shows inline success notice.
+    confirmBtn.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('gf-dialog')).toBeNull();
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Pedido de Carla Dias retirado da lista de espera.');
+    expect(document.activeElement).toBe(element.querySelector('#waitlist-heading'));
+  });
+
+  it('em conflito 409/412 ao retirar remove o botão obsoleto, oferece atualizar lista e usa a versão atualizada', async () => {
+    const entryV1: WaitlistEntry = {
+      id: 'w1',
+      patientId: 'p1',
+      patientName: 'Carla Dias',
+      patientPhone: null,
+      serviceId: 's1',
+      serviceName: 'Consulta',
+      preferredPractitionerId: null,
+      earliestStart: '2030-01-07T09:00:00Z',
+      latestEnd: '2030-01-07T18:00:00Z',
+      requestedAt: '2030-01-06T10:00:00Z',
+      status: 'Waiting',
+      version: 1,
+      appointmentId: null,
+    };
+    const entryV2: WaitlistEntry = { ...entryV1, version: 2 };
+    api.list
+      .mockReturnValueOnce(of({ items: [entryV1], page: 1, totalPages: 1 }))
+      .mockReturnValueOnce(of({ items: [entryV2], page: 1, totalPages: 1 }))
+      .mockReturnValueOnce(of({ items: [], page: 1, totalPages: 1 }));
+    api.cancel
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(of(void 0));
+
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const element = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Carla Dias');
+    });
+
+    const dialogButton = (label: string) =>
+      Array.from(element.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes(label),
+      );
+
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Retirar da lista'))!
+      .click();
+    fixture.detectChanges();
+
+    dialogButton('Retirar')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(dialogButton('Atualizar lista')).toBeDefined();
+    });
+    // Obsolete Retirar action is removed on conflict.
+    expect(dialogButton('Retirar')).toBeUndefined();
+
+    // Refreshing loads version 2 (still Waiting) and allows confirming with the new version.
+    dialogButton('Atualizar lista')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(dialogButton('Retirar')).toBeDefined();
+    });
+    dialogButton('Retirar')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('gf-dialog')).toBeNull();
+    });
+    expect(api.cancel).toHaveBeenNthCalledWith(2, expect.objectContaining({ version: 2 }));
+  });
+
+  it('em conflito 409/412 fecha o diálogo quando a lista atualizada mostra o pedido já tratado', async () => {
+    const entryV1: WaitlistEntry = {
+      id: 'w1',
+      patientId: 'p1',
+      patientName: 'Carla Dias',
+      patientPhone: null,
+      serviceId: 's1',
+      serviceName: 'Consulta',
+      preferredPractitionerId: null,
+      earliestStart: '2030-01-07T09:00:00Z',
+      latestEnd: '2030-01-07T18:00:00Z',
+      requestedAt: '2030-01-06T10:00:00Z',
+      status: 'Waiting',
+      version: 1,
+      appointmentId: null,
+    };
+    const bookedEntry: WaitlistEntry = { ...entryV1, status: 'Booked', version: 2 };
+    api.list
+      .mockReturnValueOnce(of({ items: [entryV1], page: 1, totalPages: 1 }))
+      .mockReturnValueOnce(of({ items: [bookedEntry], page: 1, totalPages: 1 }));
+    api.cancel.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const element = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Carla Dias');
+    });
+
+    const dialogButton = (label: string) =>
+      Array.from(element.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes(label),
+      );
+
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Retirar da lista'))!
+      .click();
+    fixture.detectChanges();
+
+    dialogButton('Retirar')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(dialogButton('Atualizar lista')).toBeDefined();
+    });
+
+    dialogButton('Atualizar lista')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('gf-dialog')).toBeNull();
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('já não está em espera');
+    expect(document.activeElement).toBe(element.querySelector('#waitlist-heading'));
+  });
+
+  it('não afirma que o pedido saiu da espera quando ele apenas não aparece na página atual', async () => {
+    const entry: WaitlistEntry = {
+      id: 'w1',
+      patientId: 'p1',
+      patientName: 'Carla Dias',
+      patientPhone: null,
+      serviceId: 's1',
+      serviceName: 'Consulta',
+      preferredPractitionerId: null,
+      earliestStart: '2030-01-07T09:00:00Z',
+      latestEnd: '2030-01-07T18:00:00Z',
+      requestedAt: '2030-01-06T10:00:00Z',
+      status: 'Waiting',
+      version: 1,
+      appointmentId: null,
+    };
+    api.list
+      .mockReturnValueOnce(of({ items: [entry], page: 1, totalPages: 1 }))
+      .mockReturnValueOnce(of({ items: [], page: 1, totalPages: 2 }));
+    api.cancel.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const element = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Carla Dias');
+    });
+
+    const dialogButton = (label: string) =>
+      Array.from(element.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes(label),
+      );
+
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Retirar da lista'))!
+      .click();
+    fixture.detectChanges();
+    dialogButton('Retirar')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(dialogButton('Atualizar lista')).toBeDefined();
+    });
+
+    dialogButton('Atualizar lista')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.querySelector('gf-dialog')).toBeNull();
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('não aparece na página atual');
+    expect(element.textContent).not.toContain('já não está em espera');
+  });
+
+  it('mostra validação junto aos campos ao clicar em Guardar pedido e bloqueia edição durante a gravação', async () => {
+    const pendingAdd = new Subject<{ id: string }>();
+    api.add.mockReturnValue(pendingAdd);
+    const fixture = TestBed.createComponent(SmartScheduling);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+
+    // Open form via the real trigger button.
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Adicionar à lista de espera'))!
+      .click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const submitBtn = element.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    submitBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.add).not.toHaveBeenCalled();
+    const form = element.querySelector('form')!;
+    expect(form.textContent).toContain('Complete os dados da lista de espera.');
+    const patientSelect = element.querySelector<HTMLSelectElement>('#waitlist-patient')!;
+    expect(patientSelect.getAttribute('aria-invalid')).toBe('true');
+    expect(element.querySelector('#waitlist-patient-error')?.textContent).toContain('paciente');
+    expect(document.activeElement).toBe(patientSelect);
+
+    // Fill fields and click submit while API request stays pending.
+    const component = fixture.componentInstance;
+    component['patientId'] = 'p1';
+    component['serviceId'] = 's1';
+    component['practitionerId'] = 'pr1';
+    component['earliest'] = '2030-01-07T09:00';
+    component['latest'] = '2030-01-07T12:00';
+    fixture.detectChanges();
+
+    submitBtn.click();
+    fixture.detectChanges();
+
+    expect(api.add).toHaveBeenCalledOnce();
+    const fieldset = element.querySelector<HTMLFieldSetElement>('form fieldset')!;
+    expect(fieldset.disabled).toBe(true);
+    expect(submitBtn.disabled).toBe(true);
+    expect(submitBtn.textContent).toContain('A guardar…');
+
+    pendingAdd.next({ id: 'w-new' });
+    pendingAdd.complete();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(component['showForm']()).toBe(false);
+    });
+    expect(component['serviceId']).toBe('');
+    expect(component['practitionerId']).toBe('');
+    expect(component['earliest']).toBe('');
+    expect(component['latest']).toBe('');
+  });
+
+  it('mantém paginação montada com aria-busy durante leitura e repete a página pedida em erro', async () => {
+    const entry: WaitlistEntry = {
+      id: 'w1',
+      patientId: 'p1',
+      patientName: 'Carla Dias',
+      patientPhone: null,
+      serviceId: 's1',
+      serviceName: 'Consulta',
+      preferredPractitionerId: null,
+      earliestStart: '2030-01-07T09:00:00Z',
+      latestEnd: '2030-01-07T18:00:00Z',
+      requestedAt: '2030-01-06T10:00:00Z',
+      status: 'Waiting',
+      version: 1,
+      appointmentId: null,
+    };
+    api.list.mockReturnValueOnce(of({ items: [entry], page: 1, totalPages: 3 }));
+    const fixture = TestBed.createComponent(SmartScheduling);
+    const element = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Página 1 de 3');
+    });
+
+    // While loading page 2, pagination stays mounted with aria-busy="true" and disabled buttons.
+    const nextList = new Subject<{ items: WaitlistEntry[]; page: number; totalPages: number }>();
+    api.list.mockReturnValueOnce(nextList);
+    const nav = () =>
+      element.querySelector<HTMLElement>('nav[aria-label="Páginas da lista de espera"]');
+    const nextBtn = () =>
+      Array.from(nav()!.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Seguinte'),
+      ) as HTMLButtonElement;
+    nextBtn().click();
+    fixture.detectChanges();
+
+    expect(nav()).not.toBeNull();
+    expect(nav()!.getAttribute('aria-busy')).toBe('true');
+    expect(nextBtn().disabled).toBe(true);
+    const heading = element.querySelector<HTMLElement>('#waitlist-heading')!;
+    fixture.componentInstance['changePage'](3, heading);
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(api.list).toHaveBeenNthCalledWith(2, 2);
+
+    // Local retry in waitlist section retries the failed page (2), not page 1.
+    nextList.error(new HttpErrorResponse({ status: 503 }));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(
+        element.querySelector('section[aria-labelledby="waitlist-heading"]')?.textContent,
+      ).toContain('Não foi possível carregar a lista de espera.');
+    });
+    api.list.mockReturnValueOnce(of({ items: [entry], page: 2, totalPages: 3 }));
+    const localRetry = Array.from(
+      element.querySelectorAll<HTMLButtonElement>(
+        'section[aria-labelledby="waitlist-heading"] button',
+      ),
+    ).find((b) => b.textContent?.includes('Tentar novamente'))!;
+    localRetry.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(element.textContent).toContain('Página 2 de 3');
+    });
+    expect(api.list).toHaveBeenNthCalledWith(3, 2);
   });
 });
 

@@ -11,11 +11,30 @@
       Este horário tem alterações que ainda não foram guardadas. Ao fechar, o que introduziu é
       perdido e o profissional fica com o horário anterior.
     </p>
-    <div class="actions">
-      <button type="button" class="secondary" (click)="closing.set(false)">
+    <div class="mt-6 flex flex-wrap justify-end gap-2">
+      <button #keepEditingBtn gfButton variant="secondary" (click)="closing.set(false)">
         Continuar a editar
       </button>
-      <button type="button" class="primary" (click)="discard()">Descartar e fechar</button>
+      <button gfButton variant="danger" (click)="discard()">Descartar e fechar</button>
+    </div>
+  </gf-dialog>
+  } @if (confirmingPreset()) {
+  <gf-dialog
+    title="Substituir intervalos?"
+    [busy]="saving()"
+    (closed)="confirmingPreset.set(false)"
+  >
+    <p class="m-0">
+      Os {{ rows.length }} intervalos atuais vão ser substituídos pelos dias úteis (09:00–13:00 e
+      14:00–18:00). Pode descartar as alterações antes de guardar.
+    </p>
+    <div class="mt-6 flex flex-wrap justify-end gap-2">
+      <button #cancelPresetBtn gfButton variant="secondary" (click)="confirmingPreset.set(false)">
+        Cancelar
+      </button>
+      <button gfButton variant="danger" (click)="confirmUseWeekdays()">
+        Substituir intervalos
+      </button>
     </div>
   </gf-dialog>
   } @if (error()) {
@@ -30,13 +49,17 @@
       [disabled]="saving() || loading()"
       (click)="reload()"
     >
-      Atualizar dados
+      {{ loading() ? 'A atualizar…' : 'Atualizar dados' }}
+    </button>
+    } @else if (!schedule() && !loading()) {
+    <button gfButton class="mt-2" [disabled]="loading()" (click)="reload()">
+      Tentar novamente
     </button>
     }
   </gf-alert>
   } @if (notice()) {
   <gf-alert tone="success">{{ notice() }}</gf-alert>
-  } @if (loading()) {
+  } @if (loading() && !schedule()) {
   <p class="sr-only" role="status">A carregar horário.</p>
   <div class="loading" data-testid="availability-loading">
     <gf-skeleton width="three-quarters" />
@@ -45,19 +68,24 @@
   </div>
   } @if (schedule(); as value) {
   <p>Horas no fuso {{ value.timeZone }}. Este é o horário habitual do profissional.</p>
-  <form (ngSubmit)="save()">
-    <fieldset [disabled]="saving()">
+  <form novalidate (ngSubmit)="save()">
+    <fieldset [disabled]="saving() || loading()">
       <legend>Disponibilidade semanal</legend>
       <label class="check"
-        ><input type="checkbox" name="enforced" [(ngModel)]="enforced" /> Usar este horário nas
-        sugestões de vagas</label
+        ><input
+          type="checkbox"
+          name="enforced"
+          [(ngModel)]="enforced"
+          (ngModelChange)="onDraftEdited()"
+        />
+        Usar este horário nas sugestões de vagas</label
       >
       <p class="help">
         As sugestões respeitam os intervalos e ausências definidos. Pode criar ou reagendar
         marcações manualmente fora do horário habitual, por exemplo para horas extra.
       </p>
       <div class="actions">
-        <button type="button" class="secondary" (click)="useWeekdays()">
+        <button type="button" class="secondary" (click)="requestUseWeekdays()">
           Preencher dias úteis, 09–13 e 14–18
         </button>
         <button
@@ -69,29 +97,69 @@
           Adicionar intervalo
         </button>
       </div>
-      @for (row of rows; track $index; let i = $index) {
+      @if (pendingUndo(); as undo) { @if (undo.kind === 'window') {
+      <gf-alert tone="info" class="my-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>{{ undo.message }}</span>
+          <button
+            type="button"
+            gfButton
+            variant="quiet"
+            [disabled]="saving() || loading()"
+            (click)="undoRemoval()"
+          >
+            Anular
+          </button>
+        </div>
+      </gf-alert>
+      } } @for (row of rows; track $index; let i = $index) {
       <div class="window-row">
         <label
-          >Dia<select gfField [name]="'day-' + i" [(ngModel)]="row.dayOfWeek">
+          >Dia<select
+            gfField
+            [name]="'day-' + i"
+            [(ngModel)]="row.dayOfWeek"
+            (ngModelChange)="onDraftEdited()"
+          >
             @for (day of days; track day.value) {
             <option [ngValue]="day.value">{{ day.label }}</option>
             }
           </select></label
         >
         <label
-          >Início<input gfField type="time" required [name]="'start-' + i" [(ngModel)]="row.start"
-        /></label>
+          >Início<input
+            gfField
+            type="time"
+            required
+            [id]="'start-' + i"
+            [name]="'start-' + i"
+            [attr.aria-invalid]="rowError(i)?.start ? 'true' : null"
+            [attr.aria-describedby]="rowError(i)?.start ? 'start-error-' + i : null"
+            [(ngModel)]="row.start"
+            (ngModelChange)="onRowTimeChange(i)"
+          />
+          @if (rowError(i)?.start; as err) {
+          <span [id]="'start-error-' + i" class="text-xs text-danger" role="alert">{{ err }}</span>
+          }
+        </label>
         <label
           >Fim (HH:mm)<input
             gfField
             type="text"
-            inputmode="numeric"
             pattern="([01][0-9]|2[0-3]):[0-5][0-9]|24:00"
             placeholder="18:00 ou 24:00"
             required
+            [id]="'end-' + i"
             [name]="'end-' + i"
+            [attr.aria-invalid]="rowError(i)?.end ? 'true' : null"
+            [attr.aria-describedby]="rowError(i)?.end ? 'end-error-' + i : null"
             [(ngModel)]="row.end"
-        /></label>
+            (ngModelChange)="onRowTimeChange(i)"
+          />
+          @if (rowError(i)?.end; as err) {
+          <span [id]="'end-error-' + i" class="text-xs text-danger" role="alert">{{ err }}</span>
+          }
+        </label>
         <button
           type="button"
           class="secondary"
@@ -105,27 +173,51 @@
       <p class="help">Sem intervalos semanais definidos.</p>
       }
     </fieldset>
-    <fieldset [disabled]="saving()">
+    <fieldset [disabled]="saving() || loading()">
       <legend>Ausências de dia inteiro</legend>
       <div class="actions">
         <label
           >Dia de ausência<input
             gfField
+            id="closed-date"
             type="date"
             name="closedDate"
+            [attr.aria-invalid]="closedDateError() ? 'true' : null"
+            [attr.aria-describedby]="closedDateError() ? 'closed-date-error' : null"
             [(ngModel)]="newClosedDate"
+            (ngModelChange)="onClosedDateChange()"
             min="2000-01-01"
             max="2100-12-31"
-        /></label>
+          />
+          @if (closedDateError(); as err) {
+          <span id="closed-date-error" class="text-xs text-danger" role="alert">{{ err }}</span>
+          }
+        </label>
         <button
           type="button"
           class="secondary"
-          [disabled]="!newClosedDate || closedDates.length >= 400"
+          [disabled]="!newClosedDate.trim() || closedDates.length >= 400"
           (click)="addClosedDate()"
         >
           Adicionar ausência
         </button>
       </div>
+      @if (pendingUndo(); as undo) { @if (undo.kind === 'closedDate') {
+      <gf-alert tone="info" class="my-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span>{{ undo.message }}</span>
+          <button
+            type="button"
+            gfButton
+            variant="quiet"
+            [disabled]="saving() || loading()"
+            (click)="undoRemoval()"
+          >
+            Anular
+          </button>
+        </div>
+      </gf-alert>
+      } }
       <ul>
         @for (date of closedDates; track date) {
         <li>
@@ -146,7 +238,7 @@
       Alterar o horário habitual não cancela nem altera consultas existentes. As marcações manuais
       continuam a verificar conflitos de paciente e profissional.
     </p>
-    <button type="submit" class="primary" [disabled]="saving()">
+    <button type="submit" class="primary" [disabled]="saving() || loading()">
       {{ saving() ? 'A guardar…' : 'Guardar horário' }}
     </button>
   </form>
