@@ -27,7 +27,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Version,
                 x.Published,
                 x.PublicDescription,
-                x.InMaintenance
+                x.InMaintenance,
+                x.CleanupMinutes
             ))
             .ToListAsync(ct);
 
@@ -42,7 +43,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             request.Name,
             request.Published,
             request.PublicDescription,
-            request.InMaintenance
+            request.InMaintenance,
+            request.CleanupMinutes
         );
         db.Equipment.Add(entity);
         Audit(context, "Equipment.Created", entity.Id);
@@ -71,7 +73,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             request.Active,
             request.PublishedSpecified ? request.Published ?? false : entity.Published,
             request.PublicDescriptionSpecified ? request.PublicDescription : entity.PublicDescription,
-            request.InMaintenanceSpecified ? request.InMaintenance ?? false : entity.InMaintenance
+            request.InMaintenanceSpecified ? request.InMaintenance ?? false : entity.InMaintenance,
+            request.CleanupMinutes
         );
         Audit(context, deactivated ? "Equipment.Deactivated" : "Equipment.Updated", id);
         await SaveAsync(ct);
@@ -87,7 +90,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             entity.Version,
             entity.Published,
             entity.PublicDescription,
-            entity.InMaintenance
+            entity.InMaintenance,
+            entity.CleanupMinutes
         );
 
     public async Task<IReadOnlyList<EquipmentUtilizationItem>> GetUtilizationAsync(
@@ -117,6 +121,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.InMaintenance,
                 x.Published,
                 x.PublicDescription,
+                x.CleanupMinutes,
                 x.Version,
             })
             .ToListAsync(ct);
@@ -185,7 +190,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     availableHours,
                     hasAvailability ? Math.Round(bookedMinutes / availableMinutes * 100.0, 1) : null,
                     upcoming.Count == 0 ? null : upcoming.Min(f => f.StartsAt),
-                    upcoming.Count
+                    upcoming.Count,
+                    x.CleanupMinutes
                 );
             })
             .ToList();

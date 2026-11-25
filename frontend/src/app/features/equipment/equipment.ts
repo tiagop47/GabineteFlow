@@ -102,6 +102,10 @@ export class EquipmentPage {
     state: ['active' as EquipmentState, Validators.required],
     published: [false],
     publicDescription: ['', [Validators.maxLength(300)]],
+    cleanupMinutes: [
+      0,
+      [Validators.required, Validators.min(0), Validators.max(60), Validators.pattern(/^\d+$/)],
+    ],
   });
 
   private requestId = 0;
@@ -210,7 +214,13 @@ export class EquipmentPage {
     this.editing.set(null);
     this.formError.set('');
     this.deactivationConfirm.set(false);
-    this.form.reset({ name: '', state: 'active', published: false, publicDescription: '' });
+    this.form.reset({
+      name: '',
+      state: 'active',
+      published: false,
+      publicDescription: '',
+      cleanupMinutes: 0,
+    });
     this.formOpen.set(true);
   }
 
@@ -225,6 +235,7 @@ export class EquipmentPage {
       state: !item.active ? 'inactive' : item.inMaintenance ? 'maintenance' : 'active',
       published: item.published,
       publicDescription: item.publicDescription ?? '',
+      cleanupMinutes: item.cleanupMinutes ?? 0,
     });
     this.formOpen.set(true);
   }
@@ -233,7 +244,13 @@ export class EquipmentPage {
     this.formSession++;
     this.formOpen.set(false);
     this.editing.set(null);
-    this.form.reset({ name: '', state: 'active', published: false, publicDescription: '' });
+    this.form.reset({
+      name: '',
+      state: 'active',
+      published: false,
+      publicDescription: '',
+      cleanupMinutes: 0,
+    });
     this.formError.set('');
     this.deactivationConfirm.set(false);
   }
@@ -263,6 +280,7 @@ export class EquipmentPage {
       // An inactive machine is never published, whatever the stored preference says.
       published: active ? raw.published : false,
       publicDescription: raw.publicDescription.trim() || null,
+      cleanupMinutes: raw.cleanupMinutes,
     };
     this.saving.set(true);
     this.formError.set('');
@@ -288,6 +306,7 @@ export class EquipmentPage {
       inMaintenance: boolean;
       published?: boolean;
       publicDescription?: string | null;
+      cleanupMinutes?: number;
     },
     original: EquipmentUtilizationItem | null,
   ): Promise<Equipment> {

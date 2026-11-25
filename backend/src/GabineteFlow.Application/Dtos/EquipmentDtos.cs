@@ -7,18 +7,22 @@ public sealed record EquipmentView(
     int Version,
     bool Published = false,
     string? PublicDescription = null,
-    bool InMaintenance = false
+    bool InMaintenance = false,
+    int CleanupMinutes = 0
 );
 
 public sealed record CreateEquipment(
     string Name,
     bool Published = false,
     string? PublicDescription = null,
-    bool InMaintenance = false
+    bool InMaintenance = false,
+    int CleanupMinutes = 0
 );
 
 public sealed record UpdateEquipment(string Name, bool Active, int Version)
 {
+    public int? CleanupMinutes { get; init; }
+
     // Omitted keeps the current value, so older clients cannot unpublish or clear it by accident.
     private bool? published;
     public bool? Published
@@ -86,5 +90,6 @@ public sealed record EquipmentUtilizationItem(
     double AvailableHours,
     double? UtilizationPercent,
     DateTimeOffset? NextAppointmentStartsAtUtc,
-    int FutureScheduledCount
+    int FutureScheduledCount,
+    int CleanupMinutes = 0
 );

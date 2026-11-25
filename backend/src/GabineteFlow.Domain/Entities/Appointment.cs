@@ -19,6 +19,8 @@ public sealed class Appointment : ClinicEntity
 
     /// <summary>Copied from the service at booking time; later service changes do not move existing bookings.</summary>
     public Guid? EquipmentId { get; private set; }
+    public bool BlocksPractitioner { get; private set; } = true;
+    public DateTimeOffset? EquipmentBusyUntilUtc { get; private set; }
     public Guid? StaffOrganizationId { get; private set; }
     public Guid? StaffMemberId { get; private set; }
 
@@ -160,7 +162,7 @@ public sealed class Appointment : ClinicEntity
         if (ProposalExpiresAt.Value <= utcNow || ProposedStartsAt.Value <= utcNow)
             throw new ConflictException("O prazo desta proposta terminou.");
         StartsAt = ProposedStartsAt.Value;
-        EndsAt = ProposedEndsAt.Value;
+        MoveEnd(ProposedEndsAt.Value);
         PendingApproval = false;
         Status = AppointmentStatus.Scheduled;
         ProposalStatus = AppointmentProposalStatus.Accepted;
@@ -254,6 +256,7 @@ public sealed class Appointment : ClinicEntity
         Rules.Price(amount);
         if (notes?.Length > 1000)
             throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
+        var endsAt = start.ToUniversalTime().AddMinutes(minutes);
         return new Appointment(clinic)
         {
             OrganizationId = patient.OrganizationId,
@@ -261,8 +264,10 @@ public sealed class Appointment : ClinicEntity
             ServiceId = service.Id,
             PractitionerId = practitioner.Id,
             EquipmentId = service.EquipmentId,
+            BlocksPractitioner = service.OccupiesPractitioner,
+            EquipmentBusyUntilUtc = service.EquipmentId.HasValue ? endsAt : null,
             StartsAt = start.ToUniversalTime(),
-            EndsAt = start.ToUniversalTime().AddMinutes(minutes),
+            EndsAt = endsAt,
             ExpectedPrice = amount,
             ServiceName = service.Name,
             AdministrativeNotes = notes?.Trim(),
@@ -286,7 +291,7 @@ public sealed class Appointment : ClinicEntity
             if (now == StartsAt)
                 throw new DomainException("A consulta tem de ter uma duração positiva.");
             if (now < EndsAt)
-                EndsAt = now.ToUniversalTime();
+                MoveEnd(now.ToUniversalTime());
         }
         if (
             PendingApproval
@@ -302,6 +307,20 @@ public sealed class Appointment : ClinicEntity
         Version++;
     }
 
+    public void SetEquipmentCleanup(int minutes)
+    {
+        EquipmentBusyUntilUtc = EquipmentId.HasValue
+            ? EndsAt.AddMinutes(Equipment.ValidateCleanupMinutes(minutes))
+            : null;
+    }
+
+    private void MoveEnd(DateTimeOffset end)
+    {
+        if (EquipmentBusyUntilUtc is DateTimeOffset busyUntil)
+            EquipmentBusyUntilUtc = end + (busyUntil - EndsAt);
+        EndsAt = end;
+    }
+
     public void Reschedule(DateTimeOffset start, int duration)
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
@@ -310,7 +329,7 @@ public sealed class Appointment : ClinicEntity
             throw new DomainException("Aceite primeiro o pedido online.");
         Rules.Duration(duration);
         StartsAt = start.ToUniversalTime();
-        EndsAt = StartsAt.AddMinutes(duration);
+        MoveEnd(StartsAt.AddMinutes(duration));
         Status = AppointmentStatus.Scheduled;
         Attendance = "Expected";
         Version++;

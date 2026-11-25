@@ -67,6 +67,7 @@ export interface Equipment {
   inMaintenance?: boolean;
   published?: boolean;
   publicDescription?: string | null;
+  cleanupMinutes?: number;
   version: number;
 }
 export type EquipmentUtilizationPeriod = '7d' | '30d' | 'month';
@@ -85,6 +86,7 @@ export interface EquipmentUtilizationItem {
   utilizationPercent: number | null;
   nextAppointmentStartsAtUtc: string | null;
   futureScheduledCount: number;
+  cleanupMinutes?: number;
 }
 export interface EquipmentUtilizationReport {
   period: EquipmentUtilizationPeriod;
@@ -97,6 +99,7 @@ export interface Service {
   version?: number;
   typeId?: string | null;
   equipmentId?: string | null;
+  occupiesPractitioner?: boolean;
   description?: string | null;
   id: string;
   name: string;
