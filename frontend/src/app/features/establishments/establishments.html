@@ -12,7 +12,12 @@
       </p>
       <a [href]="'mailto:' + supportEmail()" class="support-email-link">{{ supportEmail() }}</a>
     </div>
-    <button gfButton type="button" (click)="logout()" [disabled]="busy()">Terminar sessão</button>
+    @if (error()) {
+    <gf-alert tone="danger">{{ error() }}</gf-alert>
+    }
+    <button gfButton class="retry" type="button" (click)="logout()" [disabled]="busy()">
+      {{ busy() ? 'A terminar sessão…' : error() ? 'Tentar novamente' : 'Terminar sessão' }}
+    </button>
   </section>
   } @else {
   <section aria-labelledby="selection-heading">
@@ -27,11 +32,12 @@
     <p class="text-base text-muted">Selecione o gabinete em que vai trabalhar.</p>
     @if (busy()) {
     <p class="sr-only" role="status">
-      {{ choices().length ? 'A abrir o gabinete.' : 'A carregar gabinetes.' }}
+      {{ pendingAction() === 'logout' ? 'A terminar sessão.' : pendingAction() === 'select' ? 'A
+      abrir o gabinete.' : 'A carregar gabinetes.' }}
     </p>
     } @if (error()) {
     <gf-alert tone="danger">{{ error() }}</gf-alert>
-    <button gfButton class="retry" type="button" (click)="load()" [disabled]="busy()">
+    <button gfButton class="retry" type="button" (click)="retry()" [disabled]="busy()">
       Tentar novamente
     </button>
     } @if (choices().length) {
@@ -47,7 +53,9 @@
           <gf-icon name="building" />
           <span class="choice-text">
             <strong>{{ choice.name }}</strong>
-            @if (choice.operational === false) {
+            @if (opening() === choice.id) {
+            <small>A abrir…</small>
+            } @if (choice.operational === false) {
             <small>A subscrição da empresa não permite acesso neste momento.</small>
             }
           </span>
@@ -74,7 +82,7 @@
     />
     }
     <button gfButton variant="quiet" type="button" (click)="logout()" [disabled]="busy()">
-      Terminar sessão
+      {{ pendingAction() === 'logout' ? 'A terminar sessão…' : 'Terminar sessão' }}
     </button>
   </section>
   }
