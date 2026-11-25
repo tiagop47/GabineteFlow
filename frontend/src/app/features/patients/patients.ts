@@ -65,6 +65,7 @@ export class Patients {
   protected readonly editor = signal(false);
   protected readonly importing = signal(false);
   protected readonly xdAvailable = signal(false);
+  protected readonly xdCanWrite = signal<boolean | null>(null);
   protected readonly syncing = signal(false);
   protected readonly syncMessage = signal('');
   protected readonly issuesRefresh = signal(0);
@@ -75,8 +76,14 @@ export class Patients {
       .capabilities()
       .pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe({
-        next: (c) => this.xdAvailable.set(c.customerRead),
-        error: () => this.xdAvailable.set(false),
+        next: (c) => {
+          this.xdAvailable.set(c.customerRead);
+          this.xdCanWrite.set(c.customerWrite ?? false);
+        },
+        error: () => {
+          this.xdAvailable.set(false);
+          this.xdCanWrite.set(null);
+        },
       });
   }
 

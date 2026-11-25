@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Session } from '../../core/auth';
 import { User } from '../../core/models';
+import { ToastService } from '../../shared/ui/toast';
 import { PatientSessionPacks } from './patient-session-packs';
 
 function userWith(roles: string[]): User {
@@ -57,7 +58,7 @@ const samplePack = {
 };
 
 describe('Packs de sessões do paciente', () => {
-  it('mostra progresso e badge "A renovar em breve" quando lowBalance', async () => {
+  it('mostra progresso, marcador de abertura no histórico e badge "A renovar em breve"', async () => {
     const { fixture } = setup(['Reception']);
     const http = TestBed.inject(HttpTestingController);
     const req = http.expectOne('/api/session-packs/patients/patient-1');
@@ -66,10 +67,14 @@ describe('Packs de sessões do paciente', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    const el = fixture.nativeElement as HTMLElement;
+    const text = el.textContent ?? '';
     expect(text).toContain('Sessão 8 de 10 · 2 restante(s)');
     expect(text).toContain('A renovar em breve');
     expect(text).toContain('Qualquer serviço');
+    const summary = el.querySelector('summary')!;
+    expect(summary.className).toContain('min-h-10');
+    expect(summary.querySelector('gf-icon')).not.toBeNull();
     http.verify();
     fixture.destroy();
   });
@@ -132,6 +137,94 @@ describe('Packs de sessões do paciente', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('confirma o ajuste dentro do próprio cartão do pack ajustado e emite toast', async () => {
+    const { fixture } = setup(['Admin']);
+    const http = TestBed.inject(HttpTestingController);
+    const pack2 = { ...samplePack, id: 'pack-2', name: 'Pack 5 sessões' };
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack, pack2]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const secondCard = el.querySelector<HTMLElement>('article[data-pack-id="pack-2"]')!;
+
+    Array.from(secondCard.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Ajustar sessões'))!
+      .click();
+    fixture.detectChanges();
+
+    fixture.componentInstance.adjustDeltaInput = 2;
+    fixture.componentInstance.adjustReasonInput = 'Correção manual';
+    fixture.detectChanges();
+
+    Array.from(secondCard.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Guardar ajuste'))!
+      .click();
+    fixture.detectChanges();
+
+    const updated = { ...pack2, grantedSessions: 12, remainingSessions: 4, version: 4 };
+    http.expectOne('/api/session-packs/pack-2/adjust').flush(updated);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack, updated]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const secondCardAfter = el.querySelector<HTMLElement>('article[data-pack-id="pack-2"]')!;
+    const firstCardAfter = el.querySelector<HTMLElement>('article[data-pack-id="pack-1"]')!;
+    expect(secondCardAfter.textContent).toContain('Sessões ajustadas. Saldo: 4 de 12.');
+    expect(firstCardAfter.textContent).not.toContain('Sessões ajustadas.');
+    expect(
+      TestBed.inject(ToastService)
+        .toasts()
+        .some((t) => t.message === 'Sessões ajustadas. Saldo: 4 de 12.' && t.tone === 'success'),
+    ).toBe(true);
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('associa erros de validação ao respetivo campo do formulário de ajuste', async () => {
+    const { fixture } = setup(['Admin']);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Ajustar sessões'))!
+      .click();
+    fixture.detectChanges();
+
+    fixture.componentInstance.adjustDeltaInput = 0;
+    fixture.componentInstance.adjustReasonInput = 'ab';
+    fixture.detectChanges();
+
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Guardar ajuste'))!
+      .click();
+    fixture.detectChanges();
+
+    const deltaInput = el.querySelector<HTMLInputElement>('input[name="delta"]')!;
+    const reasonInput = el.querySelector<HTMLTextAreaElement>('textarea[name="reason"]')!;
+    expect(deltaInput.getAttribute('aria-invalid')).toBe('true');
+    expect(deltaInput.getAttribute('aria-describedby')).toBe('adjust-delta-error-pack-1');
+    expect(el.querySelector('#adjust-delta-error-pack-1')?.textContent).toContain(
+      'inteiro diferente de zero',
+    );
+    expect(reasonInput.getAttribute('aria-invalid')).toBe('true');
+    expect(reasonInput.getAttribute('aria-describedby')).toBe('adjust-reason-error-pack-1');
+    expect(el.querySelector('#adjust-reason-error-pack-1')?.textContent).toContain(
+      '3 a 300 caracteres',
+    );
+
+    http.expectNone('/api/session-packs/pack-1/adjust');
     http.verify();
     fixture.destroy();
   });
