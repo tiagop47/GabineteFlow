@@ -304,8 +304,7 @@ export class PatientDetail {
     event.preventDefault();
     const targetTab = tabs[next];
     this.activeTab.set(targetTab);
-    const list = event.currentTarget as HTMLElement | null;
-    list?.querySelector<HTMLButtonElement>(`#tab-${targetTab}`)?.focus();
+    document.getElementById(`tab-${targetTab}`)?.focus();
   }
 
   protected openArchiveDialog(mode: 'archive' | 'reactivate'): void {
