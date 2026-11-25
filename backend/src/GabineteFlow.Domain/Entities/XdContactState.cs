@@ -52,6 +52,8 @@ public sealed class XdContactState : ClinicEntity
 
     public void AcceptVersion() => originalVersion = null;
 
+    public XdContactState Copy() => (XdContactState)MemberwiseClone();
+
     private void BumpVersion()
     {
         originalVersion ??= Version;

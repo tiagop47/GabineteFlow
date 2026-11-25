@@ -1,8 +1,12 @@
 <gf-dialog title="Sincronizar com o XD" [busy]="busy()" (closed)="closed.emit()">
   @if (loading()) {
   <p class="loading" role="status">A ler o XD, sem alterar nada…</p>
+  } @if (planChanged() && !loading()) {
+  <p class="alert" role="status">
+    O plano mudou. Reveja a nova pré-visualização antes de confirmar.
+  </p>
   } @if (preview(); as result) {
-  <p class="subtle">Isto é o que vai acontecer. Nada foi alterado ainda.</p>
+  <p class="subtle">Pré-visualização da sincronização. Nada foi alterado ainda.</p>
   <ul>
     <li><strong>{{ result.toImport }}</strong> novas fichas importadas do XD</li>
     <li><strong>{{ result.toLink }}</strong> fichas ligadas por terem o mesmo NIF</li>
@@ -10,27 +14,16 @@
     <li>
       <strong>{{ result.needsReview }}</strong> casos duvidosos ficam por rever e não são importados
     </li>
+    <li>Do XD para as fichas: <strong>{{ result.contactsToUpdate }}</strong></li>
+    <li>Das fichas para o XD: <strong>{{ result.contactsToWrite }}</strong></li>
   </ul>
-  @if (canWriteContacts() === false) {
+  @if (result.contactWriteEnabled) {
   <p class="help">
-    A sincronização também compara o telemóvel e o email das fichas já ligadas e pode atualizar
-    contactos na ficha. A escrita externa no XD está desativada nesta ligação — nada será escrito no
-    XD.
-  </p>
-  } @else if (canWriteContacts() === true) {
-  <p class="help">
-    A sincronização também compara o telemóvel e o email das fichas já ligadas: pode atualizar
-    contactos na ficha e escrever alterações de telemóvel e email no XD (escrita externa ativa nesta
-    ligação). Conflitos ficam listados para revisão manual; o número exato de alterações de
-    contactos só é apurado durante a sincronização.
+    A escrita externa ativa nesta ligação permite atualizar telemóveis e emails. Os conflitos ficam
+    para revisão manual.
   </p>
   } @else {
-  <p class="help">
-    A sincronização também compara o telemóvel e o email das fichas já ligadas: pode atualizar
-    contactos na ficha e, se a escrita externa estiver ativa na ligação XD, atualizar telemóvel e
-    email no XD. Conflitos ficam listados para revisão manual; o número exato de alterações de
-    contactos só é apurado durante a sincronização.
-  </p>
+  <p class="help">A escrita externa no XD está desativada nesta ligação.</p>
   } @if (result.withoutMobile) {
   <p class="help">
     <strong>{{ result.withoutMobile }}</strong> dos {{ result.totalXd }} clientes do XD não têm
@@ -86,7 +79,12 @@
     <button class="secondary" type="button" [disabled]="busy()" (click)="closed.emit()">
       Cancelar
     </button>
-    <button class="primary" type="button" [disabled]="!preview() || busy()" (click)="confirm()">
+    <button
+      class="primary"
+      type="button"
+      [disabled]="!preview() || loading() || busy()"
+      (click)="confirm()"
+    >
       {{ busy() ? 'A sincronizar…' : 'Confirmar e sincronizar' }}
     </button>
   </div>

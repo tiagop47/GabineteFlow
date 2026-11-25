@@ -684,7 +684,8 @@ public sealed class ClinicRepository(
                 p.TaxNumber,
                 p.Phone,
                 p.Active,
-                db.CustomerReferences.Any(r => r.ClinicId == clinic && r.PatientId == p.Id)
+                db.CustomerReferences.Any(r => r.ClinicId == clinic && r.PatientId == p.Id),
+                p.Email
             ))
             .ToListAsync(ct);
 

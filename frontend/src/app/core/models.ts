@@ -266,6 +266,7 @@ export interface CommunicationsHealth {
 
 export interface CashOpeningStatus {
   date: string;
+  currentDate?: string | null;
   opened: boolean;
   openedAmount?: number | null;
   suggestedAmount?: number | null;
@@ -441,6 +442,10 @@ export interface XdSyncPreview {
   totalXd: number;
   withoutMobile: number;
   appOnly: number;
+  contactsToUpdate: number;
+  contactsToWrite: number;
+  contactWriteEnabled: boolean;
+  planToken: string;
 }
 export interface XdContactIssue {
   id: string;

@@ -3,10 +3,10 @@ import {
   Component,
   DestroyRef,
   inject,
-  input,
   output,
   signal,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Subscription } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
@@ -22,7 +22,6 @@ import { Pagination } from '../../shared/pagination';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class XdSync {
-  readonly canWriteContacts = input<boolean | null>(null);
   readonly closed = output<void>();
   readonly synced = output<XdSyncResult>();
   private readonly api = inject(ClinicApi);
@@ -32,6 +31,7 @@ export class XdSync {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly planChanged = signal(false);
   protected readonly showAppOnly = signal(false);
   protected readonly appOnly = signal<Patient[]>([]);
   protected readonly appOnlyPage = signal(1);
@@ -105,11 +105,12 @@ export class XdSync {
   }
 
   protected confirm(): void {
-    if (this.busy() || !this.preview()) return;
+    const plan = this.preview();
+    if (this.busy() || this.loading() || !plan) return;
     this.busy.set(true);
     this.error.set('');
     this.syncSub?.unsubscribe();
-    this.syncSub = this.api.syncXdCustomers().subscribe({
+    this.syncSub = this.api.syncXdCustomers(plan.planToken).subscribe({
       next: (result) => {
         if (this.destroyed) return;
         this.busy.set(false);
@@ -117,8 +118,19 @@ export class XdSync {
       },
       error: (error) => {
         if (this.destroyed) return;
-        this.error.set(errorMessage(error));
         this.busy.set(false);
+        if (
+          error instanceof HttpErrorResponse &&
+          error.status === 409 &&
+          error.error?.code === 'XdSyncPlanChanged'
+        ) {
+          this.planChanged.set(true);
+          this.preview.set(null);
+          this.showAppOnly.set(false);
+          this.load();
+        } else {
+          this.error.set(errorMessage(error));
+        }
       },
     });
   }

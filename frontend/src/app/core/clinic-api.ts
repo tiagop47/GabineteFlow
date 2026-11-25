@@ -276,8 +276,8 @@ export class ClinicApi {
   importPatient(customerId: number) {
     return this.http.post<Patient>('/api/patients/import-from-xd', { customerId });
   }
-  syncXdCustomers() {
-    return this.http.post<XdSyncResult>('/api/integrations/xd/sync', {});
+  syncXdCustomers(planToken: string) {
+    return this.http.post<XdSyncResult>('/api/integrations/xd/sync', { planToken });
   }
   xdSyncPreview() {
     return this.http.get<XdSyncPreview>('/api/integrations/xd/sync/preview');
@@ -338,11 +338,13 @@ export class ClinicApi {
   communicationsHealth() {
     return this.http.get<CommunicationsHealth>('/api/communications/health');
   }
-  cashOpening() {
-    return this.http.get<CashOpeningStatus>('/api/cash-register/opening');
+  cashOpening(date?: string) {
+    return this.http.get<CashOpeningStatus>('/api/cash-register/opening', {
+      params: date ? { date } : {},
+    });
   }
-  openCashRegister(amount: number) {
-    return this.http.post<CashOpeningStatus>('/api/cash-register/opening', { amount });
+  openCashRegister(amount: number, date: string) {
+    return this.http.post<CashOpeningStatus>('/api/cash-register/opening', { amount, date });
   }
   addCashMovement(data: CreateCashMovement, key?: string) {
     return this.http.post<CashMovement>(

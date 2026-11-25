@@ -28,6 +28,16 @@ interface CommunicationPreferences {
   version: number;
 }
 
+const preferenceFields = [
+  { key: 'transactionalSmsAllowed', label: 'SMS sobre consultas' },
+  { key: 'transactionalEmailAllowed', label: 'Email sobre consultas' },
+  { key: 'birthdaySmsAllowed', label: 'SMS de aniversário' },
+  { key: 'promotionalSmsConsent', label: 'Campanhas por SMS' },
+  { key: 'promotionalEmailConsent', label: 'Campanhas por email' },
+] as const;
+type PreferenceField = (typeof preferenceFields)[number];
+type PreferenceKey = PreferenceField['key'];
+
 /** GDPR rights of the patient (Admin): export everything held, or anonymize the identity.
  * Clinical and financial records stay, as the law requires, without an identifiable owner. */
 @Component({
@@ -85,7 +95,9 @@ interface CommunicationPreferences {
               ><input
                 type="checkbox"
                 name="transactionalSms"
-                [(ngModel)]="prefs.transactionalSmsAllowed"
+                [ngModel]="prefs.transactionalSmsAllowed"
+                (ngModelChange)="editPreference('transactionalSmsAllowed', $event)"
+                [disabled]="hasPreferenceConflict('transactionalSmsAllowed')"
               />
               Permitir SMS sobre consultas</label
             >
@@ -93,12 +105,20 @@ interface CommunicationPreferences {
               ><input
                 type="checkbox"
                 name="transactionalEmail"
-                [(ngModel)]="prefs.transactionalEmailAllowed"
+                [ngModel]="prefs.transactionalEmailAllowed"
+                (ngModelChange)="editPreference('transactionalEmailAllowed', $event)"
+                [disabled]="hasPreferenceConflict('transactionalEmailAllowed')"
               />
               Permitir email sobre consultas</label
             >
             <label class="flex items-center gap-2 text-sm"
-              ><input type="checkbox" name="birthdaySms" [(ngModel)]="prefs.birthdaySmsAllowed" />
+              ><input
+                type="checkbox"
+                name="birthdaySms"
+                [ngModel]="prefs.birthdaySmsAllowed"
+                (ngModelChange)="editPreference('birthdaySmsAllowed', $event)"
+                [disabled]="hasPreferenceConflict('birthdaySmsAllowed')"
+              />
               Permitir SMS de aniversário</label
             >
           </fieldset>
@@ -111,7 +131,9 @@ interface CommunicationPreferences {
               ><input
                 type="checkbox"
                 name="promotionalSms"
-                [(ngModel)]="prefs.promotionalSmsConsent"
+                [ngModel]="prefs.promotionalSmsConsent"
+                (ngModelChange)="editPreference('promotionalSmsConsent', $event)"
+                [disabled]="hasPreferenceConflict('promotionalSmsConsent')"
               />
               Consentimento para campanhas por SMS</label
             >
@@ -119,7 +141,9 @@ interface CommunicationPreferences {
               ><input
                 type="checkbox"
                 name="promotionalEmail"
-                [(ngModel)]="prefs.promotionalEmailConsent"
+                [ngModel]="prefs.promotionalEmailConsent"
+                (ngModelChange)="editPreference('promotionalEmailConsent', $event)"
+                [disabled]="hasPreferenceConflict('promotionalEmailConsent')"
               />
               Consentimento para campanhas por email</label
             >
@@ -171,6 +195,43 @@ interface CommunicationPreferences {
                       }}</strong>
                     </li>
                   </ul>
+                  @for (field of preferenceConflicts(); track field.key) {
+                    <fieldset class="flex flex-col gap-2" [disabled]="busy() || !patient().active">
+                      <legend class="font-semibold">{{ field.label }} mudou dos dois lados</legend>
+                      <p class="m-0">
+                        @if (latest[field.key] === prefs[field.key]) {
+                          O valor atual coincide com a sua escolha. Confirme para continuar.
+                        } @else {
+                          Valor atual: {{ latest[field.key] ? 'Sim' : 'Não' }}. A sua escolha:
+                          {{ prefs[field.key] ? 'Sim' : 'Não' }}.
+                        }
+                      </p>
+                      <div class="flex flex-wrap gap-2">
+                        <button
+                          gfButton
+                          variant="secondary"
+                          type="button"
+                          (click)="resolvePreference(field.key, false)"
+                        >
+                          {{
+                            latest[field.key] === prefs[field.key]
+                              ? 'Confirmar valor atual'
+                              : 'Manter valor atual'
+                          }}
+                        </button>
+                        @if (latest[field.key] !== prefs[field.key]) {
+                          <button
+                            gfButton
+                            variant="secondary"
+                            type="button"
+                            (click)="resolvePreference(field.key, true)"
+                          >
+                            Aplicar a minha escolha
+                          </button>
+                        }
+                      </div>
+                    </fieldset>
+                  }
                   <div>
                     <button
                       gfButton
@@ -220,7 +281,8 @@ interface CommunicationPreferences {
                 busy() ||
                 !patient().active ||
                 prefsSaveForbidden() ||
-                (prefsSaveConflict() && !serverPreferences())
+                (prefsSaveConflict() && !serverPreferences()) ||
+                preferenceConflicts().length > 0
               "
             >
               {{ busyKey() === 'save' ? 'A guardar…' : 'Guardar preferências' }}
@@ -367,6 +429,9 @@ export class PatientPrivacy {
 
   protected readonly preferences = signal<CommunicationPreferences | null>(null);
   protected readonly serverPreferences = signal<CommunicationPreferences | null>(null);
+  protected readonly preferenceConflicts = signal<PreferenceField[]>([]);
+  private preferencesBaseline: CommunicationPreferences | null = null;
+  private readonly editedPreferences = new Set<PreferenceKey>();
   protected readonly preferencesSaved = signal(false);
   protected readonly prefsLoadError = signal<string | null>(null);
   protected readonly prefsLoadForbidden = signal(false);
@@ -451,11 +516,59 @@ export class PatientPrivacy {
   protected applyServerPreferences(): void {
     const latest = this.serverPreferences();
     if (!latest) return;
-    this.preferences.set({ ...latest });
+    this.resetPreferenceDraft(latest);
     this.serverPreferences.set(null);
     this.prefsSaveConflict.set(false);
     this.prefsSaveError.set(null);
     this.prefsConflictReloadFailed.set(false);
+  }
+
+  protected hasPreferenceConflict(key: PreferenceKey): boolean {
+    return this.preferenceConflicts().some((field) => field.key === key);
+  }
+
+  protected editPreference(key: PreferenceKey, value: boolean): void {
+    const draft = this.preferences();
+    if (!draft || this.busy() || this.hasPreferenceConflict(key)) return;
+    this.editedPreferences.add(key);
+    this.preferences.set({ ...draft, [key]: value });
+  }
+
+  protected resolvePreference(key: PreferenceKey, keepLocal: boolean): void {
+    const draft = this.preferences();
+    const latest = this.serverPreferences();
+    if (!draft || !latest || this.busy() || !this.hasPreferenceConflict(key)) return;
+    if (!keepLocal) {
+      this.preferences.set({ ...draft, [key]: latest[key] });
+      this.editedPreferences.delete(key);
+    }
+    this.preferenceConflicts.update((fields) => fields.filter((field) => field.key !== key));
+  }
+
+  private resetPreferenceDraft(latest: CommunicationPreferences | null): void {
+    this.preferencesBaseline = latest;
+    this.preferences.set(latest);
+    this.editedPreferences.clear();
+    this.preferenceConflicts.set([]);
+  }
+
+  private mergePreferenceDraft(latest: CommunicationPreferences): void {
+    const draft = this.preferences();
+    const baseline = this.preferencesBaseline;
+    if (!draft || !baseline) return;
+
+    const merged = { ...latest };
+    const conflicts: PreferenceField[] = [];
+    for (const field of preferenceFields) {
+      const { key } = field;
+      if (!this.editedPreferences.has(key)) continue;
+      if (baseline[key] !== latest[key]) conflicts.push(field);
+      if (draft[key] === latest[key]) this.editedPreferences.delete(key);
+      else merged[key] = draft[key];
+    }
+    this.preferencesBaseline = latest;
+    this.preferences.set(merged);
+    this.preferenceConflicts.set(conflicts);
   }
 
   protected reloadConflictPreferences(): void {
@@ -483,7 +596,7 @@ export class PatientPrivacy {
               resolve();
               return;
             }
-            this.preferences.set(preferences);
+            this.resetPreferenceDraft(preferences);
             this.serverPreferences.set(null);
             this.prefsLoadError.set(null);
             this.prefsLoadForbidden.set(false);
@@ -514,13 +627,13 @@ export class PatientPrivacy {
       !this.patient().active ||
       this.busy() ||
       this.prefsSaveForbidden() ||
-      (this.prefsSaveConflict() && !this.serverPreferences())
+      (this.prefsSaveConflict() && !this.serverPreferences()) ||
+      this.preferenceConflicts().length > 0
     ) {
       return Promise.resolve();
     }
     const patientId = this.patient().id;
     const generation = this.contextGeneration;
-    const versionToSend = this.serverPreferences()?.version ?? preferences.version;
     this.busy.set(true);
     this.busyKey.set('save');
     this.preferencesSaved.set(false);
@@ -535,7 +648,7 @@ export class PatientPrivacy {
           promotionalSmsConsent: preferences.promotionalSmsConsent,
           promotionalEmailConsent: preferences.promotionalEmailConsent,
           birthdaySmsAllowed: preferences.birthdaySmsAllowed,
-          version: versionToSend,
+          version: preferences.version,
         })
         .subscribe({
           next: (saved) => {
@@ -544,7 +657,7 @@ export class PatientPrivacy {
               resolve();
               return;
             }
-            this.preferences.set(saved);
+            this.resetPreferenceDraft(saved);
             this.serverPreferences.set(null);
             this.prefsSaveConflict.set(false);
             this.prefsSaveError.set(null);
@@ -661,7 +774,7 @@ export class PatientPrivacy {
             }
             this.confirming.set(false);
             this.anonymizeError.set(null);
-            this.preferences.set(null);
+            this.resetPreferenceDraft(null);
             this.serverPreferences.set(null);
             this.preferencesSaved.set(false);
             this.anonymized.emit(patient.id);
@@ -696,6 +809,7 @@ export class PatientPrivacy {
               resolve();
               return;
             }
+            this.mergePreferenceDraft(latest);
             this.serverPreferences.set(latest);
             this.prefsConflictReloadFailed.set(false);
             resolve();
@@ -762,7 +876,7 @@ export class PatientPrivacy {
     this.revokeExportUrl();
     this.busy.set(false);
     this.busyKey.set('');
-    this.preferences.set(null);
+    this.resetPreferenceDraft(null);
     this.serverPreferences.set(null);
     this.preferencesSaved.set(false);
     this.prefsLoadError.set(null);

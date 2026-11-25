@@ -107,6 +107,8 @@
 <gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
 } @if (notice()) {
 <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
+} @if (openingDayNotice()) {
+<gf-alert tone="warning" class="mb-4">{{ openingDayNotice() }}</gf-alert>
 } @if (loadError(); as failure) {
 <div class="mb-4 flex flex-wrap items-center gap-3">
   <gf-alert [tone]="summary() ? 'warning' : 'danger'" class="min-w-0 flex-1">
@@ -547,6 +549,7 @@
   </div>
   } @else {
   <form (ngSubmit)="confirmOpening()">
+    <p>Dia da caixa: {{ dateLabel(status.date) }}.</p>
     @if (status.lastCloseDate) {
     <p>
       Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados {{ status.suggestedAmount |

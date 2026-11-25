@@ -1,6 +1,6 @@
 namespace GabineteFlow.Application.Dtos;
 
-public sealed record OpenCashRegister(decimal Amount);
+public sealed record OpenCashRegister(decimal Amount, DateOnly Date);
 
 /// <param name="Opened">Also true when a float was registered by hand, which must not be counted twice.</param>
 /// <param name="SuggestedAmount">What was counted at the last close, if there was one.</param>
@@ -12,5 +12,6 @@ public sealed record CashOpeningStatus(
     decimal? SuggestedAmount,
     decimal? Difference,
     DateOnly? LastCloseDate,
-    bool MovementsSinceLastClose
+    bool MovementsSinceLastClose,
+    DateOnly? CurrentDate = null
 );

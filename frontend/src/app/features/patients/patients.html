@@ -188,9 +188,5 @@
 } @if (importing()) {
 <gf-xd-import (closed)="importing.set(false)" (saved)="created($event)" />
 } @if (syncing()) {
-<gf-xd-sync
-  [canWriteContacts]="xdCanWrite()"
-  (closed)="syncing.set(false)"
-  (synced)="synced($event)"
-/>
+<gf-xd-sync (closed)="syncing.set(false)" (synced)="synced($event)" />
 }

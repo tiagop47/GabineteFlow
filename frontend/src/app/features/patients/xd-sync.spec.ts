@@ -26,7 +26,7 @@ afterEach(() => {
   else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
 });
 
-const preview: XdSyncPreview = {
+const preview = {
   toImport: 12,
   toLink: 3,
   needsReview: 1,
@@ -34,7 +34,11 @@ const preview: XdSyncPreview = {
   totalXd: 16,
   withoutMobile: 5,
   appOnly: 2,
-};
+  contactsToUpdate: 2,
+  contactsToWrite: 1,
+  contactWriteEnabled: true,
+  planToken: 'first-plan',
+} satisfies XdSyncPreview;
 const result: XdSyncResult = {
   imported: 12,
   totalExisting: 0,
@@ -71,33 +75,27 @@ function findButton(root: ParentNode, text: string): HTMLButtonElement | undefin
 }
 
 describe('XdSync', () => {
-  function create(api: Partial<ClinicApi>, canWriteContacts: boolean | null = null) {
+  function create(api: Partial<ClinicApi>) {
     TestBed.configureTestingModule({
       imports: [XdSync],
       providers: [{ provide: ClinicApi, useValue: api }],
     });
-    const fixture = TestBed.createComponent(XdSync);
-    if (canWriteContacts !== null) {
-      fixture.componentRef.setInput('canWriteContacts', canWriteContacts);
-    }
-    return fixture;
+    return TestBed.createComponent(XdSync);
   }
 
-  it('shows what would happen and distinguishes external write disabled vs enabled', async () => {
+  it('mostra as alterações previstas em cada direção e usa a capacidade do plano', async () => {
     const sync = vi.fn(() => of(result));
-    const fixture = create({ xdSyncPreview: () => of(preview), syncXdCustomers: sync }, false);
+    const fixture = create({ xdSyncPreview: () => of(preview), syncXdCustomers: sync });
     await settle(fixture);
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('12 novas fichas');
     expect(text).toContain('3 fichas ligadas');
     expect(text).toContain('não recebem SMS');
     expect(text).toContain('existem só na aplicação');
-    expect(text).toContain('escrita externa no XD está desativada');
+    expect(text).toContain('Do XD para as fichas: 2');
+    expect(text).toContain('Das fichas para o XD: 1');
+    expect(text).toContain('escrita externa ativa nesta ligação');
     expect(sync).not.toHaveBeenCalled();
-
-    fixture.componentRef.setInput('canWriteContacts', true);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('escrita externa ativa nesta ligação');
   });
 
   it('synchronizes only when confirmed', async () => {
@@ -109,7 +107,41 @@ describe('XdSync', () => {
     (fixture.nativeElement.querySelector('button.primary') as HTMLButtonElement).click();
     await settle(fixture);
     expect(sync).toHaveBeenCalledOnce();
+    expect(sync).toHaveBeenCalledWith(preview.planToken);
     expect(emitted).toHaveBeenCalledWith(result);
+  });
+
+  it('carrega o plano atualizado e exige nova confirmação quando o plano mudou', async () => {
+    const changed = {
+      ...preview,
+      contactsToWrite: 0,
+      contactWriteEnabled: false,
+      planToken: 'next-plan',
+    };
+    const sync = vi
+      .fn()
+      .mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: { code: 'XdSyncPlanChanged' },
+            }),
+        ),
+      )
+      .mockReturnValueOnce(of(result));
+    const read = vi.fn().mockReturnValueOnce(of(preview)).mockReturnValueOnce(of(changed));
+    const fixture = create({ xdSyncPreview: read, syncXdCustomers: sync });
+    await settle(fixture);
+    findButton(fixture.nativeElement, 'Confirmar e sincronizar')!.click();
+    await settle(fixture);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).toContain('O plano mudou');
+    expect(fixture.nativeElement.textContent).toContain('escrita externa no XD está desativada');
+    findButton(fixture.nativeElement, 'Confirmar e sincronizar')!.click();
+    await settle(fixture);
+    expect(sync.mock.calls).toEqual([['first-plan'], ['next-plan']]);
   });
 
   it('cannot confirm when the XD could not be read', async () => {

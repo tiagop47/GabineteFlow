@@ -44,14 +44,19 @@ public sealed class CashOpeningTests(PostgresFixture fixture) : IClassFixture<Po
             var forged = await CashTestClient.Send(
                 client,
                 CashTestClient.Url,
-                new { amount = 1m, suggestedAmount = 1m }
+                new
+                {
+                    amount = 1m,
+                    date = before.GetProperty("date").GetString(),
+                    suggestedAmount = 1m,
+                }
             )
         )
             Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
-        using (var negative = await CashTestClient.Send(client, CashTestClient.Url, new { amount = -1m }))
+        using (var negative = await CashTestClient.Open(client, -1m))
             Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
 
-        using var opened = await CashTestClient.Send(client, CashTestClient.Url, new { amount = 45m });
+        using var opened = await CashTestClient.Open(client, 45m);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         var after = await opened.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(after.GetProperty("opened").GetBoolean());
@@ -60,7 +65,7 @@ public sealed class CashOpeningTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(-5m, after.GetProperty("difference").GetDecimal());
         Assert.Equal(drawer + 45m, await CashTestClient.Drawer(client));
 
-        using var again = await CashTestClient.Send(client, CashTestClient.Url, new { amount = 45m });
+        using var again = await CashTestClient.Open(client, 45m);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Equal(drawer + 45m, await CashTestClient.Drawer(client));
     }
@@ -84,9 +89,7 @@ public sealed class CashOpeningConcurrencyTests(PostgresFixture fixture) : IClas
         var drawer = await CashTestClient.Drawer(client);
 
         var results = await Task.WhenAll(
-            Enumerable
-                .Range(0, 4)
-                .Select(_ => CashTestClient.Send(client, CashTestClient.Url, new { amount = 30m }))
+            Enumerable.Range(0, 4).Select(_ => CashTestClient.Open(client, 30m))
         );
 
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
@@ -103,7 +106,7 @@ public sealed class CashOpeningWithEmptyDrawerTests(PostgresFixture fixture) : I
         using var client = await CashTestClient.Login(fixture);
         var drawer = await CashTestClient.Drawer(client);
 
-        using var opened = await CashTestClient.Send(client, CashTestClient.Url, new { amount = 0m });
+        using var opened = await CashTestClient.Open(client, 0m);
 
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.True((await CashTestClient.Status(client)).GetProperty("opened").GetBoolean());
@@ -133,7 +136,7 @@ public sealed class CashOpeningAfterManualFloatTests(PostgresFixture fixture) : 
             Assert.Equal(HttpStatusCode.Created, manual.StatusCode);
 
         Assert.True((await CashTestClient.Status(client)).GetProperty("opened").GetBoolean());
-        using var opened = await CashTestClient.Send(client, CashTestClient.Url, new { amount = 20m });
+        using var opened = await CashTestClient.Open(client, 20m);
         Assert.Equal(HttpStatusCode.Conflict, opened.StatusCode);
     }
 }
@@ -148,7 +151,7 @@ public sealed class CashOpeningOnClosedDayTests(PostgresFixture fixture) : IClas
         using (var closed = await CashTestClient.Close(client, today, 0m))
             Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
 
-        using var opened = await CashTestClient.Send(client, CashTestClient.Url, new { amount = 5m });
+        using var opened = await CashTestClient.Open(client, 5m);
 
         Assert.Equal(HttpStatusCode.Conflict, opened.StatusCode);
     }
@@ -171,6 +174,13 @@ internal static class CashTestClient
     }
 
     public static Task<JsonElement> Status(HttpClient client) => client.GetFromJsonAsync<JsonElement>(Url);
+
+    public static async Task<HttpResponseMessage> Open(HttpClient client, decimal amount) =>
+        await Send(
+            client,
+            Url,
+            new { amount, date = (await Status(client)).GetProperty("date").GetString() }
+        );
 
     public static async Task<decimal> Drawer(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/cash-register/summary"))

@@ -481,7 +481,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
             )
         )
             throw new ConflictException(
-                "O fecho de caixa de hoje já foi feito. Peça a um administrador para o reabrir antes de continuar."
+                "O fecho de caixa de hoje já foi feito. Peça a um administrador para o reabrir antes de continuar.",
+                "SalesCashDayClosed"
             );
     }
 
