@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, of, Subject, throwError } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { ClinicalRecord, Practitioner } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
@@ -14,6 +15,14 @@ describe('ClinicalRecordEditor', () => {
     { id: 'practitioner-1', name: 'Dra. Ana Silva', active: true },
     { id: 'practitioner-2', name: 'Dr. João Santos', active: false },
   ];
+  const admin = {
+    id: 'user',
+    name: 'Operador',
+    roles: ['Admin'],
+    clinicId: 'clinic',
+    clinicName: 'Gabinete',
+    timeZone: 'Europe/Lisbon',
+  };
 
   const mockRecord: ClinicalRecord = {
     version: 1,
@@ -52,6 +61,7 @@ describe('ClinicalRecordEditor', () => {
       imports: [ClinicalRecordEditor],
       providers: [{ provide: ClinicApi, useValue: api }],
     });
+    TestBed.inject(Session).user.set(admin);
   });
 
   afterEach(() => {
@@ -165,18 +175,22 @@ describe('ClinicalRecordEditor', () => {
   it('não substitui o texto introduzido enquanto os profissionais carregam', async () => {
     const practitioners = new Subject<Practitioner[]>();
     api.practitioners.mockReturnValue(practitioners as Observable<Practitioner[]>);
-    mount(mockRecord);
+    mount();
     await settle();
 
+    expect(fixture.nativeElement.textContent).toContain('A carregar profissionais…');
+    expect(fixture.nativeElement.textContent).not.toContain('Não tem profissionais');
+    expect(button('Guardar Registo').disabled).toBe(true);
     fill('notes', 'Texto que o profissional acabou de escrever.');
     practitioners.next(mockPractitioners);
     practitioners.complete();
     await settle();
 
     expect(input('notes').value).toBe('Texto que o profissional acabou de escrever.');
+    expect(button('Guardar Registo').disabled).toBe(false);
   });
 
-  it('não repete a criação quando a resposta se perde e o registo chegou ao servidor', async () => {
+  it('repete apenas por decisão do utilizador, com o mesmo conteúdo e chave após uma resposta perdida', async () => {
     const created: ClinicalRecord = {
       ...mockRecord,
       id: 'record-lost',
@@ -188,8 +202,13 @@ describe('ClinicalRecordEditor', () => {
       isConfidential: false,
       createdAt: new Date().toISOString(),
     };
-    api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
-    api.clinicalTimeline.mockReturnValue(of([created]));
+    const stored = new Map<string, ClinicalRecord>();
+    api.addClinicalRecord.mockImplementation((_, __, key: string) => {
+      const existing = stored.get(key);
+      if (existing) return of(existing);
+      stored.set(key, created);
+      return throwError(() => new HttpErrorResponse({ status: 0 }));
+    });
     mount();
     await settle();
 
@@ -203,14 +222,52 @@ describe('ClinicalRecordEditor', () => {
     await settle();
 
     expect(api.addClinicalRecord).toHaveBeenCalledTimes(1);
-    expect(api.clinicalTimeline).toHaveBeenCalledWith('patient-1');
+    expect(savedSpy).not.toHaveBeenCalled();
+    expect(input('notes').closest('fieldset')?.disabled).toBe(true);
+    button('Repetir o mesmo pedido').click();
+    await settle();
+    expect(api.addClinicalRecord).toHaveBeenCalledTimes(2);
+    expect(api.addClinicalRecord.mock.calls[1]).toEqual(api.addClinicalRecord.mock.calls[0]);
+    expect(stored.size).toBe(1);
+    expect(api.clinicalTimeline).not.toHaveBeenCalled();
     expect(savedSpy).toHaveBeenCalledWith(created);
   });
 
-  it('mantém o registo por guardar quando não consegue confirmar e só tenta de novo após verificação', async () => {
-    api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+  it('não repete uma criação incerta noutro gabinete', async () => {
+    api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     mount();
     await settle();
+    fill('title', 'Consulta');
+    fill('notes', 'Rascunho');
+    submit();
+    await settle();
+    TestBed.inject(Session).establishmentId.set('other-clinic');
+    button('Repetir o mesmo pedido').click();
+    await settle();
+    expect(api.addClinicalRecord).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'gabinete mudou',
+    );
+    expect(input('notes').value).toBe('Rascunho');
+  });
+
+  it('não confirma uma nota semelhante com outro diagnóstico e mantém o rascunho após falha na repetição', async () => {
+    api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    api.clinicalTimeline.mockReturnValue(
+      of([
+        {
+          ...mockRecord,
+          type: 'Consultation',
+          title: 'Primeira Avaliação',
+          notes: 'Notas ainda por confirmar.',
+          diagnosis: 'Outro diagnóstico',
+          createdAt: new Date().toISOString(),
+        },
+      ]),
+    );
+    mount();
+    await settle();
+    const savedSpy = vi.spyOn(component.saved, 'emit');
 
     fill('title', 'Primeira Avaliação');
     fill('notes', 'Notas ainda por confirmar.');
@@ -222,12 +279,84 @@ describe('ClinicalRecordEditor', () => {
     const panel = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
     expect(panel.textContent).toContain('pode ter sido guardado');
     expect(input('notes').value).toBe('Notas ainda por confirmar.');
+    expect(savedSpy).not.toHaveBeenCalled();
+    expect(api.clinicalTimeline).not.toHaveBeenCalled();
 
-    button('Verificar se ficou guardado').click();
+    button('Repetir o mesmo pedido').click();
     await settle();
 
-    expect(api.addClinicalRecord).toHaveBeenCalledTimes(1);
-    expect(fixture.nativeElement.textContent).toContain('não encontrou o registo');
+    expect(api.addClinicalRecord.mock.calls[1]).toEqual(api.addClinicalRecord.mock.calls[0]);
+    expect(input('notes').value).toBe('Notas ainda por confirmar.');
+    expect(button('Repetir o mesmo pedido').disabled).toBe(false);
+    expect(fixture.nativeElement.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(savedSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['Agenda.ReadOwn', 'Agenda.ReadTeam'])(
+    'mostra e envia apenas o perfil próprio com %s, mesmo quando chega em segundo lugar',
+    async (capability) => {
+      api.practitioners.mockReturnValue(
+        of([mockPractitioners[0], { ...mockPractitioners[1], active: true }]),
+      );
+      TestBed.inject(Session).user.set({
+        ...admin,
+        roles: ['Practitioner'],
+        capabilities: [capability],
+        practitionerId: 'practitioner-2',
+      });
+      mount();
+      await settle();
+      expect(
+        Array.from((input('practitionerId') as HTMLSelectElement).options, (o) => o.value),
+      ).toEqual(['practitioner-2']);
+      fill('title', 'Consulta');
+      fill('notes', 'Rascunho');
+      submit();
+      await settle();
+      expect(api.addClinicalRecord).toHaveBeenCalledWith(
+        'patient-1',
+        expect.objectContaining({ practitionerId: 'practitioner-2' }),
+        expect.any(String),
+      );
+    },
+  );
+
+  it('explica a revogação durante a edição e mantém as alterações por guardar', async () => {
+    api.updateClinicalRecord.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 403 })),
+    );
+    mount(mockRecord);
+    await settle();
+    const saved = vi.spyOn(component.saved, 'emit');
+    fill('notes', 'Rascunho por guardar');
+    submit();
+    await settle();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain(
+      'O pedido foi recusado',
+    );
+    expect(input('notes').value).toBe('Rascunho por guardar');
+    expect(button('Atualizar Registo').disabled).toBe(false);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('distingue falha, nova leitura e vazio no catálogo', async () => {
+    const pending = new Subject<Practitioner[]>();
+    api.practitioners
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(pending);
+    mount();
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain(
+      'Não foi possível carregar os profissionais',
+    );
+    button('Tentar novamente').click();
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('A carregar profissionais…');
+    expect(fixture.nativeElement.textContent).not.toContain('Não tem profissionais');
+    pending.next([]);
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Não tem profissionais');
+    expect(fixture.nativeElement.textContent).not.toContain('A carregar profissionais…');
   });
 
   it('resolve a versão obsoleta conservando as duas versões em memória', async () => {
@@ -246,6 +375,7 @@ describe('ClinicalRecordEditor', () => {
 
     expect(api.updateClinicalRecord).toHaveBeenCalledTimes(1);
     expect(fixture.nativeElement.textContent).toContain('alterado por outra pessoa');
+    expect(fixture.nativeElement.querySelectorAll('button[type="submit"]')).toHaveLength(1);
 
     button('Usar a versão do servidor').click();
     await settle();
@@ -254,6 +384,11 @@ describe('ClinicalRecordEditor', () => {
     button('Voltar ao meu rascunho').click();
     await settle();
     expect(input('notes').value).toBe('As minhas notas por guardar.');
+    button('Cancelar').click();
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('será perdido');
+    button('Continuar a editar').click();
+    await settle();
 
     api.updateClinicalRecord.mockReturnValue(of({ ...mockRecord, version: 3 }));
     submit();
@@ -264,6 +399,37 @@ describe('ClinicalRecordEditor', () => {
       'record-1',
       expect.objectContaining({ version: 2, notes: 'As minhas notas por guardar.' }),
     );
+  });
+
+  it('mostra progresso no único botão de gravação do conflito e impede cliques repetidos', async () => {
+    const latest = { ...mockRecord, version: 2, notes: 'Notas do servidor.' };
+    const pending = new Subject<ClinicalRecord>();
+    api.updateClinicalRecord
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })))
+      .mockReturnValueOnce(pending);
+    api.clinicalTimeline.mockReturnValue(of([latest]));
+    mount(mockRecord);
+    await settle();
+    fill('notes', 'Rascunho');
+    submit();
+    await settle();
+
+    const save = button('Guardar a minha versão');
+    save.click();
+    save.click();
+    await settle();
+    expect(fixture.nativeElement.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+    expect(save.textContent).toContain('A guardar…');
+    expect(save.disabled).toBe(true);
+    expect(save.getAttribute('aria-busy')).toBe('true');
+    expect(save.classList.contains('disabled:opacity-100')).toBe(true);
+    expect(api.updateClinicalRecord).toHaveBeenCalledTimes(2);
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(save.disabled).toBe(false);
+    });
+    expect(save.textContent).toContain('Guardar a minha versão');
   });
 
   it('trata como guardada a atualização cuja resposta se perdeu', async () => {
@@ -329,13 +495,59 @@ describe('ClinicalRecordEditor', () => {
     submit();
     await settle();
     expect(api.addClinicalRecord).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+    const el = input(field);
+    expect(el.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = el.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(fixture.nativeElement.querySelector(`[id="${describedBy}"]`)?.textContent).toContain(
+      'exceder',
+    );
   });
 
-  it('envia e reutiliza a mesma Idempotency-Key após resultado incerto (408/503) e gera nova chave após rejeição 400', async () => {
+  it('associa cada erro ao respetivo campo e foca o primeiro inválido', async () => {
+    mount();
+    await settle();
+
+    const title = input('title');
+    const notes = input('notes');
+    const dialog = title.closest('dialog')!;
+    dialog.open = true;
+    const focus = title.focus.bind(title);
+    const focusSpy = vi.spyOn(title, 'focus').mockImplementation(() => {
+      expect(dialog.open).toBe(true);
+      expect(
+        document.getElementById(title.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toContain('Indique o título');
+      focus();
+    });
+    submit();
+    await settle();
+
+    expect(api.addClinicalRecord).not.toHaveBeenCalled();
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    for (const [field, name, error] of [
+      [title, 'Título / Resumo', 'Indique o título.'],
+      [notes, 'Notas Clínicas / Evolução', 'Indique as notas clínicas.'],
+    ] as const) {
+      expect(dialog.querySelector(`label[for="${field.id}"]`)?.textContent.trim()).toBe(name);
+      expect(
+        document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent?.trim(),
+      ).toBe(error);
+    }
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+    expect(notes.getAttribute('aria-invalid')).toBe('true');
+    expect(input('diagnosis').getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(title);
+    // Per-field errors are linked, not live regions re-announced on each keystroke.
+    expect(fixture.nativeElement.querySelectorAll('.field-error[role="alert"]')).toHaveLength(0);
+    dialog.open = false;
+  });
+
+  it('gera nova chave após rejeição inicial e mantém a chave após respostas incertas sucessivas', async () => {
     api.addClinicalRecord
-      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 408 })))
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 400 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 408 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
       .mockReturnValueOnce(of(mockRecord));
     mount();
     await settle();
@@ -345,19 +557,20 @@ describe('ClinicalRecordEditor', () => {
 
     submit();
     await settle();
-    expect(fixture.nativeElement.textContent).toContain('pode ter sido guardado');
     const firstKey = api.addClinicalRecord.mock.calls[0][2];
-    expect(typeof firstKey).toBe('string');
-
-    // Retry with the same payload reuses the exact same key.
     submit();
     await settle();
-    expect(api.addClinicalRecord.mock.calls[1][2]).toBe(firstKey);
-
-    // After a definite 400 rejection, the next submit gets a fresh key.
-    submit();
+    expect(fixture.nativeElement.textContent).toContain('pode ter sido guardado');
+    const secondKey = api.addClinicalRecord.mock.calls[1][2];
+    expect(secondKey).not.toBe(firstKey);
+    button('Repetir o mesmo pedido').click();
     await settle();
-    const thirdKey = api.addClinicalRecord.mock.calls[2][2];
-    expect(thirdKey).not.toBe(firstKey);
+    button('Repetir o mesmo pedido').click();
+    await settle();
+    expect(api.addClinicalRecord.mock.calls.slice(1).map((call) => call[2])).toEqual([
+      secondKey,
+      secondKey,
+      secondKey,
+    ]);
   });
 });

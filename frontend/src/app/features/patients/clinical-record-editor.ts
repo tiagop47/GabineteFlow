@@ -2,6 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
+  ElementRef,
+  Injector,
   inject,
   input,
   OnInit,
@@ -10,6 +13,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import {
   ClinicalRecord,
@@ -20,9 +24,7 @@ import {
 } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
-
-/** Server clocks may differ from the browser by a few seconds. */
-const UNKNOWN_OUTCOME_SKEW_MS = 5 * 60 * 1000;
+import { focusFirstInvalidAfterRender } from './patient-editor.focus';
 
 type RecordDraft = {
   type: ClinicalRecordType;
@@ -33,7 +35,15 @@ type RecordDraft = {
   isConfidential: boolean;
 };
 
-type CreateAttempt = { key: string; record: CreateClinicalRecord; submittedAt: number };
+let nextEditorId = 0;
+
+type CreateAttempt = {
+  key: string;
+  record: CreateClinicalRecord;
+  patientId: string;
+  actorId: string | undefined;
+  clinicId: string | null;
+};
 
 function isStaleVersion(error: unknown): boolean {
   return error instanceof HttpErrorResponse && error.status === 412;
@@ -44,18 +54,6 @@ function isUnknownOutcome(error: unknown): boolean {
   return (
     error instanceof HttpErrorResponse &&
     (error.status === 0 || error.status === 408 || error.status >= 500)
-  );
-}
-
-function sameCreateRecord(a: CreateClinicalRecord, b: CreateClinicalRecord): boolean {
-  return (
-    a.practitionerId === b.practitionerId &&
-    a.type === b.type &&
-    a.title === b.title &&
-    a.notes === b.notes &&
-    (a.diagnosis ?? null) === (b.diagnosis ?? null) &&
-    (a.prescription ?? null) === (b.prescription ?? null) &&
-    a.isConfidential === b.isConfidential
   );
 }
 
@@ -73,11 +71,31 @@ export class ClinicalRecordEditor implements OnInit {
   readonly saved = output<ClinicalRecord>();
 
   private readonly api = inject(ClinicApi);
+  private readonly session = inject(Session);
+  private readonly injector = inject(Injector);
   private readonly fb = inject(FormBuilder);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** Several editors can coexist; ids must be unique per instance. */
+  private readonly uid = `cr-${++nextEditorId}`;
+  protected readonly domId = (name: string) => `${this.uid}-${name}`;
 
   protected readonly busy = signal(false);
   protected readonly error = signal('');
-  protected readonly practitioners = signal<Practitioner[]>([]);
+  private readonly practitionerCatalog = signal<Practitioner[]>([]);
+  private readonly clinicId = computed(
+    () => this.session.establishmentId() ?? this.session.user()?.clinicId ?? null,
+  );
+  protected readonly practitioners = computed(() => {
+    const user = this.session.user();
+    const active = this.practitionerCatalog().filter((p) => p.active);
+    if (user?.roles.includes('Admin')) return active;
+    if (!user?.roles.includes('Practitioner') || user.roles.includes('Reception')) return [];
+    return active.filter((p) => p.id === user.practitionerId);
+  });
+  protected readonly practitionersLoading = signal(false);
+  protected readonly canChoosePractitioner = computed(
+    () => !this.practitionersLoading() && this.practitioners().length > 0,
+  );
   protected readonly practitionersError = signal('');
   /** Latest server version after a 412, kept until the conflict is resolved. */
   protected readonly conflict = signal<ClinicalRecord | null>(null);
@@ -85,6 +103,12 @@ export class ClinicalRecordEditor implements OnInit {
   protected readonly keptDraft = signal<RecordDraft | null>(null);
   /** A create whose response was lost; it cannot be retried automatically. */
   protected readonly unknownOutcome = signal(false);
+  protected readonly submitLabel = computed(() => {
+    if (this.busy()) return this.unknownOutcome() ? 'A confirmar…' : 'A guardar…';
+    if (this.unknownOutcome()) return 'Repetir o mesmo pedido';
+    if (this.conflict()) return 'Guardar a minha versão';
+    return this.initialRecord() ? 'Atualizar Registo' : 'Guardar Registo';
+  });
   protected readonly closing = signal(false);
   protected readonly typeLabels = CLINICAL_RECORD_TYPE_LABELS;
 
@@ -102,19 +126,19 @@ export class ClinicalRecordEditor implements OnInit {
   });
 
   async ngOnInit(): Promise<void> {
-    // Fill the record before any await: a slow practitioner list must not
-    // replace what the user already typed.
     const record = this.initialRecord();
     if (record) this.applyRecord(record);
-    await this.loadPractitioners();
+    else await this.loadPractitioners();
   }
 
   protected async loadPractitioners(): Promise<void> {
+    if (this.practitionersLoading()) return;
+    this.practitionersLoading.set(true);
     this.practitionersError.set('');
     try {
       const list = await firstValueFrom(this.api.practitioners());
-      const active = list.filter((p) => p.active);
-      this.practitioners.set(active);
+      this.practitionerCatalog.set(list);
+      const active = this.practitioners();
       if (
         !this.initialRecord() &&
         active.length > 0 &&
@@ -125,18 +149,57 @@ export class ClinicalRecordEditor implements OnInit {
       }
     } catch (e) {
       this.practitionersError.set(errorMessage(e));
+    } finally {
+      this.practitionersLoading.set(false);
     }
   }
 
-  async submit(): Promise<void> {
-    this.form.markAllAsTouched();
-    if (this.form.invalid || this.busy()) return;
+  protected fieldError(
+    name: 'practitionerId' | 'title' | 'notes' | 'diagnosis' | 'prescription',
+  ): string {
+    const control = this.form.controls[name];
+    if (name === 'practitionerId') return 'Escolha o profissional de saúde.';
+    if (name === 'title') {
+      return control.hasError('required')
+        ? 'Indique o título.'
+        : 'O título não pode exceder 150 caracteres.';
+    }
+    if (name === 'notes') {
+      return control.hasError('required')
+        ? 'Indique as notas clínicas.'
+        : 'As notas clínicas não podem exceder 4000 caracteres.';
+    }
+    if (name === 'diagnosis') return 'O diagnóstico não pode exceder 250 caracteres.';
+    if (name === 'prescription') return 'A prescrição não pode exceder 1000 caracteres.';
+    return '';
+  }
 
+  async submit(): Promise<void> {
+    if (this.busy()) return;
+    if (this.unknownOutcome()) {
+      await this.retryCreate();
+      return;
+    }
     const existing = this.initialRecord();
+    if (!existing && !this.canChoosePractitioner()) return;
+    this.form.markAllAsTouched();
+    if (this.form.invalid) {
+      focusFirstInvalidAfterRender(this.host.nativeElement, this.injector);
+      return;
+    }
+
+    if (
+      !existing &&
+      !this.practitioners().some((p) => p.id === this.form.controls.practitionerId.value)
+    ) {
+      this.error.set(
+        'Escolha um profissional de saúde com acesso a este registo. As alterações continuam por guardar.',
+      );
+      return;
+    }
     const draft = this.currentDraft();
     this.busy.set(true);
     this.error.set('');
-    this.unknownOutcome.set(false);
 
     try {
       if (existing) {
@@ -162,13 +225,16 @@ export class ClinicalRecordEditor implements OnInit {
           prescription: draft.prescription.trim() || null,
           isConfidential: draft.isConfidential,
         };
-        const key =
-          this.createAttempt && sameCreateRecord(this.createAttempt.record, record)
-            ? this.createAttempt.key
-            : crypto.randomUUID();
-        this.createAttempt = { key, record, submittedAt: Date.now() };
+        const attempt = {
+          key: crypto.randomUUID(),
+          record,
+          patientId: this.patientId(),
+          actorId: this.session.user()?.id,
+          clinicId: this.clinicId(),
+        };
+        this.createAttempt = attempt;
         const result = await firstValueFrom(
-          this.api.addClinicalRecord(this.patientId(), record, key),
+          this.api.addClinicalRecord(attempt.patientId, attempt.record, attempt.key),
         );
         this.createAttempt = null;
         this.saved.emit(result);
@@ -190,17 +256,11 @@ export class ClinicalRecordEditor implements OnInit {
       return;
     }
     if (!existing && isUnknownOutcome(err) && this.createAttempt) {
-      const match = await this.findCreatedRecord(this.createAttempt);
-      if (match) {
-        this.createAttempt = null;
-        this.saved.emit(match);
-        return;
-      }
       this.unknownOutcome.set(true);
       return;
     }
     if (!existing) this.createAttempt = null;
-    this.error.set(errorMessage(err));
+    this.showSaveError(err);
   }
 
   private async loadConflict(existing: ClinicalRecord, draft: RecordDraft): Promise<void> {
@@ -240,44 +300,40 @@ export class ClinicalRecordEditor implements OnInit {
     );
   }
 
-  /** Re-reads the server before any retry, so a lost response is not written twice. */
-  private async findCreatedRecord(attempt: CreateAttempt): Promise<ClinicalRecord | null> {
-    try {
-      const records = await firstValueFrom(this.api.clinicalTimeline(this.patientId()));
-      const expected = attempt.record;
-      const since = attempt.submittedAt - UNKNOWN_OUTCOME_SKEW_MS;
-      const matches = records
-        .filter(
-          (r) =>
-            r.practitionerId === expected.practitionerId &&
-            r.type === expected.type &&
-            r.title === expected.title &&
-            r.notes === expected.notes &&
-            Date.parse(r.createdAt) >= since,
-        )
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      return matches[0] ?? null;
-    } catch {
-      return null;
-    }
+  private showSaveError(error: unknown): void {
+    this.error.set(
+      error instanceof HttpErrorResponse && error.status === 403
+        ? 'O pedido foi recusado. Verifique se ainda tem acesso clínico a este paciente. ' +
+            (this.unknownOutcome()
+              ? 'O pedido original continua por confirmar.'
+              : 'As alterações continuam por guardar.')
+        : errorMessage(error),
+    );
   }
 
-  protected async verifyUnknownOutcome(): Promise<void> {
+  private async retryCreate(): Promise<void> {
     const attempt = this.createAttempt;
-    if (this.busy() || !attempt) return;
+    if (!attempt) return;
+    if (
+      attempt.patientId !== this.patientId() ||
+      attempt.actorId !== this.session.user()?.id ||
+      attempt.clinicId !== this.clinicId()
+    ) {
+      this.error.set('A sessão ou o gabinete mudou. Este pedido continua por confirmar.');
+      return;
+    }
 
     this.busy.set(true);
     this.error.set('');
     try {
-      const match = await this.findCreatedRecord(attempt);
-      if (match) {
-        this.createAttempt = null;
-        this.saved.emit(match);
-        return;
-      }
-      this.error.set(
-        'A verificação não encontrou o registo no servidor. Se guardar novamente, pode criar uma segunda entrada com o mesmo texto.',
+      const result = await firstValueFrom(
+        this.api.addClinicalRecord(attempt.patientId, attempt.record, attempt.key),
       );
+      this.createAttempt = null;
+      this.unknownOutcome.set(false);
+      this.saved.emit(result);
+    } catch (error) {
+      this.showSaveError(error);
     } finally {
       this.busy.set(false);
     }
@@ -297,6 +353,7 @@ export class ClinicalRecordEditor implements OnInit {
     const draft = this.keptDraft();
     if (!draft) return;
     this.form.patchValue(draft);
+    this.form.markAsDirty();
     this.keptDraft.set(null);
     this.error.set('');
   }
