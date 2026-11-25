@@ -11,7 +11,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
@@ -54,6 +54,8 @@ import {
 } from '../../shared/ui/primitives';
 import { CashMovementAttempt, CashMovementRecoveryStore } from './cash-movement-recovery';
 
+const MAX_OPENING_AMOUNT = 999_999.99;
+
 type CashReadScope = { date: string; clinicId: string | null };
 
 function noLongerAccessible(error: unknown): boolean {
@@ -75,6 +77,7 @@ function definitelyRejectedMovement(error: unknown): boolean {
   selector: 'gf-cash-register',
   imports: [
     CommonModule,
+    FormsModule,
     ReactiveFormsModule,
     RouterLink,
     Dialog,
@@ -116,12 +119,14 @@ export class CashRegister {
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
-  protected readonly error = signal('');
+  protected readonly openingError = signal('');
+  protected readonly recoveryError = signal('');
   protected readonly movementError = signal('');
   protected readonly notice = signal('');
   protected readonly activeTab = signal<'movements' | 'reconciliation'>('movements');
   protected readonly pendingMovement = signal<CashMovementAttempt | null>(null);
   protected readonly movementRecoveryUnreadable = signal(false);
+  protected readonly showDiscardConfirm = signal(false);
   private movementKey = crypto.randomUUID();
 
   // Data
@@ -132,7 +137,19 @@ export class CashRegister {
   });
   protected readonly opening = signal<CashOpeningStatus | null>(null);
   protected readonly showOpening = signal(false);
-  protected readonly openingAmount = signal(0);
+  protected readonly openingAmount = signal<number | null>(null);
+  protected readonly openingFieldError = signal('');
+  protected readonly ticketReconciliation = computed(() => {
+    if (this.reconNeedsRefresh() || this.reconLoading() || this.reconError()) return null;
+    const summary = this.summary();
+    const report = this.reconciliation();
+    // The endpoints can read different totals if a movement arrives between them.
+    return summary &&
+      report?.date === summary.date &&
+      report.gabineteSummary.totalIncome === summary.totalIncome
+      ? report
+      : null;
+  });
 
   // Modals & Thermal Tickets
   protected readonly showManualModal = signal(false);
@@ -197,33 +214,72 @@ export class CashRegister {
   }
 
   protected startOpening(status: CashOpeningStatus): void {
-    this.openingAmount.set(status.suggestedAmount ?? 0);
-    this.error.set('');
+    this.openingAmount.set(status.suggestedAmount || null);
+    this.openingFieldError.set('');
+    this.openingError.set('');
     this.showOpening.set(true);
   }
 
+  protected closeOpening(): void {
+    if (this.busy()) return;
+    this.showOpening.set(false);
+    this.openingError.set('');
+  }
+
+  protected updateOpeningAmount(input: HTMLInputElement): void {
+    this.openingAmount.set(Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null);
+    this.openingFieldError.set('');
+  }
+
   protected openingDifference(status: CashOpeningStatus): number {
-    return status.suggestedAmount == null
+    const amount = this.openingAmount();
+    return status.suggestedAmount == null || amount == null
       ? 0
-      : Math.round((this.openingAmount() - status.suggestedAmount) * 100) / 100;
+      : Math.round((amount - status.suggestedAmount) * 100) / 100;
   }
 
   protected async confirmOpening(): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || !this.showOpening() || this.opening()?.opened) return;
+    const amount = this.openingAmount();
+    if (
+      amount == null ||
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      amount > MAX_OPENING_AMOUNT ||
+      Math.round(amount * 100) / 100 !== amount
+    ) {
+      this.openingFieldError.set(
+        'Indique um valor entre 0 e 999 999,99 €, com até duas casas decimais.',
+      );
+      return;
+    }
+    this.openingFieldError.set('');
     this.busy.set(true);
-    this.error.set('');
+    this.openingError.set('');
+    this.notice.set('');
     try {
-      const status = await firstValueFrom(this.api.openCashRegister(this.openingAmount()));
+      const status = await firstValueFrom(this.api.openCashRegister(amount));
+      if (this.destroyed) return;
       this.opening.set(status);
       this.showOpening.set(false);
       this.notice.set('Caixa aberta.');
       await this.loadData();
     } catch (err) {
-      this.error.set(errorMessage(err));
-      this.showOpening.set(false);
-      await this.loadOpening();
+      if (this.destroyed) return;
+      this.openingError.set(errorMessage(err));
+      try {
+        const refreshed = await firstValueFrom(this.api.cashOpening());
+        if (this.destroyed) return;
+        this.opening.set(refreshed);
+        if (refreshed.opened) {
+          this.openingError.set('');
+          await this.loadData();
+        }
+      } catch {
+        /* Preserve the current opening status so the dialog stays open with the error and typed amount. */
+      }
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed) this.busy.set(false);
     }
   }
 
@@ -239,11 +295,12 @@ export class CashRegister {
   async loadData(scope = { date: this.selectedDate(), clinicId: this.clinicId() }): Promise<void> {
     const version = ++this.loadVersion;
     this.loading.set(true);
-    this.loadError.set('');
+    this.showSummaryTicket.set(false);
     if (this.readScope?.date !== scope.date || this.readScope.clinicId !== scope.clinicId) {
+      this.loadError.set('');
+      this.notice.set('');
       this.summary.set(null);
       this.reconciliation.set(null);
-      this.showSummaryTicket.set(false);
     }
     this.readScope = scope;
     this.reconNeedsRefresh.set(true);
@@ -253,7 +310,10 @@ export class CashRegister {
 
     try {
       const result = await firstValueFrom(this.api.cashRegisterSummary(scope.date));
-      if (this.isCurrentRead(scope, version)) this.summary.set(result);
+      if (this.isCurrentRead(scope, version)) {
+        this.summary.set(result);
+        this.loadError.set('');
+      }
     } catch (err) {
       if (!this.isCurrentRead(scope, version)) return;
       if (noLongerAccessible(err)) {
@@ -273,6 +333,32 @@ export class CashRegister {
     if (this.reconNeedsRefresh()) void this.loadReconciliation();
   }
 
+  protected navigateTabs(
+    event: KeyboardEvent,
+    movements: HTMLButtonElement,
+    reconciliation: HTMLButtonElement,
+  ): void {
+    const tab = this.activeTab();
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        (tab === 'movements' ? reconciliation : movements).focus();
+        this.selectTab(tab === 'movements' ? 'reconciliation' : 'movements');
+        break;
+      case 'Home':
+        movements.focus();
+        this.selectTab('movements');
+        break;
+      case 'End':
+        reconciliation.focus();
+        this.selectTab('reconciliation');
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
   protected async loadReconciliation(): Promise<void> {
     const scope = this.readScope;
     const version = this.loadVersion;
@@ -286,11 +372,11 @@ export class CashRegister {
     }
     this.reconNeedsRefresh.set(false);
     this.reconLoading.set(true);
-    this.reconError.set('');
     try {
       const result = await firstValueFrom(this.api.cashReconciliation(scope.date));
       if (this.isCurrentRead(scope, version) && !this.reconNeedsRefresh()) {
         this.reconciliation.set(result);
+        this.reconError.set('');
       }
     } catch (err) {
       if (!this.isCurrentRead(scope, version) || this.reconNeedsRefresh()) return;
@@ -369,7 +455,10 @@ export class CashRegister {
     }
 
     this.busy.set(true);
-    this.movementError.set('');
+    this.notice.set('');
+    const error = this.showManualModal() ? this.movementError : this.recoveryError;
+    error.set('');
+    this.recoveryError.set('');
     try {
       const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
       this.clearPendingMovement(attempt.key);
@@ -394,10 +483,10 @@ export class CashRegister {
     } catch (err) {
       if (definitelyRejectedMovement(err)) {
         this.clearPendingMovement(attempt.key);
-        if (!this.destroyed) this.movementError.set(errorMessage(err));
+        if (!this.destroyed) error.set(errorMessage(err));
       } else if (!this.destroyed) {
-        this.movementError.set(
-          'O resultado do movimento ficou por confirmar. Confirme se já aparece na caixa antes de repetir com a mesma chave ou descartar.',
+        error.set(
+          'O resultado do movimento ficou por confirmar. Repita com a mesma chave para recuperar o registo sem o duplicar.',
         );
       }
     } finally {
@@ -408,6 +497,23 @@ export class CashRegister {
   protected async retryPendingMovement(): Promise<void> {
     if (!this.pendingMovement()) return;
     await this.submitManualMovement();
+  }
+
+  protected requestDiscardPendingMovement(): void {
+    if (this.busy()) return;
+    if (!this.pendingMovement() && !this.movementRecoveryUnreadable()) return;
+    this.showDiscardConfirm.set(true);
+  }
+
+  protected cancelDiscardPendingMovement(): void {
+    if (this.busy()) return;
+    this.showDiscardConfirm.set(false);
+  }
+
+  protected confirmDiscardPendingMovement(): void {
+    if (this.busy()) return;
+    this.discardPendingMovement();
+    this.showDiscardConfirm.set(false);
   }
 
   protected discardPendingMovement(): void {
@@ -423,6 +529,7 @@ export class CashRegister {
     this.pendingMovement.set(null);
     this.movementRecoveryUnreadable.set(false);
     this.movementError.set('');
+    this.recoveryError.set('');
     this.movementKey = crypto.randomUUID();
   }
 
@@ -478,6 +585,15 @@ export class CashRegister {
       date: this.movementDateTime(m.createdAt),
     });
   }
+
+  protected readonly printSummaryTitle = computed(() => {
+    if (this.loading()) return 'A carregar o resumo do dia.';
+    if (this.loadError()) {
+      return 'Atualize os movimentos antes de imprimir: os valores apresentados estão desatualizados.';
+    }
+    if (!this.summary()) return 'Sem resumo disponível para imprimir.';
+    return null;
+  });
 
   openSummaryTicket(): void {
     if (this.summary() && !this.loading() && !this.loadError()) this.showSummaryTicket.set(true);
