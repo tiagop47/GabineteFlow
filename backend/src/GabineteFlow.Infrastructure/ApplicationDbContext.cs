@@ -50,6 +50,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SessionPackTemplate> SessionPackTemplates => Set<SessionPackTemplate>();
     public DbSet<PatientSessionPack> PatientSessionPacks => Set<PatientSessionPack>();
     public DbSet<SessionPackLedgerEntry> SessionPackLedgerEntries => Set<SessionPackLedgerEntry>();
+    public DbSet<DocumentTemplateVersion> DocumentTemplateVersions => Set<DocumentTemplateVersion>();
+    public DbSet<SigningRequest> SigningRequests => Set<SigningRequest>();
+    public DbSet<SignedDocument> SignedDocuments => Set<SignedDocument>();
+    public DbSet<DocumentRevocation> DocumentRevocations => Set<DocumentRevocation>();
+    public DbSet<StaffPinCredential> StaffPinCredentials => Set<StaffPinCredential>();
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
         SaveChangesAsync(true, cancellationToken);
@@ -111,6 +116,18 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             )
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
                     "O extrato de sessões é imutável: não pode ser alterado nem eliminado."
+                );
+            // Signed proofs and revocation events are evidence: never changed after insertion.
+            if (
+                entry.Entity is SignedDocument or DocumentRevocation
+                && entry.State is EntityState.Modified or EntityState.Deleted
+            )
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "A prova assinada é imutável: não pode ser alterada nem eliminada."
+                );
+            if (entry.Entity is DocumentTemplateVersion && entry.State == EntityState.Deleted)
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "As versões publicadas de documentos não podem ser eliminadas."
                 );
             if (
                 entry.State == EntityState.Deleted
@@ -204,6 +221,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new SessionPackTemplateConfiguration());
         model.ApplyConfiguration(new PatientSessionPackConfiguration());
         model.ApplyConfiguration(new SessionPackLedgerEntryConfiguration());
+        model.ApplyConfiguration(new DocumentTemplateVersionConfiguration());
+        model.ApplyConfiguration(new SigningRequestConfiguration());
+        model.ApplyConfiguration(new SignedDocumentConfiguration());
+        model.ApplyConfiguration(new DocumentRevocationConfiguration());
+        model.ApplyConfiguration(new StaffPinCredentialConfiguration());
 
         model.ApplyCommunications();
     }
