@@ -184,12 +184,7 @@
   </section>
 
   <section class="panel">
-    <div
-      class="patient-tabs"
-      role="tablist"
-      aria-label="Secções da ficha"
-      (keydown)="onTabKeydown($event)"
-    >
+    <div class="patient-tabs" role="tablist" aria-label="Secções da ficha">
       @if (canManageClinical()) {
       <button
         id="tab-clinical"
@@ -201,6 +196,7 @@
         [attr.aria-selected]="activeTab() === 'clinical'"
         [attr.tabindex]="activeTab() === 'clinical' ? 0 : -1"
         (click)="activeTab.set('clinical')"
+        (keydown)="onTabKeydown($event)"
       >
         <gf-icon name="fileText" />
         Registo clínico e evolução @if (records().length > 0) {
@@ -218,6 +214,7 @@
         [attr.aria-selected]="activeTab() === 'appointments'"
         [attr.tabindex]="activeTab() === 'appointments' ? 0 : -1"
         (click)="activeTab.set('appointments')"
+        (keydown)="onTabKeydown($event)"
       >
         <gf-icon name="calendar" />
         Consultas e agenda
@@ -233,6 +230,7 @@
         [attr.aria-selected]="activeTab() === 'purchases'"
         [attr.tabindex]="activeTab() === 'purchases' ? 0 : -1"
         (click)="openPurchases()"
+        (keydown)="onTabKeydown($event)"
       >
         <gf-icon name="bag" />
         Compras @if (purchases().length > 0) {
