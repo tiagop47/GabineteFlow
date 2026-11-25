@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-25 — Claude Code (subagente) — Assinaturas v1, Fatia A, backend (concluído, por integrar)
+
+Branch `feat/assinaturas` (worktree `C:/projects/gf-wt/assinaturas`), só `backend/` e `docs/`; o frontend é do Gemini na mesma worktree. Entidades, migration `AddDocumentSignatures`, sessão isolada `SigningSession`, rotas de [ASSINATURAS.md](ASSINATURAS.md), PIN de saída, exportação e anonimização. Testes `[PostgresFact]` de `SigningTests` escritos mas **não executados** (sem PostgreSQL nesta sessão); gate integral pendente. Reserva libertada.
+
 ### 2026-11-25 — Claude Code (orquestrador) — UX prioritária de gabinete e clientes (concluído parcialmente)
 
 Integrado em `main` (`f776365`, ff de `ux/fixfinal`): hoje, caixa, vendas/artigos, equipa/gabinetes, pacientes (exceto editores), comunicações (só UI), horários/agenda inteligente, bloqueio/meu gabinete/módulos/equipamentos, shell/core (estado de falha interna, timeout só em GET/HEAD, gaveta e seletor móveis, guarda de fecho nos diálogos) e contratos atualizados. Revisão cruzada adversarial por lote (Codex como juiz final; Devin/Neon/OpenCode). Gate `Validar.ps1 -Completo` verde em `ux/fixfinal` (25/11 09:20). Por integrar: `ux/agenda`, `ux/reports`, `ux/forms` (feitos por Codex; red team interrompido por falta de memória, aguarda autorização) — conflitos esperados com `patient-editor`, `online-requests` e `appointment-detail` alterados pelo shell. Decisões pendentes do utilizador: «Os meus avisos» retirado da navegação (vazio permanente); POS sem saída self-service quando a venda é provadamente inexistente (hoje: suporte, por contrato). Worktrees em `C:/projects/gf-wt/`. Reserva libertada.
