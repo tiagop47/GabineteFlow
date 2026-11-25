@@ -21,6 +21,8 @@ Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação priv
 
 `XdContactStates` guarda o último valor sincronizado de cada campo. Só o XD mudou: atualizar a ficha. Só a ficha mudou: escrever se a opção estiver ligada. Os dois mudaram: a receção decide em «Contactos do XD por rever». `SyncStamp` indica gravação da ficha, não qual campo mudou; não escolher às cegas pela última data. Um campo vazio não apaga o outro lado.
 
+Na sincronização manual, a pré-visualização calcula as alterações previstas de contactos em cada direção, sem gravar na aplicação nem no XD. A confirmação envia o identificador opaco do plano. O servidor volta a calcular o plano sob o lease de sincronização e devolve `409 XdSyncPlanChanged` se a previsão mudar, mesmo quando as contagens coincidem. A interface apresenta o plano atualizado para nova confirmação. O resultado indica as alterações efetivamente aplicadas. A sincronização periódica segue as regras de reconciliação da ligação.
+
 A escrita está desligada por omissão e tem de voltar a ser marcada quando se guarda a ligação. Só altera `MobilePhone1` ou `ContactEmail`, mais `SyncStamp`, se o XD ainda tiver o valor lido. A conta precisa de SELECT em `xd.entities` e UPDATE apenas nessas três colunas. Telemóvel tem de ser móvel e caber em 20 caracteres; email em 254. Não cortar valores nem apagar um fixo já existente em MobilePhone1: avisar a receção.
 
 A intenção é persistida antes do contacto XD. Depois de timeout, o ciclo seguinte lê o XD antes de decidir, sem reenvio cego. Auditoria regista campo/ficha, nunca o valor. Ao ligar escrita pela primeira vez, contactos locais com campo XD vazio podem ser escritos no ciclo seguinte; rever a pré-visualização antes.

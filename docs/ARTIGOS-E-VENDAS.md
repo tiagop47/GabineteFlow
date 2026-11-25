@@ -50,7 +50,9 @@ O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `P
 
 Em timeout ou falha de rede, o estado da venda pode ser desconhecido. Antes de enviar, o POS grava em `sessionStorage`, por utilizador e gabinete, a chave, o método, o ID do cliente e os IDs/quantidades dos artigos. Sem nomes, contactos, notas ou preços. Se não conseguir gravar, não envia.
 
-Enquanto a intenção persistir, bloquear alterações a carrinho, cliente e método. O utilizador pode **verificar** por chave, **repetir** com a mesma chave e corpo ou **descartar** explicitamente. Uma venda encontrada fecha a intenção e mostra o talão. Um 404 na verificação mantém a intenção e informa o utilizador. Uma rejeição 4xx conhecida do envio, exceto 409, liberta a intenção para corrigir. Sem reenvio automático ou chave nova. Uma entrada ilegível mantém o bloqueio até descarte explícito. O servidor garante idempotência.
+Enquanto a intenção persistir, o POS bloqueia alterações ao cesto, cliente e método. O utilizador pode **verificar** por chave ou **repetir** com a mesma chave e corpo. Uma venda encontrada fecha a intenção e mostra o talão. Um 404 mantém a intenção. Uma rejeição definitiva da primeira tentativa liberta o cesto para correção. Inclui o `409 SalesCashDayClosed`, devolvido antes de gravar a venda de um dia fechado. Uma recusa numa repetição conserva a intenção anterior até reconciliação.
+
+O POS guarda a referência separadamente do corpo. Se o corpo ficar ilegível, pode verificar a referência recuperada. Só encontrar a venda no gabinete da sessão liberta o POS. Sem referência recuperável, o operador tem de recorrer ao suporte e o POS mantém o bloqueio.
 
 ## Importação do XD
 
@@ -83,7 +85,9 @@ Em Relatórios, o dia inicial do fecho, o intervalo inicial de atividade, os ata
 
 O relatório de atividade apresenta e imprime apenas o resultado carregado para o período selecionado. Ao mudar as datas sem atualizar, a impressão fica indisponível até haver um resultado para esse período. Respostas de pesquisas anteriores são ignoradas.
 
-A abertura sugere o valor contado no último fecho não reaberto. A receção confirma/corrige; a diferença é guardada e visível. Uma abertura por gabinete/dia; fundo manual conta como abertura para não duplicar. Não abrir dia fechado. Abertura é opcional e não bloqueia vendas/movimentos.
+A abertura sugere o valor contado no último fecho não reaberto. A receção confirma o valor e a data apresentada. O POST exige essa data e devolve `409 CashOpeningDateChanged` se o dia civil do gabinete entretanto mudou. Após falha, `GET /api/cash-register/opening?date=AAAA-MM-DD` consulta o dia confirmado e indica também o dia atual. Mudar de dia limpa o valor e exige nova confirmação. A diferença para a sugestão fica visível. Há uma abertura por gabinete e dia. O fundo manual conta como abertura e um dia fechado recusa a abertura. A abertura é opcional.
+
+Um erro após repetir um movimento cujo resultado era incerto conserva a chave e o corpo da primeira tentativa, incluindo após voltar à página.
 
 O fecho calcula os valores esperados sob o mesmo lock que protege as vendas, os pagamentos de consultas e os movimentos manuais. Nenhum movimento pode ser adicionado a um dia de caixa já fechado: vendas e anulações recebem 409 até à reabertura. Já pagamentos de consultas e movimentos manuais recebidos depois de fechar a caixa de hoje não são recusados nem alteram o dia fechado: são registados na caixa do dia civil seguinte no fuso do gabinete (`CashDate = dia seguinte`), sob `CashDayLock` por ordem crescente de data (se o dia seguinte também estiver fechado, devolvem 409), mantendo a consulta paga e devolvendo um aviso claro em PT-PT (ex.: «Caixa de hoje já fechada: pagamento registado na caixa de amanhã, DD/MM.»). Uma gravação concorrente com o fecho entra nos totais de hoje se concluir primeiro, ou passa para a caixa de amanhã se o fecho concluir primeiro. O pedido repetido com a mesma `Idempotency-Key` e os mesmos dados recupera exatamente o movimento existente, a sua data de caixa e o aviso. A comparação com o XD é feita depois da gravação.
 
