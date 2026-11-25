@@ -116,4 +116,13 @@ describe('Erros HTTP', () => {
       'Atualize os dados antes de confirmar esta operação.',
     );
   });
+
+  it('traduz timeout HTTP 408 e código RequestTimeout em PT-PT', () => {
+    expect(
+      errorMessage(new HttpErrorResponse({ status: 408, error: { code: 'RequestTimeout' } })),
+    ).toBe('O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.');
+    expect(errorMessage(new HttpErrorResponse({ status: 408, error: {} }))).toBe(
+      'O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.',
+    );
+  });
 });

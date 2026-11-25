@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { OnlineBookingApi } from '../features/online-booking/online-booking-api';
 import { apiInterceptor, Auth, Session } from './auth';
 describe('Segurança HTTP', () => {
@@ -343,15 +344,36 @@ describe('Segurança HTTP', () => {
     session.user.set(user);
     session.selectEstablishment('active');
     const pending = auth.selectEstablishment('expired').catch(() => undefined);
-    requests
-      .expectOne('/api/auth/me')
-      .flush(
-        { code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' },
-        { status: 403, statusText: 'Forbidden' },
-      );
+    const validation = requests.expectOne('/api/auth/me');
+    expect(validation.request.headers.get('X-Establishment-Id')).toBe('expired');
+    expect(session.user()).toBe(user);
+    expect(session.establishmentId()).toBe('active');
+    expect(sessionStorage.getItem('gabineteflow.establishment')).toBe('active');
+    const reading = firstValueFrom(TestBed.inject(HttpClient).get('/api/patients/page'));
+    const scopedRead = requests.expectOne('/api/patients/page');
+    expect(scopedRead.request.headers.get('X-Establishment-Id')).toBe('active');
+    scopedRead.flush([]);
+    await reading;
+    validation.flush(
+      { code: 'SubscriptionRestricted', reason: 'SubscriptionExpired' },
+      { status: 403, statusText: 'Forbidden' },
+    );
     await pending;
     expect(session.user()).toBe(user);
     expect(session.establishmentId()).toBe('active');
+  });
+  it('ignora uma validação que só termina depois de limpar a sessão', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const pending = expect(auth.selectEstablishment('target')).rejects.toMatchObject({
+      error: { code: 'WorkspaceAccessChanged' },
+    });
+    const request = requests.expectOne('/api/auth/me');
+    auth.clearContext();
+    request.flush({ id: 'user', clinicId: 'target' });
+    await pending;
+    expect(session.user()).toBeNull();
+    expect(session.establishmentId()).toBeNull();
   });
   it('recupera de um predefinido com subscrição restrita escolhendo apenas opção autorizada', async () => {
     const auth = TestBed.inject(Auth);
