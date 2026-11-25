@@ -34,6 +34,7 @@ public sealed class ExcecoesMiddleware(
                 // The server cut a body above the limit while it was being read (chunked requests).
                 BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => 413,
                 NotFoundException or AdminNotFoundException => 404,
+                GabineteFlow.Application.Signing.SigningSessionException signing => signing.Status,
                 // Deadlocks, serialization failures and lost connections are transient: never report them as a
                 // scheduling conflict. 503 + Retry-After lets the client retry and keeps them visible in logs.
                 _ when (persistence == PersistenceFailure.Transient) => 503,
@@ -106,6 +107,12 @@ public sealed class ExcecoesMiddleware(
                 SmartSchedulingAccessException { Message: "ModuleNotLicensed" } => (
                     "Este módulo não está ativo neste estabelecimento.",
                     "ModuleNotLicensed"
+                ),
+                GabineteFlow.Application.Signing.SigningSessionException signing => (
+                    signing.Status == 410
+                        ? "O pedido de assinatura expirou."
+                        : "A sessão de assinatura não é válida.",
+                    signing.Code
                 ),
                 ConflictException { Code: { } conflictCode } => (ex.Message, conflictCode),
                 DomainException or ConflictException or AdminDomainException => (
