@@ -134,7 +134,7 @@ describe('Área restrita do funcionário', () => {
     expect(links).toContain('/hoje');
     expect(links).toContain('/agenda');
     expect(links).toContain('/meu-gabinete');
-    expect(links).toContain('/minhas-comunicacoes');
+    expect(links).not.toContain('/minhas-comunicacoes');
     for (const path of [
       '/equipa',
       '/funcionarios',

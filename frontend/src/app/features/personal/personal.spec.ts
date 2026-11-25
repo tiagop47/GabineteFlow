@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { AvailabilityApi } from '../availability/availability-api';
 import { Personal } from './personal';
@@ -75,8 +75,97 @@ describe('O meu gabinete', () => {
     const html = fixture.nativeElement as HTMLElement;
     expect(html.textContent).toContain('08:00–13:00');
     expect(get).toHaveBeenCalledExactlyOnceWith('ana');
-    for (const path of ['/caixa', '/funcionarios', '/gabinetes', '/configuracao'])
+    for (const path of [
+      '/caixa',
+      '/funcionarios',
+      '/gabinetes',
+      '/configuracao',
+      '/minhas-comunicacoes',
+    ])
       expect(html.querySelector(`a[href="${path}"]`)).toBeNull();
+  });
+  it('não oferece Configuração a quem gere horários sem ser administrador', () => {
+    TestBed.inject(Session).user.set({
+      id: 'manager',
+      name: 'Gestora',
+      roles: ['Employee'],
+      practitionerId: 'ana',
+      clinicId: 'clinic',
+      clinicName: 'Principal',
+      timeZone: 'Europe/Lisbon',
+      capabilities: [
+        'Agenda.ReadOwn',
+        'Availability.ReadOwn',
+        'Availability.Manage',
+        'Appointments.Manage',
+      ],
+    });
+    const fixture = TestBed.createComponent(Personal);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('a[href="/horarios"]')).not.toBeNull();
+    expect(html.querySelector('a[href="/configuracao"]')).toBeNull();
+  });
+  it('mostra esqueletos anunciados enquanto carrega o horário', () => {
+    get.mockReturnValue(new Subject());
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Ana',
+      roles: ['Practitioner'],
+      practitionerId: 'ana',
+      clinicId: 'clinic',
+      clinicName: 'Principal',
+      timeZone: 'Europe/Lisbon',
+      capabilities: ['Agenda.ReadOwn', 'Availability.ReadOwn', 'Appointments.Manage'],
+    });
+    const fixture = TestBed.createComponent(Personal);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelectorAll('gf-skeleton').length).toBe(15);
+    expect(html.querySelector('.sr-only[role="status"]')?.textContent).toContain(
+      'A carregar o seu horário',
+    );
+    fixture.destroy();
+  });
+  it('repete a consulta do horário depois de uma falha', async () => {
+    get.mockReturnValueOnce(throwError(() => new Error('Falha'))).mockReturnValueOnce(
+      of({
+        practitionerId: 'ana',
+        timeZone: 'Europe/Lisbon',
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 480, endMinute: 780 }],
+        closedDates: [],
+        version: 1,
+      }),
+    );
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Ana',
+      roles: ['Practitioner'],
+      practitionerId: 'ana',
+      clinicId: 'clinic',
+      clinicName: 'Principal',
+      timeZone: 'Europe/Lisbon',
+      capabilities: ['Agenda.ReadOwn', 'Availability.ReadOwn', 'Appointments.Manage'],
+    });
+    const fixture = TestBed.createComponent(Personal);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const retry = html.querySelector<HTMLButtonElement>('gf-alert button');
+    expect(retry?.textContent).toContain('Tentar novamente');
+
+    retry!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(html.textContent).toContain('08:00–13:00');
+    // O botão de retry desaparece com o alerta: o foco regressa à secção recuperada.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(html.querySelector('#my-schedule'));
   });
   it('explica a associação em falta e não gera pedidos de disponibilidade inválidos', () => {
     TestBed.inject(Session).user.set({
