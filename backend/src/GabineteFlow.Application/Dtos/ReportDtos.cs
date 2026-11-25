@@ -62,3 +62,25 @@ public sealed record ActivityReport(
     IReadOnlyList<PractitionerActivity> ByPractitioner,
     IReadOnlyList<ServiceActivity> ByService
 );
+
+public sealed record DailySummaryRevenue(decimal Articles, decimal Sessions, decimal Other, decimal Total);
+
+public sealed record DailySummarySessions(int Individual, int Pack, int Total);
+
+public sealed record DailySummaryLine(string Description, int Quantity, decimal Amount);
+
+public sealed record DailySummaryClient(
+    Guid? PatientId,
+    string PatientName,
+    IReadOnlyList<DailySummaryLine> Lines,
+    decimal Total
+);
+
+/// <summary>Daily close for the leader: cash-day money split by origin, sessions paid that day
+/// and the same money grouped per client. Revenue.Total equals CashRegisterSummary.TotalIncome.</summary>
+public sealed record DailySummaryReport(
+    string Date,
+    DailySummaryRevenue Revenue,
+    DailySummarySessions Sessions,
+    IReadOnlyList<DailySummaryClient> ByClient
+);

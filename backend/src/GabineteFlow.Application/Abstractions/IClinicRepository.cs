@@ -34,6 +34,18 @@ public interface IClinicRepository : IAppointmentRepository
         DateTimeOffset to,
         CancellationToken ct
     );
+
+    /// <summary>
+    /// Raw rows of the daily summary (cash-day movements, their sales, appointment service names and
+    /// pack-session consumes), read in one RepeatableRead snapshot like the activity report.
+    /// </summary>
+    Task<DailySummarySnapshot> GetDailySummarySnapshotAsync(
+        Guid clinic,
+        DateOnly date,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    );
     Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct);
     Task<bool> HasXdReferenceAsync(Guid organizationId, Guid patientId, CancellationToken ct);
     Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
