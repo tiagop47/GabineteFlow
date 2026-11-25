@@ -30,9 +30,7 @@ public sealed record XdSyncPreview(
     string PlanToken
 );
 
-public sealed record ConfirmXdSync(
-    [property: Required, StringLength(64, MinimumLength = 64)] string PlanToken
-);
+public sealed record ConfirmXdSync([Required, StringLength(64, MinimumLength = 64)] string PlanToken);
 
 public sealed record XdMatchCandidate(
     Guid PatientId,
