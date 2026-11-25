@@ -1,18 +1,22 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import { UiAlert, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import { UiAlert, UiButton, UiField, UiSkeleton } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { Availability, AvailabilityApi } from './availability-api';
 
@@ -22,9 +26,18 @@ interface WindowRow {
   end: string;
 }
 
+interface RowError {
+  start?: string;
+  end?: string;
+}
+
+type PendingUndo =
+  | { kind: 'window'; index: number; row: WindowRow; message: string }
+  | { kind: 'closedDate'; date: string; message: string };
+
 @Component({
   selector: 'gf-availability-editor',
-  imports: [FormsModule, Dialog, UiAlert, UiField, UiSkeleton],
+  imports: [FormsModule, Dialog, UiAlert, UiButton, UiField, UiSkeleton],
   templateUrl: './availability-editor.html',
   styleUrl: './availability-editor.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,15 +47,24 @@ export class AvailabilityEditor {
   readonly closed = output<void>();
   readonly saved = output<void>();
   private readonly api = inject(AvailabilityApi);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly keepEditingBtn = viewChild<ElementRef<HTMLButtonElement>>('keepEditingBtn');
+  private readonly cancelPresetBtn = viewChild<ElementRef<HTMLButtonElement>>('cancelPresetBtn');
   private generation = 0;
+  private loadedPractitionerId: string | null = null;
   private readonly reloadTick = signal(0);
   protected readonly schedule = signal<Availability | null>(null);
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly closing = signal(false);
+  protected readonly confirmingPreset = signal(false);
   protected readonly stale = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
+  protected readonly rowErrors = signal<Record<number, RowError>>({});
+  protected readonly closedDateError = signal('');
+  protected readonly pendingUndo = signal<PendingUndo | null>(null);
   protected readonly days = [
     { value: 1, label: 'Segunda-feira' },
     { value: 2, label: 'Terça-feira' },
@@ -61,16 +83,26 @@ export class AvailabilityEditor {
     effect((cleanup) => {
       const id = this.practitioner().id;
       this.reloadTick();
+      const switchingPractitioner = this.loadedPractitionerId !== id;
       this.generation++;
       this.saving.set(false);
       this.closing.set(false);
-      this.stale.set(false);
-      this.schedule.set(null);
+      this.confirmingPreset.set(false);
       this.loading.set(true);
       this.error.set('');
       this.notice.set('');
+      if (switchingPractitioner) {
+        this.loadedPractitionerId = id;
+        this.stale.set(false);
+        this.schedule.set(null);
+        this.rowErrors.set({});
+        this.closedDateError.set('');
+        this.newClosedDate = '';
+        this.pendingUndo.set(null);
+      }
       const subscription = this.api.get(id).subscribe({
         next: (value) => {
+          this.stale.set(false);
           this.apply(value);
           this.loading.set(false);
         },
@@ -92,6 +124,10 @@ export class AvailabilityEditor {
       end: this.time(w.endMinute),
     }));
     this.closedDates = [...value.closedDates];
+    this.newClosedDate = '';
+    this.rowErrors.set({});
+    this.closedDateError.set('');
+    this.pendingUndo.set(null);
   }
   private time(minutes: number): string {
     return `${Math.floor(minutes / 60)
@@ -104,37 +140,170 @@ export class AvailabilityEditor {
     if (hours > 24 || minutes > 59 || (hours === 24 && minutes !== 0)) return NaN;
     return hours * 60 + minutes;
   }
+  private validateRow(row: WindowRow): RowError {
+    const startMinute = this.minutes(row.start);
+    const endMinute = this.minutes(row.end);
+    const rowError: RowError = {};
+    if (!Number.isFinite(startMinute)) {
+      rowError.start = 'Indique uma hora de início válida (HH:mm).';
+    }
+    if (!Number.isFinite(endMinute)) {
+      rowError.end = 'Indique uma hora de fim válida (HH:mm ou 24:00).';
+    } else if (Number.isFinite(startMinute) && endMinute <= startMinute) {
+      rowError.end = 'A hora de fim deve ser posterior à hora de início.';
+    }
+    return rowError;
+  }
+  private validateClosedDate(raw: string): { date: string; error: string | null } {
+    const date = raw.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!match) {
+      return { date, error: 'Indique uma data válida (AAAA-MM-DD).' };
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    if (
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day
+    ) {
+      return { date, error: 'Indique uma data válida.' };
+    }
+    if (year < 2000 || year > 2100) {
+      return { date, error: 'Indique uma data entre 2000 e 2100.' };
+    }
+    if (this.closedDates.includes(date)) {
+      return { date, error: 'Esta data de ausência já foi adicionada.' };
+    }
+    if (this.closedDates.length >= 400) {
+      return { date, error: 'Pode indicar no máximo 400 dias de ausência.' };
+    }
+    return { date, error: null };
+  }
+  protected rowError(index: number): RowError | undefined {
+    return this.rowErrors()[index];
+  }
+  protected onDraftEdited(): void {
+    this.pendingUndo.set(null);
+  }
+  protected onRowTimeChange(index: number): void {
+    this.pendingUndo.set(null);
+    const current = this.rowErrors();
+    if (!current[index]) return;
+    const row = this.rows[index];
+    if (!row) return;
+    const recalculated = this.validateRow(row);
+    const next = { ...current };
+    if (!recalculated.start && !recalculated.end) delete next[index];
+    else next[index] = recalculated;
+    this.rowErrors.set(next);
+  }
+  protected onClosedDateChange(): void {
+    this.pendingUndo.set(null);
+    if (this.closedDateError()) this.closedDateError.set('');
+  }
   protected addWindow(): void {
+    this.pendingUndo.set(null);
     this.rows = [...this.rows, { dayOfWeek: 1, start: '09:00', end: '13:00' }];
   }
   protected removeWindow(index: number): void {
+    if (this.saving() || this.loading()) return;
+    const removed = this.rows[index];
+    if (!removed) return;
     this.rows = this.rows.filter((_, i) => i !== index);
+    this.rowErrors.set({});
+    this.pendingUndo.set({
+      kind: 'window',
+      index,
+      row: { ...removed },
+      message: 'Última remoção: intervalo.',
+    });
   }
-  protected useWeekdays(): void {
+  protected requestUseWeekdays(): void {
+    if (this.saving() || this.loading()) return;
+    if (this.rows.length > 0) {
+      this.confirmingPreset.set(true);
+      afterNextRender(() => this.cancelPresetBtn()?.nativeElement.focus(), {
+        injector: this.injector,
+      });
+      return;
+    }
+    this.applyWeekdays();
+  }
+  protected confirmUseWeekdays(): void {
+    this.confirmingPreset.set(false);
+    this.applyWeekdays();
+  }
+  private applyWeekdays(): void {
+    this.pendingUndo.set(null);
     this.rows = [1, 2, 3, 4, 5].flatMap((dayOfWeek) => [
       { dayOfWeek, start: '09:00', end: '13:00' },
       { dayOfWeek, start: '14:00', end: '18:00' },
     ]);
+    this.rowErrors.set({});
   }
-  protected addClosedDate(): void {
-    if (this.newClosedDate && !this.closedDates.includes(this.newClosedDate)) {
-      this.closedDates = [...this.closedDates, this.newClosedDate].sort();
-      this.newClosedDate = '';
+  protected addClosedDate(): boolean {
+    if (this.saving() || this.loading()) return false;
+    if (!this.newClosedDate.trim()) return false;
+    const { date, error } = this.validateClosedDate(this.newClosedDate);
+    if (error) {
+      this.closedDateError.set(error);
+      afterNextRender(
+        () => this.host.nativeElement.querySelector<HTMLElement>('#closed-date')?.focus(),
+        { injector: this.injector },
+      );
+      return false;
     }
+    this.pendingUndo.set(null);
+    this.closedDateError.set('');
+    this.closedDates = [...this.closedDates, date].sort();
+    this.newClosedDate = '';
+    return true;
   }
   protected removeClosedDate(date: string): void {
+    if (this.saving() || this.loading()) return;
+    if (!this.closedDates.includes(date)) return;
     this.closedDates = this.closedDates.filter((x) => x !== date);
+    this.pendingUndo.set({
+      kind: 'closedDate',
+      date,
+      message: `Última remoção: ausência de ${date}.`,
+    });
+  }
+  protected undoRemoval(): void {
+    if (this.saving() || this.loading()) return;
+    const undo = this.pendingUndo();
+    if (!undo) return;
+    this.pendingUndo.set(null);
+    if (undo.kind === 'window') {
+      const restored = [...this.rows];
+      restored.splice(Math.min(undo.index, restored.length), 0, undo.row);
+      this.rows = restored;
+      this.rowErrors.set({});
+    } else if (!this.closedDates.includes(undo.date)) {
+      this.closedDates = [...this.closedDates, undo.date].sort();
+    }
   }
 
   /** Closing is only silent when nothing differs from the schedule that was read. */
   protected close(): void {
     if (this.saving()) return;
-    if (this.hasUnsavedChanges()) this.closing.set(true);
-    else this.closed.emit();
+    if (this.hasUnsavedChanges()) {
+      this.closing.set(true);
+      afterNextRender(() => this.keepEditingBtn()?.nativeElement.focus(), {
+        injector: this.injector,
+      });
+    } else {
+      this.pendingUndo.set(null);
+      this.closed.emit();
+    }
   }
 
   protected discard(): void {
     this.closing.set(false);
+    this.pendingUndo.set(null);
     this.closed.emit();
   }
 
@@ -143,6 +312,7 @@ export class AvailabilityEditor {
     const value = this.schedule();
     if (!value) return false;
     if (this.enforced !== value.enforced) return true;
+    if (this.newClosedDate.trim()) return true;
     const current = this.rows.map((w) => `${w.dayOfWeek}|${w.start}|${w.end}`).sort();
     const saved = value.windows
       .map((w) => `${w.dayOfWeek}|${this.time(w.startMinute)}|${this.time(w.endMinute)}`)
@@ -153,35 +323,70 @@ export class AvailabilityEditor {
   }
 
   protected reload(): void {
-    if (this.saving()) return;
+    if (this.saving() || this.loading()) return;
+    this.pendingUndo.set(null);
     this.reloadTick.update((value) => value + 1);
   }
 
   protected async save(): Promise<void> {
     const schedule = this.schedule();
-    if (!schedule || this.saving()) return;
+    if (!schedule || this.saving() || this.loading()) return;
     const generation = this.generation;
     const practitionerId = this.practitioner().id;
     this.error.set('');
     this.stale.set(false);
     this.notice.set('');
-    const windows = this.rows.map((row) => ({
-      dayOfWeek: +row.dayOfWeek,
-      startMinute: this.minutes(row.start),
-      endMinute: this.minutes(row.end),
-    }));
-    if (
-      windows.some(
-        (w) =>
-          !Number.isFinite(w.startMinute) ||
-          !Number.isFinite(w.endMinute) ||
-          w.endMinute <= w.startMinute,
-      )
-    ) {
-      this.error.set('Indique uma hora de início e de fim válidas em cada intervalo.');
+    const errors: Record<number, RowError> = {};
+    let firstInvalidId: string | null = null;
+    const windows = this.rows.map((row, index) => {
+      const startMinute = this.minutes(row.start);
+      const endMinute = this.minutes(row.end);
+      const rowError = this.validateRow(row);
+      if (rowError.start) firstInvalidId ??= `start-${index}`;
+      if (rowError.end) firstInvalidId ??= `end-${index}`;
+      if (rowError.start || rowError.end) errors[index] = rowError;
+      return {
+        dayOfWeek: +row.dayOfWeek,
+        startMinute,
+        endMinute,
+      };
+    });
+    this.rowErrors.set(errors);
+
+    let pendingDate: string | null = null;
+    if (this.newClosedDate.trim()) {
+      const check = this.validateClosedDate(this.newClosedDate);
+      if (check.error) {
+        this.closedDateError.set(check.error);
+        firstInvalidId ??= 'closed-date';
+      } else {
+        this.closedDateError.set('');
+        pendingDate = check.date;
+      }
+    } else {
+      this.closedDateError.set('');
+    }
+
+    if (firstInvalidId) {
+      this.error.set(
+        Object.keys(errors).length > 0
+          ? 'Indique uma hora de início e de fim válidas em cada intervalo.'
+          : this.closedDateError(),
+      );
+      const targetId = firstInvalidId;
+      afterNextRender(
+        () => this.host.nativeElement.querySelector<HTMLElement>(`#${targetId}`)?.focus(),
+        { injector: this.injector },
+      );
       return;
     }
-    if (this.newClosedDate) this.addClosedDate();
+
+    this.pendingUndo.set(null);
+    if (pendingDate) {
+      this.closedDates = [...this.closedDates, pendingDate].sort();
+      this.newClosedDate = '';
+    }
+
     this.saving.set(true);
     try {
       const value = await firstValueFrom(
