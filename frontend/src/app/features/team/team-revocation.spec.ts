@@ -7,6 +7,7 @@ import { Auth, Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { TeamApi, TeamMember } from '../../core/team-api';
 import { Team } from './team';
+import { ToastService } from '../../shared/ui/toast';
 
 const member: TeamMember = {
   id: 'member-a',
@@ -107,7 +108,13 @@ describe('Equipa: confirmação de revogação', () => {
     fixture.detectChanges();
     expect(api.revoke).toHaveBeenCalledExactlyOnceWith(member, member.assignments[0]);
     expect(page.querySelector('gf-dialog')).toBeNull();
-    expect(page.textContent).toContain('Acesso revogado');
+    const toast = TestBed.inject(ToastService);
+    expect(
+      toast
+        .toasts()
+        .map((t) => t.message)
+        .join(' '),
+    ).toContain('Acesso revogado');
   });
 
   it('bloqueia cliques repetidos e mantém o erro no diálogo sem repetir a escrita', async () => {

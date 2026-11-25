@@ -1,16 +1,23 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { NEVER, of, Subject } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi, TeamMember } from '../../core/team-api';
 import { Team } from './team';
 import { Dialog } from '../../shared/dialog';
+import { ToastService } from '../../shared/ui/toast';
 import { ClinicApi } from '../../core/clinic-api';
-import { provideRouter } from '@angular/router';
+import { provideRouter, ActivatedRoute } from '@angular/router';
 
 describe('Equipa e Gabinetes da organização', () => {
+  let toast: ToastService;
+  const toastMessages = () =>
+    toast
+      .toasts()
+      .map((t) => t.message)
+      .join('\n');
   const mockTeamApi = {
     list: vi.fn(),
     ensureLeaderMember: vi.fn(),
@@ -73,6 +80,7 @@ describe('Equipa e Gabinetes da organização', () => {
         { provide: Session, useValue: mockSession },
       ],
     });
+    toast = TestBed.inject(ToastService);
   });
 
   it('carrega os gabinetes da organização e membros ao iniciar', async () => {
@@ -215,7 +223,7 @@ describe('Equipa e Gabinetes da organização', () => {
     instance['assignmentForm'].controls.practitionerId.setValue('old');
     await instance['assign']();
     expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', 'Practitioner', 'old');
-    expect(instance['notice']()).toContain('Perfil de agenda associado');
+    expect(toastMessages()).toContain('Perfil de agenda associado');
     expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
   });
 
@@ -354,7 +362,7 @@ describe('Equipa e Gabinetes da organização', () => {
       timeZone: 'Europe/Lisbon',
     });
     expect(mockTeamApi.establishments).toHaveBeenCalledTimes(2);
-    expect(instance['notice']()).toContain('Gabinete "Gabinete Porto" criado com sucesso');
+    expect(toastMessages()).toContain('Gabinete "Gabinete Porto" criado com sucesso');
   });
 
   it('não submete criação de gabinete se o nome estiver vazio', async () => {
@@ -467,7 +475,7 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(mockTeamApi.delete).toHaveBeenCalledWith('emp-1');
     expect(instance['removing']()).toBeNull();
     expect(instance['selected']()).toBeNull();
-    expect(instance['notice']()).toContain('removido com sucesso');
+    expect(toastMessages()).toContain('removido com sucesso');
   });
 
   it('não apresenta botão de remoção para a conta do líder da organização', async () => {
@@ -560,7 +568,7 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(mockTeamApi.setPermissions).toHaveBeenCalledWith(employee, ['Agenda.Team']);
-    expect(compiled.textContent).toContain('Permissões de Marta Lopes atualizadas.');
+    expect(toastMessages()).toContain('Permissões de Marta Lopes atualizadas.');
     expect(compiled.querySelectorAll<HTMLInputElement>('.permissions input')[1].checked).toBe(true);
   });
 
@@ -753,5 +761,579 @@ describe('Equipa e Gabinetes da organização', () => {
       compiled.querySelectorAll<HTMLButtonElement>('button[gfButton]'),
     ).filter((b) => b.classList.contains('bg-brand-700'));
     expect(primaries.map((b) => b.textContent?.trim())).toEqual(['Criar funcionário']);
+  });
+
+  const employee = {
+    id: 'emp-1',
+    userId: 'usr-employee',
+    name: 'Dra. Sofia Mendes',
+    username: 'sofia.mendes',
+    active: true,
+    transferBufferMinutes: 0,
+    version: 1,
+    assignments: [],
+  };
+
+  it('mantém o diálogo de remoção aberto com erro inline quando a API falha', async () => {
+    mockTeamApi.delete.mockReturnValue(throwError(() => new Error('falhou')));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    instance['delete'](employee);
+    fixture.detectChanges();
+
+    await instance['confirmRemoval']();
+    fixture.detectChanges();
+
+    expect(instance['removing']()).not.toBeNull();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('gf-dialog');
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não foi possível concluir a ação',
+    );
+    expect(toastMessages()).not.toContain('removido com sucesso');
+  });
+
+  it('mantém o diálogo de reposição de palavra-passe aberto com erro inline quando a API falha', async () => {
+    mockTeamApi.resetPassword.mockReturnValue(throwError(() => new Error('falhou')));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    instance['resetting'].set(employee);
+    fixture.detectChanges();
+
+    await instance['confirmReset']();
+    fixture.detectChanges();
+
+    expect(instance['resetting']()).not.toBeNull();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('gf-dialog');
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não foi possível concluir a ação',
+    );
+  });
+
+  it('pede confirmação em diálogo antes de desativar a conta de um funcionário', async () => {
+    mockTeamApi.update.mockReturnValue(of({ ...employee, active: false }));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    fixture.detectChanges();
+    instance['editForm'].controls.active.setValue(false);
+
+    await instance['save']();
+    expect(mockTeamApi.update).not.toHaveBeenCalled();
+    expect(instance['deactivating']()).not.toBeNull();
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('gf-dialog')?.textContent,
+    ).toContain('Desativar conta');
+
+    await instance['confirmDeactivation']();
+    expect(mockTeamApi.update).toHaveBeenCalledWith(employee, {
+      name: employee.name,
+      active: false,
+      transferBufferMinutes: 0,
+    });
+    expect(instance['deactivating']()).toBeNull();
+  });
+
+  it('guarda a ficha sem confirmação quando a conta se mantém ativa', async () => {
+    mockTeamApi.update.mockReturnValue(of(employee));
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    await instance['save']();
+    expect(mockTeamApi.update).toHaveBeenCalledOnce();
+    expect(instance['deactivating']()).toBeNull();
+  });
+
+  it('pede confirmação antes de suspender um gabinete ativo', async () => {
+    const establishment = {
+      id: 'est-9',
+      organizationId: 'org-1',
+      name: 'Gabinete Sul',
+      timeZone: 'Europe/Lisbon',
+      active: true,
+      createdAt: '',
+    };
+    mockTeamApi.updateEstablishment.mockReturnValue(of({ ...establishment, active: false }));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['editEstablishment'](establishment);
+    instance['establishmentEditForm'].controls.active.setValue(false);
+
+    await instance['saveEstablishment']();
+    expect(mockTeamApi.updateEstablishment).not.toHaveBeenCalled();
+    expect(instance['suspending']()).not.toBeNull();
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('gf-dialog')?.textContent,
+    ).toContain('Suspender gabinete');
+
+    await instance['confirmSuspension']();
+    expect(mockTeamApi.updateEstablishment).toHaveBeenCalledWith(establishment, {
+      name: establishment.name,
+      timeZone: establishment.timeZone,
+      active: false,
+    });
+    expect(instance['suspending']()).toBeNull();
+  });
+
+  it('mostra erro com nova tentativa quando a carga de gabinetes falha', async () => {
+    mockTeamApi.establishments.mockReturnValueOnce(throwError(() => new Error('falhou')));
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const panel = compiled.querySelector('.establishments-panel')!;
+    expect(panel.textContent).toContain('Não foi possível concluir a ação');
+    const retry = Array.from(panel.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(retry).toBeTruthy();
+    retry.click();
+    await fixture.whenStable();
+    expect(mockTeamApi.establishments).toHaveBeenCalledTimes(2);
+    fixture.detectChanges();
+    expect(panel.textContent).not.toContain('Não foi possível concluir a ação');
+    expect(panel.textContent).toContain('Gabinete Principal');
+  });
+
+  it('rejeita palavra-passe inicial fraca antes de chamar a API', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['createForm'].patchValue({
+      name: 'Ana',
+      username: 'ana',
+      password: 'sem maiuscula nem 3 numeros 123',
+    });
+    await instance['create']();
+    expect(mockTeamApi.create).not.toHaveBeenCalled();
+    expect(instance['createForm'].controls.password.invalid).toBe(true);
+  });
+
+  it('move o foco para o detalhe ao selecionar um funcionário', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const heading = (fixture.nativeElement as HTMLElement).querySelector('.details h2');
+    expect(heading).not.toBeNull();
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it('oferece ação no estado vazio de funcionários', async () => {
+    const fixture = TestBed.createComponent(Team);
+    const instance = fixture.componentInstance;
+    await instance['load']();
+    fixture.detectChanges();
+    const empty = (fixture.nativeElement as HTMLElement).querySelector('gf-empty-state');
+    expect(empty?.textContent).toContain('Ainda não existem funcionários');
+    const action = empty?.querySelector('button');
+    expect(action?.textContent).toContain('Criar funcionário');
+    action?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const panel = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('section.panel'),
+    ).find((p) => p.querySelector('h2')?.textContent?.includes('Novo funcionário'))!;
+    expect(document.activeElement).toBe(panel.querySelector('input'));
+  });
+
+  it('mostra o estado ocupado no botão de confirmação durante a remoção', async () => {
+    const pending = new Subject<unknown>();
+    mockTeamApi.delete.mockReturnValue(pending);
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    instance['delete'](employee);
+    fixture.detectChanges();
+    const confirm = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('gf-dialog button'),
+    ).find((b) => b.textContent?.includes('Remover funcionário')) as HTMLButtonElement;
+
+    const removal = instance['confirmRemoval']();
+    fixture.detectChanges();
+    expect(confirm.textContent).toContain('A remover…');
+    expect(confirm.disabled).toBe(true);
+
+    pending.next(undefined);
+    await removal;
+  });
+
+  describe('em modo funcionários', () => {
+    beforeEach(() => {
+      // The shared beforeEach already instantiated the module; rebuild it with the route data.
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        imports: [Team],
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: { snapshot: { data: { mode: 'employees' } } } },
+          { provide: ClinicApi, useValue: { practitioners: () => of([]) } },
+          { provide: TeamApi, useValue: mockTeamApi },
+          { provide: Auth, useValue: mockAuth },
+          { provide: Session, useValue: mockSession },
+        ],
+      });
+    });
+
+    it('mostra a falha de gabinetes junto ao formulário e ignora respostas fora de ordem', async () => {
+      const fresh = {
+        id: 'est-1',
+        organizationId: 'org-1',
+        name: 'Gabinete Principal',
+        timeZone: 'Europe/Lisbon',
+        active: true,
+        createdAt: '',
+      };
+      const stale = { ...fresh, id: 'est-0', name: 'Gabinete Antigo' };
+      const stale$ = new Subject<(typeof fresh)[]>();
+      mockTeamApi.establishments
+        .mockReturnValueOnce(throwError(() => new Error('falhou')))
+        .mockReturnValueOnce(stale$)
+        .mockReturnValueOnce(of([fresh]));
+
+      const fixture = TestBed.createComponent(Team);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const instance = fixture.componentInstance;
+      const compiled = fixture.nativeElement as HTMLElement;
+      // The establishments panel is hidden in this mode: the error must live next to the selects.
+      expect(compiled.querySelector('.establishments-panel')).toBeNull();
+      const panel = Array.from(compiled.querySelectorAll('section.panel')).find((p) =>
+        p.querySelector('h2')?.textContent?.includes('Novo funcionário'),
+      )!;
+      expect(panel.textContent).toContain('Não foi possível concluir a ação');
+      const retryButton = () =>
+        Array.from(panel.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Tentar novamente'),
+        ) as HTMLButtonElement;
+      expect(retryButton()).toBeTruthy();
+
+      // Two fast taps while the request is pending fire a single GET.
+      retryButton().click();
+      retryButton().click();
+      fixture.detectChanges();
+      expect(mockTeamApi.establishments).toHaveBeenCalledTimes(2);
+      expect(
+        Array.from(panel.querySelectorAll('button'))
+          .find((b) => b.textContent?.includes('A carregar'))
+          ?.hasAttribute('disabled'),
+      ).toBe(true);
+
+      // A newer load (e.g. the reload after creating a gabinete) supersedes the pending one.
+      await instance['loadEstablishments']();
+      fixture.detectChanges();
+
+      // The older response arrives last and must be discarded.
+      stale$.next([stale]);
+      stale$.complete();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+      expect(mockTeamApi.establishments).toHaveBeenCalledTimes(3);
+      expect(instance['establishments']().map((e) => e.id)).toEqual(['est-1']);
+      expect(panel.textContent).toContain('Gabinete Principal');
+      expect(panel.textContent).not.toContain('Gabinete Antigo');
+      expect(panel.textContent).not.toContain('Não foi possível concluir a ação');
+    });
+  });
+
+  it('não mostra o erro de reposição de um funcionário no diálogo de outro', async () => {
+    const other = { ...employee, id: 'emp-2', userId: 'usr-2', name: 'Dr. Rui Alves' };
+    mockTeamApi.resetPassword.mockReturnValue(throwError(() => new Error('falhou')));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([employee, other]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const resetButton = () =>
+      Array.from(compiled.querySelectorAll<HTMLButtonElement>('.danger-zone button')).find((b) =>
+        b.textContent?.includes('Repor palavra-passe'),
+      )!;
+    const dialogButton = (label: string) =>
+      Array.from(compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes(label),
+      )!;
+
+    resetButton().click();
+    fixture.detectChanges();
+    dialogButton('Repor palavra-passe').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog [role="alert"]')).not.toBeNull();
+
+    dialogButton('Cancelar').click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog')).toBeNull();
+
+    instance['select'](other);
+    fixture.detectChanges();
+    resetButton().click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog')?.textContent).toContain('Dr. Rui Alves');
+    expect(compiled.querySelector('gf-dialog [role="alert"]')).toBeNull();
+  });
+
+  it('não mostra o erro de remoção de um funcionário no diálogo de outro', async () => {
+    const other = { ...employee, id: 'emp-2', userId: 'usr-2', name: 'Dr. Rui Alves' };
+    mockTeamApi.delete.mockReturnValue(throwError(() => new Error('falhou')));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([employee, other]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const removeButton = () =>
+      Array.from(compiled.querySelectorAll<HTMLButtonElement>('.danger-zone button')).find((b) =>
+        b.textContent?.includes('Remover funcionário'),
+      )!;
+    const dialogButton = (label: string) =>
+      Array.from(compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes(label),
+      )!;
+
+    removeButton().click();
+    fixture.detectChanges();
+    dialogButton('Remover funcionário').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog [role="alert"]')).not.toBeNull();
+
+    dialogButton('Cancelar').click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog')).toBeNull();
+
+    instance['select'](other);
+    fixture.detectChanges();
+    removeButton().click();
+    fixture.detectChanges();
+    expect(compiled.querySelector('gf-dialog')?.textContent).toContain('Dr. Rui Alves');
+    expect(compiled.querySelector('gf-dialog [role="alert"]')).toBeNull();
+  });
+
+  it('mantém o diálogo de desativação aberto com erro inline e fecha após nova tentativa', async () => {
+    mockTeamApi.update.mockReturnValue(throwError(() => new Error('falhou')));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([employee]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const activeBox = compiled.querySelector<HTMLInputElement>(
+      'form.edit-grid input[type="checkbox"]',
+    )!;
+    activeBox.click();
+    fixture.detectChanges();
+    const saveButton = Array.from(compiled.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Guardar funcionário'),
+    )!;
+    saveButton.click();
+    fixture.detectChanges();
+    expect(instance['deactivating']()).not.toBeNull();
+
+    const confirm = () =>
+      Array.from(compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes('Desativar conta'),
+      )!;
+    confirm().click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(instance['deactivating']()).not.toBeNull();
+    expect(compiled.querySelector('gf-dialog [role="alert"]')?.textContent).toContain(
+      'Não foi possível concluir a ação',
+    );
+    expect(instance['busy']()).toBe(false);
+
+    const pendingUpdate = new Subject<TeamMember>();
+    mockTeamApi.update.mockReturnValue(pendingUpdate);
+    confirm().click();
+    fixture.detectChanges();
+    // A new attempt clears the previous inline error and shows the busy state.
+    expect(instance['deactivationError']()).toBe('');
+    expect(compiled.querySelector('gf-dialog [role="alert"]')).toBeNull();
+    const busyConfirm = Array.from(
+      compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button'),
+    ).find((b) => /desativar/i.test(b.textContent ?? ''))!;
+    expect(busyConfirm.textContent).toContain('A desativar…');
+    expect(busyConfirm.disabled).toBe(true);
+
+    pendingUpdate.next({ ...employee, active: false });
+    pendingUpdate.complete();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(instance['deactivating']()).toBeNull();
+    expect(compiled.querySelector('gf-dialog')).toBeNull();
+  });
+
+  it('mantém o diálogo de suspensão aberto com erro inline e fecha após nova tentativa', async () => {
+    const establishment = {
+      id: 'est-9',
+      organizationId: 'org-1',
+      name: 'Gabinete Sul',
+      timeZone: 'Europe/Lisbon',
+      active: true,
+      createdAt: '',
+    };
+    mockTeamApi.establishments.mockReturnValue(of([establishment]));
+    mockTeamApi.updateEstablishment.mockReturnValue(throwError(() => new Error('falhou')));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['editEstablishment'](establishment);
+    fixture.detectChanges();
+    instance['establishmentEditForm'].controls.active.setValue(false);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const saveButton = Array.from(compiled.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Guardar gabinete'),
+    )!;
+    saveButton.click();
+    fixture.detectChanges();
+    expect(instance['suspending']()).not.toBeNull();
+
+    const confirm = () =>
+      Array.from(compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
+        b.textContent?.includes('Suspender gabinete'),
+      )!;
+    confirm().click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(instance['suspending']()).not.toBeNull();
+    expect(compiled.querySelector('gf-dialog [role="alert"]')?.textContent).toContain(
+      'Não foi possível concluir a ação',
+    );
+
+    const pendingUpdate = new Subject();
+    mockTeamApi.updateEstablishment.mockReturnValue(pendingUpdate);
+    confirm().click();
+    fixture.detectChanges();
+    // A new attempt clears the previous inline error and shows the busy state.
+    expect(instance['suspensionError']()).toBe('');
+    expect(compiled.querySelector('gf-dialog [role="alert"]')).toBeNull();
+    const busyConfirm = Array.from(
+      compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button'),
+    ).find((b) => /suspender/i.test(b.textContent ?? ''))!;
+    expect(busyConfirm.textContent).toContain('A suspender…');
+    expect(busyConfirm.disabled).toBe(true);
+
+    pendingUpdate.next({ ...establishment, active: false });
+    pendingUpdate.complete();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(instance['suspending']()).toBeNull();
+    expect(compiled.querySelector('gf-dialog')).toBeNull();
+  });
+
+  it('recarrega o membro após 412 e preserva o rascunho em edição', async () => {
+    const fresh = { ...employee, version: 2 };
+    mockTeamApi.list.mockReturnValue(
+      of({ items: [fresh], page: 1, pageSize: 20, totalCount: 1, totalPages: 1 }),
+    );
+    mockTeamApi.update.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([employee]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    instance['editForm'].controls.name.setValue('Nome em rascunho');
+    instance['editForm'].controls.active.setValue(false);
+    await instance['save']();
+    await instance['confirmDeactivation']();
+    fixture.detectChanges();
+
+    expect(mockTeamApi.list).toHaveBeenCalled();
+    expect(instance['selected']()?.version).toBe(2);
+    expect(instance['deactivating']()?.version).toBe(2);
+    expect(instance['editForm'].controls.name.value).toBe('Nome em rascunho');
+    expect(instance['deactivating']()).not.toBeNull();
+  });
+
+  it('aceita palavras-passe com maiúsculas e dígitos unicode como o servidor', () => {
+    const fixture = TestBed.createComponent(Team);
+    const password = fixture.componentInstance['createForm'].controls.password;
+    // char.IsUpper/char.IsDigit aceitam Á e dígitos arábico-índicos; o formulário não pode ser mais estrito.
+    password.setValue('Ábcdefghijklm123');
+    expect(password.errors?.['weak']).toBeUndefined();
+    password.setValue('Aaaaaaaaaaaaaaa١٢٣');
+    expect(password.errors?.['weak']).toBeUndefined();
+    // Empty is reported by Validators.required, not by the complexity rule.
+    password.setValue('');
+    expect(password.errors?.['weak']).toBeUndefined();
+    expect(password.errors?.['required']).toBeTruthy();
+    password.setValue('abcdefghijklmnop');
+    expect(password.errors?.['weak']).toBe(true);
+    password.setValue(`A${'a'.repeat(510)}111`);
+    expect(password.errors?.['maxlength']).toBeTruthy();
+  });
+
+  it('associa o erro de palavra-passe ao campo para leitores de ecrã', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const input = compiled.querySelector<HTMLInputElement>('input[formControlName="password"]')!;
+    const password = fixture.componentInstance['createForm'].controls.password;
+
+    password.setValue('palavra fraca');
+    password.markAsTouched();
+    fixture.detectChanges();
+    expect(compiled.querySelector('#create-password-error')).not.toBeNull();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('create-password-error');
+
+    password.setValue('A' + 'a'.repeat(14) + '123');
+    fixture.detectChanges();
+    expect(input.hasAttribute('aria-invalid')).toBe(false);
+    expect(input.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('move o foco para o formulário ao editar um gabinete', async () => {
+    const establishment = {
+      id: 'est-9',
+      organizationId: 'org-1',
+      name: 'Gabinete Sul',
+      timeZone: 'Europe/Lisbon',
+      active: true,
+      createdAt: '',
+    };
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['editEstablishment'](establishment);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const form = (fixture.nativeElement as HTMLElement).querySelector(
+      '.establishments-panel form.establishment-edit',
+    );
+    expect(form).not.toBeNull();
+    expect(document.activeElement).toBe(form?.querySelector('input'));
   });
 });

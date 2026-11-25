@@ -2,16 +2,26 @@
   [title]="mode === 'employees' ? 'Funcionários' : mode === 'establishments' ? 'Gabinetes' : 'Equipa e gabinetes'"
   [description]="mode === 'employees' ? 'Contas de acesso e papel de cada pessoa em cada gabinete.' : mode === 'establishments' ? 'Gabinetes e espaços de trabalho da sua empresa.' : 'Gabinetes da empresa e papel de cada colaborador.'"
 />
-@if (error()) {
-<gf-alert tone="danger">{{ error() }}</gf-alert>
-} @if (notice()) {
-<gf-alert tone="success">{{ notice() }}</gf-alert>
-} @if (mode !== 'employees') {
+@if (mode !== 'employees') {
 <section class="panel establishments-panel">
   <div class="panel-header">
     <h2>Gabinetes da empresa</h2>
     <p class="subtle">Espaços de trabalho e consultórios pertencentes à sua organização.</p>
   </div>
+  @if (establishmentsError(); as failure) {
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="establishmentsLoading()"
+      (click)="retryEstablishments()"
+    >
+      {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
+    </button>
+  </div>
+  }
   <div class="establishments-grid">
     <div class="establishments-list">
       <h3>Todos os gabinetes ({{ establishments().length }})</h3>
@@ -72,7 +82,12 @@
     </div>
   </div>
   @if (editingEstablishment(); as est) {
-  <form class="edit-grid" [formGroup]="establishmentEditForm" (ngSubmit)="saveEstablishment()">
+  <form
+    #establishmentEdit
+    class="edit-grid establishment-edit"
+    [formGroup]="establishmentEditForm"
+    (ngSubmit)="saveEstablishment()"
+  >
     <label>Nome do gabinete<input gfField formControlName="name" maxlength="100" required /></label>
     <label
       >Fuso horário<select gfField formControlName="timeZone">
@@ -89,7 +104,7 @@
       </select></label
     >
     <button class="secondary" [disabled]="busy() || establishmentEditForm.invalid">
-      Guardar gabinete
+      {{ busy() ? 'A guardar…' : 'Guardar gabinete' }}
     </button>
     <button
       type="button"
@@ -164,8 +179,12 @@
     } @else {
     <gf-empty-state
       title="Ainda não existem funcionários"
-      description="Use «Novo funcionário» para criar a primeira conta."
-    />
+      description="Crie a primeira conta de acesso à equipa."
+    >
+      <button gfButton variant="secondary" type="button" (click)="focusCreatePanel()">
+        Criar funcionário
+      </button>
+    </gf-empty-state>
     } } }
     <div class="actions">
       <button class="secondary" [disabled]="loading() || page() <= 1" (click)="load(page() - 1)">
@@ -180,8 +199,22 @@
       </button>
     </div>
   </section>
-  <section class="panel">
+  <section class="panel create-panel" #createPanel>
     <h2>Novo funcionário</h2>
+    @if (mode === 'employees' && establishmentsError(); as failure) {
+    <div class="mb-4 flex flex-wrap items-center gap-3">
+      <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="establishmentsLoading()"
+        (click)="retryEstablishments()"
+      >
+        {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
+      </button>
+    </div>
+    }
     <p class="subtle">
       Cria uma conta real com perfil de Funcionário, acesso à própria agenda e ao gabinete
       escolhido.
@@ -216,9 +249,25 @@
           type="password"
           formControlName="password"
           minlength="15"
+          maxlength="512"
           required
           autocomplete="new-password"
-        /><small>Mínimo 15 caracteres, com uma maiúscula e 3 números.</small></label
+          [attr.aria-invalid]="
+            createForm.controls.password.touched && createForm.controls.password.invalid
+              ? true
+              : null
+          "
+          [attr.aria-describedby]="
+            createForm.controls.password.touched && createForm.controls.password.hasError('weak')
+              ? 'create-password-error'
+              : null
+          "
+        /><small>Mínimo 15 e máximo 512 caracteres, com uma maiúscula e 3 números.</small>@if
+        (createForm.controls.password.touched && createForm.controls.password.hasError('weak')) {
+        <p class="error" id="create-password-error" role="alert">
+          A palavra-passe precisa de uma maiúscula e pelo menos 3 números.
+        </p>
+        }</label
       >
       <label
         >Gabinete inicial<select gfField formControlName="establishmentId">
@@ -238,18 +287,19 @@
       /></label>
       @if (createForm.touched && createForm.invalid) {
       <p class="error" role="alert">
-        Preencha os campos obrigatórios e confirme o tamanho da palavra-passe.
+        Preencha os campos obrigatórios. A palavra-passe precisa de 15 a 512 caracteres, uma
+        maiúscula e 3 números.
       </p>
       }
       <button gfButton variant="primary" type="submit" [disabled]="busy()">
-        {{ busy() ? 'A guardar…' : 'Criar funcionário' }}
+        {{ busy() ? 'A criar…' : 'Criar funcionário' }}
       </button>
     </form>
   </section>
 </div>
 @if (selected(); as member) {
-<section class="panel details">
-  <h2>{{ member.name }}</h2>
+<section class="panel details" #memberDetails>
+  <h2 tabindex="-1">{{ member.name }}</h2>
   <gf-team-agenda-setup [member]="member" (changed)="select($event); load(page())" />
   <p class="subtle">
     Email: {{ member.email || 'Não definido' }} @if (member.email) { · {{ member.emailConfirmed ?
@@ -269,7 +319,9 @@
     <label class="check"
       ><input type="checkbox" formControlName="active" /> Funcionário ativo</label
     >
-    <button class="secondary" [disabled]="busy()">Guardar funcionário</button>
+    <button class="secondary" [disabled]="busy()">
+      {{ busy() ? 'A guardar…' : 'Guardar funcionário' }}
+    </button>
   </form>
   @if (!isLeaderSelf(member)) {
   <h3>O que pode ver</h3>
@@ -298,7 +350,20 @@
   </div>
   }
   <h3>Acessos aos estabelecimentos</h3>
-  @if (member.active && !hasAgenda(member)) {
+  @if (mode === 'employees' && establishmentsError(); as failure) {
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="establishmentsLoading()"
+      (click)="retryEstablishments()"
+    >
+      {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
+    </button>
+  </div>
+  } @if (member.active && !hasAgenda(member)) {
   <p class="subtle">
     Esta pessoa pertence à equipa, mas ainda não tem agenda no gabinete em uso. Para realizar
     consultas aqui, escolha este gabinete e o papel Funcionário no formulário abaixo. A atribuição
@@ -353,7 +418,7 @@
     >
     }
     <button class="secondary" [disabled]="busy() || !member.active || assignmentForm.invalid">
-      Guardar acesso
+      {{ busy() ? 'A guardar…' : 'Guardar acesso' }}
     </button>
   </form>
   @if (roleChoice() === 'Practitioner' && availableProfiles().length) {
@@ -376,7 +441,7 @@
         entrar e as sessões abertas terminam. Não se aplica a líderes.
       </p>
     </div>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="resetting.set(member)">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="askReset(member)">
       Repor palavra-passe
     </button>
   </div>
@@ -416,7 +481,7 @@
       Manter acesso
     </button>
     <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmRevoke()">
-      Revogar acesso
+      {{ busy() ? 'A revogar…' : 'Revogar acesso' }}
     </button>
   </div>
 </gf-dialog>
@@ -426,11 +491,16 @@
     Repor a palavra-passe de <strong>{{ member.name }}</strong>? A atual deixa de funcionar e as
     sessões abertas terminam.
   </p>
+  @if (resetError()) {
+  <p class="error" role="alert">{{ resetError() }}</p>
+  }
   <div class="actions">
     <button type="button" class="secondary" [disabled]="busy()" (click)="resetting.set(null)">
       Cancelar
     </button>
-    <button type="button" [disabled]="busy()" (click)="confirmReset()">Repor palavra-passe</button>
+    <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmReset()">
+      {{ busy() ? 'A repor…' : 'Repor palavra-passe' }}
+    </button>
   </div>
 </gf-dialog>
 } @if (reset(); as done) {
@@ -451,12 +521,51 @@
     revogados e a conta deixa de poder entrar. O histórico de consultas e dados clínicos é
     conservado.
   </p>
+  @if (removalError()) {
+  <p class="error" role="alert">{{ removalError() }}</p>
+  }
   <div class="actions">
     <button type="button" class="secondary" [disabled]="busy()" (click)="removing.set(null)">
       Cancelar
     </button>
     <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmRemoval()">
-      Remover funcionário
+      {{ busy() ? 'A remover…' : 'Remover funcionário' }}
+    </button>
+  </div>
+</gf-dialog>
+} @if (deactivating(); as member) {
+<gf-dialog title="Desativar conta" [busy]="busy()" (closed)="deactivating.set(null)">
+  <p>
+    Desativar a conta de <strong>{{ member.name }}</strong>? A pessoa perde o acesso à agenda e aos
+    gabinetes e deixa de poder entrar. Pode ser reativada mais tarde sem perder o histórico.
+  </p>
+  @if (deactivationError()) {
+  <p class="error" role="alert">{{ deactivationError() }}</p>
+  }
+  <div class="actions">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="deactivating.set(null)">
+      Manter ativa
+    </button>
+    <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmDeactivation()">
+      {{ busy() ? 'A desativar…' : 'Desativar conta' }}
+    </button>
+  </div>
+</gf-dialog>
+} @if (suspending(); as est) {
+<gf-dialog title="Suspender gabinete" [busy]="busy()" (closed)="suspending.set(null)">
+  <p>
+    Suspender o gabinete <strong>{{ est.name }}</strong>? A suspensão bloqueia o acesso de todos os
+    seus utilizadores e conserva os dados e as consultas.
+  </p>
+  @if (suspensionError()) {
+  <p class="error" role="alert">{{ suspensionError() }}</p>
+  }
+  <div class="actions">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="suspending.set(null)">
+      Manter ativo
+    </button>
+    <button type="button" class="danger-button" [disabled]="busy()" (click)="confirmSuspension()">
+      {{ busy() ? 'A suspender…' : 'Suspender gabinete' }}
     </button>
   </div>
 </gf-dialog>

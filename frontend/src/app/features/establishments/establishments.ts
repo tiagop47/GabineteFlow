@@ -28,7 +28,13 @@ export class Establishments {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly choices = signal<EstablishmentChoice[]>([]);
   protected readonly busy = signal(true);
+  /** Which operation is in flight, so the live region announces the right thing. */
+  protected readonly pendingAction = signal<'load' | 'select' | 'logout' | null>(null);
+  /** Id of the establishment being opened, so only its button shows progress. */
+  protected readonly opening = signal<string | null>(null);
   protected readonly error = signal('');
+  /** Re-runs exactly the operation that failed, never a different one. */
+  private recovery: (() => Promise<void>) | null = null;
   protected readonly supportEmail = signal('suporte@gabineteflow.pt');
   protected readonly defaultEstablishmentId = computed(() => this.session.defaultEstablishmentId());
   protected readonly heading = viewChild<ElementRef<HTMLHeadingElement>>('heading');
@@ -44,6 +50,7 @@ export class Establishments {
   }
   protected async load(): Promise<void> {
     this.busy.set(true);
+    this.pendingAction.set('load');
     this.error.set('');
     try {
       const items = await this.auth.establishments();
@@ -57,14 +64,18 @@ export class Establishments {
       if (items.length > 1) setTimeout(() => this.heading()?.nativeElement.focus());
     } catch (error) {
       this.error.set(errorMessage(error));
+      this.recovery = () => this.load();
       this.focusRecovery();
     } finally {
+      this.pendingAction.set(null);
       this.busy.set(false);
     }
   }
   protected async select(id: string): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
+    this.pendingAction.set('select');
+    this.opening.set(id);
     this.error.set('');
     try {
       await this.auth.selectEstablishment(id);
@@ -75,23 +86,38 @@ export class Establishments {
       );
     } catch (error) {
       this.error.set(errorMessage(error));
+      this.recovery = () => this.select(id);
       this.focusRecovery();
     } finally {
+      this.opening.set(null);
+      this.pendingAction.set(null);
       this.busy.set(false);
     }
+  }
+  /** Retries the operation that produced the current error (load, select or logout). */
+  protected retry(): void {
+    const action = this.recovery;
+    this.recovery = null;
+    if (action) void action();
   }
   /** After a failure, move focus to the retry action so the recovery path is one keystroke away. */
   private focusRecovery(): void {
     setTimeout(() => this.host.nativeElement.querySelector<HTMLButtonElement>('.retry')?.focus());
   }
   protected async logout(): Promise<void> {
+    if (this.busy()) return;
     this.busy.set(true);
+    this.pendingAction.set('logout');
+    this.error.set('');
     try {
       await this.auth.logout();
       await this.router.navigate(['/entrar']);
     } catch (error) {
       this.error.set(errorMessage(error));
+      this.recovery = () => this.logout();
+      this.focusRecovery();
     } finally {
+      this.pendingAction.set(null);
       this.busy.set(false);
     }
   }
