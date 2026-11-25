@@ -30,9 +30,12 @@ describe('Install app entry', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    prompt.install.mockResolvedValue(true);
     visible.set(true);
     canPrompt.set(true);
   });
+
+  afterEach(() => TestBed.resetTestingModule());
 
   it('opens the browser install dialog', async () => {
     const fixture = start();
@@ -65,11 +68,44 @@ describe('Install app entry', () => {
     }
   });
 
-  it('goes away on "not now" and renders nothing when not installable', () => {
+  it('uses an accurate permanent dismiss label and renders nothing after dismissing', () => {
     const fixture = start();
-    button(fixture, 'Agora não').click();
+    const dismiss = button(fixture, 'Não mostrar novamente');
+    expect(dismiss).toBeDefined();
+    expect(dismiss.getAttribute('title')).toBe('Não mostrar novamente');
+    dismiss.click();
     fixture.detectChanges();
     expect(prompt.dismiss).toHaveBeenCalledOnce();
     expect(fixture.nativeElement.querySelector('button')).toBeNull();
+  });
+
+  it('garante alvos de toque de 40 px para instalar e fechar', () => {
+    const fixture = start();
+    const styles = Array.from(document.head.querySelectorAll('style'))
+      .map((el) => el.textContent ?? '')
+      .join('\n');
+    expect(styles).toMatch(/\.install-button[^{]*\{[^}]*min-height:\s*40px/);
+    expect(styles).toMatch(/\.install-dismiss[^{]*\{[^}]*min-width:\s*40px/);
+    expect(styles).toMatch(/\.install-dismiss[^{]*\{[^}]*min-height:\s*40px/);
+    fixture.destroy();
+  });
+
+  it('mostra aviso PT-PT sem exceção não apanhada quando o navegador recusa a instalação', async () => {
+    prompt.install.mockImplementationOnce(async () => {
+      // Mirrors InstallPrompt.install() clearing the single-use event before prompt() rejects.
+      visible.set(false);
+      throw new Error('NotAllowedError');
+    });
+    const fixture = start();
+    button(fixture, 'Instalar aplicação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Não foi possível iniciar a instalação.');
+
+    button(fixture, 'Fechar aviso').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-<gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="closed.emit()">
+<gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="requestClose()">
   @if (loading()) {
   <p class="sr-only" role="status">A carregar a marcação.</p>
   <div aria-hidden="true" data-detail-skeleton>
@@ -412,7 +412,26 @@
   }
 </gf-dialog>
 
-@if (session.can('Finance.Read') && paymentTicket(); as ticket) {
+@if (confirmDiscard()) {
+<gf-dialog title="Descartar alterações?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
+  @if (hasUncertainPayment()) {
+  <p class="m-0">
+    O pagamento pode ter ficado registado e ainda não foi confirmado. Ao fechar, perde a
+    possibilidade de o repetir aqui com a mesma proteção contra duplicação.
+  </p>
+  } @else {
+  <p class="m-0">As alterações que introduziu ainda não foram guardadas e serão perdidas.</p>
+  }
+  <div class="form-actions mt-6">
+    <button gfButton variant="secondary" type="button" (click)="confirmDiscard.set(false)">
+      Continuar a editar
+    </button>
+    <button gfButton variant="danger" type="button" (click)="discardAndClose()">
+      Descartar e fechar
+    </button>
+  </div>
+</gf-dialog>
+} @if (session.can('Finance.Read') && paymentTicket(); as ticket) {
 <gf-thermal-ticket
   type="payment"
   [clinicName]="session.user()?.clinicName || 'GabineteFlow'"

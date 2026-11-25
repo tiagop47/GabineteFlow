@@ -97,6 +97,7 @@ export class Sales implements OnInit {
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly patient = signal<Patient | null>(null);
   protected readonly choosingPatient = signal(false);
+  protected readonly confirmPatientDiscard = signal(false);
   private readonly patientSearch = new Subject<string>();
   protected readonly searchingPatients = signal(false);
   protected readonly patientResults = signal<Patient[]>([]);
@@ -382,7 +383,28 @@ export class Sales implements OnInit {
   protected openPatientDialog(): void {
     if (this.frozen() || this.busy()) return;
     this.patientError.set('');
+    this.confirmPatientDiscard.set(false);
     this.choosingPatient.set(true);
+  }
+
+  protected hasPatientDialogDraft(): boolean {
+    return this.creatingPatient()
+      ? Object.values(this.newPatient()).some((value) => value.trim().length > 0)
+      : false;
+  }
+
+  protected requestClosePatientDialog(): void {
+    if (this.busy()) return;
+    if (this.hasPatientDialogDraft()) {
+      this.confirmPatientDiscard.set(true);
+      return;
+    }
+    this.closePatientDialog();
+  }
+
+  protected discardPatientDialog(): void {
+    this.confirmPatientDiscard.set(false);
+    this.closePatientDialog();
   }
 
   protected closePatientDialog(): void {
@@ -391,6 +413,7 @@ export class Sales implements OnInit {
   }
 
   private resetPatientDialog(): void {
+    this.confirmPatientDiscard.set(false);
     this.choosingPatient.set(false);
     this.creatingPatient.set(false);
     this.searchPatients('');

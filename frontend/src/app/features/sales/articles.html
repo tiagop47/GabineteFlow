@@ -286,7 +286,7 @@
 <gf-dialog
   [title]="editing() ? 'Editar artigo' : 'Novo artigo'"
   [busy]="busy()"
-  (closed)="formOpen.set(false)"
+  (closed)="requestCloseArticleForm()"
 >
   <form
     [formGroup]="form"
@@ -425,7 +425,12 @@
     </gf-alert>
     }
     <div class="form-actions mt-6">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="formOpen.set(false)">
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy()"
+        (click)="requestCloseArticleForm()"
+      >
         Cancelar
       </button>
       @switch (articleConflict()) { @case ('reload') {
@@ -443,12 +448,25 @@
       } }
     </div>
   </form>
+  @if (confirmArticleDiscard()) {
+  <gf-dialog title="Descartar artigo?" [busy]="busy()" (closed)="confirmArticleDiscard.set(false)">
+    <p class="m-0">As alterações do artigo ainda não foram guardadas e serão perdidas.</p>
+    <div class="form-actions mt-6">
+      <button gfButton variant="secondary" type="button" (click)="confirmArticleDiscard.set(false)">
+        Continuar a editar
+      </button>
+      <button gfButton variant="danger" type="button" (click)="discardArticleForm()">
+        Descartar e fechar
+      </button>
+    </div>
+  </gf-dialog>
+  }
 </gf-dialog>
 } @if (packFormOpen()) {
 <gf-dialog
   [title]="packEditing() ? 'Editar pack de sessões' : 'Novo pack de sessões'"
   [busy]="busy()"
-  (closed)="packFormOpen.set(false)"
+  (closed)="requestClosePackForm()"
 >
   <form
     [formGroup]="packForm"
@@ -565,7 +583,7 @@
     </gf-alert>
     }
     <div class="form-actions mt-6">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="packFormOpen.set(false)">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="requestClosePackForm()">
         Cancelar
       </button>
       <button type="submit" class="primary" [disabled]="busy()">
@@ -573,6 +591,23 @@
       </button>
     </div>
   </form>
+  @if (confirmPackDiscard()) {
+  <gf-dialog
+    title="Descartar pack de sessões?"
+    [busy]="busy()"
+    (closed)="confirmPackDiscard.set(false)"
+  >
+    <p class="m-0">As alterações do pack ainda não foram guardadas e serão perdidas.</p>
+    <div class="form-actions mt-6">
+      <button gfButton variant="secondary" type="button" (click)="confirmPackDiscard.set(false)">
+        Continuar a editar
+      </button>
+      <button gfButton variant="danger" type="button" (click)="discardPackForm()">
+        Descartar e fechar
+      </button>
+    </div>
+  </gf-dialog>
+  }
 </gf-dialog>
 } @if (pendingDeactivation(); as target) {
 <gf-dialog

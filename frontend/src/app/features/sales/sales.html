@@ -208,7 +208,7 @@
   </aside>
 </div>
 } @if (choosingPatient()) {
-<gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="closePatientDialog()">
+<gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="requestClosePatientDialog()">
   @if (creatingPatient()) {
   <form (submit)="$event.preventDefault(); createPatient()">
     <label>
@@ -291,6 +291,22 @@
       <gf-icon name="plus" /> Novo cliente
     </button>
   </div>
+  } @if (confirmPatientDiscard()) {
+  <gf-dialog
+    title="Descartar novo cliente?"
+    [busy]="busy()"
+    (closed)="confirmPatientDiscard.set(false)"
+  >
+    <p class="m-0">Os dados do novo cliente ainda não foram guardados e serão perdidos.</p>
+    <div class="form-actions mt-6">
+      <button gfButton variant="secondary" type="button" (click)="confirmPatientDiscard.set(false)">
+        Continuar a editar
+      </button>
+      <button gfButton variant="danger" type="button" (click)="discardPatientDialog()">
+        Descartar e fechar
+      </button>
+    </div>
+  </gf-dialog>
   }
 </gf-dialog>
 } @if (paying()) {

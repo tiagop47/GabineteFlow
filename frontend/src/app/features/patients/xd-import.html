@@ -1,4 +1,4 @@
-<gf-dialog title="Encontrar cliente no XD" [busy]="busy()" (closed)="closed.emit()"
+<gf-dialog title="Encontrar cliente no XD" [busy]="busy()" (closed)="requestClose()"
   ><p class="subtle">Reutilize um cliente existente para criar a ficha do paciente.</p>
   <label
     >Nome ou NIF<input
@@ -35,9 +35,20 @@
   <p class="alert" role="alert">{{ error() }}</p>
   }
   <div class="form-actions">
-    <button class="secondary" [disabled]="busy()" (click)="closed.emit()">Cancelar</button
+    <button class="secondary" [disabled]="busy()" (click)="requestClose()">Cancelar</button
     ><button class="primary" [disabled]="!selected() || busy()" (click)="import()">
       {{ busy() ? 'A importar…' : 'Criar ficha a partir do XD' }}
     </button>
-  </div></gf-dialog
+  </div>
+  @if (confirmDiscard()) {
+  <gf-dialog title="Descartar pesquisa?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
+    <p class="m-0">A pesquisa e a seleção no XD ainda não foram guardadas e serão perdidas.</p>
+    <div class="form-actions">
+      <button type="button" class="secondary" (click)="confirmDiscard.set(false)">
+        Continuar a editar
+      </button>
+      <button type="button" class="primary" (click)="discardAndClose()">Descartar e fechar</button>
+    </div>
+  </gf-dialog>
+  }</gf-dialog
 >

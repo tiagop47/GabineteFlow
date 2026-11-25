@@ -9,32 +9,53 @@ import { Icon } from '../shared/icon';
   selector: 'gf-install-app',
   imports: [Icon],
   template: `
-    @if (!publicPage && prompt.visible()) {
+    @if (!publicPage && (prompt.visible() || error())) {
       <div class="install-app">
-        <div class="install-row">
-          <button
-            type="button"
-            class="install-button"
-            [attr.aria-expanded]="prompt.canPrompt() ? null : showHint()"
-            (click)="install()"
-          >
-            <gf-icon name="smartphone" />Instalar aplicação
-          </button>
-          <button
-            type="button"
-            class="install-dismiss"
-            aria-label="Agora não"
-            title="Agora não"
-            (click)="prompt.dismiss()"
-          >
-            <gf-icon name="close" />
-          </button>
-        </div>
-        @if (showHint()) {
-          <p class="install-hint">
-            No Safari, toque em <strong>Partilhar</strong> e depois em
-            <strong>Adicionar ao ecrã principal</strong>.
-          </p>
+        @if (prompt.visible()) {
+          <div class="install-row">
+            <button
+              type="button"
+              class="install-button"
+              [disabled]="installing()"
+              [attr.aria-busy]="installing() ? 'true' : null"
+              [attr.aria-expanded]="prompt.canPrompt() ? null : showHint()"
+              (click)="install()"
+            >
+              <gf-icon name="smartphone" />{{ installing() ? 'A instalar…' : 'Instalar aplicação' }}
+            </button>
+            <button
+              type="button"
+              class="install-dismiss"
+              aria-label="Não mostrar novamente"
+              title="Não mostrar novamente"
+              [disabled]="installing()"
+              (click)="dismiss()"
+            >
+              <gf-icon name="close" />
+            </button>
+          </div>
+          @if (showHint()) {
+            <p class="install-hint">
+              No Safari, toque em <strong>Partilhar</strong> e depois em
+              <strong>Adicionar ao ecrã principal</strong>.
+            </p>
+          }
+        }
+        @if (error()) {
+          <div class="install-error-row" role="alert">
+            <p class="install-error">{{ error() }}</p>
+            @if (!prompt.visible()) {
+              <button
+                type="button"
+                class="install-dismiss"
+                aria-label="Fechar aviso"
+                title="Fechar aviso"
+                (click)="clearError()"
+              >
+                <gf-icon name="close" />
+              </button>
+            }
+          </div>
         }
       </div>
     }
@@ -57,7 +78,7 @@ import { Icon } from '../shared/icon';
       display: flex;
       align-items: center;
       gap: 10px;
-      min-height: 36px;
+      min-height: 40px;
       padding: 6px 8px;
       border: 0;
       border-radius: var(--radius-sm);
@@ -72,11 +93,24 @@ import { Icon } from '../shared/icon';
     .install-dismiss:hover {
       background: var(--color-brand-100);
     }
+    .install-button:focus-visible,
+    .install-dismiss:focus-visible {
+      outline: 2px solid var(--color-brand-700);
+      outline-offset: 2px;
+    }
+    .install-button:disabled,
+    .install-dismiss:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
     .install-dismiss {
       display: grid;
       place-items: center;
-      width: 32px;
-      height: 32px;
+      flex-shrink: 0;
+      min-width: 40px;
+      min-height: 40px;
+      width: 40px;
+      height: 40px;
       border: 0;
       border-radius: var(--radius-sm);
       background: transparent;
@@ -89,16 +123,54 @@ import { Icon } from '../shared/icon';
       font-size: 0.8125rem;
       line-height: 1.45;
     }
+    .install-error-row {
+      display: flex;
+      align-items: start;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .install-error {
+      flex: 1;
+      margin: 4px 8px;
+      color: var(--color-danger);
+      font-size: 0.8125rem;
+      line-height: 1.4;
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class InstallApp {
   protected readonly prompt = inject(INSTALL_PROMPT);
   protected readonly showHint = signal(false);
+  protected readonly installing = signal(false);
+  protected readonly error = signal('');
   protected readonly publicPage = isPublicPageRoute(inject(DOCUMENT).location.pathname);
 
   async install(): Promise<void> {
-    if (this.prompt.canPrompt()) await this.prompt.install();
-    else this.showHint.update((shown) => !shown);
+    if (this.installing()) return;
+    if (!this.prompt.canPrompt()) {
+      this.showHint.update((shown) => !shown);
+      return;
+    }
+    this.installing.set(true);
+    this.error.set('');
+    try {
+      await this.prompt.install();
+    } catch {
+      this.error.set(
+        'Não foi possível iniciar a instalação. Tente novamente pelo menu do navegador.',
+      );
+    } finally {
+      this.installing.set(false);
+    }
+  }
+
+  protected dismiss(): void {
+    this.error.set('');
+    this.prompt.dismiss();
+  }
+
+  protected clearError(): void {
+    this.error.set('');
   }
 }
