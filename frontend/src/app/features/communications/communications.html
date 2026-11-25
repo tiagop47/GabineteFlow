@@ -19,16 +19,39 @@
   settingsRead(); @let logsState = logsRead(); @if (summaryState.status === 'error') {
   <gf-alert tone="danger">
     Não foi possível confirmar o estado dos envios. {{ summaryState.message }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="loadSummary()">
-      Tentar novamente
+    <button
+      gfButton
+      variant="secondary"
+      class="mt-2 block"
+      [disabled]="pendingReads().has('summary')"
+      (click)="loadSummary()"
+    >
+      {{ pendingReads().has('summary') ? 'A tentar…' : 'Tentar novamente' }}
     </button>
   </gf-alert>
   } @else if (summaryState.status === 'loading') {
-  <p class="text-sm text-muted" role="status">A carregar o estado dos envios…</p>
+  <p class="sr-only" role="status">A carregar o estado dos envios.</p>
+  <div aria-hidden="true" class="space-y-6">
+    <div gfCard class="p-5 md:p-6">
+      <gf-skeleton width="half" />
+      <div class="mt-4"><gf-skeleton /></div>
+      <div class="mt-2"><gf-skeleton width="three-quarters" /></div>
+    </div>
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+      @for (card of [1, 2, 3, 4, 5]; track card) {
+      <div gfCard class="p-4">
+        <gf-skeleton width="half" />
+        <div class="mt-2"><gf-skeleton width="quarter" /></div>
+      </div>
+      }
+    </div>
+  </div>
   } @else if (summary(); as s) {
   <section gfCard class="p-5 md:p-6" aria-labelledby="delivery-status">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="delivery-status" class="m-0 text-base font-semibold">Estado dos envios</h2>
+      <h2 id="delivery-status" #summaryHeading tabindex="-1" class="m-0 text-base font-semibold">
+        Estado dos envios
+      </h2>
       <gf-badge [tone]="s.mode === 'Live' ? 'success' : s.mode === 'Sandbox' ? 'info' : 'neutral'"
         >{{ modeLabels[s.mode] }}</gf-badge
       >
@@ -85,7 +108,7 @@
     <div gfCard class="p-4">
       <dt class="text-xs text-muted">Taxa de comparência</dt>
       <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.attendanceRate === null ? '—' : s.attendanceRate + '%' }}
+        {{ s.attendanceRate === null ? '—' : (s.attendanceRate | number: '1.1-1') + ' %' }}
       </dd>
     </div>
     <div gfCard class="p-4">
@@ -106,11 +129,15 @@
   </dl>
   }
 
-  <nav class="flex flex-wrap gap-2 border-b border-line pb-2" aria-label="Secções de comunicações">
+  <nav class="flex flex-wrap gap-1 border-b border-line" aria-label="Secções de comunicações">
     @for (tab of tabs; track tab.id) {
     <button
       gfButton
-      [variant]="activeTab() === tab.id ? 'primary' : 'quiet'"
+      variant="quiet"
+      [class.underline]="activeTab() === tab.id"
+      [class.decoration-2]="activeTab() === tab.id"
+      [class.underline-offset-4]="activeTab() === tab.id"
+      [class.font-semibold]="activeTab() === tab.id"
       [attr.aria-current]="activeTab() === tab.id ? 'page' : null"
       (click)="selectTab(tab.id)"
     >
@@ -122,12 +149,33 @@
   @switch (activeTab()) { @case ('templates') { @if (templatesState.status === 'error') {
   <gf-alert tone="danger">
     Não foi possível carregar os modelos. {{ templatesState.message }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadTemplates()">
-      Tentar novamente
+    <button
+      gfButton
+      variant="secondary"
+      class="mt-2 block"
+      type="button"
+      [disabled]="pendingReads().has('templates')"
+      (click)="reloadTemplates()"
+    >
+      {{ pendingReads().has('templates') ? 'A tentar…' : 'Tentar novamente' }}
     </button>
   </gf-alert>
   } @else if (templatesState.status !== 'ready') {
-  <p class="text-sm text-muted" role="status">A carregar modelos de mensagem…</p>
+  <p class="sr-only" role="status">A carregar modelos de mensagem.</p>
+  <div class="grid items-start gap-6 md:grid-cols-12" aria-hidden="true">
+    <div gfCard class="p-4 md:col-span-4">
+      <gf-skeleton width="half" />
+      <div class="mt-3"><gf-skeleton /></div>
+      <div class="mt-2"><gf-skeleton width="three-quarters" /></div>
+      <div class="mt-2"><gf-skeleton width="half" /></div>
+    </div>
+    <div gfCard class="flex flex-col gap-4 p-4 md:col-span-8">
+      <gf-skeleton width="quarter" />
+      <gf-skeleton />
+      <gf-skeleton />
+      <gf-skeleton width="three-quarters" />
+    </div>
+  </div>
   } @else { @if (error()) {
   <gf-alert tone="danger">
     {{ error() }} @if (templateStale()) {
@@ -139,10 +187,21 @@
       variant="secondary"
       type="button"
       class="mt-2 block"
-      [disabled]="saving()"
+      [disabled]="saving() || pendingReads().has('templates')"
       (click)="reloadTemplates()"
     >
       Atualizar dados
+    </button>
+    } @else {
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      class="mt-2 block"
+      [disabled]="saving()"
+      (click)="save()"
+    >
+      Tentar novamente
     </button>
     }
   </gf-alert>
@@ -150,9 +209,11 @@
   <div class="grid items-start gap-6 md:grid-cols-12">
     <div gfCard class="p-4 md:col-span-4">
       <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="m-0 text-sm font-semibold">Modelos</h2>
+        <h2 #templatesHeading tabindex="-1" class="m-0 text-sm font-semibold">Modelos</h2>
         @if (session.isAdmin()) {
-        <button gfButton variant="secondary" (click)="choose(null)">Novo modelo</button>
+        <button gfButton variant="secondary" [disabled]="saving()" (click)="choose(null)">
+          Novo modelo
+        </button>
         }
       </div>
       <ul class="m-0 flex list-none flex-col gap-1 p-0">
@@ -162,10 +223,11 @@
             gfButton
             layout="stack"
             class="w-full"
-            [variant]="editing()?.id === template.id ? 'primary' : 'quiet'"
+            [variant]="editing()?.id === template.id ? 'secondary' : 'quiet'"
+            [disabled]="saving()"
             (click)="choose(template)"
           >
-            <span>{{ template.name }}</span>
+            <span class="wrap-anywhere">{{ template.name }}</span>
             <span class="text-xs font-normal"
               >{{ template.channel === 'sms' ? 'SMS' : 'Email' }}{{ template.active ? '' : ' ·
               inativo' }}</span
@@ -177,13 +239,26 @@
           <gf-empty-state
             title="Ainda não há modelos"
             description="Crie o primeiro modelo de mensagem do gabinete."
-          />
+          >
+            @if (session.isAdmin()) {
+            <button
+              gfButton
+              variant="secondary"
+              class="mt-3"
+              [disabled]="saving()"
+              (click)="choose(null)"
+            >
+              Novo modelo
+            </button>
+            }
+          </gf-empty-state>
         </li>
         }
       </ul>
     </div>
 
     <form
+      #templateForm
       gfCard
       class="flex flex-col gap-4 p-4 md:col-span-8"
       [formGroup]="form"
@@ -191,11 +266,26 @@
     >
       <h2 class="m-0 text-sm font-semibold">{{ editing() ? 'Editar modelo' : 'Novo modelo' }}</h2>
       <div class="grid gap-4 sm:grid-cols-3">
-        <label class="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
+        <label class="flex min-w-0 flex-col gap-1 text-sm font-medium sm:col-span-2">
           Nome
-          <input gfField formControlName="name" maxlength="100" [readOnly]="!session.isAdmin()" />
+          <input
+            gfField
+            formControlName="name"
+            maxlength="100"
+            [readOnly]="!session.isAdmin()"
+            [attr.aria-invalid]="fieldInvalid(form.controls.name, templateAttempted()) || null"
+            [attr.aria-describedby]="
+              fieldInvalid(form.controls.name, templateAttempted()) ? 'name-error' : null
+            "
+          />
+          @if (fieldInvalid(form.controls.name, templateAttempted())) {
+          <span id="name-error" class="text-xs font-normal text-danger" role="alert">
+            {{ form.controls.name.hasError('required') ? 'Indique o nome do modelo (até 100
+            caracteres).' : 'O nome não pode exceder 100 caracteres.' }}
+          </span>
+          }
         </label>
-        <label class="flex flex-col gap-1 text-sm font-medium">
+        <label class="flex min-w-0 flex-col gap-1 text-sm font-medium">
           Canal
           <select
             gfField
@@ -208,20 +298,43 @@
         </label>
       </div>
       @if (isEmail()) {
-      <label class="flex flex-col gap-1 text-sm font-medium">
+      <label class="flex min-w-0 flex-col gap-1 text-sm font-medium">
         Assunto
-        <input gfField formControlName="subject" maxlength="150" [readOnly]="!session.isAdmin()" />
+        <input
+          gfField
+          formControlName="subject"
+          maxlength="150"
+          [readOnly]="!session.isAdmin()"
+          [attr.aria-invalid]="
+            fieldInvalid(form.controls.subject, templateAttempted()) || null
+          "
+          [attr.aria-describedby]="
+            fieldInvalid(form.controls.subject, templateAttempted()) ? 'subject-error' : null
+          "
+        />
+        @if (fieldInvalid(form.controls.subject, templateAttempted())) {
+        <span id="subject-error" class="text-xs font-normal text-danger" role="alert">
+          {{ form.controls.subject.hasError('required') ? 'Indique o assunto do email.' : 'O assunto
+          não pode exceder 150 caracteres.' }}
+        </span>
+        }
       </label>
       }
       <label class="flex flex-col gap-1 text-sm font-medium">
         Texto da mensagem
         <textarea
+          #bodyField
           gfField
           rows="6"
           formControlName="body"
-          aria-describedby="body-help"
           [attr.maxlength]="isEmail() ? 5000 : 1000"
           [readOnly]="!session.isAdmin()"
+          [attr.aria-invalid]="fieldInvalid(form.controls.body, templateAttempted()) || null"
+          [attr.aria-describedby]="
+            fieldInvalid(form.controls.body, templateAttempted())
+              ? 'body-help body-error'
+              : 'body-help'
+          "
         ></textarea>
         <span id="body-help" class="text-xs font-normal text-muted">
           {{ form.controls.body.value.length }} caracteres @if (!isEmail()) { · {{ sms().segments }}
@@ -229,11 +342,19 @@
           «ç» limitam cada SMS a 70 caracteres } @if (sms().unsupported) { — contém emoji, que não
           pode ser enviado } }
         </span>
+        @if (fieldInvalid(form.controls.body, templateAttempted())) {
+        <span id="body-error" class="text-xs font-normal text-danger" role="alert">
+          {{ form.controls.body.hasError('required') ? 'Escreva o texto da mensagem.' : 'O texto
+          excede o limite do canal.' }}
+        </span>
+        }
       </label>
       @if (session.isAdmin()) {
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
         Inserir variável: @for (tag of placeholders; track tag.key) {
-        <button gfButton variant="secondary" (click)="insert(tag.key)">{{ tag.label }}</button>
+        <button gfButton variant="secondary" [disabled]="saving()" (click)="insert(tag.key)">
+          {{ tag.label }}
+        </button>
         }
       </div>
       <label class="flex min-h-10 flex-row items-center gap-2 text-sm">
@@ -246,7 +367,7 @@
         <h3 id="preview-title" class="m-0 mb-2 text-xs font-semibold text-muted">
           Pré-visualização com dados do gabinete
         </h3>
-        <p class="m-0 text-sm whitespace-pre-wrap">{{ preview() || '—' }}</p>
+        <p class="m-0 text-sm wrap-anywhere whitespace-pre-wrap">{{ preview() || '—' }}</p>
         <p class="m-0 mt-2 text-xs text-muted">
           As variáveis sem dados reais ficam visíveis; a data e a hora são preenchidas no envio de
           cada consulta.
@@ -261,13 +382,17 @@
       } @if (notice()) {
       <gf-alert tone="success">{{ notice() }}</gf-alert>
       } @if (session.isAdmin()) {
-      <div class="flex justify-end">
+      <div class="flex justify-end gap-2">
         <button
           gfButton
-          variant="primary"
-          type="submit"
-          [disabled]="form.invalid || smsUnsupported() || saving()"
+          variant="secondary"
+          type="button"
+          [disabled]="!form.dirty || saving()"
+          (click)="resetTemplate()"
         >
+          Cancelar
+        </button>
+        <button gfButton variant="primary" type="submit" [disabled]="smsUnsupported() || saving()">
           {{ saving() ? 'A guardar…' : 'Guardar modelo' }}
         </button>
       </div>
@@ -277,30 +402,52 @@
   } } @case ('automatic') { @if (settingsState.status === 'error') {
   <gf-alert tone="danger">
     Não foi possível carregar as definições de envio. {{ settingsState.message }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadSettings()">
-      Tentar novamente
+    <button
+      gfButton
+      variant="secondary"
+      class="mt-2 block"
+      type="button"
+      [disabled]="pendingReads().has('settings')"
+      (click)="reloadSettings()"
+    >
+      {{ pendingReads().has('settings') ? 'A tentar…' : 'Tentar novamente' }}
     </button>
   </gf-alert>
   } @else if (templatesState.status === 'error') {
   <gf-alert tone="danger">
     Não foi possível carregar os modelos dos envios automáticos. {{ templatesState.message }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadTemplates()">
-      Tentar novamente
+    <button
+      gfButton
+      variant="secondary"
+      class="mt-2 block"
+      type="button"
+      [disabled]="pendingReads().has('templates')"
+      (click)="reloadTemplates()"
+    >
+      {{ pendingReads().has('templates') ? 'A tentar…' : 'Tentar novamente' }}
     </button>
   </gf-alert>
   } @else if (settingsState.status !== 'ready' || templatesState.status !== 'ready') {
-  <p class="text-sm text-muted" role="status">
-    A carregar definições e modelos dos envios automáticos…
-  </p>
+  <p class="sr-only" role="status">A carregar definições e modelos dos envios automáticos.</p>
+  <div gfCard class="flex flex-col gap-4 p-4" aria-hidden="true">
+    <gf-skeleton width="half" />
+    <gf-skeleton />
+    <gf-skeleton />
+    <gf-skeleton width="three-quarters" />
+    <gf-skeleton width="quarter" />
+  </div>
   } @else {
   <form
+    #settingsFormEl
     gfCard
     class="flex flex-col gap-4 p-4"
     [formGroup]="settingsForm"
     (ngSubmit)="saveSettings()"
     aria-labelledby="automatic-title"
   >
-    <h2 id="automatic-title" class="m-0 text-sm font-semibold">Envios automáticos</h2>
+    <h2 id="automatic-title" #settingsHeading tabindex="-1" class="m-0 text-sm font-semibold">
+      Envios automáticos
+    </h2>
     <section class="rounded-sm border border-line bg-subtle p-3" aria-labelledby="birthday-title">
       <h3 id="birthday-title" class="m-0 mb-2 text-sm font-semibold">SMS de aniversário</h3>
       <label class="flex min-h-10 flex-row items-center gap-2 text-sm">
@@ -325,7 +472,7 @@
       @if (settings()?.birthdayLastResult) {
       <p class="m-0 mt-2 text-sm" role="status">{{ settings()?.birthdayLastResult }}</p>
       <p class="m-0 mt-1 text-xs text-muted">
-        Última verificação: {{ settings()?.birthdayCheckedAt | date:'dd/MM/yyyy HH:mm' }}
+        Última verificação: {{ clinicDateTimeLabel(settings()?.birthdayCheckedAt) }}
       </p>
       } @else {
       <p class="m-0 mt-2 text-sm text-muted">
@@ -360,17 +507,30 @@
         gfField
         formControlName="smsSender"
         maxlength="16"
-        aria-describedby="sender-help"
         autocomplete="off"
+        [attr.aria-invalid]="
+          fieldInvalid(settingsForm.controls.smsSender, settingsAttempted()) || null
+        "
+        [attr.aria-describedby]="
+          fieldInvalid(settingsForm.controls.smsSender, settingsAttempted())
+            ? 'sender-help sender-error'
+            : 'sender-help'
+        "
       />
       <span id="sender-help" class="text-xs font-normal text-muted"
         >Até 11 letras ou números sem espaços (ex.: ClinicaSol), ou até 16 dígitos. Tem de estar
         autorizado na conta uSendit da plataforma.</span
       >
+      @if (fieldInvalid(settingsForm.controls.smsSender, settingsAttempted())) {
+      <span id="sender-error" class="text-xs font-normal text-danger" role="alert">
+        {{ settingsForm.controls.smsSender.hasError('required') ? 'Indique o remetente SMS.' : 'Use
+        até 11 letras ou números sem espaços, ou até 16 dígitos.' }}
+      </span>
+      }
     </label>
     <div class="grid gap-4 sm:grid-cols-2">
       @for (event of events; track event.key) {
-      <label class="flex flex-col gap-1 text-sm font-medium">
+      <label class="flex min-w-0 flex-col gap-1 text-sm font-medium">
         {{ event.label }}
         <select gfField [formControlName]="event.key">
           <option value="">Não enviar</option>
@@ -384,17 +544,72 @@
       }
     </div>
     <div class="grid gap-4 sm:grid-cols-3">
-      <label class="flex flex-col gap-1 text-sm font-medium">
+      <label class="flex min-w-0 flex-col gap-1 text-sm font-medium">
         Lembrete (horas antes)
-        <input gfField type="number" min="1" max="72" formControlName="reminderHoursBefore" />
+        <input
+          gfField
+          type="number"
+          min="1"
+          max="72"
+          formControlName="reminderHoursBefore"
+          [attr.aria-invalid]="
+            fieldInvalid(settingsForm.controls.reminderHoursBefore, settingsAttempted()) || null
+          "
+          [attr.aria-describedby]="
+            fieldInvalid(settingsForm.controls.reminderHoursBefore, settingsAttempted())
+              ? 'reminder-hours-error'
+              : null
+          "
+        />
+        @if (fieldInvalid(settingsForm.controls.reminderHoursBefore, settingsAttempted())) {
+        <span id="reminder-hours-error" class="text-xs font-normal text-danger" role="alert">
+          Indique um valor inteiro entre 1 e 72 horas.
+        </span>
+        }
       </label>
-      <label class="flex flex-col gap-1 text-sm font-medium">
+      <label class="flex min-w-0 flex-col gap-1 text-sm font-medium">
         Silêncio para campanhas — início
-        <input gfField type="time" formControlName="quietHoursStart" />
+        <input
+          gfField
+          type="time"
+          formControlName="quietHoursStart"
+          [attr.aria-invalid]="
+            fieldInvalid(settingsForm.controls.quietHoursStart, settingsAttempted()) || null
+          "
+          [attr.aria-describedby]="
+            fieldInvalid(settingsForm.controls.quietHoursStart, settingsAttempted())
+              ? 'quiet-start-error'
+              : null
+          "
+        />
+        @if (fieldInvalid(settingsForm.controls.quietHoursStart, settingsAttempted())) {
+        <span id="quiet-start-error" class="text-xs font-normal text-danger" role="alert">
+          {{ settingsForm.controls.quietHoursStart.hasError('quietHoursEqual') ? 'O início e o fim
+          não podem ser iguais.' : 'Indique o início e o fim do período de silêncio.' }}
+        </span>
+        }
       </label>
-      <label class="flex flex-col gap-1 text-sm font-medium">
+      <label class="flex min-w-0 flex-col gap-1 text-sm font-medium">
         Silêncio para campanhas — fim
-        <input gfField type="time" formControlName="quietHoursEnd" />
+        <input
+          gfField
+          type="time"
+          formControlName="quietHoursEnd"
+          [attr.aria-invalid]="
+            fieldInvalid(settingsForm.controls.quietHoursEnd, settingsAttempted()) || null
+          "
+          [attr.aria-describedby]="
+            fieldInvalid(settingsForm.controls.quietHoursEnd, settingsAttempted())
+              ? 'quiet-end-error'
+              : null
+          "
+        />
+        @if (fieldInvalid(settingsForm.controls.quietHoursEnd, settingsAttempted())) {
+        <span id="quiet-end-error" class="text-xs font-normal text-danger" role="alert">
+          {{ settingsForm.controls.quietHoursEnd.hasError('quietHoursEqual') ? 'O início e o fim não
+          podem ser iguais.' : 'Indique o início e o fim do período de silêncio.' }}
+        </span>
+        }
       </label>
     </div>
     @if (settingsError()) {
@@ -408,23 +623,38 @@
         variant="secondary"
         type="button"
         class="mt-2 block"
-        [disabled]="saving()"
+        [disabled]="saving() || pendingReads().has('settings')"
         (click)="reloadSettings()"
       >
         Atualizar dados
+      </button>
+      } @else {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="mt-2 block"
+        [disabled]="saving()"
+        (click)="saveSettings()"
+      >
+        Tentar novamente
       </button>
       }
     </gf-alert>
     } @if (settingsNotice()) {
     <gf-alert tone="success">{{ settingsNotice() }}</gf-alert>
     } @if (session.isAdmin()) {
-    <div class="flex justify-end">
+    <div class="flex justify-end gap-2">
       <button
         gfButton
-        variant="primary"
-        type="submit"
-        [disabled]="settingsForm.invalid || saving()"
+        variant="secondary"
+        type="button"
+        [disabled]="!settingsForm.dirty || saving()"
+        (click)="resetSettings()"
       >
+        Cancelar
+      </button>
+      <button gfButton variant="primary" type="submit" [disabled]="saving()">
         {{ saving() ? 'A guardar…' : 'Guardar definições' }}
       </button>
     </div>
@@ -433,14 +663,27 @@
   } } @case ('logs') { @if (logsState.status === 'error') {
   <gf-alert tone="danger">
     Não foi possível carregar o histórico de envios. {{ logsState.message }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="loadLogs()">
-      Tentar novamente
+    <button
+      gfButton
+      variant="secondary"
+      class="mt-2 block"
+      type="button"
+      [disabled]="pendingReads().has('logs')"
+      (click)="loadLogs()"
+    >
+      {{ pendingReads().has('logs') ? 'A tentar…' : 'Tentar novamente' }}
     </button>
   </gf-alert>
   } @else if (logsState.status !== 'ready') {
-  <p class="text-sm text-muted" role="status">A carregar o histórico de envios…</p>
+  <p class="sr-only" role="status">A carregar o histórico de envios.</p>
+  <div gfCard class="p-4" aria-hidden="true">
+    <gf-skeleton />
+    <div class="mt-3"><gf-skeleton width="three-quarters" /></div>
+    <div class="mt-3"><gf-skeleton width="half" /></div>
+    <div class="mt-3"><gf-skeleton width="three-quarters" /></div>
+  </div>
   } @else {
-  <div gfCard class="overflow-x-auto">
+  <div gfCard #logsPanel tabindex="-1" class="overflow-x-auto">
     @if (logs().length) {
     <table gfTable class="table-cards">
       <thead>
@@ -456,7 +699,7 @@
       <tbody>
         @for (log of logPages.items(); track log.id) {
         <tr>
-          <td class="whitespace-nowrap" data-label="Data">{{ log.sentAt | date: 'short' }}</td>
+          <td class="whitespace-nowrap" data-label="Data">{{ clinicDateTimeLabel(log.sentAt) }}</td>
           <td data-label="Destinatário">{{ log.recipientName }}</td>
           <td class="font-mono text-xs" data-label="Contacto">{{ log.recipientContact }}</td>
           <td data-label="Canal">{{ log.channel === 'sms' ? 'SMS' : 'Email' }}</td>
@@ -476,7 +719,36 @@
     />
     }
   </div>
-  } } } @if (pendingEdit()) {
+  } } } @if (disableWarning(); as consequences) {
+  <gf-dialog title="Confirmar alteração" (closed)="cancelDisableWarning()">
+    <p class="m-0">
+      Esta alteração desliga envios automáticos que o produto trata como obrigatórios:
+    </p>
+    <ul class="m-0 mt-3 list-disc pl-5">
+      @for (consequence of consequences; track consequence) {
+      <li>{{ consequence }}</li>
+      }
+    </ul>
+    <p class="m-0 mt-3">
+      Se continuar, os pacientes deixam de receber essas mensagens até reativar a opção. Pode rever
+      a decisão mais tarde em «Envios automáticos».
+    </p>
+    <div class="mt-6 flex flex-wrap justify-end gap-2">
+      <button gfButton variant="secondary" type="button" (click)="cancelDisableWarning()">
+        Cancelar
+      </button>
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="saving()"
+        (click)="confirmDisableWarning()"
+      >
+        Guardar mesmo assim
+      </button>
+    </div>
+  </gf-dialog>
+  } @if (pendingEdit()) {
   <gf-dialog title="Descartar alterações?" (closed)="pendingEdit.set(null)">
     <p class="m-0">
       O modelo em edição tem alterações por guardar. Ao trocar de modelo ou criar um novo, o que
