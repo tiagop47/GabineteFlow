@@ -2,62 +2,148 @@
   [title]="patient() ? 'Editar paciente' : 'Novo paciente'"
   [busy]="busy()"
   (closed)="requestClose()"
-  ><p class="subtle">Comece pelo essencial. Só o nome é obrigatório.</p>
+>
+  <p class="subtle">Comece pelo essencial. Só o nome é obrigatório.</p>
   @if (contextMessage()) {
   <p class="help">{{ contextMessage() }}</p>
   } @if (patient()) {
   <p class="help">Estas alterações atualizam a ficha no GabineteFlow.</p>
   }
   <form [formGroup]="form" (ngSubmit)="submit()">
-    <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
-      <label class="full"
-        >Nome<input formControlName="name" autocomplete="name" maxlength="100" required
-      /></label>
-      <div class="full">
-        <label for="patient-phone">Telefone / Telemóvel</label>
+    <fieldset class="plain-fieldset form-grid min-w-0" [disabled]="busy()">
+      @let nameInvalid = form.controls.name.touched && form.controls.name.invalid; @let emailInvalid
+      = form.controls.email.touched && form.controls.email.invalid; @let phoneInvalid =
+      form.controls.phone.touched && form.controls.phone.invalid; @let taxInvalid =
+      form.controls.taxNumber.touched && form.controls.taxNumber.invalid; @let birthDateInvalid =
+      form.controls.birthDate.touched && form.controls.birthDate.invalid;
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('name')">Nome</label>
+        <input
+          [id]="domId('name')"
+          formControlName="name"
+          autocomplete="name"
+          maxlength="100"
+          required
+          [attr.aria-invalid]="nameInvalid || null"
+          [attr.aria-describedby]="nameInvalid ? domId('name-error') : null"
+        />@if (nameInvalid) {
+        <span class="field-error" [id]="domId('name-error')">{{ fieldError('name') }}</span>
+        }
+      </div>
+      <div class="full min-w-0">
+        <label [attr.for]="domId('phone')">Telefone / Telemóvel</label>
         <div class="flex gap-2">
           <select
             formControlName="countryCode"
             aria-label="Indicativo do país"
-            class="w-44 shrink-0"
+            class="w-32 min-w-0 shrink-0 sm:w-44"
           >
             @for (c of countryCodes; track c.code) {
-            <option [value]="c.code">{{ c.flag }} {{ c.name }} ({{ c.code }})</option>
+            <option [value]="c.code">{{ c.code }} {{ c.flag }} {{ c.name }}</option>
             }
           </select>
           <input
-            id="patient-phone"
+            [id]="domId('phone')"
             type="tel"
             formControlName="phone"
             autocomplete="tel"
             [placeholder]="selectedPlaceholder()"
             maxlength="20"
-            class="flex-1"
+            class="min-w-0 flex-1"
+            [attr.aria-invalid]="phoneInvalid || null"
+            [attr.aria-describedby]="phoneInvalid ? domId('phone-error') : null"
           />
         </div>
+        @if (phoneInvalid) {
+        <span class="field-error" [id]="domId('phone-error')">{{ fieldError('phone') }}</span>
+        }
       </div>
-      ><label
-        >NIF <span class="help">Opcional</span
-        ><input formControlName="taxNumber" maxlength="30" /></label
-      ><label class="full"
-        >Email<input type="email" formControlName="email" autocomplete="email" maxlength="254"
-      /></label>
-      <label class="full"
-        >Data de nascimento <span class="help">Opcional</span>
-        <input type="date" formControlName="birthDate" [max]="today" autocomplete="bday" />
-        <span class="help">{{ birthDateHelp() }}</span>
-      </label>
+      <div class="grid min-w-0 gap-1">
+        <label [attr.for]="domId('taxNumber')">NIF <span class="help">Opcional</span></label>
+        <input
+          [id]="domId('taxNumber')"
+          formControlName="taxNumber"
+          maxlength="30"
+          [attr.aria-invalid]="taxInvalid || null"
+          [attr.aria-describedby]="taxInvalid ? domId('taxNumber-error') : null"
+        />@if (taxInvalid) {
+        <span class="field-error" [id]="domId('taxNumber-error')"
+          >{{ fieldError('taxNumber') }}</span
+        >
+        }
+      </div>
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('email')">Email</label>
+        <input
+          [id]="domId('email')"
+          type="email"
+          formControlName="email"
+          autocomplete="email"
+          maxlength="254"
+          [attr.aria-invalid]="emailInvalid || null"
+          [attr.aria-describedby]="emailInvalid ? domId('email-error') : null"
+        />@if (emailInvalid) {
+        <span class="field-error" [id]="domId('email-error')">{{ fieldError('email') }}</span>
+        }
+      </div>
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('birthDate')"
+          >Data de nascimento <span class="help">Opcional</span></label
+        >
+        <input
+          [id]="domId('birthDate')"
+          type="date"
+          formControlName="birthDate"
+          [max]="today"
+          autocomplete="bday"
+          [attr.aria-invalid]="birthDateInvalid || null"
+          [attr.aria-describedby]="domId('birthDate-help') + (birthDateInvalid ? ' ' + domId('birthDate-error') : '')"
+        />
+        <span class="help" [id]="domId('birthDate-help')" aria-live="polite"
+          >{{ birthDateHelp() }}</span
+        >
+        @if (birthDateInvalid) {
+        <span class="field-error" [id]="domId('birthDate-error')"
+          >Indique uma data de nascimento até hoje.</span
+        >
+        }
+      </div>
     </fieldset>
-    @if (form.invalid && form.touched) {
-    <p class="field-error" role="alert">Indique um nome e, se preenchido, um email válido.</p>
-    }@if (error()) {
+    @if (contactConflict(); as conflict) {
+    <div class="alert" role="status">
+      <p>Outra pessoa alterou estes campos. Escolha os valores a guardar.</p>
+      <ul class="wrap-anywhere">
+        @for (field of conflict.fields; track field) {
+        <li>
+          {{ contactLabels[field] }} — valor atual na ficha: {{ conflict.patient[field] || 'vazio'
+          }}
+        </li>
+        }
+      </ul>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="secondary" (click)="resolveContacts(true)">
+        Usar os valores da ficha
+      </button>
+      <button type="button" class="secondary" (click)="resolveContacts(false)">
+        Manter os meus valores
+      </button>
+    </div>
+    } @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
     }
     <div class="form-actions">
       <button type="button" class="secondary" [disabled]="busy()" (click)="requestClose()">
-        {{ cancelLabel() }}</button
-      ><button type="submit" class="primary" [disabled]="busy() || birthDateLoading()">
-        {{ busy() ? 'A guardar…' : (patient() ? 'Guardar alterações' : 'Criar paciente') }}
+        {{ cancelLabel() }}
+      </button>
+      <button
+        type="submit"
+        class="primary"
+        [class.disabled:opacity-100]="busy() || birthDateLoading()"
+        [disabled]="busy() || birthDateLoading() || !!contactConflict()"
+        [attr.aria-busy]="busy() || birthDateLoading() ? 'true' : null"
+      >
+        {{ submitLabel() }}
       </button>
     </div>
   </form>

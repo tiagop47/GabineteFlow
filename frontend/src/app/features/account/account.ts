@@ -3,18 +3,22 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Auth, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
 const strong = (control: AbstractControl) => {
   const value = String(control.value ?? '');
   return /[A-Z]/.test(value) && (value.match(/\d/g)?.length ?? 0) >= 3 ? null : { weak: true };
 };
-const confirmed = (group: AbstractControl) =>
-  group.get('newPassword')?.value === group.get('confirmation')?.value ? null : { mismatch: true };
+const confirmed = (group: AbstractControl) => {
+  const password = group.get('newPassword')?.value;
+  const confirmation = group.get('confirmation')?.value;
+  return password && confirmation && password !== confirmation ? { mismatch: true } : null;
+};
 
 /** The user's own password. Also the only reachable screen after someone else reset it. */
 @Component({
   selector: 'gf-account',
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, UiAlert, UiButton, UiField],
   templateUrl: './account.html',
   styleUrl: '../login/login.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,10 +41,28 @@ export class Account {
     { validators: confirmed },
   );
   protected readonly busy = signal(false);
+  protected readonly loggingOut = signal(false);
   protected readonly error = signal('');
 
+  protected fieldError(name: 'currentPassword' | 'newPassword' | 'confirmation'): string {
+    if (this.form.controls[name].hasError('required')) {
+      return name === 'currentPassword'
+        ? 'Indique a palavra-passe.'
+        : name === 'newPassword'
+          ? 'Indique a nova palavra-passe.'
+          : 'Confirme a nova palavra-passe.';
+    }
+    if (name === 'confirmation' && this.form.hasError('mismatch')) {
+      return 'A confirmação não coincide.';
+    }
+    return name === 'newPassword'
+      ? 'A nova palavra-passe tem de ter pelo menos 15 caracteres, uma maiúscula e 3 números.'
+      : '';
+  }
+
   async submit(): Promise<void> {
-    if (this.form.invalid || this.busy()) {
+    if (this.busy() || this.loggingOut()) return;
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
     }
@@ -65,8 +87,8 @@ export class Account {
 
   /** A forced change must never trap the user: leaving the session is always possible. */
   protected async logout(): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(true);
+    if (this.busy() || this.loggingOut()) return;
+    this.loggingOut.set(true);
     this.error.set('');
     try {
       await this.auth.logout();
@@ -74,7 +96,7 @@ export class Account {
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(false);
+      this.loggingOut.set(false);
     }
   }
 }
