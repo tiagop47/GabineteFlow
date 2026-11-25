@@ -1,12 +1,3 @@
-.cash-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 1.5rem;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-}
-
 .cash-actions {
   display: flex;
   gap: 0.75rem;
@@ -30,90 +21,11 @@
   max-width: 14rem;
 }
 
-/* KPI Cards Grid */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
-  margin-bottom: 2rem;
-}
-
-.kpi-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  overflow: hidden;
-}
-
-.kpi-card.highlight {
-  border-color: var(--color-brand-700);
-  background: linear-gradient(135deg, rgba(15, 81, 50, 0.05), transparent);
-}
-
-.kpi-card.reconciliation {
-  border-color: var(--color-info);
-  background: linear-gradient(135deg, rgba(13, 110, 253, 0.05), transparent);
-}
-
-.kpi-label {
-  font-size: 0.8rem;
-  color: var(--color-muted);
-  margin-bottom: 0.35rem;
-  font-weight: 600;
-}
-
-.kpi-value {
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: var(--color-ink);
-  line-height: 1.2;
-}
-
-.kpi-sub {
-  font-size: 0.82rem;
-  color: var(--color-muted);
-  margin-top: 0.5rem;
-}
-
-.badge-pill {
-  display: inline-block;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-align: center;
-  width: fit-content;
-  margin-top: 0.4rem;
-}
-
-.badge-success {
-  background: var(--color-success-soft);
-  color: var(--color-success);
-}
-
-.badge-warning {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-}
-
-.badge-danger {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.badge-secondary {
-  background: var(--color-subtle);
-  color: var(--color-muted);
-}
-
 /* Tabs */
 .tabs-header {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   border-bottom: 1px solid var(--color-line);
   margin-bottom: 1.5rem;
 }
@@ -122,14 +34,24 @@
   background: none;
   border: none;
   border-bottom: 2px solid transparent;
-  padding: 0.75rem 1rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
   font-size: 1rem;
   font-weight: 600;
   color: var(--color-muted);
   cursor: pointer;
   transition:
-    color 0.2s,
-    border-color 0.2s;
+    color var(--duration-micro) var(--ease-motion),
+    border-color var(--duration-micro) var(--ease-motion);
+}
+
+.tab-button:hover {
+  color: var(--color-ink);
+}
+
+.tab-button:focus-visible {
+  outline: 2px solid var(--color-brand-700);
+  outline-offset: 2px;
 }
 
 .tab-button.active {
@@ -147,57 +69,6 @@
 
 .table-responsive {
   overflow-x: auto;
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-  font-size: 0.95rem;
-}
-
-.data-table th,
-.data-table td {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.data-table th {
-  font-weight: 600;
-  color: var(--color-muted);
-  font-size: 0.85rem;
-}
-
-.data-table tr:last-child td {
-  border-bottom: none;
-}
-
-.type-tag {
-  display: inline-block;
-  padding: 0.2rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.type-Income {
-  background: var(--color-success-soft);
-  color: var(--color-success);
-}
-
-.type-Expense {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.type-Float {
-  background: var(--color-info-soft);
-  color: var(--color-info);
-}
-
-.type-Withdrawal {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
 }
 
 .amount-income {
@@ -227,7 +98,7 @@
 
 .rec-box h4 {
   margin: 0 0 1rem;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
 }
 
 .rec-row {
@@ -235,28 +106,18 @@
   justify-content: space-between;
   padding: 0.4rem 0;
   border-bottom: 1px dashed var(--color-line);
-  font-size: 0.95rem;
+  font-size: 0.875rem;
 }
 
 .rec-row.bold {
-  font-weight: bold;
+  font-weight: 600;
   border-top: 1px solid var(--color-line);
   border-bottom: none;
   padding-top: 0.75rem;
   margin-top: 0.5rem;
 }
 
-@media screen and (max-width: 720px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.75rem;
-  }
-  .kpi-card {
-    padding: 1rem;
-  }
-  .kpi-value {
-    font-size: 1.25rem;
-  }
+@media screen and (max-width: 768px) {
   .panel {
     padding: 0.5rem 0;
   }
@@ -271,6 +132,6 @@
   margin-bottom: 1rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--color-warning);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--color-warning-soft);
 }
