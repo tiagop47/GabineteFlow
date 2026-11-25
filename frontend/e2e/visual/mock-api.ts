@@ -284,8 +284,13 @@ export async function installMockApi(
 
     // 4. Today (/hoje)
     if (method === 'GET' && path === '/api/today') {
+      // Expiring packs are only sent to profiles with patient access.
+      const todayView =
+        options.role === 'practitioner'
+          ? { ...TODAY_VIEW_FIXTURE, expiringPacks: null }
+          : TODAY_VIEW_FIXTURE;
       await route.fulfill({
-        json: state === 'empty' ? TODAY_EMPTY_FIXTURE : TODAY_VIEW_FIXTURE,
+        json: state === 'empty' ? TODAY_EMPTY_FIXTURE : todayView,
       });
       return;
     }
