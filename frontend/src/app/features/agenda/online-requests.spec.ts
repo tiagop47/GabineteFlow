@@ -70,6 +70,36 @@ describe('Online requests', () => {
       .find((x) => x.textContent?.includes('Aceitar'))!
       .click();
 
+  it.each([
+    { state: 'vazio', items: [] },
+    { state: 'lista', items: [request] },
+  ])('mantém a região da primeira carga até apresentar o estado $state', async ({ items }) => {
+    const pending = new Subject<PendingOnlineRequest[]>();
+    api.pending.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const section = html.querySelector('section[aria-labelledby="online-requests-title"]')!;
+    expect(section.querySelector('h2')?.textContent).toContain('Pedidos de marcação online');
+    const body = section.querySelector('[aria-busy="true"]')!;
+    expect(body.querySelector('gf-skeleton')).not.toBeNull();
+    expect(section.querySelector('[role="status"]')?.textContent).toContain('A carregar');
+    expect(section.textContent).not.toContain('Sem pedidos');
+
+    pending.next(items);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelector('section')).toBe(section);
+    expect(section.querySelector('[aria-busy="false"]')).toBe(body);
+    expect(body.querySelector('gf-skeleton')).toBeNull();
+    expect(body.textContent).toContain(items.length ? request.patientName : 'Sem pedidos');
+    expect(section.querySelector('[role="status"]')?.textContent).toContain(
+      items.length ? 'Um pedido por tratar.' : 'Sem pedidos por tratar.',
+    );
+  });
+
   it('recupera de uma falha de leitura com uma única tentativa em curso', async () => {
     const pending = new Subject<PendingOnlineRequest[]>();
     api.pending
@@ -82,17 +112,25 @@ describe('Online requests', () => {
     fixture.detectChanges();
 
     const html = fixture.nativeElement as HTMLElement;
+    const section = html.querySelector('section[aria-labelledby="online-requests-title"]')!;
+    const body = section.querySelector('[aria-busy="false"]')!;
     const retry = buttons(html, 'Tentar novamente')[0];
+    retry.focus();
     retry.click();
     retry.click();
     fixture.detectChanges();
-    expect(retry.disabled).toBe(true);
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(retry);
     expect(api.pending).toHaveBeenCalledTimes(2);
+    expect(section.querySelector('[aria-busy="true"]')).toBe(body);
+    expect(section.querySelector('[role="status"]')?.textContent).toContain('A carregar');
 
     pending.next([request]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(html.textContent).toContain(request.patientName);
+    expect(section.querySelector('[aria-busy="false"]')).toBe(body);
+    expect(document.activeElement).toBe(section.querySelector('h2'));
     expect(buttons(html, 'Tentar novamente')).toHaveLength(0);
   });
 
@@ -103,13 +141,22 @@ describe('Online requests', () => {
     expect(api.approve).toHaveBeenCalledWith(request, undefined);
   });
 
-  it('keeps the new record by default even when a duplicate exists', async () => {
+  it('exige uma escolha explícita para criar ficha nova se houver um possível duplicado', async () => {
     const value = {
       ...request,
       possibleDuplicates: [{ id: 'antiga', name: 'Maria S.', phone: '+351912000001', email: null }],
     };
     const fixture = await start(value);
-    expect(fixture.nativeElement.textContent).toContain('Que ficha usar');
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.textContent).toContain('Que ficha usar');
+    expect(html.querySelector('input[type="radio"]:checked')).toBeNull();
+    expect(buttons(html, 'Aceitar')[0].disabled).toBe(true);
+    accept(html);
+    await fixture.componentInstance['approve'](value);
+    expect(api.approve).not.toHaveBeenCalled();
+    html.querySelector<HTMLInputElement>('input[type="radio"]')!.click();
+    fixture.detectChanges();
+    expect(buttons(html, 'Aceitar')[0].disabled).toBe(false);
     accept(fixture.nativeElement);
     expect(api.approve).toHaveBeenCalledWith(value, undefined);
   });
@@ -398,7 +445,7 @@ describe('Online requests', () => {
     expect(message).not.toContain('9 de novembro');
   });
 
-  it('desativa visualmente o link WhatsApp enquanto uma ação está em curso', async () => {
+  it('desativa o link WhatsApp e retira o destino enquanto uma ação está em curso', async () => {
     const pending = new Subject<unknown>();
     api.pending.mockReturnValue(of([request]));
     api.approve.mockReturnValue(pending);
@@ -408,12 +455,13 @@ describe('Online requests', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    const link = whatsappLink(fixture.nativeElement)!;
     buttons(fixture.nativeElement, 'Aceitar')[0].click();
     fixture.detectChanges();
 
-    const link = whatsappLink(fixture.nativeElement)!;
     expect(link.getAttribute('aria-disabled')).toBe('true');
     expect(link.getAttribute('tabindex')).toBe('-1');
+    expect(link.getAttribute('href')).toBeNull();
     expect(link.classList.contains('pointer-events-none')).toBe(true);
     expect(link.classList.contains('opacity-50')).toBe(true);
 
@@ -422,5 +470,6 @@ describe('Online requests', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(whatsappLink(fixture.nativeElement)!.getAttribute('aria-disabled')).toBeNull();
+    expect(whatsappLink(fixture.nativeElement)!.getAttribute('href')).toContain('https://wa.me/');
   });
 });

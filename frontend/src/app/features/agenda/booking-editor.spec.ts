@@ -101,6 +101,69 @@ describe('Criar paciente durante uma marcação', () => {
     fill('administrativeNotes', 'Prefere contacto por email.');
   }
 
+  it('Enter na pesquisa não tenta submeter o formulário de marcação', () => {
+    mount();
+    const search = (fixture.nativeElement as HTMLElement).querySelector('input[type="search"]')!;
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    search.dispatchEvent(enter);
+    fixture.detectChanges();
+    expect(enter.defaultPrevented).toBe(true);
+    expect(search.getAttribute('enterkeyhint')).toBe('search');
+    expect(search.hasAttribute('aria-invalid')).toBe(false);
+    expect(api.book).not.toHaveBeenCalled();
+  });
+
+  it('foca a pesquisa se faltar paciente e associa a mensagem de seleção ao campo', () => {
+    mount();
+    click('Guardar marcação');
+    const html = fixture.nativeElement as HTMLElement;
+    const search = html.querySelector('input[type="search"]')!;
+    expect(search.getAttribute('aria-invalid')).toBe('true');
+    const message = html.querySelector('#' + search.getAttribute('aria-describedby'))!;
+    expect(message.textContent).toContain('Selecione um paciente');
+    expect(message.hasAttribute('role')).toBe(false);
+    expect(document.activeElement).toBe(search);
+    expect(api.book).not.toHaveBeenCalled();
+  });
+
+  it('liga os erros aos campos e foca o primeiro inválido depois de escolher paciente', () => {
+    mount(patient);
+    fill('durationMinutes', '4');
+    click('Guardar marcação');
+    const html = fixture.nativeElement as HTMLElement;
+    const service = input('serviceId');
+    const duration = input('durationMinutes');
+    const serviceError = service.getAttribute('aria-describedby');
+    const durationError = duration.getAttribute('aria-describedby');
+    expect(serviceError).not.toBe(durationError);
+    expect(html.querySelector('#' + serviceError)?.textContent).toContain('Selecione um serviço');
+    expect(html.querySelector('#' + durationError)?.textContent).toContain('entre 5 e 480');
+    expect(service.getAttribute('aria-invalid')).toBe('true');
+    expect(duration.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(service);
+    fill('serviceId', 'service');
+    expect(service.hasAttribute('aria-invalid')).toBe(false);
+    expect(service.hasAttribute('aria-describedby')).toBe(false);
+    expect(api.book).not.toHaveBeenCalled();
+  });
+
+  it('associa à data uma hora que não existe na mudança da hora', () => {
+    mount(patient);
+    fill('serviceId', 'service');
+    fill('startsAt', '2026-03-29T01:30');
+    click('Guardar marcação');
+    const date = input('startsAt');
+    const html = fixture.nativeElement as HTMLElement;
+    expect(date.getAttribute('aria-invalid')).toBe('true');
+    expect(html.querySelector('#' + date.getAttribute('aria-describedby'))?.textContent).toContain(
+      'mudança da hora',
+    );
+    expect(document.activeElement).toBe(date);
+    expect(api.book).not.toHaveBeenCalled();
+    fill('startsAt', '2026-03-29T02:30');
+    expect(date.hasAttribute('aria-invalid')).toBe(false);
+  });
+
   it('distingue erro de vazio e repete a pesquisa com o mesmo nome', async () => {
     api.patients.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
     mount();
@@ -129,6 +192,10 @@ describe('Criar paciente durante uma marcação', () => {
     expect(fixture.nativeElement.querySelector('input[type=search]')).not.toBeNull();
     click('Cancelar');
     expect(closed).not.toHaveBeenCalled();
+    const discard = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+    ).find((button) => button.textContent?.includes('Descartar marcação'))!;
+    expect(discard.classList).toContain('bg-danger-soft');
     click('Descartar marcação');
     expect(closed).toHaveBeenCalledOnce();
   });

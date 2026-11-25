@@ -15,7 +15,7 @@ session.user()?.roles?.includes('Reception'))) {
     description="Peça ao líder da empresa para associar a sua conta a um profissional ativo neste gabinete."
   />
 </section>
-} @else { @if (notice()) {<gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>}
+} @else {
 <section gfCard class="calendar-panel overflow-hidden" aria-label="Agenda de consultas">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
     <div class="flex items-center gap-2">
@@ -115,7 +115,9 @@ session.user()?.roles?.includes('Reception'))) {
     <gf-alert tone="warning" class="min-w-0 flex-1"
       >Não foi possível atualizar a agenda. Dados das {{ timeLabel(since, session.timeZone())
       }}.</gf-alert
-    ><button gfButton (click)="reload()">Tentar novamente</button>
+    ><button gfButton [disabled]="refreshing()" (click)="retry()">
+      {{ refreshing() ? 'A atualizar…' : 'Tentar novamente' }}
+    </button>
   </div>
   } @if (error()) {
   <div class="p-4">
@@ -274,7 +276,9 @@ session.user()?.roles?.includes('Reception'))) {
       >
         @if (entry.span <= 2) {
         <!-- 30 minutes or less: one line that still says who, when and what. -->
-        <span class="block truncate tabular-nums"
+        <span
+          class="block truncate tabular-nums"
+          [title]="entry.appointment.patientName + ' · ' + entry.appointment.serviceName"
           ><strong class="card-title font-semibold">{{ entry.appointment.patientName }}</strong> ·
           {{ timeLabel(entry.appointment.startsAt, session.timeZone()) }} · {{
           entry.appointment.serviceName }}</span
@@ -305,8 +309,9 @@ session.user()?.roles?.includes('Reception'))) {
   </div>
   } @else {
   <div
+    #weekScroll
     class="calendar-scroll overflow-auto overscroll-x-contain"
-    tabindex="0"
+    [attr.tabindex]="session.can('Appointments.Manage') ? -1 : 0"
     role="region"
     aria-label="Agenda semanal"
   >
@@ -333,7 +338,7 @@ session.user()?.roles?.includes('Reception'))) {
       <div
         class="sticky left-0 z-10 border-b border-line bg-surface p-2 text-xs text-muted tabular-nums"
       >
-        {{ row.hour.toString().padStart(2, '0') }}:00
+        {{ row.label }}
       </div>
       @for (cell of row.cells; track cell.day) {
       <div class="week-cell min-h-16 min-w-0 border-r border-b border-line p-1">
@@ -361,7 +366,11 @@ session.user()?.roles?.includes('Reception'))) {
           gfButton
           variant="quiet"
           class="slot-button w-full"
-          [attr.aria-label]="'Marcar em ' + cell.day + ' às ' + row.hour + ':00'"
+          [attr.tabindex]="activeWeekSlot().day === cell.day && activeWeekSlot().hour === row.hour ? 0 : -1"
+          [attr.data-week-slot]="cell.day + ':' + row.hour"
+          [attr.aria-label]="'Marcar para ' + cell.label + ' às ' + row.label"
+          (focus)="rememberWeekSlot(cell.day, row.hour)"
+          (keydown)="onWeekSlotKeydown($event, cell.day, row.hour)"
           (click)="openSlot(cell.day, row.hour)"
         >
           +</button
