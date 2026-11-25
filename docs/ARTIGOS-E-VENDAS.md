@@ -41,6 +41,11 @@ Ver [tipos e JSON da API](API-TIPOS-E-CONSULTAS.md).
 | Abertura | `GET/POST /api/cash-register/opening` | Admin, Receção |
 | Fecho e consulta | `POST /api/reports/blind-close`, `GET /api/reports/blind-close/{date}` | Admin, Receção |
 | Reabrir fecho | `POST /api/reports/blind-close/{date}/reopen` | Admin |
+| Resumo do dia | `GET /api/reports/daily-summary?date=AAAA-MM-DD` | Admin |
+
+### Resumo do dia
+
+`GET /api/reports/daily-summary` responde `no-store` e devolve o dia de caixa pedido (`date` em `AAAA-MM-DD`, ou hoje sem o parâmetro) para o líder: `revenue` separa o dinheiro efetivamente movimentado nesse dia em `articles` (linhas de venda que não são packs), `sessions` (pagamentos de consultas e linhas de venda de packs) e `other` (movimentos avulsos), com `total` sempre igual ao `totalIncome` do resumo de caixa do mesmo dia; `sessions` conta consultas pagas avulso (`individual`) e sessões consumidas de pack (`pack`, do livro de movimentos, com `Void` a abater); `byClient` agrupa os mesmos movimentos por cliente, com um último grupo «Sem cliente» para vendas anónimas. Anulações de venda aparecem como linhas negativas coerentes com o resumo de caixa.
 
 O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `POST /api/sales` devolve 201 na criação, 200 com `Idempotency-Replayed` para repetição da mesma intenção e 409 se a chave for reutilizada com outro cesto.
 
