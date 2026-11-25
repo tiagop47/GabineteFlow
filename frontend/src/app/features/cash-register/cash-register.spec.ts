@@ -8,6 +8,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { CashReconciliationReport, CashRegisterSummary } from '../../core/models';
+import { CashMovementRecoveryStore } from './cash-movement-recovery';
 import { CashRegister } from './cash-register';
 
 registerLocaleData(localePt);
@@ -187,6 +188,238 @@ describe('Cash register availability', () => {
   const todayIn = (fixture: { componentInstance: unknown }) =>
     (fixture.componentInstance as { selectedDate(): string }).selectedDate();
 
+  function button(container: ParentNode, text: string): HTMLButtonElement {
+    return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (control) => control.textContent?.trim() === text,
+    )!;
+  }
+
+  it('rejects blank, out-of-range and fractional-cent openings and accepts explicit zero', async () => {
+    const probe = TestBed.createComponent(CashRegister);
+    const status = closedYesterday(todayIn(probe));
+    probe.destroy();
+    const fixture = await openingPage(status);
+    const page = fixture.nativeElement as HTMLElement;
+    button(page, 'Abrir caixa').click();
+    fixture.detectChanges();
+    const dialog = page.querySelector('gf-dialog')!;
+    const input = dialog.querySelector<HTMLInputElement>('input[type=number]')!;
+    const confirm = button(dialog, 'Confirmar abertura');
+    expect(input.value).toBe('50');
+    for (const value of ['', '-1', '1000000', '0.001']) {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      confirm.click();
+      fixture.detectChanges();
+      expect(api.openCashRegister).not.toHaveBeenCalled();
+      expect(
+        dialog.querySelector('#' + input.getAttribute('aria-describedby'))?.textContent,
+      ).toContain('duas casas decimais');
+    }
+
+    api.openCashRegister.mockReturnValue(of({ ...status, opened: true, openedAmount: 0 }));
+    input.value = '0';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    confirm.click();
+    await fixture.whenStable();
+    expect(api.openCashRegister).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('starts blank when the previous closing amount is zero', async () => {
+    const probe = TestBed.createComponent(CashRegister);
+    const status = { ...closedYesterday(todayIn(probe)), suggestedAmount: 0 };
+    probe.destroy();
+    const fixture = await openingPage(status);
+    const page = fixture.nativeElement as HTMLElement;
+    button(page, 'Abrir caixa').click();
+    fixture.detectChanges();
+    expect(page.querySelector<HTMLInputElement>('gf-dialog input')?.value).toBe('');
+  });
+
+  it.each([0, 409])(
+    'shows the confirmed opening amount and refreshes the summary after POST returns %s',
+    async (httpStatus) => {
+      const probe = TestBed.createComponent(CashRegister);
+      const status = closedYesterday(todayIn(probe));
+      probe.destroy();
+      const fixture = await openingPage(status);
+      const page = fixture.nativeElement as HTMLElement;
+      api.openCashRegister.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: httpStatus })),
+      );
+      api.cashOpening.mockReturnValue(of({ ...status, opened: true, openedAmount: 27.25 }));
+      const reads = api.cashRegisterSummary.mock.calls.length;
+      button(page, 'Abrir caixa').click();
+      fixture.detectChanges();
+      button(page.querySelector('gf-dialog')!, 'Confirmar abertura').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const dialog = page.querySelector('gf-dialog')!;
+      expect(dialog.textContent).toContain('A caixa já está aberta');
+      expect(dialog.textContent).toContain('27,25');
+      expect(dialog.querySelector('form')).toBeNull();
+      expect(api.cashRegisterSummary).toHaveBeenCalledTimes(reads + 1);
+    },
+  );
+
+  it('excludes XD from the ticket until reconciliation for the new read succeeds', async () => {
+    const day = summary('2026-10-17');
+    const report: CashReconciliationReport = {
+      date: day.date,
+      gabineteSummary: day,
+      xdConnected: true,
+      xdTotal: day.totalIncome,
+      xdTotalsByMethod: [],
+      difference: 0,
+      discrepancies: [],
+    };
+    const pending = new Subject<CashReconciliationReport>();
+    api.cashReconciliation
+      .mockReturnValueOnce(of(report))
+      .mockReturnValueOnce(pending)
+      .mockReturnValueOnce(of({ ...report, gabineteSummary: { ...day, totalIncome: 20 } }))
+      .mockReturnValueOnce(of(report));
+    const fixture = TestBed.createComponent(CashRegister);
+    const page = fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+    const print = () => {
+      button(page, 'Imprimir resumo do dia').click();
+      fixture.detectChanges();
+      return page.querySelector('gf-thermal-ticket')!;
+    };
+    fixture.detectChanges();
+    await settle();
+    button(page, 'Comparação com o XD').click();
+    await settle();
+    expect(print().textContent).toContain('CAIXA E XD RECONCILIADOS');
+
+    await fixture.componentInstance.loadData();
+    fixture.detectChanges();
+    expect(page.querySelector('gf-thermal-ticket')).toBeNull();
+    const ticket = print();
+    expect(ticket.textContent).not.toContain('CAIXA E XD RECONCILIADOS');
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    await settle();
+    expect(ticket.textContent).not.toContain('CAIXA E XD RECONCILIADOS');
+
+    button(page, 'Tentar novamente').click();
+    await settle();
+    expect(ticket.textContent).not.toContain('CAIXA E XD RECONCILIADOS');
+
+    await fixture.componentInstance.loadData();
+    await settle();
+    expect(print().textContent).toContain('CAIXA E XD RECONCILIADOS');
+  });
+
+  async function recoveredPage() {
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, page: fixture.nativeElement as HTMLElement };
+  }
+
+  function movementRecovery() {
+    TestBed.inject(Session).user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    return TestBed.inject(CashMovementRecoveryStore);
+  }
+
+  it.each([503, 403])(
+    'shows an exterior error when repeating a movement returns %s',
+    async (status) => {
+      const recovery = movementRecovery();
+      const body = {
+        type: 'Expense',
+        amount: 12,
+        description: 'Material',
+        method: 'Cash',
+      } as const;
+      recovery.save('op-1', 'clinic-1', { key: 'journal-key', body });
+      api.addCashMovement.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      const { fixture, page } = await recoveredPage();
+      button(page, 'Repetir movimento').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(api.addCashMovement).toHaveBeenCalledExactlyOnceWith(body, 'journal-key');
+      expect(page.querySelector('gf-dialog')).toBeNull();
+      expect(page.querySelector('gf-alert [role="alert"]')?.textContent?.trim()).toBeTruthy();
+      expect(!!recovery.read('op-1', 'clinic-1')).toBe(status === 503);
+      expect(page.textContent?.includes('Repetir movimento')).toBe(status === 503);
+    },
+  );
+
+  it('blocks both entry buttons for unreadable recovery until discard is confirmed', async () => {
+    const recovery = movementRecovery();
+    sessionStorage.setItem('gabineteflow.cash-movement-recovery.v1:op-1:clinic-1', '{');
+    const { fixture, page } = await recoveredPage();
+    const normal = button(page, 'Registar movimento');
+    const empty = button(page, 'Registar o primeiro movimento');
+    expect(normal.disabled).toBe(true);
+    expect(empty.disabled).toBe(true);
+    button(page, 'Descartar').click();
+    fixture.detectChanges();
+    button(page.querySelector('gf-dialog')!, 'Descartar movimento').click();
+    fixture.detectChanges();
+    expect(recovery.read('op-1', 'clinic-1')).toBeNull();
+    expect(normal.disabled).toBe(false);
+    expect(empty.disabled).toBe(false);
+  });
+
+  it('wraps a maximum-length description and confirms discard within the movement dialog', async () => {
+    const recovery = movementRecovery();
+    const description = 'X'.repeat(200);
+    recovery.save('op-1', 'clinic-1', {
+      key: 'journal-key',
+      body: { type: 'Expense', amount: 12, description, method: 'Cash' },
+    });
+    const { fixture, page } = await recoveredPage();
+    button(page, 'Registar movimento').click();
+    fixture.detectChanges();
+    const manual = page.querySelector('gf-dialog')!;
+    button(manual, 'Descartar').click();
+    fixture.detectChanges();
+    const confirmation = page.querySelectorAll('gf-dialog')[1];
+    expect(confirmation.querySelector('.wrap-anywhere')?.textContent).toContain(description);
+    expect(confirmation.textContent).toContain('dia seguinte');
+    expect(recovery.read('op-1', 'clinic-1')?.key).toBe('journal-key');
+    button(confirmation, 'Descartar movimento').click();
+    fixture.detectChanges();
+    expect(recovery.read('op-1', 'clinic-1')).toBeNull();
+    expect(page.querySelector('gf-dialog')).toBe(manual);
+  });
+
+  it('links each tab to its panel and switches panels from the keyboard', async () => {
+    api.cashReconciliation.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 503 })),
+    );
+    const { fixture, page } = await recoveredPage();
+    const tabs = Array.from(page.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const panels = tabs.map((tab) =>
+      page.querySelector<HTMLElement>('#' + tab.getAttribute('aria-controls'))!,
+    );
+    expect(panels.map((panel) => panel.getAttribute('aria-labelledby'))).toEqual(
+      tabs.map((tab) => tab.id),
+    );
+    expect(panels.map((panel) => panel.hidden)).toEqual([false, true]);
+    tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, 0]);
+    expect(panels.map((panel) => panel.hidden)).toEqual([true, false]);
+  });
+
   it('asks to open the day with the last counted cash already suggested', async () => {
     const probe = TestBed.createComponent(CashRegister);
     const date = todayIn(probe);
@@ -252,12 +485,14 @@ describe('Cash register availability', () => {
     expect(page.querySelector('[role="status"].sr-only')?.textContent).toContain(
       'A carregar movimentos de caixa',
     );
-    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+    expect(page.querySelector('.cash-kpis gf-skeleton')).not.toBeNull();
+    expect(page.querySelector('.cash-kpis')?.children).toHaveLength(4);
     pending.next(summary('2026-10-17'));
     pending.complete();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(page.querySelector('gf-skeleton')).toBeNull();
+    expect(page.querySelector('.cash-kpis')?.children).toHaveLength(4);
     expect(page.querySelector('gf-empty-state')?.textContent).toContain(
       'Nenhum movimento de caixa neste dia',
     );
@@ -543,5 +778,348 @@ describe('Cash register availability', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain(nextDayNotice);
+  });
+
+  it('keeps the opening dialog open with inline error and typed amount on failure, and submits via form (CX-01, CX-03)', async () => {
+    const probe = TestBed.createComponent(CashRegister);
+    const date = todayIn(probe);
+    const fixture = await openingPage(closedYesterday(date));
+    const page = fixture.nativeElement as HTMLElement;
+
+    const openBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Abrir caixa'),
+    )!;
+    openBtn.click();
+    fixture.detectChanges();
+
+    const dialog = page.querySelector('gf-dialog')!;
+    const form = dialog.querySelector('form')!;
+    expect(form).not.toBeNull();
+    const submitBtn = Array.from(form.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Confirmar abertura'),
+    )!;
+    expect(submitBtn.type).toBe('submit');
+
+    const input = form.querySelector<HTMLInputElement>('input[type="number"]')!;
+    input.value = '47.25';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    api.openCashRegister.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+    );
+    api.cashOpening.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.openCashRegister).toHaveBeenCalledWith(47.25);
+    const stillOpenDialog = page.querySelector('gf-dialog');
+    expect(stillOpenDialog).not.toBeNull();
+    expect(stillOpenDialog?.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(fixture.componentInstance['openingAmount']()).toBe(47.25);
+    expect(stillOpenDialog?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe(
+      '47.25',
+    );
+  });
+
+  it('requires danger confirmation before discarding a pending movement and styles discard as quiet (CX-02)', async () => {
+    sessionStorage.clear();
+    TestBed.inject(Session).user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    api.addCashMovement.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 408 })),
+    );
+
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openManualModal();
+    fixture.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 15,
+      paymentMethod: 'Cash',
+      notes: 'Compra urgente',
+    });
+    await fixture.componentInstance.submitManualMovement();
+    fixture.componentInstance.closeManualModal();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const discardBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Descartar',
+    )!;
+    expect(discardBtn.className).toContain('bg-transparent');
+
+    discardBtn.click();
+    fixture.detectChanges();
+
+    // Pending movement is not discarded until confirmed.
+    expect(fixture.componentInstance['pendingMovement']()).not.toBeNull();
+    const confirmDialog = page.querySelector('gf-dialog')!;
+    expect(confirmDialog.textContent).toContain('Descartar movimento pendente');
+    const confirmDanger = Array.from(
+      confirmDialog.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((b) => b.textContent?.includes('Descartar movimento'))!;
+    expect(confirmDanger.className).toContain('border-danger');
+
+    // Cancel keeps pending movement intact.
+    const cancelBtn = Array.from(confirmDialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Cancelar',
+    )!;
+    cancelBtn.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['pendingMovement']()).not.toBeNull();
+    expect(page.querySelector('gf-dialog')).toBeNull();
+
+    // Reopen and confirm discard clears pending movement.
+    discardBtn.click();
+    fixture.detectChanges();
+    const confirmAgain = Array.from(
+      page.querySelector('gf-dialog')!.querySelectorAll<HTMLButtonElement>('button'),
+    ).find((b) => b.textContent?.includes('Descartar movimento'))!;
+    confirmAgain.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['pendingMovement']()).toBeNull();
+    expect(page.querySelector('gf-dialog')).toBeNull();
+  });
+
+  it('explains disabled print button when summary is stale and shows busy state on retry/recovery buttons (CX-04, CX-05, CX-07)', async () => {
+    const summaryRetry = new Subject<CashRegisterSummary>();
+    const reconRetry = new Subject<CashReconciliationReport>();
+    api.cashRegisterSummary
+      .mockReturnValueOnce(of(summary('2026-10-17')))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(summaryRetry);
+    api.cashReconciliation
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(reconRetry);
+
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await fixture.componentInstance.loadData();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const printBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Imprimir resumo do dia'),
+    )!;
+    expect(printBtn.disabled).toBe(true);
+    expect(printBtn.getAttribute('title')).toContain('desatualizados');
+
+    // Main retry shows busy label and disables while loading.
+    const mainRetryBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    mainRetryBtn.click();
+    fixture.detectChanges();
+    expect(mainRetryBtn.disabled).toBe(true);
+    expect(mainRetryBtn.getAttribute('aria-busy')).toBe('true');
+    expect(mainRetryBtn.textContent).toContain('A atualizar…');
+
+    summaryRetry.next(summary('2026-10-17'));
+    summaryRetry.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(printBtn.disabled).toBe(false);
+    expect(printBtn.getAttribute('title')).toBeNull();
+
+    // Tabs expose ARIA tablist/tab semantics (CX-06).
+    const tablist = page.querySelector('[role="tablist"]');
+    expect(tablist).not.toBeNull();
+    const reconTab = Array.from(page.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (b) => b.textContent?.includes('Comparação com o XD'),
+    )!;
+    expect(reconTab.getAttribute('aria-selected')).toBe('false');
+    reconTab.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(reconTab.getAttribute('aria-selected')).toBe('true');
+
+    // Reconciliation retry disables and swaps label while reconLoading() is true.
+    const reconRetryBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    reconRetryBtn.click();
+    fixture.detectChanges();
+    expect(reconRetryBtn.disabled).toBe(true);
+    expect(reconRetryBtn.getAttribute('aria-busy')).toBe('true');
+    expect(reconRetryBtn.textContent).toContain('A atualizar…');
+    reconRetry.complete();
+  });
+
+  it('shows busy label on pending movement retry button while in flight (CX-07)', async () => {
+    sessionStorage.clear();
+    TestBed.inject(Session).user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    const inFlight = new Subject<unknown>();
+    api.addCashMovement
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 408 })))
+      .mockReturnValueOnce(inFlight);
+
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openManualModal();
+    fixture.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 9,
+      paymentMethod: 'Cash',
+      notes: 'Pilhas',
+    });
+    await fixture.componentInstance.submitManualMovement();
+    fixture.componentInstance.closeManualModal();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const retryBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Repetir movimento'),
+    )!;
+    retryBtn.click();
+    fixture.detectChanges();
+
+    expect(retryBtn.disabled).toBe(true);
+    expect(retryBtn.getAttribute('aria-busy')).toBe('true');
+    expect(retryBtn.textContent).toContain('A repetir…');
+    inFlight.complete();
+  });
+
+  it('clears the success notice when changing the selected date or establishment', async () => {
+    const session = TestBed.inject(Session);
+    session.establishmentId.set('clinic-a');
+    api.addCashMovement.mockReturnValue(
+      of({
+        id: 'mov-1',
+        type: 'Expense',
+        amount: 10,
+        method: 'Cash',
+        description: 'Café',
+        createdAt: '2026-10-17T10:00:00Z',
+        createdBy: 'op-1',
+      }),
+    );
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    fixture.componentInstance.openManualModal();
+    fixture.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 10,
+      paymentMethod: 'Cash',
+      notes: 'Café',
+    });
+    await fixture.componentInstance.submitManualMovement();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.textContent).toContain('Movimento de caixa registado com sucesso.');
+
+    // Changing date clears the notice.
+    const dateInput = page.querySelector<HTMLInputElement>('input[type="date"]')!;
+    dateInput.value = '2026-10-18';
+    dateInput.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('Movimento de caixa registado com sucesso.');
+
+    // Recording again and switching clinic also clears the notice.
+    fixture.componentInstance.openManualModal();
+    fixture.componentInstance['manualForm'].setValue({
+      type: 'Expense',
+      amount: 5,
+      paymentMethod: 'Cash',
+      notes: 'Água',
+    });
+    await fixture.componentInstance.submitManualMovement();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Movimento de caixa registado com sucesso.');
+
+    session.establishmentId.set('clinic-b');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain('Movimento de caixa registado com sucesso.');
+  });
+
+  it('shows a visible touch-accessible explanation linked via aria-describedby when print is disabled due to stale data', async () => {
+    api.cashRegisterSummary
+      .mockReturnValueOnce(of(summary('2026-10-17')))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of(summary('2026-10-17')));
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await fixture.componentInstance.loadData();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const printBtn = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Imprimir resumo do dia'),
+    )!;
+    expect(printBtn.disabled).toBe(true);
+    const describedBy = printBtn.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    const note = page.querySelector(`#${describedBy}`);
+    expect(note).not.toBeNull();
+    expect(note?.textContent).toContain('imprimir');
+
+    button(page, 'Tentar novamente').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(printBtn.disabled).toBe(false);
+    expect(printBtn.getAttribute('aria-describedby')).toBeNull();
+    expect(page.querySelector(`#${describedBy}`)).toBeNull();
+  });
+
+  it('keeps the top KPI grid fixed at 4 cards and renders XD conference summary inside the reconciliation panel', async () => {
+    const day = summary('2026-10-17');
+    api.cashReconciliation.mockReturnValue(
+      of({
+        date: day.date,
+        gabineteSummary: day,
+        xdConnected: true,
+        xdTotal: 30,
+        xdTotalsByMethod: [],
+        difference: 0,
+        discrepancies: [],
+      }),
+    );
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    expect(page.querySelector('.cash-kpis')?.children).toHaveLength(4);
+    button(page, 'Comparação com o XD').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(page.querySelector('.cash-kpis')?.children).toHaveLength(4);
+    expect(page.querySelector('.cash-kpis')?.textContent).not.toContain('Conferência com o XD');
+    expect(page.querySelector('#reconciliation-panel')?.textContent).toContain(
+      'Conferência com o XD',
+    );
+
+    // Returning to movements tab keeps the KPI grid unchanged at 4 cards.
+    const movementsTab = page.querySelector<HTMLButtonElement>('#movements-tab')!;
+    movementsTab.click();
+    fixture.detectChanges();
+    expect(page.querySelector('.cash-kpis')?.children).toHaveLength(4);
   });
 });
