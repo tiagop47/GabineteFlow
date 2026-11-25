@@ -48,8 +48,9 @@ async function setup(patient: Patient | null = null) {
 }
 
 function backdropClick(dialog: Element): void {
-  dialog.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-  dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  for (const event of ['pointerdown', 'pointerup', 'click']) {
+    dialog.dispatchEvent(new MouseEvent(event, { bubbles: true, clientX: -1 }));
+  }
 }
 
 function buttonByText(root: ParentNode, label: string): HTMLButtonElement {
@@ -164,5 +165,19 @@ describe('Data de nascimento na ficha', () => {
     backdropClick(dialog);
 
     expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it('bloqueia as ações de confirmação enquanto a ficha está ocupada', async () => {
+    const { fixture, component } = await setup();
+    const close = vi.fn();
+    component.closed.subscribe(close);
+    component['confirmDiscard'].set(true);
+    component['busy'].set(true);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(buttonByText(root, 'Continuar a editar').disabled).toBe(true);
+    expect(buttonByText(root, 'Descartar e fechar').disabled).toBe(true);
+    component['discardAndClose']();
+    expect(close).not.toHaveBeenCalled();
   });
 });

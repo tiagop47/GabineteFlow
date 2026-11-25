@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ErrorHandler } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { onTestFinished } from 'vitest';
 import { App } from './app';
 import { Auth, Session } from './core/auth';
+import { InternalCrashState, PublicErrorHandler } from './core/public-error-handler';
 
 @Component({
   template: '<label>Nota <textarea></textarea></label>',
@@ -16,6 +17,41 @@ class DraftPage {}
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 class LoginStub {}
+
+it('oferece recuperação numa rota interna fora do shell e conserva o ecrã enquanto espera', async () => {
+  stubDialog();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  TestBed.configureTestingModule({
+    imports: [App],
+    providers: [
+      provideRouter([{ path: 'conta', component: DraftPage }]),
+      { provide: ErrorHandler, useClass: PublicErrorHandler },
+    ],
+  });
+  const fixture = TestBed.createComponent(App);
+  fixture.detectChanges();
+  const router = TestBed.inject(Router);
+  await router.navigateByUrl('/conta');
+  fixture.detectChanges();
+  const page: HTMLElement = fixture.nativeElement;
+  const draft = page.querySelector('textarea')!;
+  draft.value = 'Rascunho fictício';
+
+  TestBed.inject(ErrorHandler).handleError(new Error('Falha alheia ao formulário'));
+  fixture.detectChanges();
+
+  const dialog = page.querySelector('dialog')!;
+  const buttons = Array.from(dialog.querySelectorAll('button'));
+  expect(dialog.open).toBe(true);
+  expect(dialog.textContent).toContain(TestBed.inject(InternalCrashState).reference());
+  expect(draft.closest('[inert]')).not.toBeNull();
+  expect(page.querySelector('textarea')).toBe(draft);
+  expect(draft.value).toBe('Rascunho fictício');
+  expect(buttons.some((button) => button.textContent?.trim() === 'Recarregar página')).toBe(true);
+  expect(dialog.querySelector('a[href="/hoje"]')?.textContent?.trim()).toBe('Voltar ao início');
+  expect(router.url).toBe('/conta');
+  vi.restoreAllMocks();
+});
 
 function stubDialog(): void {
   const prototype = HTMLDialogElement.prototype;

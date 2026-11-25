@@ -129,6 +129,9 @@
           }
         </button>
       </div>
+      @if (accountActionError()) {
+      <gf-alert tone="danger" class="mt-2 block">{{ accountActionError() }}</gf-alert>
+      }
     </div>
   </aside>
   <div class="workspace" [attr.inert]="modalNavOpen() ? '' : null">
@@ -197,7 +200,9 @@
               <p class="dropdown-subtitle">O gabinete predefinido abre ao iniciar sessão.</p>
             </div>
 
-            @if (establishmentsError()) {
+            @if (switcherError()) {
+            <gf-alert tone="danger" class="mx-3 my-2 block">{{ switcherError() }}</gf-alert>
+            } @if (establishmentsError()) {
             <div class="dropdown-status" role="alert">
               <p>Não foi possível carregar os gabinetes.</p>
               <button type="button" class="dropdown-retry" (click)="retryEstablishments()">
@@ -261,33 +266,27 @@
         </div>
       </div>
       <span class="user-role" aria-label="Tipo de utilizador">{{ roleLabel() }}</span>
+      @if (!isSwitcherOpen() && switcherError()) {
+      <gf-alert tone="danger" class="switcher-error">
+        <div class="flex items-center justify-between gap-2">
+          <span>{{ switcherError() }}</span>
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="Fechar aviso"
+            (click)="closeSwitcher(true)"
+          >
+            <gf-icon name="close" />
+          </button>
+        </div>
+      </gf-alert>
+      }
     </header>
     <main id="main" tabindex="-1">
       <gf-communication-alerts />
-      @if (internalCrash.crashed()) {
-      <gf-alert tone="danger" class="mb-4">
-        <div class="grid gap-3">
-          <div>
-            <p class="m-0 font-semibold">Ocorreu um erro inesperado neste ecrã.</p>
-            <p class="mt-1 mb-0">
-              Os dados já guardados não foram afetados. Recarregue a página ou volte ao início para
-              continuar.
-            </p>
-            @if (internalCrash.reference(); as ref) {
-            <p class="mt-1 mb-0 text-xs">Referência {{ ref }}.</p>
-            }
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button gfButton variant="primary" (click)="reloadPage()">Recarregar página</button>
-            <button gfButton variant="secondary" (click)="returnHome()">Voltar ao início</button>
-          </div>
-        </div>
-      </gf-alert>
-      } @else { @if (error()) {
-      <p class="alert" role="alert">{{ error() }}</p>
-      } @for (slot of activeEstablishmentSlots(); track slot.id) {
+      @for (slot of activeEstablishmentSlots(); track slot.id) {
       <router-outlet />
-      } }
+      }
     </main>
     <p class="sr-only" aria-live="polite">{{ routeAnnouncement() }}</p>
     <gf-toast-outlet />

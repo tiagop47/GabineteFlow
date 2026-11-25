@@ -7,7 +7,6 @@ import {
   ElementRef,
   HostListener,
   inject,
-  InjectionToken,
   OnInit,
   signal,
   viewChild,
@@ -25,13 +24,8 @@ import { CommunicationAlerts } from './communication-alerts';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
 import { compactScreen } from '../shared/paged';
-import { UiAlert, UiButton } from '../shared/ui/primitives';
+import { UiAlert } from '../shared/ui/primitives';
 import { ToastOutlet, ToastService } from '../shared/ui/toast';
-
-export const PAGE_RELOAD = new InjectionToken<() => void>('PAGE_RELOAD', {
-  providedIn: 'root',
-  factory: () => () => window.location.reload(),
-});
 
 interface NavItem {
   path: string;
@@ -60,7 +54,6 @@ const NAV_EXPANDED_STORAGE_KEY = 'gf.nav.expanded';
     InstallApp,
     ToastOutlet,
     UiAlert,
-    UiButton,
   ],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
@@ -81,9 +74,9 @@ export class Shell implements OnInit {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
-  private readonly triggerReload = inject(PAGE_RELOAD);
-  protected readonly internalCrash = inject(InternalCrashState);
-  protected readonly error = signal('');
+  private readonly internalCrash = inject(InternalCrashState);
+  protected readonly accountActionError = signal('');
+  protected readonly switcherError = signal('');
   protected readonly busyAction = signal<'lock' | 'logout' | null>(null);
   protected readonly busy = computed(() => this.busyAction() !== null);
   protected readonly routeAnnouncement = signal('');
@@ -272,7 +265,6 @@ export class Shell implements OnInit {
         const previousUrl = this.currentUrl();
         const currentUrl = (event as NavigationEnd).urlAfterRedirects;
         this.currentUrl.set(currentUrl);
-        this.internalCrash.reset();
         this.syncActiveGroup();
         this.navOpen.set(false);
         const bookingTabChanged =
@@ -384,7 +376,13 @@ export class Shell implements OnInit {
   /** Keeps Tab / Shift+Tab inside the mobile drawer so keyboard focus never leaves the modal. */
   @HostListener('document:keydown', ['$event'])
   onDocumentKeydown(event: KeyboardEvent): void {
-    if (!this.modalNavOpen() || event.key !== 'Tab') return;
+    if (
+      !this.modalNavOpen() ||
+      event.key !== 'Tab' ||
+      this.session.reauthenticationRequired() ||
+      this.internalCrash.crashed()
+    )
+      return;
     const sidebar = this.sidebar()?.nativeElement;
     if (!sidebar) return;
     const focusable = Array.from(
@@ -405,15 +403,6 @@ export class Shell implements OnInit {
       event.preventDefault();
       first.focus();
     }
-  }
-
-  protected reloadPage(): void {
-    this.triggerReload();
-  }
-
-  protected async returnHome(): Promise<void> {
-    this.internalCrash.reset();
-    await this.router.navigateByUrl('/hoje', { onSameUrlNavigation: 'reload' });
   }
 
   async ngOnInit(): Promise<void> {
@@ -460,6 +449,7 @@ export class Shell implements OnInit {
 
   private openSwitcher(): void {
     this.switcherStatus.set('');
+    this.switcherError.set('');
     this.isSwitcherOpen.set(true);
     this.focusSwitcherOption();
     void this.fetchEstablishments().then(() => {
@@ -491,8 +481,9 @@ export class Shell implements OnInit {
   }
 
   closeSwitcher(restoreFocus = false): void {
-    if (!this.isSwitcherOpen()) return;
+    if (!this.isSwitcherOpen() && !this.switcherError()) return;
     this.isSwitcherOpen.set(false);
+    this.switcherError.set('');
     // Deferred: the trigger may still be disabled until the view reflects the end of a switch.
     if (restoreFocus) setTimeout(() => this.switcherButton()?.nativeElement.focus());
   }
@@ -525,7 +516,9 @@ export class Shell implements OnInit {
   /** Tabbing out of the panel closes it without stealing focus from where the user went. */
   onSwitcherFocusOut(event: FocusEvent): void {
     const next = event.relatedTarget as Node | null;
-    if (next && !this.switcher()?.nativeElement.contains(next)) this.closeSwitcher();
+    if (this.isSwitcherOpen() && next && !this.switcher()?.nativeElement.contains(next)) {
+      this.closeSwitcher();
+    }
   }
 
   @HostListener('document:click')
@@ -535,7 +528,8 @@ export class Shell implements OnInit {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    if (this.isSwitcherOpen()) {
+    if (this.session.reauthenticationRequired() || this.internalCrash.crashed()) return;
+    if (this.isSwitcherOpen() || this.switcherError()) {
       this.closeSwitcher(true);
     } else {
       this.closeNav();
@@ -564,7 +558,7 @@ export class Shell implements OnInit {
     }
     this.switching.set(true);
     this.switchingToId.set(id);
-    this.error.set('');
+    this.switcherError.set('');
     try {
       if (typeof this.auth.selectEstablishment === 'function') {
         await this.auth.selectEstablishment(id);
@@ -573,9 +567,9 @@ export class Shell implements OnInit {
         await this.router.navigateByUrl(targetUrl, { onSameUrlNavigation: 'reload' });
       }
     } catch (err) {
-      this.error.set(errorMessage(err));
-      // Access may have been revoked: refresh the choices and return focus to a visible control.
-      this.closeSwitcher(true);
+      this.switcherError.set(errorMessage(err));
+      // Refresh revoked choices while keeping the error next to the switcher.
+      if (this.isSwitcherOpen()) this.focusSwitcherOption();
       void this.fetchEstablishments();
     } finally {
       this.switching.set(false);
@@ -586,12 +580,12 @@ export class Shell implements OnInit {
   async logout(): Promise<void> {
     if (this.busy()) return;
     this.busyAction.set('logout');
-    this.error.set('');
+    this.accountActionError.set('');
     try {
       await this.auth.logout();
       await this.router.navigate(['/entrar']);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.accountActionError.set(errorMessage(error));
     } finally {
       this.busyAction.set(null);
     }
@@ -600,11 +594,11 @@ export class Shell implements OnInit {
   async lockScreen(): Promise<void> {
     if (this.busy()) return;
     this.busyAction.set('lock');
-    this.error.set('');
+    this.accountActionError.set('');
     try {
       await this.screenLock.lock();
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.accountActionError.set(errorMessage(error));
     } finally {
       this.busyAction.set(null);
     }

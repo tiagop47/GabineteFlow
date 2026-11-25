@@ -544,10 +544,22 @@
   >
     <p class="m-0">Os dados do movimento ainda não foram guardados e serão perdidos.</p>
     <div class="form-actions mt-6">
-      <button gfButton variant="secondary" type="button" (click)="confirmManualDiscard.set(false)">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmManualDiscard.set(false)"
+      >
         Continuar a editar
       </button>
-      <button gfButton variant="danger" type="button" (click)="discardManualModal()">
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardManualModal()"
+      >
         Descartar e fechar
       </button>
     </div>
@@ -642,10 +654,22 @@
   >
     <p class="m-0">O valor introduzido ainda não foi guardado e será perdido.</p>
     <div class="form-actions mt-6">
-      <button gfButton variant="secondary" type="button" (click)="confirmOpeningDiscard.set(false)">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmOpeningDiscard.set(false)"
+      >
         Continuar a editar
       </button>
-      <button gfButton variant="danger" type="button" (click)="discardOpening()">
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="discardOpening()"
+      >
         Descartar e fechar
       </button>
     </div>

@@ -23,6 +23,9 @@ import { Icon } from './icon';
       [attr.aria-labelledby]="titleId"
       [class.obscure]="obscureBackground()"
       (cancel)="cancel($event)"
+      (pointerdown)="onPointerDown($event)"
+      (pointerup)="onPointerUp($event)"
+      (pointercancel)="resetBackdropGesture()"
     >
       <header class="dialog-header">
         <div>
@@ -127,42 +130,58 @@ export class Dialog implements AfterViewInit, OnDestroy {
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   private previouslyFocused: HTMLElement | null = null;
   private releaseScrollLock: (() => void) | null = null;
-  private listeners: AbortController | null = null;
-  private pointerDownInside = false;
+  private backdropPointer: number | null = null;
+  private releasedOnBackdrop = false;
 
   ngAfterViewInit(): void {
     this.previouslyFocused =
       this.document.activeElement instanceof HTMLElement ? this.document.activeElement : null;
     this.releaseScrollLock = acquireBodyScrollLock(this.document);
     const dialog = this.dialog()?.nativeElement;
-    if (!dialog) return;
-    this.listeners = new AbortController();
-    dialog.addEventListener(
-      'pointerdown',
-      (event) => {
-        this.pointerDownInside = event.target !== dialog;
-      },
-      { signal: this.listeners.signal },
+    dialog?.addEventListener('click', this.onBackdropClick);
+    dialog?.showModal();
+  }
+
+  protected onPointerDown(event: PointerEvent): void {
+    this.resetBackdropGesture();
+    if (event.button === 0 && this.isBackdrop(event)) this.backdropPointer = event.pointerId;
+  }
+
+  protected onPointerUp(event: PointerEvent): void {
+    this.releasedOnBackdrop = this.backdropPointer === event.pointerId && this.isBackdrop(event);
+    this.backdropPointer = null;
+  }
+
+  protected resetBackdropGesture(): void {
+    this.backdropPointer = null;
+    this.releasedOnBackdrop = false;
+  }
+
+  private readonly onBackdropClick = (event: MouseEvent): void => {
+    const onBackdrop = this.releasedOnBackdrop && this.isBackdrop(event);
+    this.resetBackdropGesture();
+    if (onBackdrop && this.dismissible() && this.backdropDismiss() && !this.busy()) {
+      this.closed.emit();
+    }
+  };
+
+  private isBackdrop(event: MouseEvent): boolean {
+    const dialog = this.dialog()!.nativeElement;
+    if (event.target !== dialog) return false;
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    return (
+      event.clientX < left ||
+      event.clientX >= right ||
+      event.clientY < top ||
+      event.clientY >= bottom
     );
-    dialog.addEventListener(
-      'click',
-      (event) => {
-        const startedInside = this.pointerDownInside;
-        this.pointerDownInside = false;
-        if (startedInside || event.target !== dialog) return;
-        if (this.dismissible() && this.backdropDismiss() && !this.busy()) this.closed.emit();
-      },
-      { signal: this.listeners.signal },
-    );
-    dialog.showModal();
   }
 
   ngOnDestroy(): void {
-    this.listeners?.abort();
-    this.listeners = null;
     this.releaseScrollLock?.();
     this.releaseScrollLock = null;
     const dialog = this.dialog()?.nativeElement;
+    dialog?.removeEventListener('click', this.onBackdropClick);
     if (dialog?.open) dialog.close();
     // Native dialog already restores focus in most browsers; keep it explicit for the ones that do not.
     this.previouslyFocused?.focus();

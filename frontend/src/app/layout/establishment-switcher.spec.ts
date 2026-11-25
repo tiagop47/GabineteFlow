@@ -227,7 +227,7 @@ describe('Seletor de gabinete', () => {
     expect(trigger().textContent).not.toContain('A mudar…');
   });
 
-  it('acesso recusado ao mudar mantém o gabinete, devolve o foco e atualiza a lista', async () => {
+  it('acesso recusado mantém o gabinete, mostra o erro no seletor e atualiza a lista', async () => {
     auth.selectEstablishment.mockRejectedValueOnce(
       new HttpErrorResponse({ status: 403, statusText: 'Forbidden' }),
     );
@@ -239,12 +239,44 @@ describe('Seletor de gabinete', () => {
     await settle();
 
     expect(auth.selectEstablishment).toHaveBeenCalledWith('clinic-b');
-    expect(panel()).toBeNull();
-    expect(document.activeElement).toBe(trigger());
+    expect(panel()?.contains(document.activeElement)).toBe(true);
     expect(trigger().disabled).toBe(false);
-    expect(el().querySelector('main [role="alert"]')).not.toBeNull();
+    expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não tem permissão para esta ação',
+    );
     expect(auth.establishments.mock.calls.length).toBeGreaterThan(callsBefore);
     expect(TestBed.inject(Session).user()?.clinicId).toBe('clinic-a');
+    key(document.body, 'Escape');
+    await settle();
+    expect(panel()).toBeNull();
+    expect(el().querySelector('.topbar [role="alert"]')).toBeNull();
+  });
+
+  it('mostra uma recusa tardia na barra e permite dispensá-la quando o seletor já fechou', async () => {
+    let reject!: (reason: unknown) => void;
+    auth.selectEstablishment.mockImplementationOnce(
+      () => new Promise<void>((_, fail) => (reject = fail)),
+    );
+    await open();
+    options()[1].click();
+    key(document.body, 'Escape');
+    await settle();
+    reject(new HttpErrorResponse({ status: 403 }));
+    await settle();
+
+    expect(panel()).toBeNull();
+    expect(el().querySelector('.topbar > .switcher-error [role="alert"]')?.textContent).toContain(
+      'Não tem permissão',
+    );
+    expect(el().querySelector('.establishment-dropdown')).toBeNull();
+    const dismiss = el().querySelector<HTMLButtonElement>('[aria-label="Fechar aviso"]')!;
+    trigger().focus();
+    dismiss.focus();
+    await settle();
+    expect(document.activeElement).toBe(dismiss);
+    document.body.click();
+    await settle();
+    expect(el().querySelector('.topbar [role="alert"]')).toBeNull();
   });
 
   it('sair do painel com Tab fecha-o sem roubar o foco', async () => {

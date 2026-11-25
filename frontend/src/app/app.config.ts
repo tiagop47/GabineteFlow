@@ -12,6 +12,7 @@ import {
   TitleStrategy,
   withComponentInputBinding,
   withInMemoryScrolling,
+  withNavigationErrorHandler,
 } from '@angular/router';
 import { BrandedTitleStrategy, loadBranding } from './core/branding';
 import { registerLocaleData } from '@angular/common';
@@ -35,6 +36,7 @@ export const appConfig: ApplicationConfig = {
       routes,
       withComponentInputBinding(),
       withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
+      withNavigationErrorHandler((event) => inject(ErrorHandler).handleError(event.error)),
     ),
     { provide: TitleStrategy, useClass: BrandedTitleStrategy },
     provideAppInitializer(loadBranding),

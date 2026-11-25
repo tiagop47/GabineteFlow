@@ -65,10 +65,17 @@
   <gf-dialog title="Descartar paciente?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
     <p class="m-0">Os dados que introduziu ainda não foram guardados e serão perdidos.</p>
     <div class="form-actions">
-      <button type="button" class="secondary" (click)="confirmDiscard.set(false)">
+      <button
+        type="button"
+        class="secondary"
+        [disabled]="busy()"
+        (click)="confirmDiscard.set(false)"
+      >
         Continuar a editar
       </button>
-      <button type="button" class="primary" (click)="discardAndClose()">Descartar e fechar</button>
+      <button type="button" class="primary" [disabled]="busy()" (click)="discardAndClose()">
+        Descartar e fechar
+      </button>
     </div>
   </gf-dialog>
   }</gf-dialog
