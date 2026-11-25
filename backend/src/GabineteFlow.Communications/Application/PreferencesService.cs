@@ -148,6 +148,72 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         row.WithdrawAll(at, actorId);
     }
 
+    public async Task ApplyPromotionalConsentAsync(
+        Guid clinicId,
+        string actorId,
+        Guid organizationId,
+        Guid patientId,
+        bool? promotionalSms,
+        bool? promotionalEmail,
+        CancellationToken ct
+    )
+    {
+        if (Db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("O consentimento assinado exige a transação da prova.");
+        var org = Rules.Identifier(organizationId, "Organização");
+        var patient = Rules.Identifier(patientId, "Paciente");
+        var actor = Rules.Text(actorId, 450, "Utilizador");
+        var at = clock.GetUtcNow().ToUniversalTime();
+        // Row lock first, so the audited "before" is what the upsert replaces.
+        await Db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            SELECT 1 FROM communications.recipient_preferences
+            WHERE "OrganizationId" = {org} AND "PatientId" = {patient}
+            FOR UPDATE
+            """,
+            ct
+        );
+        var previous = View(
+            await Db.Set<CommunicationPreferences>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.OrganizationId == org && x.PatientId == patient, ct)
+        );
+        var sms = promotionalSms ?? previous.PromotionalSmsConsent;
+        var email = promotionalEmail ?? previous.PromotionalEmailConsent;
+        // Without a row nothing was refused: transactional and birthday stay allowed, as in the default view.
+        await Db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO communications.recipient_preferences
+                ("OrganizationId", "PatientId", "TransactionalSmsAllowed", "TransactionalEmailAllowed",
+                 "PromotionalSmsConsent", "PromotionalEmailConsent", "BirthdaySmsAllowed", "UpdatedAt", "UpdatedBy", "Version")
+            VALUES ({org}, {patient}, true, true, {sms}, {email}, true, {at}, {actor}, 2)
+            ON CONFLICT ("OrganizationId", "PatientId") DO UPDATE SET
+                "PromotionalSmsConsent" = EXCLUDED."PromotionalSmsConsent",
+                "PromotionalEmailConsent" = EXCLUDED."PromotionalEmailConsent",
+                "UpdatedAt" = EXCLUDED."UpdatedAt",
+                "UpdatedBy" = EXCLUDED."UpdatedBy",
+                "Version" = communications.recipient_preferences."Version" + 1
+            """,
+            ct
+        );
+        foreach (
+            var entry in Db
+                .ChangeTracker.Entries<CommunicationPreferences>()
+                .Where(x => x.Entity.OrganizationId == org && x.Entity.PatientId == patient)
+                .ToList()
+        )
+            entry.State = EntityState.Detached;
+        foreach (
+            var (name, before, after) in new[]
+            {
+                ("PromotionalSmsConsent", previous.PromotionalSmsConsent, sms),
+                ("PromotionalEmailConsent", previous.PromotionalEmailConsent, email),
+            }.Where(change => change.Item2 != change.Item3)
+        )
+            Db.Set<AuditEntry>()
+                .Add(new(clinicId, actor, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patient, at));
+    }
+
     private async Task<bool> EnsurePatientAsync(Guid organizationId, Guid patientId, CancellationToken ct)
     {
         var patient =

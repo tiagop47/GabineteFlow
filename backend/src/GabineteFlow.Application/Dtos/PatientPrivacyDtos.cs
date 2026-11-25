@@ -12,7 +12,8 @@ public sealed record PatientExport(
     IReadOnlyList<SaleView> Sales,
     IReadOnlyList<XdContactExport> XdContacts,
     IReadOnlyList<PatientPreIntakeExport> PreIntakes,
-    IReadOnlyList<PatientSessionPackView> SessionPacks
+    IReadOnlyList<PatientSessionPackView> SessionPacks,
+    IReadOnlyList<SignedDocumentExport>? SignedDocuments = null
 );
 
 /// <summary>Contact values kept to compare the record with the XD, including any conflicting XD value.</summary>

@@ -139,7 +139,8 @@ public static class DependencyInjection
             .AddCookie(
                 PatientPortal.PatientPortalSession.Scheme,
                 PatientPortal.PatientPortalSession.Configure
-            );
+            )
+            .AddCookie(Signing.SigningSession.Scheme, Signing.SigningSession.Configure);
 
         builder.Services.Configure<DataProtectionTokenProviderOptions>(o =>
             o.TokenLifespan = TimeSpan.FromMinutes(30)
@@ -242,6 +243,10 @@ public static class DependencyInjection
             o.AddFixedWindowPolicy("patient-portal-link", 5, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-redeem", 10, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-pre-intake", 30, TimeSpan.FromMinutes(1), UserOrAddress);
+            // Tablet signing: opening by secret per address; the session and the PIN exit per signing request.
+            o.AddFixedWindowPolicy("signing-open", 10, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("signing-session", 60, TimeSpan.FromMinutes(1), UserOrAddress);
+            o.AddFixedWindowPolicy("signing-unlock", 10, TimeSpan.FromMinutes(1), UserOrAddress);
         });
     }
 
