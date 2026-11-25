@@ -24,10 +24,17 @@
 </div>
 } @if (recoveryUnreadable()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
-  <gf-alert tone="danger" class="min-w-0 flex-1"
-    >Não foi possível ler o registo de uma venda anterior. Contacte o suporte para resolver a venda
-    antes de registar outra.</gf-alert
-  >
+  <gf-alert tone="danger" class="min-w-0 flex-1">
+    Não foi possível ler o registo de uma venda anterior. @if (unreadableRecoveryKey(); as key) {
+    <p class="my-2 wrap-anywhere">Referência: {{ key }}</p>
+    <p class="m-0">{{ recoveryNote() || 'Verifique se a venda ficou registada.' }}</p>
+    } @else { Contacte o suporte para confirmar a venda anterior antes de registar outra. }
+  </gf-alert>
+  @if (unreadableRecoveryKey()) {
+  <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
+    {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar venda anterior' }}
+  </button>
+  }
 </div>
 } @else if (pending()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="status">

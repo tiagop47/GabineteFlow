@@ -161,7 +161,11 @@ public interface IClinicApplicationService
     /// <param name="context">Contexto da clínica executora.</param>
     /// <param name="ct">Token de cancelamento da operação.</param>
     /// <returns>Estatísticas do processo de sincronização (novos, atualizados, erros).</returns>
-    Task<XdSyncResult> SyncAllXdCustomersAsync(ClinicContext context, CancellationToken ct);
+    Task<XdSyncResult> SyncAllXdCustomersAsync(
+        ClinicContext context,
+        CancellationToken ct,
+        string? planToken = null
+    );
 
     /// <summary>What importing would do, without writing anything.</summary>
     Task<XdSyncPreview> PreviewXdSyncAsync(ClinicContext context, CancellationToken ct);

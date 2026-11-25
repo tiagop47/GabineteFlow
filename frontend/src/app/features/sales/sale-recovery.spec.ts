@@ -150,6 +150,23 @@ describe('SaleRecoveryStore', () => {
     expect(store.read('user', 'clinic')).toEqual(attempt());
   });
 
+  it('reverts the recovery reference when the body cannot be saved', () => {
+    store.save('user', 'clinic', attempt());
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === storageKey) throw new Error('quota');
+      setItem.call(this, key, value);
+    });
+
+    expect(() => store.save('user', 'clinic', { ...attempt(), key: 'new-key' })).toThrow('quota');
+    expect(store.read('user', 'clinic')).toEqual(attempt());
+    expect(store.readKey('user', 'clinic')).toBe('sale-key');
+  });
+
   it('throws when session storage itself is unavailable', () => {
     vi.stubGlobal('sessionStorage', undefined);
     expect(() => store.read('user', 'clinic')).toThrow();

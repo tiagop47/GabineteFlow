@@ -28,8 +28,8 @@ public sealed class XdController(IClinicApplicationService service, ClinicContex
         Ok(await service.GetXdEmployeesAsync(ct));
 
     [HttpPost("sync")]
-    public async Task<ActionResult<XdSyncResult>> Sync(CancellationToken ct) =>
-        Ok(await service.SyncAllXdCustomersAsync(context, ct));
+    public async Task<ActionResult<XdSyncResult>> Sync(ConfirmXdSync request, CancellationToken ct) =>
+        Ok(await service.SyncAllXdCustomersAsync(context, ct, request.PlanToken));
 
     [HttpGet("sync/preview")]
     public async Task<ActionResult<XdSyncPreview>> Preview(CancellationToken ct) =>

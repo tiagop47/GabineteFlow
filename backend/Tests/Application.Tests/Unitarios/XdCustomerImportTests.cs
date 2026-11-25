@@ -404,7 +404,8 @@ public sealed class XdCustomerImportTests
 
         var preview = await service.PreviewXdSyncAsync(context, CancellationToken.None);
 
-        Assert.Equal(new XdSyncPreview(1, 1, 0, 0, 2, 2, 2), preview);
+        Assert.Equal(new XdSyncPreview(1, 1, 0, 0, 2, 2, 2, 0, 0, false, preview.PlanToken), preview);
+        Assert.Equal(64, preview.PlanToken.Length);
         Assert.Empty(created);
         Assert.Empty(linked);
         store.Verify(
@@ -415,6 +416,71 @@ public sealed class XdCustomerImportTests
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task The_preview_counts_contacts_in_both_directions_without_writing()
+    {
+        WritingOn();
+        var link = Linked("912000002", "912000001");
+        links[0] = link with { Email = null };
+        xd.Setup(x => x.GetAllCustomersAsync(default))
+            .ReturnsAsync([Customer(1, phone: "912000001") with { Email = "teste@example.test" }]);
+        store.Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, default)).ReturnsAsync([]);
+        store
+            .Setup(x => x.PatientsNotInXdAsync(context.ClinicId, Connection, 1, 1, default))
+            .ReturnsAsync(new PagedResult<PatientView>([], 1, 1, 0));
+        var stateBefore = link.States[0].Fingerprint();
+
+        var preview = await service.PreviewXdSyncAsync(context, default);
+        Assert.Equal(1, preview.ContactsToUpdate);
+        Assert.Equal(1, preview.ContactsToWrite);
+        Assert.Equal(stateBefore, link.States[0].Fingerprint());
+        NoWrites();
+        Assert.Empty(created);
+        Assert.Empty(linked);
+    }
+
+    [Fact]
+    public async Task Changing_a_planned_contact_requires_fresh_confirmation_even_with_the_same_counts()
+    {
+        WritingOn();
+        WriteWill(XdContactWriteOutcome.Written);
+        var link = Linked("912000002", "912000001");
+        xd.Setup(x => x.GetAllCustomersAsync(default)).ReturnsAsync([Customer(1, phone: "912000001")]);
+        store.Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, default)).ReturnsAsync([]);
+        store
+            .Setup(x => x.PatientsNotInXdAsync(context.ClinicId, Connection, 1, 1, default))
+            .ReturnsAsync(new PagedResult<PatientView>([], 1, 1, 0));
+
+        var original = await service.PreviewXdSyncAsync(context, default);
+        links[0] = link with { Phone = "912000003" };
+        var error = await Assert.ThrowsAsync<ConflictException>(() =>
+            service.SyncAllXdCustomersAsync(context, default, original.PlanToken)
+        );
+        Assert.Equal("XdSyncPlanChanged", error.Code);
+        NoWrites();
+        store.Verify(
+            x =>
+                x.SaveXdContactStatesAsync(
+                    It.IsAny<IReadOnlyCollection<XdContactState>>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        Assert.Empty(created);
+        Assert.Empty(linked);
+
+        var current = await service.PreviewXdSyncAsync(context, default);
+        Assert.Equal(original.ContactsToWrite, current.ContactsToWrite);
+        Assert.NotEqual(original.PlanToken, current.PlanToken);
+        var result = await service.SyncAllXdCustomersAsync(context, default, current.PlanToken);
+        Assert.Equal(1, result.ContactsWritten);
+        xd.Verify(
+            x =>
+                x.WriteCustomerContactAsync(1, "K1", XdContactField.Phone, "912000001", "912000003", default),
+            Times.Once
         );
     }
 

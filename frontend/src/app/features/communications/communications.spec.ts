@@ -419,7 +419,7 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     http.verify();
   });
 
-  it('oferece Atualizar dados após 412 em modelos e definições e carrega a nova versão', async () => {
+  it('bloqueia a edição, a troca e a gravação de modelos durante o GET após 412', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
     fixture.detectChanges();
@@ -440,13 +440,33 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     )!;
     expect(reloadBtn).toBeDefined();
     reloadBtn.click();
-    http
-      .expectOne('/api/communications/templates')
-      .flush([{ ...template, body: 'Versão recente', version: 5 }]);
+    const templatesGet = http.expectOne('/api/communications/templates');
+    fixture.detectChanges();
+    const text = page.querySelector<HTMLTextAreaElement>('textarea[formControlName="body"]')!;
+    expect.soft(text.disabled).toBe(true);
+    expect.soft(reloadBtn.textContent).toContain('A atualizar…');
+    expect(
+      Array.from(page.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Guardar modelo'),
+      )?.disabled,
+    ).toBe(true);
+    component['choose'](null);
+    expect(component['editing']()?.id).toBe('t1');
+    await component['save']();
+    http.expectNone({ method: 'PUT', url: '/api/communications/templates/t1' });
+    templatesGet.flush([{ ...template, body: 'Versão recente', version: 5 }]);
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
     expect(component['editing']()?.version).toBe(5);
 
+    http.verify();
+  });
+
+  it('bloqueia a edição e a gravação das definições durante o GET após 412', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], null);
+    const component = fixture.componentInstance;
+    const page = fixture.nativeElement as HTMLElement;
     component['activeTab'].set('automatic');
     fixture.detectChanges();
     const settingsPromise = component['saveSettings']();
@@ -461,7 +481,20 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     )!;
     expect(reloadSettingsBtn).toBeDefined();
     reloadSettingsBtn.click();
-    http.expectOne('/api/communications/settings').flush({ ...settings, version: 4 });
+    const settingsGet = http.expectOne('/api/communications/settings');
+    fixture.detectChanges();
+    expect.soft(reloadSettingsBtn.textContent).toContain('A atualizar…');
+    expect
+      .soft(page.querySelector<HTMLInputElement>('[formControlName="smsSender"]')!.disabled)
+      .toBe(true);
+    expect(
+      Array.from(page.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Guardar definições'),
+      )?.disabled,
+    ).toBe(true);
+    await component['saveSettings']();
+    http.expectNone({ method: 'PUT', url: '/api/communications/settings' });
+    settingsGet.flush({ ...settings, version: 4 });
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
     expect(component['settings']()?.version).toBe(4);
@@ -699,6 +732,38 @@ describe('Comunicações: estados completos e confirmações', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain('«Lembrete antes da consulta» fica sem modelo');
     http.expectNone('/api/communications/settings');
+    http.verify();
+  });
+
+  it('confirma a troca de SMS para Email ao escolher outro modelo para o lembrete', async () => {
+    const saved = {
+      ...settings,
+      saved: true,
+      smsEnabled: true,
+      emailEnabled: true,
+      smsSender: 'ClinicaSol',
+      reminderTemplateId: 't1',
+    };
+    const email = { ...template, id: 'email', channel: 'email' as const };
+    const { fixture, http } = setup();
+    await load(http, [template, email], null, {}, saved);
+    fixture.componentInstance['activeTab'].set('automatic');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const select = Array.from(page.querySelectorAll('select')).find((field) =>
+      field.closest('label')?.textContent?.includes('Lembrete antes da consulta'),
+    )!;
+    select.value = email.id;
+    select.dispatchEvent(new Event('change'));
+    button(page, 'Guardar definições').click();
+    fixture.detectChanges();
+    http.expectNone({ method: 'PUT', url: '/api/communications/settings' });
+    const dialog = page.querySelector('dialog')!;
+    expect(dialog.textContent).toContain('passa de SMS para Email');
+    button(dialog, 'Guardar mesmo assim').click();
+    const put = http.expectOne({ method: 'PUT', url: '/api/communications/settings' });
+    expect(put.request.body.reminderTemplateId).toBe(email.id);
+    put.flush({ ...saved, reminderTemplateId: email.id, version: 2 });
     http.verify();
   });
 

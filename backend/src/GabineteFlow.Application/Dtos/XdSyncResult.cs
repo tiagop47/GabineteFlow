@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Application.Dtos;
@@ -22,7 +23,15 @@ public sealed record XdSyncPreview(
     int AlreadyLinked,
     int TotalXd,
     int WithoutMobile,
-    int AppOnly
+    int AppOnly,
+    int ContactsToUpdate,
+    int ContactsToWrite,
+    bool ContactWriteEnabled,
+    string PlanToken
+);
+
+public sealed record ConfirmXdSync(
+    [property: Required, StringLength(64, MinimumLength = 64)] string PlanToken
 );
 
 public sealed record XdMatchCandidate(
@@ -30,7 +39,8 @@ public sealed record XdMatchCandidate(
     string? TaxNumber,
     string? Phone,
     bool Active,
-    bool Linked
+    bool Linked,
+    string? Email = null
 );
 
 /// <summary>A linked patient with what is needed to compare contacts. States are detached copies.</summary>

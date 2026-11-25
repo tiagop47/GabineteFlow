@@ -5,6 +5,7 @@ import { of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article, ArticleFamily, Sale } from '../../core/models';
+import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 import { Sales } from './sales';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
@@ -684,6 +685,72 @@ describe('Sales', () => {
     expect(page.pending()).toBeNull();
   });
 
+  it.each([false, true])(
+    'distingue a recusa de caixa fechada numa repetição (%s)',
+    async (retry) => {
+      if (retry) storeSale();
+      api.sell.mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              error: {
+                code: 'SalesCashDayClosed',
+                title: 'O fecho de caixa de hoje já foi feito.',
+              },
+            }),
+        ),
+      );
+      const { page } = await start();
+      if (!retry) page.add(page.tiles().articles[0]);
+      await page.finish();
+
+      expect(page.paymentError()).toContain('O fecho de caixa de hoje já foi feito.');
+      expect(Boolean(page.pending())).toBe(retry);
+      expect(Boolean(sessionStorage.getItem(recoveryStorageKey))).toBe(retry);
+      if (!retry) {
+        expect(api.saleByKey).not.toHaveBeenCalled();
+        expect(page.cart()).toHaveLength(1);
+      }
+    },
+  );
+
+  it('verifica uma entrada ilegível pela chave recuperável e só liberta após encontrar a venda', async () => {
+    const marker = JSON.stringify({ key: 'pending-key', body: { items: [] } });
+    sessionStorage.setItem(recoveryStorageKey, marker);
+    api.saleByKey
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })))
+      .mockReturnValueOnce(of(sold));
+    const { fixture, page } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    saleButton(root, 'Verificar venda anterior')!.click();
+    await settle(fixture);
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(marker);
+    expect(saleButton(root, 'Finalizar')?.disabled).toBe(true);
+    saleButton(root, 'Verificar venda anterior')!.click();
+    await settle(fixture);
+    expect(api.saleByKey.mock.calls).toEqual([['pending-key'], ['pending-key']]);
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(page.ticket()).toEqual(sold);
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+  });
+
+  it('verifica pela referência separada quando o conteúdo ficou ilegível por completo', async () => {
+    const attempt = storeSale();
+    TestBed.inject(SaleRecoveryStore).save('operator', 'clinic', attempt);
+    sessionStorage.setItem(recoveryStorageKey, '{');
+    api.saleByKey.mockReturnValueOnce(of(sold));
+    const { fixture, page } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    saleButton(root, 'Verificar venda anterior')!.click();
+    await settle(fixture);
+    expect(api.saleByKey).toHaveBeenCalledExactlyOnceWith(attempt.key);
+    expect(api.sell).not.toHaveBeenCalled();
+    expect(page.ticket()).toEqual(sold);
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey + ':reference')).toBeNull();
+  });
+
   it('mostra erro inline ao confirmar venda quando o contexto do gabinete está em falta (CX-08)', async () => {
     const { fixture, page } = await start();
     page.add(page.tiles().articles[0]);
@@ -713,8 +780,8 @@ describe('Sales', () => {
     );
   }
 
-  function storeSale() {
-    const attempt = {
+  function storeSale(): SaleAttempt {
+    const attempt: SaleAttempt = {
       key: 'pending-key',
       body: { method: 'Cash', patientId: null, items: [{ articleId: 'solto', quantity: 1 }] },
     };

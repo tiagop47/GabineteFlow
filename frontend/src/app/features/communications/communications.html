@@ -190,7 +190,7 @@
       [disabled]="saving() || pendingReads().has('templates')"
       (click)="reloadTemplates()"
     >
-      Atualizar dados
+      {{ pendingReads().has('templates') ? 'A atualizar…' : 'Atualizar dados' }}
     </button>
     } @else {
     <button
@@ -198,7 +198,7 @@
       variant="secondary"
       type="button"
       class="mt-2 block"
-      [disabled]="saving()"
+      [disabled]="templateLocked()"
       (click)="save()"
     >
       Tentar novamente
@@ -211,7 +211,7 @@
       <div class="mb-3 flex items-center justify-between gap-2">
         <h2 #templatesHeading tabindex="-1" class="m-0 text-sm font-semibold">Modelos</h2>
         @if (session.isAdmin()) {
-        <button gfButton variant="secondary" [disabled]="saving()" (click)="choose(null)">
+        <button gfButton variant="secondary" [disabled]="templateLocked()" (click)="choose(null)">
           Novo modelo
         </button>
         }
@@ -224,7 +224,7 @@
             layout="stack"
             class="w-full"
             [variant]="editing()?.id === template.id ? 'secondary' : 'quiet'"
-            [disabled]="saving()"
+            [disabled]="templateLocked()"
             (click)="choose(template)"
           >
             <span class="wrap-anywhere">{{ template.name }}</span>
@@ -245,7 +245,7 @@
               gfButton
               variant="secondary"
               class="mt-3"
-              [disabled]="saving()"
+              [disabled]="templateLocked()"
               (click)="choose(null)"
             >
               Novo modelo
@@ -352,7 +352,12 @@
       @if (session.isAdmin()) {
       <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
         Inserir variável: @for (tag of placeholders; track tag.key) {
-        <button gfButton variant="secondary" [disabled]="saving()" (click)="insert(tag.key)">
+        <button
+          gfButton
+          variant="secondary"
+          [disabled]="templateLocked()"
+          (click)="insert(tag.key)"
+        >
           {{ tag.label }}
         </button>
         }
@@ -387,12 +392,17 @@
           gfButton
           variant="secondary"
           type="button"
-          [disabled]="!form.dirty || saving()"
+          [disabled]="!form.dirty || templateLocked()"
           (click)="resetTemplate()"
         >
           Cancelar
         </button>
-        <button gfButton variant="primary" type="submit" [disabled]="smsUnsupported() || saving()">
+        <button
+          gfButton
+          variant="primary"
+          type="submit"
+          [disabled]="smsUnsupported() || templateLocked()"
+        >
           {{ saving() ? 'A guardar…' : 'Guardar modelo' }}
         </button>
       </div>
@@ -626,7 +636,7 @@
         [disabled]="saving() || pendingReads().has('settings')"
         (click)="reloadSettings()"
       >
-        Atualizar dados
+        {{ pendingReads().has('settings') ? 'A atualizar…' : 'Atualizar dados' }}
       </button>
       } @else {
       <button
@@ -634,7 +644,7 @@
         variant="secondary"
         type="button"
         class="mt-2 block"
-        [disabled]="saving()"
+        [disabled]="settingsLocked()"
         (click)="saveSettings()"
       >
         Tentar novamente
@@ -649,12 +659,12 @@
         gfButton
         variant="secondary"
         type="button"
-        [disabled]="!settingsForm.dirty || saving()"
+        [disabled]="!settingsForm.dirty || settingsLocked()"
         (click)="resetSettings()"
       >
         Cancelar
       </button>
-      <button gfButton variant="primary" type="submit" [disabled]="saving()">
+      <button gfButton variant="primary" type="submit" [disabled]="settingsLocked()">
         {{ saving() ? 'A guardar…' : 'Guardar definições' }}
       </button>
     </div>

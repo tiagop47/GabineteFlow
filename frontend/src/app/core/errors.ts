@@ -39,6 +39,10 @@ const messagesByCode = new Map([
   ],
   ['XdUnavailable', 'O XD está temporariamente indisponível. Tente novamente dentro de momentos.'],
   [
+    'SalesCashDayClosed',
+    'O fecho de caixa de hoje já foi feito. Peça a um administrador para o reabrir antes de continuar.',
+  ],
+  [
     'XdNotConfigured',
     'A ligação XD ainda não está configurada. Contacte a administração da plataforma.',
   ],

@@ -14,9 +14,13 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function recoveryKey(value: unknown): string | null {
+  return record(value) && nonempty(value['key']) && value['key'].length <= 64 ? value['key'] : null;
+}
+
 function snapshot(value: unknown): SaleAttempt {
-  if (!record(value) || !nonempty(value['key']) || value['key'].length > 64)
-    throw new Error('Tentativa de venda inválida.');
+  const key = recoveryKey(value);
+  if (!key || !record(value)) throw new Error('Tentativa de venda inválida.');
   const body = value['body'];
   if (
     !record(body) ||
@@ -42,7 +46,7 @@ function snapshot(value: unknown): SaleAttempt {
     return { articleId: item['articleId'], quantity: item['quantity'] };
   });
   return {
-    key: value['key'],
+    key,
     body: {
       method: body['method'] as PaymentMethod,
       patientId: body['patientId'],
@@ -54,23 +58,68 @@ function snapshot(value: unknown): SaleAttempt {
 @Injectable({ providedIn: 'root' })
 export class SaleRecoveryStore {
   read(userId: string, clinicId: string): SaleAttempt | null {
-    const stored = sessionStorage.getItem(this.storageKey(userId, clinicId));
-    return stored === null ? null : snapshot(JSON.parse(stored));
+    const stored = this.raw(userId, clinicId);
+    const reference = this.reference(userId, clinicId);
+    if (stored === undefined && !reference) return null;
+    const attempt = snapshot(stored);
+    if (reference && reference !== attempt.key) throw new Error('Referência de venda incoerente.');
+    return attempt;
+  }
+
+  readKey(userId: string, clinicId: string): string | null {
+    const reference = this.reference(userId, clinicId);
+    let embedded: string | null;
+    try {
+      embedded = recoveryKey(this.raw(userId, clinicId));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      embedded = null;
+    }
+    if (reference && embedded && reference !== embedded) return null;
+    return embedded ?? reference;
   }
 
   save(userId: string, clinicId: string, attempt: SaleAttempt): void {
     const key = this.storageKey(userId, clinicId);
-    sessionStorage.setItem(key, JSON.stringify(snapshot(attempt)));
+    const value = snapshot(attempt);
+    // Keep a separate reference to verify the sale if the body becomes unreadable.
+    const referenceKey = this.referenceStorageKey(userId, clinicId);
+    const previous = sessionStorage.getItem(referenceKey);
+    sessionStorage.setItem(referenceKey, value.key);
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    } catch (error) {
+      if (previous === null) sessionStorage.removeItem(referenceKey);
+      else sessionStorage.setItem(referenceKey, previous);
+      throw error;
+    }
   }
 
   clear(userId: string, clinicId: string, key: string): void {
-    const attempt = this.read(userId, clinicId);
-    if (attempt?.key === key) sessionStorage.removeItem(this.storageKey(userId, clinicId));
+    if (this.read(userId, clinicId)?.key === key) this.remove(userId, clinicId);
   }
 
-  /** Explicit abandonment of an uncertain attempt; never called automatically. */
-  discard(userId: string, clinicId: string): void {
+  /** A sale found by key can resolve a marker whose body cannot be read. */
+  clearVerified(userId: string, clinicId: string, key: string): void {
+    if (this.readKey(userId, clinicId) === key) this.remove(userId, clinicId);
+  }
+
+  private remove(userId: string, clinicId: string): void {
     sessionStorage.removeItem(this.storageKey(userId, clinicId));
+    sessionStorage.removeItem(this.referenceStorageKey(userId, clinicId));
+  }
+
+  private raw(userId: string, clinicId: string): unknown {
+    const stored = sessionStorage.getItem(this.storageKey(userId, clinicId));
+    return stored === null ? undefined : JSON.parse(stored);
+  }
+
+  private reference(userId: string, clinicId: string): string | null {
+    return recoveryKey({ key: sessionStorage.getItem(this.referenceStorageKey(userId, clinicId)) });
+  }
+
+  private referenceStorageKey(userId: string, clinicId: string): string {
+    return this.storageKey(userId, clinicId) + ':reference';
   }
 
   private storageKey(userId: string, clinicId: string): string {

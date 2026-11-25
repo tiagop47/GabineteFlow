@@ -107,6 +107,7 @@ public sealed class ExcecoesMiddleware(
                     "Este módulo não está ativo neste estabelecimento.",
                     "ModuleNotLicensed"
                 ),
+                ConflictException { Code: { } conflictCode } => (ex.Message, conflictCode),
                 DomainException or ConflictException or AdminDomainException => (
                     string.IsNullOrWhiteSpace(ex.Message) ? HttpProblems.Title(status) : ex.Message,
                     "DomainRule"

@@ -112,6 +112,7 @@ export class Sales implements OnInit {
   protected readonly pending = signal<SaleAttempt | null>(null);
   private recoveryContext: RecoveryContext | null = null;
   protected readonly recoveryUnreadable = signal(false);
+  protected readonly unreadableRecoveryKey = signal<string | null>(null);
   protected readonly recoveryNote = signal('');
   protected readonly recoveryAction = signal<'verifying' | 'retrying' | null>(null);
   protected readonly packTemplates = signal<SessionPackTemplate[]>([]);
@@ -461,7 +462,7 @@ export class Sales implements OnInit {
     this.paymentError.set('');
     try {
       const sale = await firstValueFrom(this.api.sell(attempt.body, attempt.key));
-      this.confirm(sale, attempt);
+      this.confirm(sale, attempt.key);
     } catch (error) {
       await this.settle(error, stored !== null);
     } finally {
@@ -490,10 +491,17 @@ export class Sales implements OnInit {
 
   private async settle(error: unknown, retry: boolean): Promise<void> {
     if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
-    if (definitelyRejected(error)) {
+    const cashDayClosed =
+      error instanceof HttpErrorResponse &&
+      error.status === 409 &&
+      error.error?.code === 'SalesCashDayClosed';
+    if (definitelyRejected(error) || (cashDayClosed && !retry)) {
       // A rejection can rule out this request only. A previous request may still commit.
       const attempt = this.pending();
-      if (!retry && attempt) this.clearAttempt(attempt.key);
+      if (!retry && attempt) {
+        this.clearAttempt(attempt.key);
+        this.saleKey = crypto.randomUUID();
+      }
       this.paymentError.set(errorMessage(error));
       return;
     }
@@ -506,15 +514,15 @@ export class Sales implements OnInit {
   }
 
   private async verify(conflictError?: HttpErrorResponse): Promise<void> {
-    const attempt = this.pending();
-    if (!attempt) return;
+    const key = this.pending()?.key ?? this.unreadableRecoveryKey();
+    if (!key) return;
     if (!this.isCurrentRecoveryContext()) {
       this.recoveryNote.set('Volte ao gabinete da venda anterior para recuperar o registo.');
       return;
     }
     try {
-      const sale = await firstValueFrom(this.api.saleByKey(attempt.key));
-      this.confirm(sale, attempt);
+      const sale = await firstValueFrom(this.api.saleByKey(key));
+      this.confirm(sale, key);
     } catch (error) {
       if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
       if (conflictError) {
@@ -527,14 +535,16 @@ export class Sales implements OnInit {
   private showLookupResult(error: unknown): void {
     this.recoveryNote.set(
       error instanceof HttpErrorResponse && error.status === 404
-        ? 'A venda ainda não foi encontrada. Repita com a mesma chave.'
+        ? this.recoveryUnreadable()
+          ? 'A venda ainda não foi encontrada. Verifique novamente ou contacte o suporte com a referência.'
+          : 'A venda ainda não foi encontrada. Repita com a mesma chave.'
         : 'Não foi possível verificar a venda anterior. Tente verificar novamente.',
     );
   }
 
-  private confirm(sale: Sale, attempt: SaleAttempt): void {
+  private confirm(sale: Sale, key: string): void {
     if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
-    this.clearAttempt(attempt.key);
+    this.clearAttempt(key);
     if (this.destroyed) return;
     this.ticket.set(sale);
     this.paying.set(false);
@@ -549,13 +559,17 @@ export class Sales implements OnInit {
     const context = this.recoveryContext;
     if (context && key) {
       try {
-        this.store.clear(context.userId, context.clinicId, key);
+        if (this.unreadableRecoveryKey() === key)
+          this.store.clearVerified(context.userId, context.clinicId, key);
+        else this.store.clear(context.userId, context.clinicId, key);
       } catch {
         /* Keep the marker: verifying it later resolves it without charging twice. */
       }
     }
-    if (this.pending()?.key === key) {
+    if (this.pending()?.key === key || this.unreadableRecoveryKey() === key) {
       this.pending.set(null);
+      this.unreadableRecoveryKey.set(null);
+      this.recoveryUnreadable.set(false);
       this.recoveryContext = null;
     }
   }
@@ -586,6 +600,12 @@ export class Sales implements OnInit {
     } catch {
       // Fail closed: an unreadable intention must be resolved before a new sale.
       this.recoveryUnreadable.set(true);
+      this.recoveryContext = context;
+      try {
+        this.unreadableRecoveryKey.set(this.store.readKey(context.userId, context.clinicId));
+      } catch {
+        // A missing key cannot be checked against the server.
+      }
     }
   }
 

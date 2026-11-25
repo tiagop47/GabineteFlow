@@ -333,7 +333,13 @@ describe('Direitos RGPD do paciente', () => {
     const put2 = http.expectOne({ method: 'PUT', url });
     expect(put2.request.body.version).toBe(2);
     expect(put2.request.body.promotionalSmsConsent).toBe(true);
-    put2.flush({ ...basePreferences, promotionalSmsConsent: true, version: 3 });
+    expect(put2.request.body.transactionalSmsAllowed).toBe(false);
+    put2.flush({
+      ...basePreferences,
+      transactionalSmsAllowed: false,
+      promotionalSmsConsent: true,
+      version: 3,
+    });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -341,6 +347,42 @@ describe('Direitos RGPD do paciente', () => {
     http.verify();
     fixture.destroy();
   });
+
+  it.each([false, true])(
+    'pede confirmação quando o mesmo campo mudou dos dois lados (escolha local %s)',
+    async (localValue) => {
+      const { fixture, page } = setup();
+      const http = TestBed.inject(HttpTestingController);
+      const url = '/api/patients/p1/communication-preferences';
+      button(page, 'Consultar preferências')!.click();
+      http.expectOne({ method: 'GET', url }).flush(basePreferences);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const sms = page.querySelector<HTMLInputElement>('input[name="transactionalSms"]')!;
+      sms.click();
+      if (localValue) sms.click();
+      button(page, 'Guardar preferências')!.click();
+      http
+        .expectOne({ method: 'PUT', url })
+        .flush(null, { status: 412, statusText: 'Precondition Failed' });
+      http
+        .expectOne({ method: 'GET', url })
+        .flush({ ...basePreferences, transactionalSmsAllowed: false, version: 2 });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(button(page, 'Guardar preferências')!.disabled).toBe(true);
+      http.expectNone({ method: 'PUT', url });
+      button(page, localValue ? 'Manter valor atual' : 'Confirmar valor atual')!.click();
+      fixture.detectChanges();
+      button(page, 'Guardar preferências')!.click();
+      const put = http.expectOne({ method: 'PUT', url });
+      expect(put.request.body).toMatchObject({ transactionalSmsAllowed: false, version: 2 });
+      put.flush({ ...basePreferences, ...put.request.body, version: 3 });
+      http.verify();
+    },
+  );
 
   it('indica perda de acesso em 403 ao guardar preferências sem oferecer repetir a mesma operação', async () => {
     const { fixture, page } = setup();

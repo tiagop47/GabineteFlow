@@ -345,8 +345,15 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
         try
         {
-            using (var sale = await Sell(client, "Cash", [(article, 1)], Guid.NewGuid().ToString()))
-                Assert.Equal(HttpStatusCode.Conflict, sale.StatusCode);
+            var key = Guid.NewGuid().ToString();
+            using var sale = await Sell(client, "Cash", [(article, 1)], key);
+            Assert.Equal(HttpStatusCode.Conflict, sale.StatusCode);
+            Assert.Equal(
+                "SalesCashDayClosed",
+                (await sale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            );
+            using var lookup = await client.GetAsync($"/api/sales/by-key/{key}");
+            Assert.Equal(HttpStatusCode.NotFound, lookup.StatusCode);
             using (var voided = await Void(client, earlier, "Depois do fecho"))
                 Assert.Equal(HttpStatusCode.Conflict, voided.StatusCode);
         }

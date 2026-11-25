@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain;
@@ -12,14 +14,21 @@ public sealed class XdCustomerSyncApplicationService(
     TimeProvider clock
 )
 {
+    // A browser can compare plans without receiving any contact values or a guessable digest of them.
+    private static readonly byte[] PlanKey = RandomNumberGenerator.GetBytes(32);
+
     /// <summary>
     /// Brings XD customers in without duplicating or merging records: a matching NIF links the existing
     /// patient, and anything uncertain is left for the reception instead of failing the whole import.
     /// </summary>
-    public async Task<XdSyncResult> SyncAllXdCustomersAsync(ClinicContext context, CancellationToken ct)
+    public async Task<XdSyncResult> SyncAllXdCustomersAsync(
+        ClinicContext context,
+        CancellationToken ct,
+        string? planToken = null
+    )
     {
         if (!xd.Capabilities.CustomerRead)
-            return new XdSyncResult(0, 0, 0);
+            return planToken is null ? new XdSyncResult(0, 0, 0) : throw new XdNotConfiguredException();
 
         var organizationId = await store.GetOrganizationIdAsync(context.ClinicId, ct);
         var leaseOwner = $"{context.ActorId}:{Guid.NewGuid():N}";
@@ -46,21 +55,36 @@ public sealed class XdCustomerSyncApplicationService(
             ).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var plan = await PlanXdImportAsync(context.ClinicId, allXd, existingKeys, ct);
 
-            var now = clock.GetUtcNow();
             var toAdd = BuildPatientReferencesFromXd(
                 context.ClinicId,
                 organizationId,
                 plan.ToCreate,
                 existingKeys,
-                now
+                clock.GetUtcNow()
             );
+            var toLink = plan
+                .ToLink.Select(x => Reference(context.ClinicId, x.Patient.PatientId, x.Customer))
+                .ToList();
+            var canWrite = xd.Capabilities.CustomerWrite;
+            IReadOnlyList<XdContactTarget>? targets = null;
+            if (planToken is not null)
+            {
+                targets = await GetContactTargetsAsync(context, allXd, PlannedLinks(plan, toAdd, toLink), ct);
+                var confirmed = SummarizeContactPlan(context, plan, targets, canWrite);
+                if (!string.Equals(confirmed.Token, planToken, StringComparison.Ordinal))
+                    throw new ConflictException(
+                        "O plano de sincronização mudou. Reveja as alterações e confirme novamente.",
+                        "XdSyncPlanChanged"
+                    );
+            }
+
             await store.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
-            await store.LinkCustomersAsync(
-                plan.ToLink.Select(x => Reference(context.ClinicId, x.Patient, x.Customer)).ToList(),
-                context.ActorId,
-                ct
-            );
-            var contacts = await SyncXdContactsAsync(context, allXd, ct);
+            await store.LinkCustomersAsync(toLink, context.ActorId, ct);
+            var currentTargets = await GetContactTargetsAsync(context, allXd, [], ct);
+            // An erasure can suppress an import or link while it is being saved. Only process
+            // links that still exist and whose contacts and versions match the confirmed snapshot.
+            targets = targets is null ? currentTargets : KeepUnchangedTargets(targets, currentTargets);
+            var contacts = await SyncXdContactsAsync(context, targets, canWrite, ct);
             return new XdSyncResult(
                 toAdd.Count,
                 plan.AlreadyLinked,
@@ -93,6 +117,20 @@ public sealed class XdCustomerSyncApplicationService(
             await store.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
         ).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var plan = await PlanXdImportAsync(context.ClinicId, allXd, existingKeys, ct);
+        var organizationId = await store.GetOrganizationIdAsync(context.ClinicId, ct);
+        var toAdd = BuildPatientReferencesFromXd(
+            context.ClinicId,
+            organizationId,
+            plan.ToCreate,
+            existingKeys,
+            clock.GetUtcNow()
+        );
+        var toLink = plan
+            .ToLink.Select(x => Reference(context.ClinicId, x.Patient.PatientId, x.Customer))
+            .ToList();
+        var targets = await GetContactTargetsAsync(context, allXd, PlannedLinks(plan, toAdd, toLink), ct);
+        var canWrite = xd.Capabilities.CustomerWrite;
+        var contacts = SummarizeContactPlan(context, plan, targets, canWrite);
         var appOnly = await store.PatientsNotInXdAsync(context.ClinicId, xd.ConnectionId, 1, 1, ct);
         return new(
             plan.ToCreate.Count,
@@ -102,7 +140,11 @@ public sealed class XdCustomerSyncApplicationService(
             allXd.Count,
             allXd.Count(x => x.Phone is null),
             // Records about to be linked by NIF are not "only in the app".
-            Math.Max(0, appOnly.TotalCount - plan.ToLink.Count)
+            Math.Max(0, appOnly.TotalCount - plan.ToLink.Count),
+            contacts.Updates,
+            contacts.Writes,
+            canWrite,
+            contacts.Token
         );
     }
 
@@ -154,7 +196,7 @@ public sealed class XdCustomerSyncApplicationService(
 
     private sealed record XdImportPlan(
         List<XdCustomer> ToCreate,
-        List<(Guid Patient, XdCustomer Customer)> ToLink,
+        List<(XdMatchCandidate Patient, XdCustomer Customer)> ToLink,
         int NeedsReview,
         int AlreadyLinked
     );
@@ -180,7 +222,7 @@ public sealed class XdCustomerSyncApplicationService(
             .ToHashSet();
 
         var toCreate = new List<XdCustomer>();
-        var toLink = new List<(Guid Patient, XdCustomer Customer)>();
+        var toLink = new List<(XdMatchCandidate Patient, XdCustomer Customer)>();
         var seenTax = new HashSet<string>();
         var needsReview = 0;
         foreach (var customer in allXd.Where(c => !linkedIds.Contains(c.Id) && !erasedIds.Contains(c.Id)))
@@ -198,7 +240,7 @@ public sealed class XdCustomerSyncApplicationService(
             else if (!byTax.TryGetValue(tax, out var match))
                 toCreate.Add(customer);
             else if (match.Active && !match.Linked && existingKeys.Add(customer.Key))
-                toLink.Add((match.PatientId, customer));
+                toLink.Add((match, customer));
             else
                 needsReview++;
         }
@@ -206,29 +248,155 @@ public sealed class XdCustomerSyncApplicationService(
         return new(toCreate, toLink, needsReview, linkedIds.Count);
     }
 
-    private async Task<(int Updated, int Written, int Issues)> SyncXdContactsAsync(
+    private sealed record XdContactTarget(XdContactLink Link, XdCustomer Customer);
+
+    private static IReadOnlyList<XdContactTarget> KeepUnchangedTargets(
+        IReadOnlyList<XdContactTarget> confirmed,
+        IReadOnlyList<XdContactTarget> current
+    )
+    {
+        var links = current.ToDictionary(x => x.Link.ReferenceId, x => x.Link);
+        return confirmed
+            .Where(target =>
+            {
+                var link = target.Link;
+                return links.TryGetValue(link.ReferenceId, out var persisted)
+                    && link.Phone == persisted.Phone
+                    && link.Email == persisted.Email
+                    && link.States.OrderBy(x => x.Field)
+                        .Select(x => (x.Id, x.Version))
+                        .SequenceEqual(persisted.States.OrderBy(x => x.Field).Select(x => (x.Id, x.Version)));
+            })
+            .ToList();
+    }
+
+    private static IEnumerable<XdContactLink> PlannedLinks(
+        XdImportPlan plan,
+        IReadOnlyList<(Patient Patient, ExternalCustomerReference Reference)> toAdd,
+        IReadOnlyList<ExternalCustomerReference> toLink
+    ) =>
+        toAdd
+            .Select(x => ToContactLink(x.Reference, x.Patient.Phone, x.Patient.Email))
+            .Concat(
+                toLink.Select(
+                    (reference, i) =>
+                        ToContactLink(reference, plan.ToLink[i].Patient.Phone, plan.ToLink[i].Patient.Email)
+                )
+            );
+
+    private static XdContactLink ToContactLink(
+        ExternalCustomerReference reference,
+        string? phone,
+        string? email
+    ) =>
+        new(reference.Id, reference.PatientId, reference.CustomerId, reference.CustomerKey, phone, email, []);
+
+    private async Task<IReadOnlyList<XdContactTarget>> GetContactTargetsAsync(
         ClinicContext context,
         IReadOnlyList<XdCustomer> allXd,
+        IEnumerable<XdContactLink> plannedLinks,
         CancellationToken ct
     )
     {
         var customers = allXd.ToDictionary(x => x.Id);
-        var canWrite = xd.Capabilities.CustomerWrite;
-        var changed = new List<XdContactState>();
-        var (updated, written, issues) = (0, 0, 0);
-        foreach (var link in await store.GetXdContactLinksAsync(context.ClinicId, xd.ConnectionId, ct))
+        var links = await store.GetXdContactLinksAsync(context.ClinicId, xd.ConnectionId, ct);
+        var targets = new List<XdContactTarget>();
+        foreach (var link in links.Concat(plannedLinks))
         {
             // A missing or re-used customer tells nothing about this person's contacts.
-            if (!customers.TryGetValue(link.CustomerId, out var customer) || customer.Key != link.CustomerKey)
-                continue;
-            foreach (var field in new[] { XdContactField.Phone, XdContactField.Email })
+            if (customers.TryGetValue(link.CustomerId, out var customer) && customer.Key == link.CustomerKey)
+                targets.Add(new(link, customer));
+        }
+        return targets;
+    }
+
+    private (int Updates, int Writes, string Token) SummarizeContactPlan(
+        ClinicContext context,
+        XdImportPlan plan,
+        IReadOnlyList<XdContactTarget> targets,
+        bool canWrite
+    )
+    {
+        using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, PlanKey);
+        void Add(object value) => hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(value));
+        Add(
+            new
             {
-                var state =
-                    link.States.FirstOrDefault(x => x.Field == field)
-                    ?? new XdContactState(context.ClinicId, link.ReferenceId, field);
+                context.ClinicId,
+                context.ActorId,
+                xd.ConnectionId,
+                CanWrite = canWrite,
+            }
+        );
+        Add(plan.ToCreate.OrderBy(x => x.Id));
+        Add(plan.ToLink.OrderBy(x => x.Customer.Id));
+        Add(new { plan.NeedsReview, plan.AlreadyLinked });
+
+        var created = plan.ToCreate.Select(x => x.Id).ToHashSet();
+        var (updates, writes) = (0, 0);
+        foreach (var (link, customer) in targets.OrderBy(x => x.Customer.Id))
+        {
+            foreach (var field in ContactFields)
+            {
+                var (existing, app, fromXd) = ContactValues(link, customer, field);
+                var state = existing?.Copy() ?? new XdContactState(context.ClinicId, link.ReferenceId, field);
                 var before = state.Fingerprint();
-                var app = field == XdContactField.Phone ? link.Phone : link.Email;
-                var fromXd = field == XdContactField.Phone ? customer.Phone : customer.Email;
+                var action = state.Reconcile(app, fromXd, customer.SyncStamp, canWrite);
+                if (action == XdContactAction.TakeFromXd)
+                    updates++;
+                if (action == XdContactAction.WriteToXd)
+                    writes++;
+                if (action == XdContactAction.None && before == state.Fingerprint())
+                    continue;
+                Add(
+                    new
+                    {
+                        Customer = customer.Id,
+                        customer.Key,
+                        customer.SyncStamp,
+                        Patient = created.Contains(customer.Id) ? (Guid?)null : link.PatientId,
+                        Field = field,
+                        App = app,
+                        Xd = fromXd,
+                        State = before,
+                        Version = existing?.Version,
+                        Action = action,
+                    }
+                );
+            }
+        }
+        return (updates, writes, Convert.ToHexString(hash.GetHashAndReset()));
+    }
+
+    private static readonly XdContactField[] ContactFields = [XdContactField.Phone, XdContactField.Email];
+
+    private static (XdContactState? State, string? App, string? Xd) ContactValues(
+        XdContactLink link,
+        XdCustomer customer,
+        XdContactField field
+    ) =>
+        (
+            link.States.FirstOrDefault(x => x.Field == field),
+            field == XdContactField.Phone ? link.Phone : link.Email,
+            field == XdContactField.Phone ? customer.Phone : customer.Email
+        );
+
+    private async Task<(int Updated, int Written, int Issues)> SyncXdContactsAsync(
+        ClinicContext context,
+        IReadOnlyList<XdContactTarget> targets,
+        bool canWrite,
+        CancellationToken ct
+    )
+    {
+        var changed = new List<XdContactState>();
+        var (updated, written, issues) = (0, 0, 0);
+        foreach (var (link, customer) in targets)
+        {
+            foreach (var field in ContactFields)
+            {
+                var (existing, app, fromXd) = ContactValues(link, customer, field);
+                var state = existing ?? new XdContactState(context.ClinicId, link.ReferenceId, field);
+                var before = state.Fingerprint();
                 var action = state.Reconcile(app, fromXd, customer.SyncStamp, canWrite);
                 if (action == XdContactAction.TakeFromXd)
                 {

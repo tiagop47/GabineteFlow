@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Application.Services;
 
@@ -9,10 +10,17 @@ public sealed class CashOpeningService(
     TimeProvider clock
 )
 {
-    public async Task<CashOpeningStatus> GetStatusAsync(Guid clinic, CancellationToken ct)
+    public async Task<CashOpeningStatus> GetStatusAsync(
+        Guid clinic,
+        CancellationToken ct,
+        DateOnly? date = null
+    )
     {
         var (today, zone) = await TodayAsync(clinic, ct);
-        return await store.GetStatusAsync(clinic, today, zone, ct);
+        if (date > today)
+            throw new DomainException("A data de abertura ainda não chegou.");
+        var status = await store.GetStatusAsync(clinic, date ?? today, zone, ct);
+        return date is null ? status : status with { CurrentDate = today };
     }
 
     public async Task<CashOpeningStatus> OpenAsync(
@@ -21,15 +29,29 @@ public sealed class CashOpeningService(
         CancellationToken ct
     )
     {
-        var (today, zone) = await TodayAsync(context.ClinicId, ct);
-        await store.OpenAsync(context, request.Amount, today, zone, clock.GetUtcNow(), ct);
+        var zone = await ZoneAsync(context.ClinicId, ct);
+        var now = clock.GetUtcNow();
+        var today = LocalDate(now, zone);
+        if (request.Date == default)
+            throw new DomainException("Indique a data da abertura de caixa.");
+        if (request.Date != today)
+            throw new ConflictException(
+                "O dia da caixa mudou. Reveja a data e confirme a abertura novamente.",
+                "CashOpeningDateChanged"
+            );
+        await store.OpenAsync(context, request.Amount, today, zone, now, ct);
         return await store.GetStatusAsync(context.ClinicId, today, zone, ct);
     }
 
     private async Task<(DateOnly Today, TimeZoneInfo Zone)> TodayAsync(Guid clinic, CancellationToken ct)
     {
-        var workspace = await clinics.GetWorkspaceAsync(clinic, ct);
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
-        return (DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime), zone);
+        var zone = await ZoneAsync(clinic, ct);
+        return (LocalDate(clock.GetUtcNow(), zone), zone);
     }
+
+    private async Task<TimeZoneInfo> ZoneAsync(Guid clinic, CancellationToken ct) =>
+        TimeZoneInfo.FindSystemTimeZoneById((await clinics.GetWorkspaceAsync(clinic, ct)).TimeZone);
+
+    private static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
 }

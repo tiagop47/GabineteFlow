@@ -394,7 +394,13 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         );
         Assert.Equal(HttpStatusCode.Conflict, reimport.StatusCode);
         var patients = await stored.Patients.CountAsync();
-        using var sync = await Send(client, HttpMethod.Post, "/api/integrations/xd/sync", new { });
+        var plan = await client.GetFromJsonAsync<JsonElement>("/api/integrations/xd/sync/preview");
+        using var sync = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/integrations/xd/sync",
+            new { planToken = plan.GetProperty("planToken").GetString() }
+        );
         Assert.Equal(HttpStatusCode.OK, sync.StatusCode);
         Assert.False(await stored.Patients.AsNoTracking().AnyAsync(x => x.Name == "Paciente teste XD"));
         Assert.Equal(patients, await stored.Patients.CountAsync());

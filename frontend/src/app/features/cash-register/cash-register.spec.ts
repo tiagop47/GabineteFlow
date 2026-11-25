@@ -224,7 +224,7 @@ describe('Cash register availability', () => {
     fixture.detectChanges();
     confirm.click();
     await fixture.whenStable();
-    expect(api.openCashRegister).toHaveBeenCalledExactlyOnceWith(0);
+    expect(api.openCashRegister).toHaveBeenCalledExactlyOnceWith(0, status.date);
   });
 
   it('starts blank when the previous closing amount is zero', async () => {
@@ -356,8 +356,8 @@ describe('Cash register availability', () => {
       expect(api.addCashMovement).toHaveBeenCalledExactlyOnceWith(body, 'journal-key');
       expect(page.querySelector('gf-dialog')).toBeNull();
       expect(page.querySelector('gf-alert [role="alert"]')?.textContent?.trim()).toBeTruthy();
-      expect(!!recovery.read('op-1', 'clinic-1')).toBe(status === 503);
-      expect(page.textContent?.includes('Repetir movimento')).toBe(status === 503);
+      expect(recovery.read('op-1', 'clinic-1')).toEqual({ key: 'journal-key', body });
+      expect(page.textContent).toContain('Repetir movimento');
     },
   );
 
@@ -780,6 +780,79 @@ describe('Cash register availability', () => {
     expect(fixture.nativeElement.textContent).toContain(nextDayNotice);
   });
 
+  it('reconcilia o movimento gravado após timeout, recusa de acesso e recarga com a mesma chave', async () => {
+    sessionStorage.clear();
+    TestBed.inject(Session).user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    const recorded = new Map<string, object>();
+    api.addCashMovement
+      .mockImplementationOnce((body, key) => {
+        recorded.set(key, { ...body, id: 'mov-1', createdAt: '2026-10-17T10:00:00Z' });
+        return throwError(() => new HttpErrorResponse({ status: 408 }));
+      })
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })))
+      .mockImplementationOnce((_body, key) => of(recorded.get(key)));
+    const first = TestBed.createComponent(CashRegister);
+    first.detectChanges();
+    await first.whenStable();
+    const page = first.componentInstance;
+    page.openManualModal();
+    page['manualForm'].setValue({
+      type: 'Expense',
+      amount: 18.5,
+      paymentMethod: 'Cash',
+      notes: 'Material de consumo',
+    });
+    await page.submitManualMovement();
+    await page['retryPendingMovement']();
+    first.destroy();
+
+    const second = TestBed.createComponent(CashRegister);
+    second.detectChanges();
+    await second.whenStable();
+    await second.componentInstance['retryPendingMovement']();
+    expect(api.addCashMovement.mock.calls).toEqual(
+      Array(3).fill(api.addCashMovement.mock.calls[0]),
+    );
+    expect(recorded.size).toBe(1);
+    expect(second.componentInstance['pendingMovement']()).toBeNull();
+  });
+
+  it('confirma e recupera a abertura para a data apresentada se a resposta se perder à meia-noite', async () => {
+    const probe = TestBed.createComponent(CashRegister);
+    const date = todayIn(probe);
+    const yesterday = closedYesterday(date);
+    const tomorrow = closedYesterday('2099-01-01');
+    const fixture = await openingPage(yesterday);
+    const page = fixture.componentInstance;
+    const post = new Subject<typeof yesterday>();
+    api.openCashRegister.mockReturnValueOnce(post);
+    api.cashOpening
+      .mockReturnValueOnce(
+        of({ ...yesterday, currentDate: tomorrow.date, opened: true, openedAmount: 50 }),
+      )
+      .mockReturnValueOnce(of(tomorrow));
+    page['startOpening'](yesterday);
+    const confirmation = page['confirmOpening']();
+    post.error(new HttpErrorResponse({ status: 408 }));
+    await confirmation;
+    fixture.detectChanges();
+
+    expect(api.openCashRegister).toHaveBeenCalledExactlyOnceWith(50, date);
+    expect(api.cashOpening.mock.calls.slice(-2)).toEqual([[date], []]);
+    expect(page['showOpening']()).toBe(false);
+    expect(page['selectedDate']()).toBe(tomorrow.date);
+    expect(page['openingAmount']()).toBeNull();
+    await page['confirmOpening']();
+    expect(api.openCashRegister).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the opening dialog open with inline error and typed amount on failure, and submits via form (CX-01, CX-03)', async () => {
     const probe = TestBed.createComponent(CashRegister);
     const date = todayIn(probe);
@@ -814,7 +887,7 @@ describe('Cash register availability', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(api.openCashRegister).toHaveBeenCalledWith(47.25);
+    expect(api.openCashRegister).toHaveBeenCalledWith(47.25, date);
     const stillOpenDialog = page.querySelector('gf-dialog');
     expect(stillOpenDialog).not.toBeNull();
     expect(stillOpenDialog?.querySelector('[role="alert"]')?.textContent).toBeTruthy();

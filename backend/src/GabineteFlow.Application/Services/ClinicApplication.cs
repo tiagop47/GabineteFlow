@@ -303,8 +303,11 @@ public sealed class ClinicApplication : IClinicApplicationService
         return customer;
     }
 
-    public Task<XdSyncResult> SyncAllXdCustomersAsync(ClinicContext context, CancellationToken ct) =>
-        xdCustomerSync.SyncAllXdCustomersAsync(context, ct);
+    public Task<XdSyncResult> SyncAllXdCustomersAsync(
+        ClinicContext context,
+        CancellationToken ct,
+        string? planToken = null
+    ) => xdCustomerSync.SyncAllXdCustomersAsync(context, ct, planToken);
 
     public Task<XdSyncPreview> PreviewXdSyncAsync(ClinicContext context, CancellationToken ct) =>
         xdCustomerSync.PreviewXdSyncAsync(context, ct);

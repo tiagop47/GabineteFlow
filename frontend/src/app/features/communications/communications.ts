@@ -207,6 +207,13 @@ export class Communications implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
   protected readonly saving = signal(false);
+  protected readonly templateLocked = computed(
+    () => this.saving() || this.pendingReads().has('templates'),
+  );
+  protected readonly settingsLocked = computed(
+    () =>
+      this.saving() || this.pendingReads().has('settings') || this.pendingReads().has('templates'),
+  );
   protected readonly summary = signal<CommunicationsSummary | null>(null);
   protected readonly templates = signal<MessageTemplate[]>([]);
   protected readonly logs = signal<CommunicationLog[]>([]);
@@ -440,7 +447,7 @@ export class Communications implements OnInit {
   /** Switching templates or starting a new one must not silently drop unsaved typing. */
   protected choose(template: MessageTemplate | null): void {
     // A save in flight owns the form until its answer arrives.
-    if (this.saving()) return;
+    if (this.templateLocked()) return;
     if (this.form.dirty) this.pendingEdit.set({ template });
     else this.edit(template);
   }
@@ -451,13 +458,13 @@ export class Communications implements OnInit {
 
   protected confirmPendingEdit(): void {
     const pending = this.pendingEdit();
-    if (!pending) return;
+    if (!pending || this.templateLocked()) return;
     this.pendingEdit.set(null);
     this.edit(pending.template);
   }
 
   protected insert(key: string): void {
-    if (this.saving()) return;
+    if (this.templateLocked()) return;
     const control = this.form.controls.body;
     const area = this.bodyField()?.nativeElement;
     const tag = `{{${key}}}`;
@@ -492,7 +499,7 @@ export class Communications implements OnInit {
   }
 
   protected save(): Promise<void> {
-    if (this.saving() || this.templatesRead().status !== 'ready') return Promise.resolve();
+    if (this.templateLocked() || this.templatesRead().status !== 'ready') return Promise.resolve();
     this.templateAttempted.set(true);
     if (this.form.invalid || this.smsUnsupported()) {
       this.focusFirstInvalid(this.templateForm()?.nativeElement);
@@ -596,7 +603,7 @@ export class Communications implements OnInit {
   }
 
   private async persistTemplate(): Promise<void> {
-    if (this.saving()) return;
+    if (this.templateLocked()) return;
     this.saving.set(true);
     // The form stays locked until the answer arrives: a late response must not
     // overwrite text typed or a template chosen after «Guardar».
@@ -638,18 +645,20 @@ export class Communications implements OnInit {
   }
 
   protected async reloadTemplates(): Promise<void> {
-    if (this.saving()) return;
+    if (this.templateLocked()) return;
     // A refresh triggered by the stale-save alert removes that alert; move focus to the panel.
     const stale = this.templateStale();
-    await this.read<MessageTemplate[]>('templates', this.templatesRead, (templates) => {
-      this.templates.set(templates);
-      const currentId = this.editing()?.id;
-      const refreshed = templates.find((template) => template.id === currentId);
-      this.edit(refreshed ?? templates[0] ?? null);
-      // The refresh succeeded: the save error and its stale notice no longer apply.
-      this.error.set(null);
-      this.templateStale.set(false);
-    });
+    this.form.disable({ emitEvent: false });
+    try {
+      await this.read<MessageTemplate[]>('templates', this.templatesRead, (templates) => {
+        this.templates.set(templates);
+        const currentId = this.editing()?.id;
+        const refreshed = templates.find((template) => template.id === currentId);
+        this.edit(refreshed ?? templates[0] ?? null);
+      });
+    } finally {
+      this.form.enable({ emitEvent: false });
+    }
     if (stale && this.templatesRead().status === 'ready') this.focusRecovered('templates');
   }
 
@@ -691,7 +700,7 @@ export class Communications implements OnInit {
 
   protected saveSettings(): Promise<void> {
     if (
-      this.saving() ||
+      this.settingsLocked() ||
       this.settingsRead().status !== 'ready' ||
       this.templatesRead().status !== 'ready' ||
       !this.settings()
@@ -744,9 +753,29 @@ export class Communications implements OnInit {
     for (const event of AUTOMATIC_EVENTS) {
       if (saved[event.key] && !v[event.key]) {
         warnings.push(`«${event.label}» fica sem modelo e deixa de ser enviado.`);
+        continue;
+      }
+      const before = this.effectiveChannel(saved[event.key], saved);
+      const after = this.effectiveChannel(v[event.key], v);
+      if (before && after !== before && saved[event.key] !== v[event.key]) {
+        warnings.push(
+          after
+            ? `«${event.label}» passa de ${before} para ${after}. Quem só tiver contacto por ${before} deixa de receber este aviso.`
+            : `«${event.label}» deixa de ser enviado por ${before}.`,
+        );
       }
     }
     return warnings;
+  }
+
+  private effectiveChannel(
+    templateId: unknown,
+    flags: { smsEnabled: boolean; emailEnabled: boolean },
+  ): 'SMS' | 'Email' | null {
+    const template = this.templates().find((item) => item.id === templateId && item.active);
+    if (template?.channel === 'sms' && flags.smsEnabled) return 'SMS';
+    if (template?.channel === 'email' && flags.emailEnabled) return 'Email';
+    return null;
   }
 
   protected cancelDisableWarning(): void {
@@ -763,10 +792,12 @@ export class Communications implements OnInit {
 
   /** «Cancelar» restores the last loaded/saved values without leaving the form. */
   protected resetTemplate(): void {
+    if (this.templateLocked()) return;
     this.edit(this.editing());
   }
 
   protected resetSettings(): void {
+    if (this.settingsLocked()) return;
     // A save error belongs to the draft being discarded, like in edit().
     this.settingsError.set(null);
     this.settingsStale.set(false);
@@ -775,7 +806,7 @@ export class Communications implements OnInit {
   }
 
   private async persistSettings(): Promise<void> {
-    if (this.saving()) return;
+    if (this.settingsLocked()) return;
     const current = this.settings();
     if (!current) return;
     this.saving.set(true);
@@ -818,13 +849,19 @@ export class Communications implements OnInit {
   }
 
   protected async reloadSettings(): Promise<void> {
-    if (this.saving()) return;
+    if (this.saving() || this.pendingReads().has('settings')) return;
     const stale = this.settingsStale();
-    await this.read<CommunicationSettings>('settings', this.settingsRead, (settings) => {
-      this.applySettings(settings);
-      this.settingsError.set(null);
-      this.settingsStale.set(false);
-    });
+    const formEnabled = this.settingsForm.enabled;
+    this.settingsForm.disable({ emitEvent: false });
+    try {
+      await this.read<CommunicationSettings>('settings', this.settingsRead, (settings) => {
+        this.applySettings(settings);
+        this.settingsError.set(null);
+        this.settingsStale.set(false);
+      });
+    } finally {
+      if (formEnabled && this.session.isAdmin()) this.settingsForm.enable({ emitEvent: false });
+    }
     if (stale && this.settingsRead().status === 'ready') this.focusRecovered('settings');
   }
 

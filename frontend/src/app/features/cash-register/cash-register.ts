@@ -120,6 +120,7 @@ export class CashRegister {
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
   protected readonly openingError = signal('');
+  protected readonly openingDayNotice = signal('');
   protected readonly recoveryError = signal('');
   protected readonly movementError = signal('');
   protected readonly notice = signal('');
@@ -239,7 +240,9 @@ export class CashRegister {
   }
 
   protected async confirmOpening(): Promise<void> {
-    if (this.busy() || !this.showOpening() || this.opening()?.opened) return;
+    const status = this.opening();
+    if (this.busy() || !this.showOpening() || !status || status.opened) return;
+    const { date } = status;
     const amount = this.openingAmount();
     if (
       amount == null ||
@@ -256,31 +259,76 @@ export class CashRegister {
     this.openingFieldError.set('');
     this.busy.set(true);
     this.openingError.set('');
+    this.openingDayNotice.set('');
     this.notice.set('');
     try {
-      const status = await firstValueFrom(this.api.openCashRegister(amount));
+      const opened = await firstValueFrom(this.api.openCashRegister(amount, date));
       if (this.destroyed) return;
-      this.opening.set(status);
+      if (date !== today(this.session.timeZone())) {
+        await this.refreshAfterOpeningDayChange(date, opened);
+        return;
+      }
+      this.opening.set(opened);
       this.showOpening.set(false);
       this.notice.set('Caixa aberta.');
       await this.loadData();
     } catch (err) {
       if (this.destroyed) return;
       this.openingError.set(errorMessage(err));
-      try {
-        const refreshed = await firstValueFrom(this.api.cashOpening());
-        if (this.destroyed) return;
+      const refreshed = await this.readOpeningDay(date);
+      if (this.destroyed) return;
+      if (
+        (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
+        (err instanceof HttpErrorResponse &&
+          err.status === 409 &&
+          err.error?.code === 'CashOpeningDateChanged')
+      ) {
+        await this.refreshAfterOpeningDayChange(date, refreshed);
+      } else if (refreshed) {
         this.opening.set(refreshed);
         if (refreshed.opened) {
           this.openingError.set('');
           await this.loadData();
         }
-      } catch {
-        /* Preserve the current opening status so the dialog stays open with the error and typed amount. */
       }
     } finally {
       if (!this.destroyed) this.busy.set(false);
     }
+  }
+
+  private async readOpeningDay(date: string): Promise<CashOpeningStatus | null> {
+    try {
+      const status = await firstValueFrom(this.api.cashOpening(date));
+      return status.date === date ? status : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async refreshAfterOpeningDayChange(
+    date: string,
+    previous: CashOpeningStatus | null,
+  ): Promise<void> {
+    this.showOpening.set(false);
+    this.openingAmount.set(null);
+    this.openingError.set('');
+    await this.loadOpening();
+    if (this.destroyed) return;
+    const current = this.opening();
+    if (current) this.selectedDate.set(current.date);
+    if (current?.date === date && previous?.opened) {
+      this.notice.set('Caixa aberta.');
+      await this.loadData();
+      return;
+    }
+    const previousStatus = previous?.opened
+      ? `A caixa de ${dateLabel(date)} está aberta. `
+      : previous
+        ? `A caixa de ${dateLabel(date)} não tem abertura registada. `
+        : `Não foi possível verificar a abertura de ${dateLabel(date)}. `;
+    this.openingDayNotice.set(
+      previousStatus + 'O dia da caixa mudou. Conte a gaveta e confirme a abertura do novo dia.',
+    );
   }
 
   private isCurrentRead(scope: CashReadScope, version: number): boolean {
@@ -426,6 +474,7 @@ export class CashRegister {
     if (this.busy() || this.movementRecoveryUnreadable()) return;
 
     let attempt = this.pendingMovement();
+    const retry = attempt !== null;
     if (!attempt) {
       this.manualForm.markAllAsTouched();
       if (this.manualForm.invalid) return;
@@ -482,8 +531,14 @@ export class CashRegister {
       await this.loadData();
     } catch (err) {
       if (definitelyRejectedMovement(err)) {
-        this.clearPendingMovement(attempt.key);
-        if (!this.destroyed) error.set(errorMessage(err));
+        if (!retry) this.clearPendingMovement(attempt.key);
+        if (!this.destroyed) {
+          error.set(
+            retry
+              ? errorMessage(err) + ' O resultado da tentativa anterior continua por confirmar.'
+              : errorMessage(err),
+          );
+        }
       } else if (!this.destroyed) {
         error.set(
           'O resultado do movimento ficou por confirmar. Repita com a mesma chave para recuperar o registo sem o duplicar.',
