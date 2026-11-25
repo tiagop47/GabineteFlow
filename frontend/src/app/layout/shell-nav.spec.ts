@@ -106,7 +106,11 @@ describe('Navegação da shell', () => {
   });
 
   it('esconde grupos sem filhos visíveis e mostra ligação simples quando só resta um filho', async () => {
-    TestBed.inject(Session).user.set(baseUser);
+    TestBed.inject(Session).user.set({
+      ...baseUser,
+      capabilities: [...baseUser.capabilities!, 'Patients.Manage'],
+      activeModules: ['Core', 'SmartScheduling'],
+    });
 
     const harness = await RouterTestingHarness.create('/hoje');
     const html = harness.routeNativeElement as HTMLElement;
@@ -188,7 +192,11 @@ describe('Navegação da shell', () => {
   });
 
   it('alterna o grupo por interação e por teclado e persiste o estado', async () => {
-    TestBed.inject(Session).user.set(baseUser);
+    TestBed.inject(Session).user.set({
+      ...baseUser,
+      capabilities: [...baseUser.capabilities!, 'Patients.Manage'],
+      activeModules: ['Core', 'SmartScheduling'],
+    });
 
     const harness = await RouterTestingHarness.create('/hoje');
     const html = harness.routeNativeElement as HTMLElement;

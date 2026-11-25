@@ -1,5 +1,15 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
+import { Subscription } from 'rxjs';
 import { Session } from '../../core/auth';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -45,22 +55,26 @@ const DEPENDENCY_NAMES: Record<string, string> = {
       @if (failed()) {
         <gf-alert tone="danger">
           Não foi possível verificar as licenças.
-          <button gfButton variant="secondary" class="mt-2" (click)="load()">
-            Tentar novamente
+          <button
+            gfButton
+            variant="secondary"
+            class="mt-2 block"
+            [disabled]="loading()"
+            (click)="load()"
+          >
+            {{ loading() ? 'A verificar…' : 'Tentar novamente' }}
           </button>
         </gf-alert>
       }
-      @if (loading()) {
+      @if (loading() && !failed()) {
         <p class="sr-only" role="status">A verificar licenças…</p>
         <div class="space-y-3" aria-hidden="true">
-          <section gfCard class="p-4">
-            <gf-skeleton width="half" />
-            <gf-skeleton class="mt-2" width="three-quarters" />
-          </section>
-          <section gfCard class="p-4">
-            <gf-skeleton width="half" />
-            <gf-skeleton class="mt-2" width="three-quarters" />
-          </section>
+          @for (row of [1, 2, 3, 4, 5, 6]; track row) {
+            <section gfCard class="p-4">
+              <gf-skeleton width="half" />
+              <gf-skeleton class="mt-2" width="three-quarters" />
+            </section>
+          }
         </div>
       } @else if (!failed() && modules().length === 0) {
         <gf-empty-state
@@ -68,6 +82,7 @@ const DEPENDENCY_NAMES: Record<string, string> = {
           description="Não existem módulos configurados para a organização."
         />
       }
+      <h2 #modulesResults tabindex="-1" class="sr-only">Licenças da organização</h2>
       @for (module of modules(); track module.code) {
         <section gfCard class="flex flex-wrap items-center justify-between gap-3 p-4">
           <div class="max-w-2xl min-w-0">
@@ -97,6 +112,10 @@ export class Modules {
   protected readonly loading = signal(true);
   private readonly session = inject(Session);
   private readonly http = inject(HttpClient);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly modulesResults = viewChild<ElementRef<HTMLElement>>('modulesResults');
+  private requestId = 0;
+  private loadSubscription: Subscription | null = null;
 
   constructor() {
     this.load();
@@ -114,24 +133,48 @@ export class Modules {
 
   /** Read-only retry: licenses are never changed from this screen. */
   protected load(): void {
+    const request = ++this.requestId;
     this.loading.set(true);
-    this.failed.set(false);
-    this.http.get<Module[]>('/api/modules').subscribe({
-      next: (modules) => {
-        this.modules.set(modules);
-        this.session.user.update(
-          (user) =>
-            user && {
-              ...user,
-              activeModules: modules.filter((m) => m.licensed).map((m) => m.code),
-            },
-        );
-        this.loading.set(false);
-      },
-      error: () => {
-        this.failed.set(true);
-        this.loading.set(false);
-      },
-    });
+    // The alert stays mounted during the retry so the focused action keeps its place;
+    // failed() only clears when a read succeeds.
+    const requestUser = this.session.user();
+    // Only the latest read may answer: an older subscription is cancelled outright.
+    this.loadSubscription?.unsubscribe();
+    this.loadSubscription = this.http
+      .get<Module[]>('/api/modules')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (modules) => {
+          if (request !== this.requestId) return;
+          // The session object is the context: a renewed login for the same user id
+          // still replaces it, so a late answer must not touch screen or menu.
+          if (this.session.user() !== requestUser) return;
+          this.loading.set(false);
+          const recovered = this.failed();
+          this.modules.set(modules);
+          this.failed.set(false);
+          if (recovered) {
+            // The alert unmounts on success: move focus to a stable result target.
+            setTimeout(() => this.modulesResults()?.nativeElement.focus());
+          }
+          if (requestUser) {
+            this.session.user.update(
+              (user) =>
+                user && {
+                  ...user,
+                  activeModules: modules.filter((m) => m.licensed).map((m) => m.code),
+                },
+            );
+          }
+        },
+        error: () => {
+          if (request !== this.requestId) return;
+          if (this.session.user() !== requestUser) return;
+          this.loading.set(false);
+          // Drop the stale list so outdated «Ativo» badges never sit next to the error.
+          this.modules.set([]);
+          this.failed.set(true);
+        },
+      });
   }
 }

@@ -11,6 +11,7 @@ describe('Desbloquear o ecrã', () => {
   const router = { navigateByUrl: vi.fn() };
   beforeEach(() => {
     vi.clearAllMocks();
+    router.navigateByUrl.mockResolvedValue(true);
     TestBed.configureTestingModule({
       imports: [ScreenLockPage],
       providers: [
@@ -46,14 +47,76 @@ describe('Desbloquear o ecrã', () => {
     expect(router.navigateByUrl).toHaveBeenCalledWith('/pacientes', { replaceUrl: true });
     expect(fixture.nativeElement.querySelector('input').value).toBe('');
   });
-  it('mantém o bloqueio e limpa a palavra-passe quando a autenticação falha', async () => {
+  it('mantém o bloqueio e a palavra-passe quando a autenticação falha', async () => {
     auth.login.mockRejectedValue({ status: 401 });
     const fixture = mount();
     await fixture.componentInstance.unlock();
     fixture.detectChanges();
     expect(lock.clear).not.toHaveBeenCalled();
     expect(router.navigateByUrl).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelector('input').value).toBe('');
+    expect(fixture.nativeElement.querySelector('input').value).toBe('Example123');
     expect(fixture.nativeElement.querySelector('[role=alert]')).not.toBeNull();
+  });
+  it('liberta o bloqueio e pede a escolha de gabinete quando a sessão a exige', async () => {
+    TestBed.inject(Session).selectionRequired.set(true);
+    const fixture = mount();
+    await fixture.componentInstance.unlock();
+    fixture.detectChanges();
+    expect(lock.clear).toHaveBeenCalledOnce();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/estabelecimentos');
+    expect(auth.selectEstablishment).not.toHaveBeenCalled();
+  });
+  it('encaminha para a escolha de gabinetes quando o gabinete guardado foi revogado', async () => {
+    const session = TestBed.inject(Session);
+    session.user.update((user) => user && { ...user, clinicId: 'outro-gabinete' });
+    auth.selectEstablishment.mockRejectedValue({ status: 403 });
+    const fixture = mount();
+    await fixture.componentInstance.unlock();
+    fixture.detectChanges();
+    expect(lock.clear).toHaveBeenCalledOnce();
+    expect(auth.selectEstablishment).toHaveBeenCalledWith('clinic');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/estabelecimentos');
+  });
+  it('recupera com o ecrã inicial quando a navegação de regresso é cancelada', async () => {
+    router.navigateByUrl.mockImplementation((url: string) => Promise.resolve(url !== '/pacientes'));
+    const fixture = mount();
+    await fixture.componentInstance.unlock();
+    fixture.detectChanges();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/pacientes', { replaceUrl: true });
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/hoje', { replaceUrl: true });
+    expect(fixture.nativeElement.querySelector('[role=alert]')).toBeNull();
+  });
+  it('oferece recarregar quando a navegação rejeita em vez de devolver falso', async () => {
+    router.navigateByUrl.mockRejectedValue(new Error('chunk em falta'));
+    const fixture = mount();
+    await fixture.componentInstance.unlock();
+    fixture.detectChanges();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/hoje', { replaceUrl: true });
+    const alert = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('[role=alert]');
+    expect(alert?.textContent).toContain('Recarregue a página');
+    expect(alert?.querySelector('button')?.textContent).toContain('Recarregar página');
+  });
+  it('mostra recuperação explícita quando nem a navegação de recurso funciona', async () => {
+    router.navigateByUrl.mockResolvedValue(false);
+    const fixture = mount();
+    const reload = vi
+      .spyOn(fixture.componentInstance as unknown as { reloadPage(): void }, 'reloadPage')
+      .mockImplementation(() => {});
+    await fixture.componentInstance.unlock();
+    fixture.detectChanges();
+    const alert = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('[role=alert]');
+    expect(alert?.textContent).toContain('Recarregue a página');
+    const recovery = Array.from(alert!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.includes('Recarregar página'),
+    ) as HTMLButtonElement;
+    expect(recovery).toBeDefined();
+    recovery.click();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+  it('foca o campo da palavra-passe ao abrir o bloqueio', async () => {
+    const fixture = mount();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('input'));
   });
 });

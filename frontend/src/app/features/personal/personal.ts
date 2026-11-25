@@ -1,10 +1,12 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   computed,
   DestroyRef,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -23,6 +25,10 @@ import { Availability, AvailabilityApi } from '../availability/availability-api'
 })
 export class Personal {
   protected readonly session = inject(Session);
+  private readonly availabilityApi = inject(AvailabilityApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private schedulePractitionerId: string | null = null;
+  private readonly mySchedule = viewChild<ElementRef<HTMLElement>>('mySchedule');
   protected readonly communications =
     inject(ActivatedRoute).snapshot.data['communications'] === true;
   protected readonly schedule = signal<Availability | null>(null);
@@ -57,12 +63,6 @@ export class Personal {
         description: 'Consultar recebimentos e movimentos do gabinete.',
         allowed: this.session.can('Finance.Read'),
       },
-      {
-        path: '/minhas-comunicacoes',
-        title: 'Os meus avisos',
-        description: 'Consultar a disponibilidade dos avisos internos.',
-        allowed: this.session.ownAgendaOnly(),
-      },
     ].filter((action) => action.allowed),
   );
   protected readonly management = computed(() =>
@@ -89,7 +89,8 @@ export class Personal {
         path: '/configuracao',
         title: 'Configuração',
         description: 'Editar os dados, serviços e impressão deste gabinete.',
-        allowed: this.session.can('Availability.Manage'),
+        // The route is administrator-only; a capability card would dead-end other roles.
+        allowed: this.session.isAdmin(),
       },
     ].filter((action) => action.allowed),
   );
@@ -127,20 +128,38 @@ export class Personal {
       !this.session.user()?.staffProfileRequired &&
       (this.session.can('Availability.ReadOwn') || this.session.can('Availability.Manage'))
     ) {
-      this.scheduleLoading.set(true);
-      inject(AvailabilityApi)
-        .get(id)
-        .pipe(takeUntilDestroyed(inject(DestroyRef)))
-        .subscribe({
-          next: (schedule) => {
-            this.schedule.set(schedule);
-            this.scheduleLoading.set(false);
-          },
-          error: (error) => {
-            this.scheduleError.set(errorMessage(error));
-            this.scheduleLoading.set(false);
-          },
-        });
+      this.schedulePractitionerId = id;
+      this.loadSchedule(id);
     }
+  }
+
+  protected retrySchedule(): void {
+    const id = this.schedulePractitionerId;
+    if (!id || this.scheduleLoading()) return;
+    this.loadSchedule(id);
+  }
+
+  private loadSchedule(id: string): void {
+    // The retry button unmounts with the alert, so a recovered read moves focus
+    // to the section it was trying to reach.
+    const recovering = this.scheduleError() !== '';
+    this.scheduleLoading.set(true);
+    this.scheduleError.set('');
+    this.availabilityApi
+      .get(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (schedule) => {
+          this.schedule.set(schedule);
+          this.scheduleLoading.set(false);
+          if (recovering) {
+            setTimeout(() => this.mySchedule()?.nativeElement.focus());
+          }
+        },
+        error: (error) => {
+          this.scheduleError.set(errorMessage(error));
+          this.scheduleLoading.set(false);
+        },
+      });
   }
 }
