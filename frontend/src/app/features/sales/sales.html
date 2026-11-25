@@ -19,41 +19,40 @@
 <div class="mb-4 flex flex-wrap items-center gap-3">
   <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
   <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
-    Tentar novamente
+    {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
   </button>
 </div>
 } @if (recoveryUnreadable()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
   <gf-alert tone="danger" class="min-w-0 flex-1"
-    >Não foi possível ler uma venda anterior. Resolva-a antes de registar outra venda.</gf-alert
+    >Não foi possível ler o registo de uma venda anterior. Contacte o suporte para resolver a venda
+    antes de registar outra.</gf-alert
   >
-  <button type="button" class="secondary" [disabled]="busy()" (click)="discardRecovery()">
-    Descartar
-  </button>
 </div>
 } @else if (pending()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="status">
   <gf-alert tone="warning" class="min-w-0 flex-1"
-    >{{ recoveryNote() || 'Ficou uma venda por confirmar. Verifique se já foi registada antes de
-    alterar ou repetir.' }}</gf-alert
+    >{{ recoveryNote() || 'Ficou uma venda por confirmar. Repita com a mesma chave para recuperar o
+    registo sem o duplicar.' }}</gf-alert
   >
   <div class="flex flex-wrap gap-3">
-    <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
-      Verificar
-    </button>
     <button
-      type="button"
-      class="secondary"
+      gfButton
+      variant="primary"
       [disabled]="busy() || packTemplatesLoading()"
       (click)="finish()"
     >
-      Repetir venda
+      {{ recoveryAction() === 'retrying' ? 'A repetir…' : 'Repetir venda' }}
     </button>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="discardRecovery()">
-      Descartar
+    <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
+      {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar' }}
     </button>
   </div>
 </div>
+} @if (!paying() && paymentError(); as failure) {
+<gf-alert tone="danger" class="mb-4"
+  >Não foi possível confirmar o registo da venda. {{ failure }}</gf-alert
+>
 } @if (loading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div class="sales-layout" aria-hidden="true">
@@ -80,12 +79,7 @@
         <small>Cliente</small>
         {{ patient()?.name ?? 'Cliente final' }}
       </span>
-      <button
-        type="button"
-        class="secondary"
-        [disabled]="frozen()"
-        (click)="choosingPatient.set(true)"
-      >
+      <button type="button" class="secondary" [disabled]="frozen()" (click)="openPatientDialog()">
         <gf-icon name="people" /> Selecionar
       </button>
     </div>
@@ -316,7 +310,7 @@
       <small>Cliente</small>
       {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
     </span>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="choosingPatient.set(true)">
+    <button type="button" class="secondary" [disabled]="busy()" (click)="openPatientDialog()">
       {{ patient() ? 'Trocar' : 'Indicar cliente' }}
     </button>
     }

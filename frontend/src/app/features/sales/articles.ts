@@ -1,10 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   AbstractControl,
@@ -25,7 +28,14 @@ import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiEmptyState, UiField, UiSkeleton, UiTable } from '../../shared/ui/primitives';
+import {
+  UiAlert,
+  UiButton,
+  UiEmptyState,
+  UiField,
+  UiSkeleton,
+  UiTable,
+} from '../../shared/ui/primitives';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -48,6 +58,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
     ListPages,
     PageHeader,
     UiAlert,
+    UiButton,
     UiEmptyState,
     UiField,
     UiSkeleton,
@@ -75,12 +86,36 @@ export class Articles implements OnInit {
   protected readonly refreshing = computed(
     () => this.loading() && (this.articles().length > 0 || this.families().length > 0),
   );
-  protected readonly xdAvailable = signal(false);
+  protected readonly xdStatus = signal<
+    'loading' | 'available' | 'unavailable' | 'error' | 'retrying'
+  >('loading');
+  protected readonly importingXd = signal(false);
+  protected readonly addingFamily = signal(false);
+  protected readonly activatingArticleId = signal<string | null>(null);
+  protected readonly activatingPackId = signal<string | null>(null);
   protected readonly articleConflict = signal<'reload' | 'confirm' | null>(null);
   protected readonly editing = signal<Article | null>(null);
   protected readonly formOpen = signal(false);
   protected readonly familyName = signal('');
   protected readonly familyParent = signal('');
+  protected readonly pendingDeactivation = signal<
+    | { kind: 'family'; family: ArticleFamily }
+    | { kind: 'pack'; template: SessionPackTemplate }
+    | { kind: 'article'; article: Article }
+    | null
+  >(null);
+  protected readonly deactivationError = signal('');
+  protected readonly deactivationNeedsRefresh = signal(false);
+  protected readonly deactivationStatus = signal('');
+  private readonly cancelDeactivationButton = viewChild<ElementRef<HTMLButtonElement>>(
+    'cancelDeactivationButton',
+  );
+
+  constructor() {
+    effect(() => {
+      this.cancelDeactivationButton()?.nativeElement.focus();
+    });
+  }
 
   protected readonly packTemplates = signal<SessionPackTemplate[]>([]);
   protected readonly packTemplatesFailed = signal(false);
@@ -136,7 +171,10 @@ export class Articles implements OnInit {
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(200)]],
     code: ['', Validators.maxLength(25)],
-    price: [0, [Validators.required, Validators.min(0), Validators.max(999999.99)]],
+    price: [
+      null as number | null,
+      [Validators.required, Validators.min(0), Validators.max(999999.99)],
+    ],
     taxRate: [23, [Validators.required, Validators.min(0), Validators.max(100)]],
     kind: ['Product' as ArticleKind, Validators.required],
     familyId: [''],
@@ -144,15 +182,25 @@ export class Articles implements OnInit {
 
   ngOnInit(): void {
     void this.load();
-    this.api.capabilities().subscribe({
-      next: (capabilities) => this.xdAvailable.set(capabilities.customerRead),
-      error: () => this.xdAvailable.set(false),
-    });
+    void this.loadXdStatus();
+  }
+
+  protected async loadXdStatus(): Promise<void> {
+    if (this.xdStatus() === 'retrying') return;
+    if (this.xdStatus() === 'error') this.xdStatus.set('retrying');
+    try {
+      const capabilities = await firstValueFrom(this.api.capabilities());
+      this.xdStatus.set(capabilities.customerRead ? 'available' : 'unavailable');
+    } catch {
+      this.xdStatus.set('error');
+    }
   }
 
   protected async load(): Promise<void> {
+    if (this.busy()) return;
     this.loading.set(true);
-    await this.run(async () => {
+    this.busy.set(true);
+    try {
       // The catalog stays usable even if the packs endpoints are not reachable yet, but a
       // failed read is shown as an error: an empty list would hide real templates.
       const [families, articles, packTemplates, services] = await Promise.all([
@@ -169,8 +217,13 @@ export class Articles implements OnInit {
       this.packTemplatesFailed.set(packTemplates.failed);
       this.packTemplates.set(packTemplates.templates);
       this.services.set(services);
-    });
-    this.loading.set(false);
+      this.error.set('');
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
+      this.loading.set(false);
+    }
   }
 
   protected familyLabel(id: string | null | undefined): string {
@@ -184,7 +237,7 @@ export class Articles implements OnInit {
     this.form.reset({
       name: article?.name ?? '',
       code: article?.code ?? '',
-      price: article?.price ?? 0,
+      price: article?.price ?? null,
       taxRate: article?.taxRate ?? 23,
       kind: article?.kind ?? 'Product',
       familyId: article?.familyId ?? '',
@@ -194,14 +247,12 @@ export class Articles implements OnInit {
 
   protected async save(confirmConflict = false): Promise<void> {
     const conflict = this.articleConflict();
-    if (
-      this.form.invalid ||
-      this.busy() ||
-      conflict === 'reload' ||
-      (conflict === 'confirm' && !confirmConflict)
-    )
+    if (this.busy() || conflict === 'reload' || (conflict === 'confirm' && !confirmConflict))
       return;
+    this.form.markAllAsTouched();
+    if (this.form.invalid) return;
     const value = this.form.getRawValue();
+    if (value.price === null) return;
     const body = {
       name: value.name,
       code: value.code || null,
@@ -232,22 +283,39 @@ export class Articles implements OnInit {
     }
   }
 
-  protected async setActive(article: Article, active: boolean): Promise<void> {
-    if (this.busy()) return;
-    const updated = await this.run(
-      () => firstValueFrom(this.api.setArticleActive(article.id, active, article.version)),
-      this.error,
-      async (error) => {
-        if (!(error instanceof HttpErrorResponse) || error.status !== 412) return;
-        try {
-          this.articles.set(await firstValueFrom(this.api.articles()));
-          this.error.set('Este artigo foi alterado entretanto. Confira o estado atualizado.');
-        } catch (reloadError) {
-          this.error.set(errorMessage(reloadError));
-        }
-      },
-    );
-    if (updated) await this.load();
+  protected async setActive(
+    article: Article,
+    active: boolean,
+    targetError = this.error,
+  ): Promise<boolean> {
+    if (this.busy()) return false;
+    if (active) this.activatingArticleId.set(article.id);
+    try {
+      const updated = await this.run(
+        () => firstValueFrom(this.api.setArticleActive(article.id, active, article.version)),
+        targetError,
+        async (error) => {
+          if (!(error instanceof HttpErrorResponse) || error.status !== 412) return;
+          if (targetError === this.deactivationError) {
+            await this.refreshDeactivation();
+            return;
+          }
+          try {
+            this.articles.set(await firstValueFrom(this.api.articles()));
+            targetError.set('Este artigo foi alterado entretanto. Confira o estado atualizado.');
+          } catch (reloadError) {
+            targetError.set(errorMessage(reloadError));
+          }
+        },
+      );
+      if (updated) {
+        await this.load();
+        return true;
+      }
+      return false;
+    } finally {
+      if (this.activatingArticleId() === article.id) this.activatingArticleId.set(null);
+    }
   }
 
   protected async retryArticleConflict(): Promise<void> {
@@ -277,35 +345,142 @@ export class Articles implements OnInit {
   protected async addFamily(): Promise<void> {
     const name = this.familyName().trim();
     if (!name || this.busy()) return;
-    const saved = await this.run(() =>
-      firstValueFrom(this.api.createArticleFamily({ name, parentId: this.familyParent() || null })),
-    );
-    if (saved) {
-      this.familyName.set('');
-      this.familyParent.set('');
-      await this.load();
+    this.addingFamily.set(true);
+    try {
+      const saved = await this.run(() =>
+        firstValueFrom(
+          this.api.createArticleFamily({ name, parentId: this.familyParent() || null }),
+        ),
+      );
+      if (saved) {
+        this.familyName.set('');
+        this.familyParent.set('');
+        await this.load();
+      }
+    } finally {
+      this.addingFamily.set(false);
     }
   }
 
-  protected async removeFamily(family: ArticleFamily): Promise<void> {
-    if (this.busy()) return;
+  protected async removeFamily(family: ArticleFamily, targetError = this.error): Promise<boolean> {
+    if (this.busy()) return false;
     let removed = false;
     await this.run(async () => {
       await firstValueFrom(this.api.deactivateArticleFamily(family.id));
       removed = true;
-    });
-    if (removed) await this.load();
+    }, targetError);
+    if (removed) {
+      await this.load();
+      return true;
+    }
+    return false;
+  }
+
+  protected requestDeactivateFamily(family: ArticleFamily): void {
+    if (this.busy()) return;
+    this.resetDeactivationStatus();
+    this.pendingDeactivation.set({ kind: 'family', family });
+  }
+
+  protected requestDeactivatePack(template: SessionPackTemplate): void {
+    if (this.busy()) return;
+    this.resetDeactivationStatus();
+    this.pendingDeactivation.set({ kind: 'pack', template });
+  }
+
+  protected requestDeactivateArticle(article: Article): void {
+    if (this.busy()) return;
+    this.resetDeactivationStatus();
+    this.pendingDeactivation.set({ kind: 'article', article });
+  }
+
+  protected closeDeactivationDialog(): void {
+    if (this.busy()) return;
+    this.pendingDeactivation.set(null);
+    this.resetDeactivationStatus();
+  }
+
+  private resetDeactivationStatus(): void {
+    this.deactivationError.set('');
+    this.deactivationNeedsRefresh.set(false);
+    this.deactivationStatus.set('');
+  }
+
+  protected async confirmDeactivation(): Promise<void> {
+    const target = this.pendingDeactivation();
+    if (!target || this.busy() || this.deactivationNeedsRefresh() || this.deactivationStatus())
+      return;
+    let succeeded = false;
+    if (target.kind === 'family') {
+      succeeded = await this.removeFamily(target.family, this.deactivationError);
+    } else if (target.kind === 'pack') {
+      succeeded = await this.setPackActive(target.template, false, this.deactivationError);
+    } else {
+      succeeded = await this.setActive(target.article, false, this.deactivationError);
+    }
+    if (succeeded) this.closeDeactivationDialog();
+  }
+
+  protected async retryDeactivationRefresh(): Promise<void> {
+    await this.run(() => this.refreshDeactivation(), this.deactivationError);
+  }
+
+  private async refreshDeactivation(): Promise<void> {
+    const target = this.pendingDeactivation();
+    if (!target || target.kind === 'family') return;
+    this.deactivationNeedsRefresh.set(true);
+    try {
+      if (target.kind === 'article') {
+        const articles = await firstValueFrom(this.api.articles());
+        this.articles.set(articles);
+        const article = articles.find((item) => item.id === target.article.id);
+        if (article?.active) {
+          this.pendingDeactivation.set({ kind: 'article', article });
+          this.deactivationError.set(
+            'O artigo foi alterado. Confira os dados atuais antes de confirmar.',
+          );
+        } else {
+          this.deactivationStatus.set(
+            article ? 'O artigo já está desativado.' : 'O artigo deixou de estar disponível.',
+          );
+        }
+      } else {
+        const templates = await firstValueFrom(this.packs.templates());
+        this.packTemplatesFailed.set(false);
+        this.packTemplates.set(templates);
+        const template = templates.find((item) => item.id === target.template.id);
+        if (template?.active) {
+          this.pendingDeactivation.set({ kind: 'pack', template });
+          this.deactivationError.set(
+            'O pack foi alterado. Confira os dados atuais antes de confirmar.',
+          );
+        } else {
+          this.deactivationStatus.set(
+            template ? 'O pack já está desativado.' : 'O pack deixou de estar disponível.',
+          );
+        }
+      }
+      this.deactivationNeedsRefresh.set(false);
+      if (this.deactivationStatus()) this.deactivationError.set('');
+    } catch (error) {
+      this.deactivationError.set(`Não foi possível atualizar os dados. ${errorMessage(error)}`);
+    }
   }
 
   protected async importFromXd(): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || this.xdStatus() !== 'available') return;
     this.notice.set('');
-    const result = await this.run(() => firstValueFrom(this.api.importXdArticles()));
-    if (result) {
-      this.notice.set(
-        `Importação do XD concluída: ${result.importedArticles} artigos novos, ${result.updatedArticles} atualizados, ${result.skipped} ignorados.`,
-      );
-      await this.load();
+    this.importingXd.set(true);
+    try {
+      const result = await this.run(() => firstValueFrom(this.api.importXdArticles()));
+      if (result) {
+        this.notice.set(
+          `Importação do XD concluída: ${result.importedArticles} artigos novos, ${result.updatedArticles} atualizados, ${result.skipped} ignorados.`,
+        );
+        await this.load();
+      }
+    } finally {
+      this.importingXd.set(false);
     }
   }
 
@@ -329,7 +504,9 @@ export class Articles implements OnInit {
   }
 
   protected async savePack(): Promise<void> {
-    if (this.packForm.invalid || this.busy()) return;
+    if (this.busy()) return;
+    this.packForm.markAllAsTouched();
+    if (this.packForm.invalid) return;
     const value = this.packForm.getRawValue();
     const sessionCount = Number(value.sessionCount);
     const validityDays = value.validityDays ? Number(value.validityDays) : null;
@@ -371,29 +548,46 @@ export class Articles implements OnInit {
     }
   }
 
-  protected async togglePackActive(template: SessionPackTemplate): Promise<void> {
-    if (this.busy()) return;
-    const updated = await this.run(
-      () =>
-        firstValueFrom(
-          this.packs.updateTemplate(template.id, {
-            serviceId: template.serviceId,
-            sessionCount: template.sessionCount,
-            validityDays: template.validityDays,
-            active: !template.active,
-            version: template.version,
-          }),
-        ),
-      this.error,
-      async (error) => {
-        if (!(error instanceof HttpErrorResponse) || error.status !== 412) return;
-        if (await this.reloadPackTemplates())
-          this.error.set(
-            'Este pack foi alterado entretanto. A lista foi atualizada; tente novamente.',
-          );
-      },
-    );
-    if (updated) await this.load();
+  protected async setPackActive(
+    template: SessionPackTemplate,
+    active: boolean,
+    targetError = this.error,
+  ): Promise<boolean> {
+    if (this.busy()) return false;
+    if (active) this.activatingPackId.set(template.id);
+    try {
+      const updated = await this.run(
+        () =>
+          firstValueFrom(
+            this.packs.updateTemplate(template.id, {
+              serviceId: template.serviceId,
+              sessionCount: template.sessionCount,
+              validityDays: template.validityDays,
+              active,
+              version: template.version,
+            }),
+          ),
+        targetError,
+        async (error) => {
+          if (!(error instanceof HttpErrorResponse) || error.status !== 412) return;
+          if (targetError === this.deactivationError) {
+            await this.refreshDeactivation();
+            return;
+          }
+          if (await this.reloadPackTemplates())
+            targetError.set(
+              'Este pack foi alterado entretanto. A lista foi atualizada; tente novamente.',
+            );
+        },
+      );
+      if (updated) {
+        await this.load();
+        return true;
+      }
+      return false;
+    } finally {
+      if (this.activatingPackId() === template.id) this.activatingPackId.set(null);
+    }
   }
 
   // A 412 means the template changed elsewhere: reload so the next save uses the fresh version.
