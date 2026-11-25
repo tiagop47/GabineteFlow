@@ -78,7 +78,9 @@ public static class SigningDocumentRenderer
             || options.Any(x => x is null)
             || !options.Select(x => x.Key).Order().SequenceEqual(RgpdMarketingOptionKeys.Order())
         )
-            throw new DomainException("As opções devem ser SMS promocional e email promocional, uma vez cada.");
+            throw new DomainException(
+                "As opções devem ser SMS promocional e email promocional, uma vez cada."
+            );
         return options
             .Select(x => new DocumentTemplateOption(
                 x.Key,

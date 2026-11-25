@@ -53,8 +53,10 @@ public sealed class SigningSessionController(IDocumentSigningService signing) : 
         );
 
     [HttpPost("preview")]
-    public async Task<ActionResult<SigningPreview>> Preview(SigningPreviewRequest request, CancellationToken ct) =>
-        Ok(await signing.PreviewAsync(Claims(), request, ct));
+    public async Task<ActionResult<SigningPreview>> Preview(
+        SigningPreviewRequest request,
+        CancellationToken ct
+    ) => Ok(await signing.PreviewAsync(Claims(), request, ct));
 
     [HttpPost("sign")]
     public async Task<ActionResult<SigningReceipt>> Sign(SignDocumentRequest request, CancellationToken ct)

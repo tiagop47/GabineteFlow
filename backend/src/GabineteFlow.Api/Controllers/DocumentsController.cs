@@ -15,7 +15,8 @@ namespace GabineteFlow.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class DocumentsController(IDocumentSigningService signing) : ControllerBase
 {
-    private EstablishmentExecutionContext Tenant => HttpContext.Features.Get<EstablishmentExecutionContext>()!;
+    private EstablishmentExecutionContext Tenant =>
+        HttpContext.Features.Get<EstablishmentExecutionContext>()!;
 
     [HttpGet("templates")]
     public async Task<ActionResult<IReadOnlyList<DocumentTemplateView>>> Templates(

@@ -17,7 +17,14 @@ public sealed class DocumentTemplateVersionConfiguration : IEntityTypeConfigurat
         builder.Property(x => x.Title).HasMaxLength(160);
         builder.Property(x => x.OptionsJson).HasColumnType("jsonb");
         builder.Property(x => x.PublishedByUserId).HasMaxLength(450);
-        builder.HasIndex(x => new { x.OrganizationId, x.TemplateKey, x.Revision }).IsUnique();
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.TemplateKey,
+                x.Revision,
+            })
+            .IsUnique();
         // One published revision per template and organization.
         builder
             .HasIndex(x => new { x.OrganizationId, x.TemplateKey })
@@ -42,11 +49,26 @@ public sealed class SigningRequestConfiguration : IEntityTypeConfiguration<Signi
         builder.Property(x => x.AccessSecretHash).HasMaxLength(64).IsFixedLength();
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.HasIndex(x => x.AccessSecretHash).IsUnique();
-        builder.HasIndex(x => new { x.ClinicId, x.PatientId, x.CreatedAtUtc });
-        builder.HasIndex(x => new { x.ClinicId, x.Status, x.ExpiresAtUtc });
+        builder.HasIndex(x => new
+        {
+            x.ClinicId,
+            x.PatientId,
+            x.CreatedAtUtc,
+        });
+        builder.HasIndex(x => new
+        {
+            x.ClinicId,
+            x.Status,
+            x.ExpiresAtUtc,
+        });
         // At most one open request per patient and document kind in the organization.
         builder
-            .HasIndex(x => new { x.OrganizationId, x.PatientId, x.Kind })
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.PatientId,
+                x.Kind,
+            })
             .IsUnique()
             .HasFilter("\"Status\" = 'Pending'")
             .HasDatabaseName("IX_SigningRequests_Pending");
@@ -87,7 +109,12 @@ public sealed class SignedDocumentConfiguration : IEntityTypeConfiguration<Signe
         builder.Property(x => x.SignerName).HasMaxLength(100);
         builder.Property(x => x.WitnessUserId).HasMaxLength(450);
         builder.HasIndex(x => x.SigningRequestId).IsUnique();
-        builder.HasIndex(x => new { x.OrganizationId, x.PatientId, x.SignedAtUtc });
+        builder.HasIndex(x => new
+        {
+            x.OrganizationId,
+            x.PatientId,
+            x.SignedAtUtc,
+        });
         builder
             .HasOne<SigningRequest>()
             .WithMany()
@@ -118,7 +145,12 @@ public sealed class DocumentRevocationConfiguration : IEntityTypeConfiguration<D
         builder.Property(x => x.Scope).HasConversion<string>().HasMaxLength(40);
         builder.Property(x => x.RevokedByUserId).HasMaxLength(450);
         builder.HasIndex(x => new { x.SignedDocumentId, x.Scope }).IsUnique();
-        builder.HasIndex(x => new { x.OrganizationId, x.PatientId, x.RevokedAtUtc });
+        builder.HasIndex(x => new
+        {
+            x.OrganizationId,
+            x.PatientId,
+            x.RevokedAtUtc,
+        });
         builder
             .HasOne<SignedDocument>()
             .WithMany()

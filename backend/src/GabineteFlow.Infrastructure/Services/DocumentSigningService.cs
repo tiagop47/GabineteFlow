@@ -97,7 +97,8 @@ public sealed class DocumentSigningService(
                 .DocumentTemplateVersions.Where(x =>
                     x.OrganizationId == tenant.OrganizationId && x.TemplateKey == templateKey
                 )
-                .MaxAsync(x => (int?)x.Revision, ct) ?? 0;
+                .MaxAsync(x => (int?)x.Revision, ct)
+            ?? 0;
         var published = new DocumentTemplateVersion(
             tenant.OrganizationId,
             templateKey,
@@ -185,7 +186,8 @@ public sealed class DocumentSigningService(
                 .StaffMembers.AsNoTracking()
                 .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == witnessId && x.Active)
                 .Select(x => new { x.Id, x.UserId })
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         var witnessAccess = await access.ResolveContextAsync(witness.UserId, tenant.EstablishmentId, ct);
         if (
             witnessAccess.Status != EstablishmentAccessStatus.Authorized
@@ -202,7 +204,8 @@ public sealed class DocumentSigningService(
                 .Patients.AsNoTracking()
                 .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == request.PatientId)
                 .Select(x => new { x.Active, x.IsAnonymized })
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         if (!patient.Active || patient.IsAnonymized)
             throw new ConflictException("O cliente está arquivado ou anonimizado.", "PatientInactive");
         var template =
@@ -215,7 +218,8 @@ public sealed class DocumentSigningService(
                     && (request.TemplateVersionId == null || x.Id == request.TemplateVersionId)
                 )
                 .Select(x => new { x.Id })
-                .FirstOrDefaultAsync(ct) ?? throw new NotFoundException();
+                .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         // A new request supersedes the open one (e.g. the secret was lost by a page reload).
         var open = await db
             .SigningRequests.Where(x =>
@@ -249,7 +253,9 @@ public sealed class DocumentSigningService(
             witness.UserId
         );
         db.SigningRequests.Add(created);
-        db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Created", created.Id, now));
+        db.AuditEntries.Add(
+            new(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Created", created.Id, now)
+        );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new(created.Id, secret, created.ExpiresAtUtc);
@@ -270,7 +276,9 @@ public sealed class DocumentSigningService(
         )
             throw new NotFoundException();
         var rows = await RequestViews(
-                db.SigningRequests.Where(x => x.ClinicId == tenant.EstablishmentId && x.PatientId == patientId)
+                db.SigningRequests.Where(x =>
+                        x.ClinicId == tenant.EstablishmentId && x.PatientId == patientId
+                    )
                     .OrderByDescending(x => x.CreatedAtUtc)
                     .Take(50)
             )
@@ -287,8 +295,11 @@ public sealed class DocumentSigningService(
     {
         RequireIssuer(tenant);
         var row =
-            await RequestViews(db.SigningRequests.Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id))
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+            await RequestViews(
+                    db.SigningRequests.Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
+                )
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         return WithLazyExpiry(row, clock.GetUtcNow());
     }
 
@@ -299,7 +310,8 @@ public sealed class DocumentSigningService(
             await db
                 .SigningRequests.Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
                 .Select(x => (Guid?)x.PatientId)
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, tenant.EstablishmentId, patientId, ct);
         var request = await db
@@ -315,7 +327,10 @@ public sealed class DocumentSigningService(
             throw new ConflictException("O pedido de assinatura já expirou.", "SigningRequestClosed");
         }
         if (request.Status != SigningRequestStatus.Pending)
-            throw new ConflictException("O pedido de assinatura já não está pendente.", "SigningRequestClosed");
+            throw new ConflictException(
+                "O pedido de assinatura já não está pendente.",
+                "SigningRequestClosed"
+            );
         request.Cancel("Cancelled", tenant.UserId, now);
         db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Cancelled", id, now));
         await db.SaveChangesAsync(ct);
@@ -384,7 +399,8 @@ public sealed class DocumentSigningService(
             await db
                 .SignedDocuments.Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
                 .Select(x => new { x.PatientId, x.OrganizationId })
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, tenant.EstablishmentId, head.PatientId, ct);
         var existing = await db
@@ -484,7 +500,11 @@ public sealed class DocumentSigningService(
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task RemovePinAsync(EstablishmentExecutionContext tenant, Guid staffMemberId, CancellationToken ct)
+    public async Task RemovePinAsync(
+        EstablishmentExecutionContext tenant,
+        Guid staffMemberId,
+        CancellationToken ct
+    )
     {
         await RequirePinManagerAsync(tenant, staffMemberId, ct);
         var credential = await db
@@ -513,7 +533,8 @@ public sealed class DocumentSigningService(
                 .StaffMembers.AsNoTracking()
                 .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == staffMemberId)
                 .Select(x => new { x.UserId })
-                .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         if (tenant.OrganizationRole != "Leader" && member.UserId != tenant.UserId)
             throw new UnauthorizedAccessException("Só o líder pode definir o PIN de outro colaborador.");
     }
@@ -532,7 +553,12 @@ public sealed class DocumentSigningService(
         var head = await db
             .SigningRequests.AsNoTracking()
             .Where(x => x.Id == request.RequestId)
-            .Select(x => new { x.ClinicId, x.PatientId, x.AccessSecretHash })
+            .Select(x => new
+            {
+                x.ClinicId,
+                x.PatientId,
+                x.AccessSecretHash,
+            })
             .SingleOrDefaultAsync(ct);
         if (
             head is null
@@ -652,7 +678,12 @@ public sealed class DocumentSigningService(
         var expected = request.ExpectedRenderedSha256?.Trim().ToLowerInvariant();
         if (expected is not { Length: 64 } || !expected.All(Uri.IsHexDigit))
             throw new DomainException("Falta a confirmação do documento apresentado.");
-        var submission = SigningDocumentRenderer.SubmissionSha256(expected, choices, signerName, request.Strokes!);
+        var submission = SigningDocumentRenderer.SubmissionSha256(
+            expected,
+            choices,
+            signerName,
+            request.Strokes!
+        );
 
         var head = await SessionRequestAsync(session, ct, tracked: false);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -733,7 +764,10 @@ public sealed class DocumentSigningService(
         return (new(document.Id, hash, document.SignedAtUtc), true);
     }
 
-    public async Task<SignedDocumentCopy> GetSessionCopyAsync(SigningSessionClaims session, CancellationToken ct)
+    public async Task<SignedDocumentCopy> GetSessionCopyAsync(
+        SigningSessionClaims session,
+        CancellationToken ct
+    )
     {
         var row = await SessionRequestAsync(session, ct, tracked: false);
         if (row.Status != SigningRequestStatus.Signed)
@@ -745,7 +779,11 @@ public sealed class DocumentSigningService(
         return Copy(document, await ClinicNameAsync(row.ClinicId, ct));
     }
 
-    public async Task UnlockAsync(SigningSessionClaims session, SigningUnlockRequest request, CancellationToken ct)
+    public async Task UnlockAsync(
+        SigningSessionClaims session,
+        SigningUnlockRequest request,
+        CancellationToken ct
+    )
     {
         if (!StaffPinCredential.IsValidFormat(request.Pin))
             throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
@@ -756,7 +794,8 @@ public sealed class DocumentSigningService(
                 .StaffMembers.AsNoTracking()
                 .Where(x => x.OrganizationId == head.OrganizationId && x.Id == staffId && x.Active)
                 .Select(x => new { x.Id, x.UserId })
-                .SingleOrDefaultAsync(ct) ?? throw PinRefused();
+                .SingleOrDefaultAsync(ct)
+            ?? throw PinRefused();
         var staffAccess = await access.ResolveContextAsync(staff.UserId, head.ClinicId, ct);
         if (
             staffAccess.Status != EstablishmentAccessStatus.Authorized
@@ -779,11 +818,15 @@ public sealed class DocumentSigningService(
                     x.OrganizationId == head.OrganizationId && x.StaffMemberId == staff.Id
                 )
                 .ForUpdate()
-                .SingleOrDefaultAsync(ct) ?? throw PinRefused();
+                .SingleOrDefaultAsync(ct)
+            ?? throw PinRefused();
         var now = clock.GetUtcNow();
         if (credential.IsLocked(now))
             throw PinRefused();
-        if (PinHasher.VerifyHashedPassword(credential, credential.PinHash, request.Pin!) == PasswordVerificationResult.Failed)
+        if (
+            PinHasher.VerifyHashedPassword(credential, credential.PinHash, request.Pin!)
+            == PasswordVerificationResult.Failed
+        )
         {
             // The failure counts even though the request is refused.
             credential.Failed(now);
@@ -808,7 +851,9 @@ public sealed class DocumentSigningService(
     private static void RequireLeader(EstablishmentExecutionContext tenant)
     {
         if (tenant.OrganizationRole != "Leader")
-            throw new UnauthorizedAccessException("Só o líder pode consultar ou alterar documentos assinados.");
+            throw new UnauthorizedAccessException(
+                "Só o líder pode consultar ou alterar documentos assinados."
+            );
     }
 
     private static void RequireIssuer(EstablishmentExecutionContext tenant)
@@ -838,8 +883,11 @@ public sealed class DocumentSigningService(
         bool tracked = false
     )
     {
-        var query = db.SigningRequests.Where(x => x.ClinicId == session.ClinicId && x.Id == session.RequestId);
-        var row = await (tracked ? query : query.AsNoTracking()).SingleOrDefaultAsync(ct) ?? throw Session401();
+        var query = db.SigningRequests.Where(x =>
+            x.ClinicId == session.ClinicId && x.Id == session.RequestId
+        );
+        var row =
+            await (tracked ? query : query.AsNoTracking()).SingleOrDefaultAsync(ct) ?? throw Session401();
         EnsureSession(row, session);
         return row;
     }
@@ -865,7 +913,10 @@ public sealed class DocumentSigningService(
             throw Session410();
         }
         if (row.Status != SigningRequestStatus.Pending)
-            throw new ConflictException("O pedido de assinatura já não está pendente.", "SigningRequestClosed");
+            throw new ConflictException(
+                "O pedido de assinatura já não está pendente.",
+                "SigningRequestClosed"
+            );
     }
 
     private async Task EnsurePatientAndModuleAsync(SigningRequest row, CancellationToken ct)
@@ -924,7 +975,8 @@ public sealed class DocumentSigningService(
         await db
             .SignedDocuments.AsNoTracking()
             .Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
-            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+            .SingleOrDefaultAsync(ct)
+        ?? throw new NotFoundException();
 
     private async Task AuditReadAsync(
         EstablishmentExecutionContext tenant,

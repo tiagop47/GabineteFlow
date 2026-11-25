@@ -185,7 +185,9 @@ public sealed class PatientPrivacyService(
             xdContacts,
             preIntakes,
             sessionPacks,
-            signatures is null ? [] : await signatures.ExportPatientAsync(patient.OrganizationId, patientId, ct)
+            signatures is null
+                ? []
+                : await signatures.ExportPatientAsync(patient.OrganizationId, patientId, ct)
         );
     }
 
