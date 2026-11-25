@@ -9,6 +9,12 @@ import {
 } from './core/auth';
 export const routes: Routes = [
   {
+    // Isolated tablet signing mode: no staff guard, outside the authenticated shell.
+    path: 'assinar',
+    title: 'Assinar documento · GabineteFlow',
+    loadComponent: () => import('./features/signing/signing-session').then((m) => m.SigningSession),
+  },
+  {
     path: 'bloqueado',
     title: 'Ecrã bloqueado · GabineteFlow',
     loadComponent: () => import('./features/screen-lock/screen-lock').then((m) => m.ScreenLockPage),

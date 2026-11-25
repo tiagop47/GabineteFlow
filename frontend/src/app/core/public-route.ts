@@ -1,5 +1,10 @@
-/** Anonymous pages served by the public booking address. Kept in one place so auth redirects and
- * the PWA gating cannot drift apart. */
+/** Anonymous and isolated tablet pages served outside the authenticated shell. Kept in one place so
+ * auth redirects, crash handling and PWA gating cannot drift apart. */
 export function isPublicPageRoute(path: string): boolean {
-  return path.startsWith('/g/') || path.startsWith('/marcar/');
+  return (
+    path.startsWith('/g/') ||
+    path.startsWith('/marcar/') ||
+    path === '/assinar' ||
+    path.startsWith('/assinar/')
+  );
 }
