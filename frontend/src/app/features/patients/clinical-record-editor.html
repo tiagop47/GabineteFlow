@@ -8,81 +8,138 @@
   </p>
 
   <form [formGroup]="form" (ngSubmit)="submit()">
-    <fieldset class="plain-fieldset form-grid" [disabled]="busy()">
-      @if (!initialRecord()) {
-      <label>
-        Profissional de Saúde
-        <select formControlName="practitionerId" required>
+    <fieldset class="plain-fieldset form-grid min-w-0" [disabled]="busy() || unknownOutcome()">
+      @let practitionerInvalid = form.controls.practitionerId.touched &&
+      form.controls.practitionerId.invalid; @let titleInvalid = form.controls.title.touched &&
+      form.controls.title.invalid; @let notesInvalid = form.controls.notes.touched &&
+      form.controls.notes.invalid; @let diagnosisInvalid = form.controls.diagnosis.touched &&
+      form.controls.diagnosis.invalid; @let prescriptionInvalid = form.controls.prescription.touched
+      && form.controls.prescription.invalid; @let typeInvalid = form.controls.type.touched &&
+      form.controls.type.invalid; @if (!initialRecord() && canChoosePractitioner()) {
+      <div class="grid min-w-0 gap-1">
+        <label [attr.for]="domId('practitionerId')">Profissional de Saúde</label>
+        <select
+          [id]="domId('practitionerId')"
+          formControlName="practitionerId"
+          required
+          [attr.aria-invalid]="practitionerInvalid || null"
+          [attr.aria-describedby]="practitionerInvalid ? domId('practitionerId-error') : null"
+        >
           @for (pr of practitioners(); track pr.id) {
           <option [value]="pr.id">{{ pr.name }}</option>
-          }
-        </select>
-      </label>
-      } @if (!initialRecord() && practitionersError()) {
+          }</select
+        >@if (practitionerInvalid) {
+        <span class="field-error" [id]="domId('practitionerId-error')"
+          >{{ fieldError('practitionerId') }}</span
+        >
+        }
+      </div>
+      } @if (practitionersLoading()) {
+      <p class="full help" role="status">A carregar profissionais…</p>
+      } @else if (practitionersError()) {
       <div class="full">
-        <p class="alert" role="alert">
+        <p class="alert" role="status">
           Não foi possível carregar os profissionais. {{ practitionersError() }}
         </p>
         <button type="button" class="secondary" (click)="loadPractitioners()">
           Tentar novamente
         </button>
       </div>
-      } @if (!initialRecord() && !practitionersError() && practitioners().length === 0) {
+      } @else if (!initialRecord() && practitioners().length === 0) {
       <p class="full alert" role="status">
-        Não tem profissionais de saúde ativos neste gabinete. Peça ao líder para ativar um perfil
-        antes de registar notas clínicas.
+        Não tem profissionais de saúde disponíveis para este registo. Peça ao líder para verificar o
+        acesso e o perfil antes de registar notas clínicas.
       </p>
       }
 
-      <label [class.full]="!!initialRecord()">
-        Tipo de Registo
-        <select formControlName="type" required>
+      <div class="grid min-w-0 gap-1" [class.full]="!!initialRecord() || !canChoosePractitioner()">
+        <label [attr.for]="domId('type')">Tipo de Registo</label>
+        <select
+          [id]="domId('type')"
+          formControlName="type"
+          required
+          [attr.aria-invalid]="typeInvalid || null"
+          [attr.aria-describedby]="typeInvalid ? domId('type-error') : null"
+        >
           <option value="Consultation">{{ typeLabels['Consultation'] }}</option>
           <option value="Evolution">{{ typeLabels['Evolution'] }}</option>
           <option value="Anamnesis">{{ typeLabels['Anamnesis'] }}</option>
           <option value="TreatmentPlan">{{ typeLabels['TreatmentPlan'] }}</option>
         </select>
-      </label>
+        @if (typeInvalid) {
+        <span class="field-error" [id]="domId('type-error')">Escolha o tipo de registo.</span>
+        }
+      </div>
 
-      <label class="full">
-        Título / Resumo
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('title')">Título / Resumo</label>
         <input
+          [id]="domId('title')"
           formControlName="title"
           placeholder="Ex.: Consulta de rotina, Avaliação postural, Sessão #3"
           maxlength="150"
           required
-        />
-      </label>
+          [attr.aria-invalid]="titleInvalid || null"
+          [attr.aria-describedby]="titleInvalid ? domId('title-error') : null"
+        />@if (titleInvalid) {
+        <span class="field-error" [id]="domId('title-error')">{{ fieldError('title') }}</span>
+        }
+      </div>
 
-      <label class="full">
-        Notas Clínicas / Evolução
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('notes')">Notas Clínicas / Evolução</label>
         <textarea
+          [id]="domId('notes')"
           formControlName="notes"
           maxlength="4000"
           rows="5"
           placeholder="Descreva a evolução do paciente, queixas, testes realizados, intervenção efetuada..."
           required
-        ></textarea>
-      </label>
+          [attr.aria-invalid]="notesInvalid || null"
+          [attr.aria-describedby]="notesInvalid ? domId('notes-error') : null"
+        ></textarea
+        >@if (notesInvalid) {
+        <span class="field-error" [id]="domId('notes-error')">{{ fieldError('notes') }}</span>
+        }
+      </div>
 
-      <label class="full">
-        Diagnóstico Clínico <span class="help">Opcional</span>
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('diagnosis')"
+          >Diagnóstico Clínico <span class="help">Opcional</span></label
+        >
         <input
+          [id]="domId('diagnosis')"
           formControlName="diagnosis"
           placeholder="Ex.: Tendinite da coifa dos rotadores (CID/código ou texto livre)"
           maxlength="250"
-        />
-      </label>
+          [attr.aria-invalid]="diagnosisInvalid || null"
+          [attr.aria-describedby]="diagnosisInvalid ? domId('diagnosis-error') : null"
+        />@if (diagnosisInvalid) {
+        <span class="field-error" [id]="domId('diagnosis-error')"
+          >{{ fieldError('diagnosis') }}</span
+        >
+        }
+      </div>
 
-      <label class="full">
-        Prescrição / Recomendações <span class="help">Opcional</span>
+      <div class="full grid min-w-0 gap-1">
+        <label [attr.for]="domId('prescription')"
+          >Prescrição / Recomendações <span class="help">Opcional</span></label
+        >
         <textarea
+          [id]="domId('prescription')"
           formControlName="prescription"
           rows="3"
           placeholder="Exercícios prescritos, indicações terapêuticas, posologia ou recomendações..."
           maxlength="1000"
-        ></textarea>
-      </label>
+          [attr.aria-invalid]="prescriptionInvalid || null"
+          [attr.aria-describedby]="prescriptionInvalid ? domId('prescription-error') : null"
+        ></textarea
+        >@if (prescriptionInvalid) {
+        <span class="field-error" [id]="domId('prescription-error')"
+          >{{ fieldError('prescription') }}</span
+        >
+        }
+      </div>
 
       <div class="full confidential-toggle">
         <label class="checkbox-label">
@@ -97,13 +154,8 @@
       </div>
     </fieldset>
 
-    @if (form.invalid && form.touched) {
-    <p class="field-error" role="alert">
-      Preencha os campos obrigatórios: título até 150 caracteres, notas até 4000 e diagnóstico até
-      250.
-    </p>
-    } @if (conflict(); as latest) {
-    <div class="conflict" role="alert">
+    @if (conflict(); as latest) {
+    <div class="conflict wrap-anywhere" role="status">
       <p>
         <strong>Este registo foi alterado por outra pessoa</strong> depois de o ter aberto. As suas
         alterações continuam aqui; escolha com que versão quer ficar.
@@ -118,12 +170,6 @@
         <p><span class="help">Prescrição:</span> {{ latest.prescription }}</p>
         }
       </details>
-      <div class="form-actions">
-        <button type="button" class="secondary" [disabled]="busy()" (click)="useServerVersion()">
-          Usar a versão do servidor
-        </button>
-        <button type="submit" class="primary" [disabled]="busy()">Guardar a minha versão</button>
-      </div>
     </div>
     } @if (keptDraft()) {
     <div class="notice" role="status">
@@ -131,18 +177,15 @@
         Está a ver a versão guardada no servidor. O seu rascunho está conservado nesta janela até
         fechar o editor.
       </p>
-      <button type="button" class="secondary" (click)="restoreDraft()">
+      <button type="button" class="secondary" [disabled]="busy()" (click)="restoreDraft()">
         Voltar ao meu rascunho
       </button>
     </div>
     } @if (unknownOutcome()) {
-    <p class="alert" role="alert">
-      A resposta do gabinete não chegou. O registo pode ter sido guardado: confirme antes de tentar
-      de novo, para não duplicar notas clínicas.
+    <p class="alert" [attr.role]="error() ? null : 'alert'">
+      A resposta do gabinete não chegou. O registo pode ter sido guardado. Repita o mesmo pedido
+      para confirmar ou concluir a gravação.
     </p>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="verifyUnknownOutcome()">
-      Verificar se ficou guardado
-    </button>
     } @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
     }
@@ -151,8 +194,19 @@
       <button type="button" class="secondary" [disabled]="busy()" (click)="requestClose()">
         Cancelar
       </button>
-      <button type="submit" class="primary" [disabled]="busy()">
-        {{ busy() ? 'A guardar…' : (initialRecord() ? 'Atualizar Registo' : 'Guardar Registo') }}
+      @if (conflict()) {
+      <button type="button" class="secondary" [disabled]="busy()" (click)="useServerVersion()">
+        Usar a versão do servidor
+      </button>
+      }
+      <button
+        type="submit"
+        class="primary"
+        [class.disabled:opacity-100]="busy()"
+        [disabled]="busy() || (!unknownOutcome() && !initialRecord() && !canChoosePractitioner())"
+        [attr.aria-busy]="busy() ? 'true' : null"
+      >
+        {{ submitLabel() }}
       </button>
     </div>
   </form>
