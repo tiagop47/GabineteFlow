@@ -69,11 +69,17 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
         using var root = new ControllerTests.ControllerFactory();
         using var portalFactory = root.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
+            {
                 services.PostConfigure<CookieAuthenticationOptions>(
                     PatientPortalSession.Scheme,
                     options => options.ForwardAuthenticate = "Test"
-                )
-            )
+                );
+                // The tablet signing session is isolated the same way: its own cookie scheme.
+                services.PostConfigure<CookieAuthenticationOptions>(
+                    GabineteFlow.Api.Signing.SigningSession.Scheme,
+                    options => options.ForwardAuthenticate = "Test"
+                );
+            })
         );
         var endpoints = WriteEndpoints(root.Services).Where(x => x.HasBody).ToList();
         output.WriteLine($"{endpoints.Count} endpoints com corpo");
@@ -135,7 +141,11 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
                 "/" + FillRoute(x),
                 x.ParameterDescriptions.Any(p => p.Source == BindingSource.Body),
                 x.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>()
-                    .Any(a => a.AuthenticationSchemes == PatientPortalSession.Scheme)
+                    .Any(a =>
+                        a.AuthenticationSchemes
+                            is PatientPortalSession.Scheme
+                                or GabineteFlow.Api.Signing.SigningSession.Scheme
+                    )
             ))
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ThenBy(x => x.Method.Method, StringComparer.Ordinal)

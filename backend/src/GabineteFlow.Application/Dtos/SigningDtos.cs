@@ -25,7 +25,11 @@ public sealed record PublishDocumentTemplate(
     IReadOnlyList<DocumentTemplateOption>? Options
 );
 
-public sealed record CreateSigningRequest(Guid PatientId, Guid? TemplateVersionId, Guid? WitnessStaffMemberId);
+public sealed record CreateSigningRequest(
+    Guid PatientId,
+    Guid? TemplateVersionId,
+    Guid? WitnessStaffMemberId
+);
 
 /// <summary>Returned once: the secret is never stored in clear and never goes in a URL.</summary>
 public sealed record SigningRequestCreated(Guid RequestId, string AccessSecret, DateTimeOffset ExpiresAtUtc);

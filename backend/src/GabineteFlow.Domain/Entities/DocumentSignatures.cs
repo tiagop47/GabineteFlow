@@ -333,7 +333,8 @@ public sealed class StaffPinCredential
     public string UpdatedByUserId { get; private set; } = "";
     public int Version { get; private set; }
 
-    public static bool IsValidFormat(string? pin) => pin is { Length: >= 4 and <= 8 } && pin.All(char.IsAsciiDigit);
+    public static bool IsValidFormat(string? pin) =>
+        pin is { Length: >= 4 and <= 8 } && pin.All(char.IsAsciiDigit);
 
     public void Set(string pinHash, string actorId, DateTimeOffset now)
     {

@@ -32,11 +32,19 @@ public interface IDocumentSigningService
         CancellationToken ct
     );
 
-    Task<SigningRequestView> GetRequestAsync(EstablishmentExecutionContext tenant, Guid id, CancellationToken ct);
+    Task<SigningRequestView> GetRequestAsync(
+        EstablishmentExecutionContext tenant,
+        Guid id,
+        CancellationToken ct
+    );
 
     Task CancelRequestAsync(EstablishmentExecutionContext tenant, Guid id, CancellationToken ct);
 
-    Task<SignedDocumentView> GetDocumentAsync(EstablishmentExecutionContext tenant, Guid id, CancellationToken ct);
+    Task<SignedDocumentView> GetDocumentAsync(
+        EstablishmentExecutionContext tenant,
+        Guid id,
+        CancellationToken ct
+    );
 
     Task<SignedDocumentCopy> GetDocumentCopyAsync(
         EstablishmentExecutionContext tenant,
@@ -52,7 +60,12 @@ public interface IDocumentSigningService
         CancellationToken ct
     );
 
-    Task SetPinAsync(EstablishmentExecutionContext tenant, Guid staffMemberId, SetStaffPin request, CancellationToken ct);
+    Task SetPinAsync(
+        EstablishmentExecutionContext tenant,
+        Guid staffMemberId,
+        SetStaffPin request,
+        CancellationToken ct
+    );
 
     Task RemovePinAsync(EstablishmentExecutionContext tenant, Guid staffMemberId, CancellationToken ct);
 
@@ -64,9 +77,17 @@ public interface IDocumentSigningService
 
     Task<SigningSessionTicket> OpenSessionAsync(OpenSigningSession request, CancellationToken ct);
 
-    Task<SigningSessionView> GetSessionAsync(SigningSessionClaims session, string csrfToken, CancellationToken ct);
+    Task<SigningSessionView> GetSessionAsync(
+        SigningSessionClaims session,
+        string csrfToken,
+        CancellationToken ct
+    );
 
-    Task<SigningPreview> PreviewAsync(SigningSessionClaims session, SigningPreviewRequest request, CancellationToken ct);
+    Task<SigningPreview> PreviewAsync(
+        SigningSessionClaims session,
+        SigningPreviewRequest request,
+        CancellationToken ct
+    );
 
     /// <summary>Created is false for an identical replay of an already recorded submission.</summary>
     Task<(SigningReceipt Receipt, bool Created)> SignAsync(
