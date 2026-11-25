@@ -173,6 +173,38 @@ describe('Hoje', () => {
     expect(fixture.nativeElement.textContent).toContain('Maria Silva');
   });
 
+  it('reserva a faixa de atualização durante a carga inicial sem recriar o botão', () => {
+    const pending = new Subject<TodayView>();
+    api.today.mockReturnValueOnce(pending);
+    TestBed.inject(Session).user.set(reception);
+    const fixture = TestBed.createComponent(Today);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const refresh = Array.from(html.querySelectorAll('button')).find((item) =>
+      item.textContent?.toLowerCase().includes('atualizar'),
+    );
+    expect(refresh).toBeDefined();
+    // aria-disabled keeps the action focusable while the read is in flight.
+    expect(refresh!.getAttribute('aria-disabled')).toBe('true');
+    expect((refresh as HTMLButtonElement).disabled).toBe(false);
+    // Stable geometry: fixed-height status line and fixed-width action.
+    expect(refresh!.className).toContain('w-32');
+    const status = html.querySelector('p.min-h-10');
+    expect(status).not.toBeNull();
+    expect(status!.querySelector('gf-skeleton')).not.toBeNull();
+    expect(html.querySelector('gf-skeleton')).not.toBeNull();
+
+    pending.next(day);
+    fixture.detectChanges();
+    const loaded = Array.from(html.querySelectorAll('button')).find((item) =>
+      item.textContent?.includes('Atualizar'),
+    );
+    expect(loaded).toBe(refresh);
+    expect(loaded!.getAttribute('aria-disabled')).not.toBe('true');
+    expect(html.querySelector('#today-summary-title')).toBeNull();
+  });
+
   it('mostra o erro e permite tentar outra vez', async () => {
     api.today.mockReturnValueOnce(throwError(() => new Error('rede')));
     const fixture = TestBed.createComponent(Today);
@@ -191,6 +223,65 @@ describe('Hoje', () => {
     fixture.detectChanges();
 
     expect(api.today).toHaveBeenCalledTimes(2);
+    expect(html.textContent).toContain('Marcações hoje');
+  });
+
+  it('mantém o foco em Atualizar enquanto a leitura está pendente', async () => {
+    const fixture = await start(reception);
+    const html = fixture.nativeElement as HTMLElement;
+    const refresh = Array.from(html.querySelectorAll('button')).find((item) =>
+      item.textContent?.includes('Atualizar'),
+    ) as HTMLButtonElement;
+    refresh.focus();
+    const pending = new Subject<TodayView>();
+    api.today.mockReturnValueOnce(pending);
+    refresh.click();
+    fixture.detectChanges();
+
+    expect(document.activeElement).toBe(refresh);
+    expect(refresh.disabled).toBe(false);
+    expect(refresh.getAttribute('aria-disabled')).toBe('true');
+
+    pending.next(day);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(refresh);
+  });
+
+  it('mantém «Tentar novamente» na página e focável durante a nova tentativa', async () => {
+    api.today.mockReturnValueOnce(throwError(() => new Error('rede')));
+    TestBed.inject(Session).user.set(reception);
+    const fixture = TestBed.createComponent(Today);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const retry = Array.from(html.querySelectorAll('button')).find((item) =>
+      item.textContent?.includes('Tentar novamente'),
+    ) as HTMLButtonElement;
+    retry.focus();
+    const pending = new Subject<TodayView>();
+    api.today.mockReturnValueOnce(pending);
+    retry.click();
+    fixture.detectChanges();
+
+    expect(retry.isConnected).toBe(true);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    // Busy state is visible and no second update strip/button appears above the error.
+    expect(retry.textContent).toContain('A tentar…');
+    expect(retry.className).toContain('aria-disabled:opacity-50');
+    expect(html.querySelector('gf-skeleton')).toBeNull();
+    expect(
+      Array.from(html.querySelectorAll('button')).some((item) =>
+        item.textContent?.toLowerCase().includes('atualizar'),
+      ),
+    ).toBe(false);
+
+    pending.next(day);
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(html.textContent).toContain('Marcações hoje');
   });
 });
@@ -233,7 +324,7 @@ describe('Hoje — atualização controlada', () => {
     );
   }
 
-  it('atualiza a cada 60 segundos e manualmente sem esconder o resumo', async () => {
+  it('atualiza a cada 60 segundos e recupera quando um pedido fica pendente', async () => {
     fixture = TestBed.createComponent(Today);
     await render();
     vi.advanceTimersByTime(59_000);
@@ -241,20 +332,39 @@ describe('Hoje — atualização controlada', () => {
     vi.advanceTimersByTime(1_000);
     await render();
     expect(api.today).toHaveBeenCalledTimes(2);
+
     const pending = new Subject<TodayView>();
     api.today.mockReturnValue(pending);
-    expect(button('Atualizar')).toBeDefined();
     button('Atualizar')!.click();
     await render();
     expect(fixture.nativeElement.textContent).toContain('Maria Silva');
     expect(fixture.nativeElement.querySelector('gf-skeleton')).toBeNull();
-    vi.advanceTimersByTime(120_000);
-    expect(api.today).toHaveBeenCalledTimes(3);
-    expect(pending.observed).toBe(true);
+
+    // Um pedido que nunca responde liberta-se ao fim do limite e a ação volta.
+    vi.advanceTimersByTime(15_000);
+    await render();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível atualizar');
+    expect(fixture.nativeElement.textContent).toContain('Maria Silva');
+    const refresh = button('Atualizar')!;
+    expect(refresh.getAttribute('aria-disabled')).not.toBe('true');
+
+    api.today.mockReturnValue(of(day));
+    refresh.click();
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(4);
+    expect(fixture.nativeElement.textContent).not.toContain('Não foi possível atualizar');
+
+    // A leitura periódica continua e o pedido pode ser cancelado ao destruir.
+    const stuck = new Subject<TodayView>();
+    api.today.mockReturnValue(stuck);
+    vi.advanceTimersByTime(60_000);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(5);
+    expect(stuck.observed).toBe(true);
     fixture.destroy();
-    expect(pending.observed).toBe(false);
+    expect(stuck.observed).toBe(false);
     vi.advanceTimersByTime(120_000);
-    expect(api.today).toHaveBeenCalledTimes(3);
+    expect(api.today).toHaveBeenCalledTimes(5);
   });
 
   it('suspende leituras ocultas e atualiza ao regressar', async () => {
@@ -292,7 +402,8 @@ describe('Hoje — atualização controlada', () => {
     await render();
     visibility = 'hidden';
     document.dispatchEvent(new Event('visibilitychange'));
-    vi.advanceTimersByTime(60_000);
+    // Menos que o limite do pedido: a leitura continua pendente ao regressar.
+    vi.advanceTimersByTime(10_000);
     visibility = 'visible';
     document.dispatchEvent(new Event('visibilitychange'));
     expect(api.today).toHaveBeenCalledTimes(1);
@@ -454,6 +565,104 @@ describe('Hoje — atualização controlada', () => {
     expect(fixture.nativeElement.textContent).toContain('07/07/2026');
     expect(fixture.nativeElement.textContent).not.toContain('Marcações hoje');
   });
+
+  it('mantém o aviso de dia mudado quando uma resposta de ontem chega atrasada', async () => {
+    api.today.mockReturnValueOnce(
+      of({ ...day, date: '2026-07-07', timeZone: 'Europe/Lisbon', now: '2026-07-07T22:59:59Z' }),
+    );
+    fixture = TestBed.createComponent(Today);
+    await render();
+
+    // Atualização manual iniciada às 23:59:59 locais; a meia-noite passa antes da resposta.
+    const pending = new Subject<TodayView>();
+    api.today.mockReturnValueOnce(pending);
+    button('Atualizar')!.click();
+    await render();
+    vi.advanceTimersByTime(2_000);
+    await render();
+    expect(fixture.nativeElement.textContent).toContain('O dia mudou');
+
+    pending.next({
+      ...day,
+      date: '2026-07-07',
+      timeZone: 'Europe/Lisbon',
+      now: '2026-07-07T22:59:59Z',
+    });
+    await render();
+    const text = fixture.nativeElement.textContent ?? '';
+    expect(text).toContain('O dia mudou');
+    expect(text).toContain('Contagens de');
+    expect(text).not.toContain('Marcações hoje');
+
+    // A leitura seguinte já pede o novo dia.
+    api.today.mockReturnValue(
+      of({ ...day, date: '2026-07-08', timeZone: 'Europe/Lisbon', now: '2026-07-08T00:00:00Z' }),
+    );
+    vi.advanceTimersByTime(1_000);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(3);
+    expect(fixture.nativeElement.textContent).not.toContain('O dia mudou');
+    expect(fixture.nativeElement.textContent).toContain('Marcações hoje');
+  });
+
+  it('espacia as novas tentativas quando o servidor continua no dia anterior', async () => {
+    // Relógio do servidor atrasado na meia-noite: cada resposta traz ainda a data antiga.
+    api.today.mockReturnValue(
+      of({ ...day, date: '2026-07-07', timeZone: 'Europe/Lisbon', now: '2026-07-07T22:59:59Z' }),
+    );
+    fixture = TestBed.createComponent(Today);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(1);
+
+    // Um segundo depois da meia-noite local o dia vira e pede a leitura nova.
+    vi.advanceTimersByTime(1_000);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(2);
+
+    // Sem novo pedido ao segundo; o ciclo seguinte só abre 5 s depois.
+    vi.advanceTimersByTime(3_000);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(2_000);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(4_000);
+    await render();
+    expect(api.today).toHaveBeenCalledTimes(3);
+  });
+
+  it('agrupa as contagens antigas sob a data explícita da última leitura', async () => {
+    api.today.mockReturnValueOnce(
+      of({ ...day, date: '2026-07-07', timeZone: 'Europe/Lisbon', now: '2026-07-07T22:59:59Z' }),
+    );
+    fixture = TestBed.createComponent(Today);
+    await render();
+    api.today.mockReturnValue(throwError(() => new Error('offline')));
+    vi.advanceTimersByTime(1_000);
+    await render();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const heading = html.querySelector('#today-summary-title');
+    expect(heading?.textContent).toContain('7 de julho de 2026');
+    const section = html.querySelector(
+      'section[aria-labelledby="today-summary-title"]',
+    ) as HTMLElement;
+    expect(section).not.toBeNull();
+    const labels = Array.from(section.querySelectorAll('p.text-muted')).map((el) =>
+      el.textContent?.trim(),
+    );
+    const values = Array.from(section.querySelectorAll('p.tabular-nums')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(labels).toEqual([
+      'Marcações na data do resumo',
+      'Por confirmar',
+      'Concluídas',
+      'Ainda por vir',
+    ]);
+    expect(values).toEqual(['3', '1', '0', '2']);
+    expect(section.textContent).not.toContain('Marcações hoje');
+  });
 });
 
 describe('Hoje — packs a expirar e pré-ficha', () => {
@@ -519,11 +728,38 @@ describe('Hoje — packs a expirar e pré-ficha', () => {
     );
     expect(fichaLinks).toHaveLength(5);
     expect(fichaLinks[0].getAttribute('href')).toBe('/pacientes/pat-1');
+    // gfButton garante o alvo de toque de 40 px.
+    expect(fichaLinks[0].className).toContain('min-h-10');
 
     const allLink = Array.from(html.querySelectorAll('a')).find((a) =>
       a.textContent?.includes('Ver todos os pacientes'),
     );
     expect(allLink?.getAttribute('href')).toBe('/pacientes');
+    expect(allLink?.className).toContain('min-h-10');
+  });
+
+  it('permite quebrar nomes longos sem espaços nos packs e na agenda', async () => {
+    const longName = 'PacienteComNomeExtremamenteLongoSemEspacosParaTesteDeQuebra';
+    api.today.mockReturnValue(
+      of({
+        ...day,
+        expiringPacks: {
+          count: 1,
+          items: [{ ...packItems(1)[0], patientName: longName }],
+        },
+        agenda: {
+          ...day.agenda,
+          appointments: [{ ...day.agenda.appointments[0], patientName: longName }],
+        },
+      }),
+    );
+    const fixture = await start();
+    const html = fixture.nativeElement as HTMLElement;
+    const names = Array.from(html.querySelectorAll('p.font-medium')).filter((p) =>
+      p.textContent?.includes(longName),
+    );
+    expect(names).toHaveLength(2);
+    names.forEach((name) => expect(name.className).toContain('wrap-anywhere'));
   });
 
   it('não mostra excedente quando a contagem cabe nos itens', async () => {
