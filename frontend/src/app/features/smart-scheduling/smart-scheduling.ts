@@ -29,14 +29,30 @@ import { Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { toInstant } from '../../core/clinic-time';
 import { ListPages, paged } from '../../shared/paged';
+import { Dialog } from '../../shared/dialog';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PageHeader } from '../../shared/ui/page-header';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import { SmartSchedulingApi, Suggestion, Vacancy, WaitlistEntry } from './smart-scheduling-api';
 
+interface WaitlistFormErrors {
+  patientId?: string;
+  serviceId?: string;
+  earliest?: string;
+  latest?: string;
+}
+
 @Component({
   selector: 'gf-smart-scheduling',
-  imports: [FormsModule, RouterLink, WhatsappContact, ListPages, PageHeader, ...UI_PRIMITIVES],
+  imports: [
+    Dialog,
+    FormsModule,
+    RouterLink,
+    WhatsappContact,
+    ListPages,
+    PageHeader,
+    ...UI_PRIMITIVES,
+  ],
   templateUrl: './smart-scheduling.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -45,10 +61,12 @@ export class SmartScheduling {
   private readonly api = inject(SmartSchedulingApi);
   private readonly clinic = inject(ClinicApi);
   private readonly destroy = inject(DestroyRef);
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   private readonly patientSearch = viewChild<ElementRef<HTMLInputElement>>('patientSearch');
   private readonly confirmation = viewChild<ElementRef<HTMLElement>>('confirmation');
   private readonly approveButton = viewChild<ElementRef<HTMLButtonElement>>('approveButton');
+  private readonly keepCancelBtn = viewChild<ElementRef<HTMLButtonElement>>('keepCancelBtn');
   private readonly intervalFormat = computed(() => {
     const options: Intl.DateTimeFormatOptions = {
       timeZone: this.session.timeZone(),
@@ -76,19 +94,28 @@ export class SmartScheduling {
   protected readonly services = signal<Service[]>([]);
   protected readonly practitioners = signal<Practitioner[]>([]);
   protected readonly error = signal('');
-  protected readonly loadError = signal('');
+  protected readonly formError = signal('');
+  protected readonly formErrors = signal<WaitlistFormErrors>({});
+  protected readonly vacanciesError = signal('');
+  protected readonly waitlistError = signal('');
   protected readonly suggestionError = signal('');
   protected readonly approvalError = signal('');
   protected readonly cancelError = signal('');
+  protected readonly cancelStale = signal(false);
+  protected readonly cancelNotice = signal('');
+  protected readonly pendingCancel = signal<WaitlistEntry | null>(null);
   protected readonly success = signal('');
   protected readonly busy = signal(false);
-  protected readonly loading = signal(true);
+  protected readonly loadingVacancies = signal(true);
+  protected readonly loadingWaitlist = signal(true);
+  protected readonly loading = computed(() => this.loadingVacancies() || this.loadingWaitlist());
   protected readonly loadingSuggestions = signal(false);
   protected readonly showForm = signal(false);
   protected readonly searching = signal(false);
   protected readonly searched = signal(false);
   protected readonly patientQuery = signal('');
   protected readonly page = signal(1);
+  protected readonly requestedPage = signal(1);
   protected readonly totalPages = signal(1);
   protected readonly bookedId = signal<string | null>(null);
   private readonly query = new Subject<string>();
@@ -98,7 +125,8 @@ export class SmartScheduling {
   protected earliest = '';
   protected latest = '';
   private generation = 0;
-  private reloadGeneration = 0;
+  private vacanciesGeneration = 0;
+  private waitlistGeneration = 0;
   protected intervalLabel(start: string, end: string): string {
     const from = new Date(start);
     const to = new Date(end);
@@ -133,7 +161,7 @@ export class SmartScheduling {
             // Cancel the previous request as soon as the search text changes.
             switchMap(() => this.clinic.bookingPatients(query)),
             catchError((e) => {
-              this.error.set(errorMessage(e));
+              this.formError.set(errorMessage(e));
               return of(null);
             }),
           );
@@ -146,7 +174,7 @@ export class SmartScheduling {
           this.searched.set(patients !== null);
           this.patients.set(patients ?? []);
         },
-        error: (e) => this.error.set(errorMessage(e)),
+        error: (e) => this.formError.set(errorMessage(e)),
       });
     this.clinic
       .services()
@@ -165,12 +193,25 @@ export class SmartScheduling {
     void this.reload();
   }
   protected search(value: string): void {
-    this.error.set('');
+    this.formError.set('');
     this.patientQuery.set(value);
     this.query.next(value.trim());
   }
+  protected clearFormFieldError(field: keyof WaitlistFormErrors): void {
+    const current = this.formErrors();
+    if (!current[field] && !(field === 'earliest' && current.latest)) return;
+    const next: WaitlistFormErrors = { ...current };
+    delete next[field];
+    if (field === 'earliest' && this.earliest && this.latest && this.latest > this.earliest) {
+      delete next.latest;
+    }
+    this.formErrors.set(next);
+    if (!Object.keys(next).length) this.formError.set('');
+  }
   protected toggleForm(trigger: HTMLElement): void {
     this.showForm.update((open) => !open);
+    this.formError.set('');
+    this.formErrors.set({});
     if (this.showForm()) {
       afterNextRender(() => this.patientSearch()?.nativeElement.focus(), {
         injector: this.injector,
@@ -179,42 +220,102 @@ export class SmartScheduling {
       trigger.focus();
     }
   }
-  protected async refresh(heading: HTMLElement): Promise<void> {
+  protected async refreshVacancies(heading: HTMLElement): Promise<void> {
+    if (this.busy() || this.loadingVacancies()) return;
     this.approvalError.set('');
     this.clearSelection();
     heading.focus();
-    await this.reload();
+    await this.loadVacancies();
   }
-  protected async reload(page = this.page()): Promise<boolean> {
-    const generation = ++this.reloadGeneration;
-    this.loading.set(true);
-    this.loadError.set('');
+  protected async retryWaitlist(heading: HTMLElement): Promise<void> {
+    if (this.busy() || this.loadingWaitlist()) return;
+    heading.focus();
+    await this.loadWaitlist(this.requestedPage());
+  }
+  protected async loadVacancies(): Promise<boolean> {
+    const generation = ++this.vacanciesGeneration;
+    this.loadingVacancies.set(true);
+    this.vacanciesError.set('');
     try {
-      const [entries, vacancies] = await Promise.all([
-        firstValueFrom(this.api.list(page)),
-        firstValueFrom(this.api.vacancies()),
-      ]);
-      if (generation !== this.reloadGeneration) return false;
-      this.entries.set(entries.items);
-      this.page.set(entries.page);
-      this.totalPages.set(entries.totalPages);
+      const vacancies = await firstValueFrom(this.api.vacancies());
+      if (generation !== this.vacanciesGeneration) return false;
       this.vacancies.set(vacancies);
       return true;
     } catch (e) {
-      if (generation === this.reloadGeneration) this.loadError.set(errorMessage(e));
+      if (generation === this.vacanciesGeneration) this.vacanciesError.set(errorMessage(e));
       return false;
     } finally {
-      if (generation === this.reloadGeneration) this.loading.set(false);
+      if (generation === this.vacanciesGeneration) this.loadingVacancies.set(false);
     }
+  }
+  protected async loadWaitlist(page = this.requestedPage()): Promise<boolean> {
+    const generation = ++this.waitlistGeneration;
+    this.requestedPage.set(page);
+    this.loadingWaitlist.set(true);
+    this.waitlistError.set('');
+    try {
+      const entries = await firstValueFrom(this.api.list(page));
+      if (generation !== this.waitlistGeneration) return false;
+      this.entries.set(entries.items);
+      this.page.set(entries.page);
+      this.totalPages.set(entries.totalPages);
+      return true;
+    } catch (e) {
+      if (generation === this.waitlistGeneration) this.waitlistError.set(errorMessage(e));
+      return false;
+    } finally {
+      if (generation === this.waitlistGeneration) this.loadingWaitlist.set(false);
+    }
+  }
+  protected async reload(page = this.page()): Promise<boolean> {
+    const [waitlistOk, vacanciesOk] = await Promise.all([
+      this.loadWaitlist(page),
+      this.loadVacancies(),
+    ]);
+    return waitlistOk && vacanciesOk;
+  }
+  protected changePage(target: number, heading: HTMLElement): void {
+    if (this.busy() || this.loadingWaitlist() || target < 1 || target > this.totalPages()) return;
+    heading.focus();
+    void this.loadWaitlist(target);
   }
   protected async add(): Promise<void> {
     if (this.busy()) return;
-    this.busy.set(true);
-    this.error.set('');
+    this.formError.set('');
     this.success.set('');
+    const errors: WaitlistFormErrors = {};
+    let firstInvalidId: string | null = null;
+    if (!this.patientId) {
+      errors.patientId = 'Selecione um paciente.';
+      firstInvalidId ??= 'waitlist-patient';
+    }
+    if (!this.serviceId) {
+      errors.serviceId = 'Selecione um serviço.';
+      firstInvalidId ??= 'waitlist-service';
+    }
+    if (!this.earliest) {
+      errors.earliest = 'Indique a data e hora iniciais.';
+      firstInvalidId ??= 'waitlist-earliest';
+    }
+    if (!this.latest) {
+      errors.latest = 'Indique a data e hora finais.';
+      firstInvalidId ??= 'waitlist-latest';
+    } else if (this.earliest && this.latest <= this.earliest) {
+      errors.latest = 'A data final deve ser posterior à inicial.';
+      firstInvalidId ??= 'waitlist-latest';
+    }
+    this.formErrors.set(errors);
+    if (firstInvalidId) {
+      this.formError.set('Complete os dados da lista de espera.');
+      const targetId = firstInvalidId;
+      afterNextRender(
+        () => this.host.nativeElement.querySelector<HTMLElement>(`#${targetId}`)?.focus(),
+        { injector: this.injector },
+      );
+      return;
+    }
+    this.busy.set(true);
     try {
-      if (!this.patientId || !this.serviceId || !this.earliest || !this.latest)
-        throw new Error('Complete os dados da lista de espera.');
       await firstValueFrom(
         this.api.add({
           patientId: this.patientId,
@@ -226,9 +327,16 @@ export class SmartScheduling {
       );
       this.success.set('Paciente adicionado à lista de espera.');
       this.search('');
+      this.serviceId = '';
+      this.practitionerId = '';
+      this.earliest = '';
+      this.latest = '';
+      this.formErrors.set({});
+      this.formError.set('');
+      this.showForm.set(false);
       await this.reloadSelection(1);
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.formError.set(errorMessage(e));
     } finally {
       this.busy.set(false);
     }
@@ -276,7 +384,8 @@ export class SmartScheduling {
     vacancy = this.selectedVacancy(),
   ): Promise<void> {
     this.clearSelection();
-    if (await this.reload(page)) {
+    const [, vacanciesOk] = await Promise.all([this.loadWaitlist(page), this.loadVacancies()]);
+    if (vacanciesOk) {
       const current = this.vacancies().find((row) => row.id === vacancy?.id);
       if (current) await this.chooseVacancy(current);
     }
@@ -313,17 +422,79 @@ export class SmartScheduling {
       this.busy.set(false);
     }
   }
-  protected async cancel(entry: WaitlistEntry, heading: HTMLElement): Promise<void> {
+  protected requestCancel(entry: WaitlistEntry): void {
     if (this.busy()) return;
+    this.cancelError.set('');
+    this.cancelStale.set(false);
+    this.cancelNotice.set('');
+    this.pendingCancel.set(entry);
+    afterNextRender(() => this.keepCancelBtn()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+  protected closeCancelDialog(): void {
+    if (this.busy()) return;
+    this.pendingCancel.set(null);
+    this.cancelStale.set(false);
+    this.cancelError.set('');
+  }
+  protected async confirmCancel(heading: HTMLElement): Promise<void> {
+    const entry = this.pendingCancel();
+    if (this.busy() || !entry || this.cancelStale()) return;
+    this.busy.set(true);
+    this.cancelError.set('');
+    this.cancelNotice.set('');
+    try {
+      await firstValueFrom(this.api.cancel(entry));
+      this.pendingCancel.set(null);
+      this.cancelStale.set(false);
+      this.cancelNotice.set(`Pedido de ${entry.patientName} retirado da lista de espera.`);
+      afterNextRender(() => heading.focus(), { injector: this.injector });
+      await this.reloadSelection();
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && [409, 412].includes(e.status)) {
+        this.cancelStale.set(true);
+        this.cancelError.set(
+          'Este pedido foi alterado ou já foi tratado por outra pessoa. Atualize a lista antes de continuar.',
+        );
+      } else {
+        this.cancelError.set(errorMessage(e));
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+  protected async refreshAfterCancelConflict(heading: HTMLElement): Promise<void> {
+    const entry = this.pendingCancel();
+    if (this.busy() || !entry) return;
     this.busy.set(true);
     this.cancelError.set('');
     try {
-      await firstValueFrom(this.api.cancel(entry));
-      heading.focus();
-      await this.reloadSelection();
-    } catch (e) {
-      this.cancelError.set(errorMessage(e));
-      heading.focus();
+      const [waitlistOk] = await Promise.all([
+        this.loadWaitlist(this.page()),
+        this.loadVacancies(),
+      ]);
+      if (!waitlistOk) {
+        this.cancelError.set(this.waitlistError() || 'Não foi possível atualizar a lista.');
+        return;
+      }
+      const refreshed = this.entries().find((row) => row.id === entry.id);
+      if (refreshed && refreshed.status === 'Waiting') {
+        this.pendingCancel.set(refreshed);
+        this.cancelStale.set(false);
+        afterNextRender(() => this.keepCancelBtn()?.nativeElement.focus(), {
+          injector: this.injector,
+        });
+      } else {
+        this.pendingCancel.set(null);
+        this.cancelStale.set(false);
+        this.cancelNotice.set(
+          refreshed
+            ? `Lista atualizada. O pedido de ${entry.patientName} já não está em espera.`
+            : `Lista atualizada. O pedido de ${entry.patientName} não aparece na página atual; verifique a lista antes de tentar novamente.`,
+        );
+        afterNextRender(() => heading.focus(), { injector: this.injector });
+      }
     } finally {
       this.busy.set(false);
     }

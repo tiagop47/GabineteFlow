@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
+import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Availability, AvailabilityApi } from './availability-api';
 import { Schedules } from './schedules';
@@ -46,6 +48,7 @@ describe('Horários', () => {
     TestBed.configureTestingModule({
       imports: [Schedules],
       providers: [
+        provideRouter([]),
         { provide: ClinicApi, useValue: api },
         { provide: AvailabilityApi, useValue: availability },
       ],
@@ -127,9 +130,13 @@ describe('Horários', () => {
     fixture.detectChanges();
     button(element, 'Bruno').click();
     fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
 
     expect(element.textContent).toContain('ainda não foram guardadas');
     expect(element.textContent).toContain('Horário de Ana');
+    expect(document.activeElement).toBe(button(element, 'Continuar a editar'));
+    expect(button(element, 'Descartar e trocar').classList).toContain('border-danger');
 
     button(element, 'Descartar e trocar').click();
     fixture.detectChanges();
@@ -161,5 +168,36 @@ describe('Horários', () => {
 
     expect(element.textContent).not.toContain('ainda não foram guardadas');
     expect(element.textContent).toContain('Horário de Bruno');
+  });
+
+  it('mostra ligação para gerir funcionários no estado vazio apenas a quem pode gerir a equipa', async () => {
+    api.practitioners.mockReturnValue(of([]));
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'u-leader',
+      name: 'Líder',
+      clinicId: 'c1',
+      clinicName: 'Gabinete Central',
+      organizationRole: 'Leader',
+      roles: ['Admin'],
+      capabilities: ['Availability.Manage', 'Team.Manage'],
+      timeZone: 'Europe/Lisbon',
+      activeModules: [],
+      mustChangePassword: false,
+      staffProfileRequired: false,
+    });
+    const fixture = await start();
+    const element = fixture.nativeElement as HTMLElement;
+    const link = element.querySelector<HTMLAnchorElement>('a[href="/funcionarios"]');
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toContain('Gerir funcionários');
+
+    session.user.set({
+      ...session.user()!,
+      organizationRole: 'Member',
+      capabilities: ['Availability.Manage'],
+    });
+    fixture.detectChanges();
+    expect(element.querySelector('a[href="/funcionarios"]')).toBeNull();
   });
 });
