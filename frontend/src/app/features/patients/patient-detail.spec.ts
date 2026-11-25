@@ -159,7 +159,9 @@ describe('Ficha do paciente', () => {
     expect(element.querySelector('[role="tabpanel"]')?.id).toBe('panel-appointments');
 
     // Keyboard ArrowLeft moves back to clinical tab.
-    tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    appointmentsTab.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+    );
     fixture.detectChanges();
     expect(clinicalTab.getAttribute('aria-selected')).toBe('true');
     fixture.destroy();
