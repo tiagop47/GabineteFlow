@@ -15,7 +15,7 @@ export const routes: Routes = [
   },
   {
     path: 'estabelecimentos',
-    title: 'Escolher estabelecimento · GabineteFlow',
+    title: 'Escolher gabinete · GabineteFlow',
     loadComponent: () =>
       import('./features/establishments/establishments').then((m) => m.Establishments),
   },
@@ -93,7 +93,7 @@ export const routes: Routes = [
       },
       {
         path: 'equipa',
-        title: 'Funcionários · GabineteFlow',
+        title: 'Equipa e gabinetes · GabineteFlow',
         canActivate: [teamManager],
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/team/team').then((m) => m.Team),

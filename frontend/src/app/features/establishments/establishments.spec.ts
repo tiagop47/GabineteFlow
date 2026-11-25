@@ -8,6 +8,7 @@ describe('Escolha de gabinete', () => {
     clearContext: vi.fn(),
     establishments: vi.fn(),
     selectEstablishment: vi.fn(),
+    logout: vi.fn(),
   };
   const router = { navigate: vi.fn(), navigateByUrl: vi.fn() };
   const route = { snapshot: { queryParamMap: convertToParamMap({}) } };
@@ -17,6 +18,7 @@ describe('Escolha de gabinete', () => {
     localStorage.clear();
     vi.resetAllMocks();
     auth.selectEstablishment.mockResolvedValue(undefined);
+    auth.logout.mockResolvedValue(undefined);
     router.navigate.mockResolvedValue(true);
     router.navigateByUrl.mockResolvedValue(true);
     route.snapshot.queryParamMap = convertToParamMap({});
@@ -154,5 +156,209 @@ describe('Escolha de gabinete', () => {
     expect(el.textContent).toContain('Conta suspensa');
     expect(el.textContent).toContain('suporte@gabineteflow.pt');
     expect(el.querySelector('ul')).toBeNull();
+  });
+
+  it('mostra erro e nova tentativa no ecrã suspenso quando terminar sessão falha', async () => {
+    auth.establishments.mockResolvedValue([
+      {
+        id: 'a',
+        organizationId: 'org-a',
+        organizationName: 'Organização A',
+        name: 'Sede',
+        operational: false,
+      },
+      {
+        id: 'b',
+        organizationId: 'org-a',
+        organizationName: 'Organização A',
+        name: 'Porto',
+        operational: false,
+      },
+    ]);
+    auth.logout.mockRejectedValueOnce(new Error('Sem ligação'));
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const logoutButton = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Terminar sessão'),
+    )!;
+    logoutButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    const retry = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(retry).toBeTruthy();
+
+    retry.click();
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/entrar']));
+    expect(auth.logout).toHaveBeenCalledTimes(2);
+  });
+
+  it('mostra «A abrir…» no gabinete escolhido enquanto a seleção está pendente', async () => {
+    auth.establishments.mockResolvedValue([
+      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede' },
+      { id: 'b', organizationId: 'org-a', organizationName: 'Organização A', name: 'Filial' },
+    ]);
+    let release!: () => void;
+    auth.selectEstablishment.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const items = Array.from(el.querySelectorAll('li'));
+    (items[1].querySelector('button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(items[1].textContent).toContain('A abrir…');
+    expect(items[0].textContent).not.toContain('A abrir…');
+
+    release();
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalled());
+  });
+
+  it('o retry do ecrã normal repete o logout que falhou, não a leitura de gabinetes', async () => {
+    auth.establishments.mockResolvedValue([
+      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede' },
+      { id: 'b', organizationId: 'org-a', organizationName: 'Organização A', name: 'Filial' },
+    ]);
+    auth.logout.mockRejectedValueOnce(new Error('Sem ligação'));
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const logoutButton = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Terminar sessão'),
+    )!;
+    logoutButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Tentar novamente'))!
+      .click();
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/entrar']));
+    expect(auth.logout).toHaveBeenCalledTimes(2);
+    expect(auth.establishments).toHaveBeenCalledTimes(1);
+  });
+
+  it('anuncia «A terminar sessão» durante o logout em vez de «A abrir o gabinete»', async () => {
+    auth.establishments.mockResolvedValue([
+      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede' },
+      { id: 'b', organizationId: 'org-a', organizationName: 'Organização A', name: 'Filial' },
+    ]);
+    let release!: () => void;
+    auth.logout.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    Array.from(el.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Terminar sessão'))!
+      .click();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('A terminar sessão.');
+    expect(el.querySelector('[role="status"]')?.textContent).not.toContain('A abrir o gabinete.');
+
+    release();
+    await fixture.whenStable();
+  });
+
+  it('no ecrã suspenso a única ação de sessão mostra estado ocupado e repete o logout', async () => {
+    auth.establishments.mockResolvedValue([
+      {
+        id: 'a',
+        organizationId: 'org-a',
+        organizationName: 'Organização A',
+        name: 'Sede',
+        operational: false,
+      },
+      {
+        id: 'b',
+        organizationId: 'org-a',
+        organizationName: 'Organização A',
+        name: 'Porto',
+        operational: false,
+      },
+    ]);
+    let release!: () => void;
+    auth.logout.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const sessionButtons = () =>
+      Array.from(el.querySelectorAll('button')).filter((b) =>
+        /sessão|Tentar novamente/i.test(b.textContent ?? ''),
+      );
+    expect(sessionButtons()).toHaveLength(1);
+    sessionButtons()[0].click();
+    fixture.detectChanges();
+
+    expect(sessionButtons()).toHaveLength(1);
+    expect(sessionButtons()[0].textContent).toContain('A terminar sessão…');
+    expect((sessionButtons()[0] as HTMLButtonElement).disabled).toBe(true);
+
+    release();
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/entrar']));
+  });
+
+  it('ignora um segundo logout enquanto o primeiro está pendente', async () => {
+    auth.establishments.mockResolvedValue([
+      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede' },
+      { id: 'b', organizationId: 'org-a', organizationName: 'Organização A', name: 'Filial' },
+    ]);
+    let release!: () => void;
+    auth.logout.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const instance = fixture.componentInstance;
+
+    const first = instance['logout']();
+    const second = instance['logout']();
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+
+    release();
+    await first;
+    await second;
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigate).toHaveBeenCalledWith(['/entrar']));
+    expect(auth.logout).toHaveBeenCalledTimes(1);
   });
 });
