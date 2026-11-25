@@ -754,6 +754,10 @@ describe('Arquivo e reativação de cliente na ficha', () => {
       .match({ method: 'GET', url: '/api/session-packs/patients/pat-anonymize' })
       .filter((r) => !r.cancelled)
       .forEach((r) => r.flush([]));
+    http
+      .match({ method: 'GET', url: '/api/documents/signing-requests?patientId=pat-anonymize' })
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush([]));
     http.verify();
     fixture.destroy();
   });
@@ -800,6 +804,13 @@ describe('Arquivo e reativação de cliente na ficha', () => {
       .match({ method: 'GET', url: '/api/session-packs/patients/pat-anon-reload-fail' })
       .filter((r) => !r.cancelled)
       .forEach((r) => r.flush([]));
+    http
+      .match({
+        method: 'GET',
+        url: '/api/documents/signing-requests?patientId=pat-anon-reload-fail',
+      })
+      .filter((r) => !r.cancelled)
+      .forEach((r) => r.flush([]));
     http.verify();
     fixture.destroy();
   });
@@ -838,6 +849,9 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(findButton(element, 'Arquivar cliente')).toBeDefined();
     http
       .match({ method: 'GET', url: '/api/session-packs/patients/pat-preferences' })
+      .forEach((r) => r.flush([]));
+    http
+      .match({ method: 'GET', url: '/api/documents/signing-requests?patientId=pat-preferences' })
       .forEach((r) => r.flush([]));
     http.verify();
     fixture.destroy();
