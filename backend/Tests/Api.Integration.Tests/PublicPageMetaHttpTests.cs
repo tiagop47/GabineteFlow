@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
+using Npgsql;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -465,6 +466,62 @@ public sealed class PublicPageMetaHttpTests
         Assert.DoesNotContain("MedicalBusiness", bookingHtml);
         Assert.DoesNotContain("og:image:alt", bookingHtml);
         Assert.DoesNotContain("og:image:width", bookingHtml);
+    }
+
+    [Theory]
+    [InlineData("/g/", "40P01", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("/marcar/", "40P01", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("/g/", "22001", HttpStatusCode.InternalServerError)]
+    [InlineData("/marcar/", "22001", HttpStatusCode.InternalServerError)]
+    public async Task Public_page_routes_answer_html_when_the_read_fails(
+        string prefix,
+        string sqlState,
+        HttpStatusCode expected
+    )
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        var failure = new PostgresException("synthetic failure", "ERROR", "ERROR", sqlState);
+        if (prefix == "/g/")
+            booking
+                .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(failure);
+        else
+            booking
+                .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(failure);
+        using var factory = Public(root, booking, template: new FixedTemplate());
+        using var client = Client(factory);
+
+        // The failure page is not cached: every request retries the read.
+        foreach (var _ in new[] { 0, 1 })
+        {
+            using var response = await client.GetAsync($"{prefix}{Slug}");
+
+            Assert.Equal(expected, response.StatusCode);
+            Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            if (expected == HttpStatusCode.ServiceUnavailable)
+                Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+            else
+                Assert.False(response.Headers.Contains("Retry-After"));
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.Contains("Serviço temporariamente indisponível", html);
+            Assert.Contains("Tentar novamente", html);
+            Assert.Contains("lang=\"pt-PT\"", html);
+            Assert.DoesNotContain(ClinicName, html);
+            Assert.DoesNotContain("og:title", html);
+            Assert.DoesNotContain("<script src", html, StringComparison.OrdinalIgnoreCase);
+        }
+
+        booking.Verify(
+            x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()),
+            prefix == "/g/" ? Times.Exactly(2) : Times.Never()
+        );
+        booking.Verify(
+            x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()),
+            prefix == "/marcar/" ? Times.Exactly(2) : Times.Never()
+        );
     }
 
     private static Mock<IOnlineBookingRepository> Repository(

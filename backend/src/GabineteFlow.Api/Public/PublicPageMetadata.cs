@@ -4,11 +4,15 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using GabineteFlow.Admin.Core.Hosting;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Api.Public;
 
@@ -48,7 +52,9 @@ public sealed class WwwrootPublicPageTemplate(IWebHostEnvironment environment) :
 public sealed class PublicPageMetadata(
     PublicBookingApplicationService booking,
     IPublicPageTemplate template,
-    IMemoryCache cache
+    IMemoryCache cache,
+    IPersistenceFailureClassifier failures,
+    ILogger<PublicPageMetadata> logger
 )
 {
     private const int CacheSeconds = 30;
@@ -72,14 +78,33 @@ public sealed class PublicPageMetadata(
             actionLabel = "Ver página inicial";
         }
 
-        return $$"""
+        return StatusPage(
+            "Página não encontrada",
+            "O endereço que indicou não existe ou já não está disponível.",
+            actionHref,
+            actionLabel
+        );
+    }
+
+    /// <summary>Static fallback for the public page routes: a failed read must still answer HTML,
+    /// never problem+json, and carries no clinic data. Never cached, so the next request retries.</summary>
+    internal static string UnavailablePage() =>
+        StatusPage(
+            "Serviço temporariamente indisponível",
+            "Não foi possível carregar a página. Tente novamente dentro de momentos.",
+            "",
+            "Tentar novamente"
+        );
+
+    private static string StatusPage(string title, string message, string actionHref, string actionLabel) =>
+        $$"""
             <!doctype html>
             <html lang="pt-PT">
               <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <meta name="robots" content="noindex" />
-                <title>Página não encontrada · GabineteFlow</title>
+                <title>{{title}} · GabineteFlow</title>
                 <style>
                   :root {
                     color-scheme: light;
@@ -167,8 +192,8 @@ public sealed class PublicPageMetadata(
                     <path d="M44 44a4 4 0 1 1 8 0c0 1.8-1.2 2.8-2.4 3.7-.9.67-1.6 1.3-1.6 2.55V52" stroke="var(--brand)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                     <circle cx="48" cy="57.5" r="1.75" fill="var(--brand)" />
                   </svg>
-                  <h1>Página não encontrada</h1>
-                  <p>O endereço que indicou não existe ou já não está disponível.</p>
+                  <h1>{{title}}</h1>
+                  <p>{{message}}</p>
                   <div class="actions">
                     <a class="action" href="{{actionHref}}">{{actionLabel}}</a>
                   </div>
@@ -176,7 +201,6 @@ public sealed class PublicPageMetadata(
               </body>
             </html>
             """;
-    }
 
     public async Task<IResult> RenderAsync(
         HttpContext http,
@@ -230,6 +254,13 @@ public sealed class PublicPageMetadata(
         {
             // Invalid, disabled or unlicensed address: no clinic data reaches the response.
             page = new(true, NotFoundPage());
+        }
+        catch (Exception ex)
+            when (ex is not OperationCanceledException || !http.RequestAborted.IsCancellationRequested)
+        {
+            // Page routes answer HTML even when the read fails; problem+json would leave the
+            // visitor without the SPA. The fallback carries no clinic data and is not cached.
+            return await UnavailableAsync(http, ex);
         }
         cache.Set(
             key,
@@ -300,6 +331,25 @@ public sealed class PublicPageMetadata(
             .Append(Encode(description))
             .Append("\" />");
         return Inject(template.Read(), tags.ToString(), keepStaffInstall);
+    }
+
+    private async Task<IResult> UnavailableAsync(HttpContext http, Exception error)
+    {
+        var transient = failures.Classify(error) == PersistenceFailure.Transient;
+        var status = transient
+            ? StatusCodes.Status503ServiceUnavailable
+            : StatusCodes.Status500InternalServerError;
+        await RequestErrorDiagnostics.RecordAsync(
+            http,
+            error,
+            status,
+            logger,
+            http.GetEndpoint() as RouteEndpoint
+        );
+        http.Response.Headers.CacheControl = "no-store";
+        if (transient)
+            http.Response.Headers.RetryAfter = "1";
+        return HtmlResponse(http, UnavailablePage(), status);
     }
 
     private static IResult Respond(HttpContext http, CachedPage page)

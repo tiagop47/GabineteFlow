@@ -48,7 +48,7 @@ public sealed class EquipmentController(
     }
 
     /// <summary>Live machine board for reception (patient names included, staff-only). Employees need the
-    /// team agenda permission; the billed-only variant hides colleagues' client names.</summary>
+    /// team agenda permission; the billed-only variant keeps colleagues' sessions as occupation only.</summary>
     [HttpGet("board")]
     [EmployeeAccess(EmployeeOperation.ReadTeamAgenda)]
     public async Task<ActionResult<EquipmentBoard>> Board(
