@@ -64,6 +64,18 @@ Uma máquina é um recurso físico de **um gabinete** (`Equipment`). Um serviço
 - Na alteração de um serviço, omitir `equipmentId` ou `occupiesPractitioner` conserva o valor atual. Enviar `equipmentId: null` retira a associação e repõe o regime de ocupação do profissional. Enviar simultaneamente `occupiesPractitioner: false` devolve 400.
 - A migration `MachineOnlyScheduling` conserva o regime anterior para os dados existentes, com ocupação do profissional e zero minutos de limpeza. Reverter a migration volta a exigir exclusividade do profissional e do colaborador. Se já houver sessões incompatíveis com essas exclusões, o PostgreSQL recusa a reversão.
 
+### Quadro de máquinas («Máquinas hoje»)
+
+`GET /api/equipment/board?date=AAAA-MM-DD&equipmentId=` (política `Clinic`, `no-store`) serve a receção e o Admin. Um funcionário precisa da permissão de agenda da equipa. Com a variante «só faturadas», não recebe os nomes dos clientes dos colegas. A resposta inclui as máquinas ativas e as inativas com sessões no dia. Uma máquina desconhecida ou de outro gabinete devolve 404 e uma data inválida devolve 400. Os campos são calculados com o relógio do servidor (`nowUtc`):
+
+- `status`: `Free`, `InSession` (sessão em `[início, fim)`), `Cleaning` (em `[fim, fim da limpeza)`), `Maintenance` ou `Inactive`. Manutenção e inativa prevalecem. Inclui `currentEndsAtUtc` e `busyUntilUtc`.
+- `nextFreeStartsAtUtc`: primeira vaga de hoje, a partir de agora em passos de 5 minutos, para o serviço ativo mais curto da máquina. Usa a pesquisa interna de vagas com limpeza e regras do profissional, e inclui `nextFreeServiceId` e `nextFreePractitionerId`. Fica `null` sem vaga, em manutenção ou numa máquina inativa.
+- `sessions`: sessões do dia que ocupam a máquina, com nome do cliente, serviço, duração, estado e fim da limpeza. Pedidos online pendentes, cancelamentos e faltas ficam de fora.
+
+A página `/maquinas-hoje` mostra estes estados sem recalculá-los. As contagens decrescentes somam ao `nowUtc` o tempo monotónico decorrido. A página atualiza a cada 60 s quando está visível e conserva a última leitura numa falha. «Marcar agora» abre o editor de marcação com o serviço, a hora e o profissional da vaga.
+
+Aprovar um pedido online, com ou sem ficha existente, aplica a limpeza atual da máquina, tal como reagendar.
+
 ## Serviços e tipos de catálogo
 
 - Serviços aceitam `description` em texto simples, até 500 caracteres. Na alteração, omitir o campo conserva a descrição e enviar `null` ou texto vazio limpa-a.

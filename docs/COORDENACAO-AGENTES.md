@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Claude Code — Quadro de máquinas e próxima vaga pública (concluído)
+
+`feat/maquinas-dominio`. `GET /api/equipment/board` e `/maquinas-hoje` para a receção, `GET /api/public/booking/{slug}/equipment-availability` e a estimativa nos cartões de `/g/:slug`. Também corrige a limpeza na aprovação de pedidos online. Provas com PostgreSQL: filtros de equipamentos e marcação online aprovados (62/62) e regressão da aprovação a falhar antes da correção. Angular 1154/1154. ESLint, lint:ui, build e Edge com API simulada a 390/1024/1440 px aprovados. O gate integral fica para a integração. Reserva libertada.
+
 ### 2026-11-25 — Codex — Ocupação de máquinas e limpeza (concluído)
 
 `feat/maquinas-dominio` em worktree isolada. Serviço só de máquina, limpeza por equipamento e snapshots em marcações. API, vagas, Agenda Inteligente, configuração e migration `MachineOnlyScheduling`.
