@@ -98,7 +98,7 @@ public sealed class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     )
     {
-        Rules.Identifier(id, "Paciente");
+        Rules.Identifier(id, "Cliente");
         if (request.Version < 1)
             throw new DomainException("Versão inválida.");
         return (await store.SetPatientActiveAsync(context, id, request, ct)).ToDto();
@@ -265,13 +265,13 @@ public sealed class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     )
     {
-        Rules.Identifier(patientId, "Paciente");
+        Rules.Identifier(patientId, "Cliente");
         if (customerId <= 0)
             throw new DomainException("Identificador XD inválido.");
         var patient =
             await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
         if (!patient.Active)
-            throw new DomainException("O paciente está inativo.");
+            throw new DomainException("O cliente está inativo.");
         var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
         if (
             !string.IsNullOrEmpty(patient.TaxNumber)
@@ -283,7 +283,7 @@ public sealed class ClinicApplication : IClinicApplicationService
             )
         )
             throw new ConflictException(
-                "O NIF do paciente difere do cliente XD. Reveja a identificação antes de associar."
+                "O NIF do cliente difere do registo XD. Reveja a identificação antes de associar."
             );
         await store.LinkCustomerAsync(Reference(context.ClinicId, patientId, customer), context.ActorId, ct);
     }
