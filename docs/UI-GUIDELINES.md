@@ -30,6 +30,8 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 **Shell**
 
+Menu principal: Hoje, Agenda (ou «A minha agenda»), Máquinas, Clientes e Caixa, conforme capacidades atuais. Um único grupo «Gestão» começa recolhido e abre ao entrar numa das suas rotas. POS entra pelo atalho «Nova venda» na Caixa; `/vendas` mantém Caixa ativa. Gestão conserva as condições de visibilidade de cada destino.
+
 - Desktop (≥1024px): barra lateral fixa de 256px com navegação e conta no rodapé. No cabeçalho, o seletor de gabinete fica à esquerda e o papel e fuso ficam à direita.
 - Tablet/telemóvel (<1024px): botão de menu e gabinete na barra superior. O logótipo fica na barra lateral, que abre como gaveta e fecha ao navegar. O conteúdo começa abaixo da barra superior.
 - Conteúdo com largura máxima `max-w-7xl`, padding `px-4 md:px-8`, `py-6 md:py-8`.
