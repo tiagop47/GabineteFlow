@@ -146,6 +146,25 @@ public sealed class PublicPageMetaHttpTests
     }
 
     [Fact]
+    public async Task Root_shares_the_store_preview_tags_and_keeps_staff_install_metadata()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        using var factory = Public(root, booking, template: new FixedTemplate());
+        using var client = Client(factory);
+
+        var html = await client.GetStringAsync("/");
+
+        Assert.Contains("<title>Escolha a sua loja &#183; GabineteFlow</title>", html);
+        Assert.Contains("<link rel=\"canonical\" href=\"https://localhost/lojas\" />", html);
+        Assert.DoesNotContain("<title>GabineteFlow</title>", html);
+        Assert.Contains("<gf-root></gf-root>", html);
+        // The root is also the staff entry point: install metadata must survive.
+        Assert.Contains("manifest.webmanifest", html);
+        Assert.Contains("apple-touch-icon", html);
+    }
+
+    [Fact]
     public async Task Public_head_preserves_the_get_status_and_staff_keeps_the_manifest()
     {
         using var root = new ControllerTests.ControllerFactory();
