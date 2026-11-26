@@ -721,7 +721,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
 
     openMoreActions(element, () => fixture.detectChanges());
     expect(findButton(element, 'Arquivar cliente')).toBeDefined();
-    const anonymize = findButton(element, 'Anonimizar paciente');
+    const anonymize = findButton(element, 'Anonimizar cliente');
     expect(anonymize).toBeDefined();
     anonymize!.click();
     fixture.detectChanges();
@@ -798,7 +798,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    findButton(element, 'Anonimizar paciente')!.click();
+    findButton(element, 'Anonimizar cliente')!.click();
     fixture.detectChanges();
     const confirm = element.querySelector<HTMLInputElement>(
       'gf-patient-privacy input[autocomplete="off"]',

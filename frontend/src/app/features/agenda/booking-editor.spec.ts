@@ -8,7 +8,7 @@ import { Dialog } from '../../shared/dialog';
 import { BookingEditor } from './booking-editor';
 import { Session } from '../../core/auth';
 
-describe('Criar paciente durante uma marcação', () => {
+describe('Criar cliente durante uma marcação', () => {
   let fixture: ComponentFixture<BookingEditor>;
   let created: Subject<Patient>;
   let booked: Subject<unknown>;
@@ -343,7 +343,7 @@ describe('Criar paciente durante uma marcação', () => {
     click('Novo cliente');
     expect(input('name').value).toBe(patient.name);
     fill('phone', patient.phone!);
-    click('Criar paciente');
+    click('Criar cliente');
     expect(api.createPatient).toHaveBeenCalledExactlyOnceWith({
       name: patient.name,
       email: null,
@@ -436,7 +436,7 @@ describe('Criar paciente durante uma marcação', () => {
     click('Novo cliente');
     fill('name', 'Novo Paciente Criado Pelo Funcionario');
     fill('phone', '912345678');
-    click('Criar paciente');
+    click('Criar cliente');
     expect(api.createPatient).toHaveBeenCalledWith({
       name: 'Novo Paciente Criado Pelo Funcionario',
       email: null,
@@ -463,7 +463,7 @@ describe('Criar paciente durante uma marcação', () => {
     fillBooking();
     click('Novo cliente');
     fill('name', patient.name);
-    click('Criar paciente');
+    click('Criar cliente');
     created.error(new HttpErrorResponse({ status: 503 }));
     await Promise.resolve();
     fixture.detectChanges();
@@ -473,7 +473,7 @@ describe('Criar paciente durante uma marcação', () => {
     );
     expect(api.book).not.toHaveBeenCalled();
     click('Voltar à marcação');
-    expect(fixture.nativeElement.textContent).toContain('Descartar paciente?');
+    expect(fixture.nativeElement.textContent).toContain('Descartar cliente?');
     click('Descartar e fechar');
     expect(input('durationMinutes').value).toBe('50');
   });
