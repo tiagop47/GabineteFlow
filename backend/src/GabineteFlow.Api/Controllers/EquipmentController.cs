@@ -1,3 +1,4 @@
+using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,6 +13,7 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class EquipmentController(
     EquipmentService equipment,
     EquipmentUtilizationService utilization,
+    EquipmentBoardService board,
     ClinicContext context
 ) : ControllerBase
 {
@@ -43,5 +45,19 @@ public sealed class EquipmentController(
         // Read the raw query so ?period= (blank) stays distinguishable from an omitted parameter.
         var period = Request.Query.TryGetValue("period", out var values) ? values.ToString() : null;
         return Ok(await utilization.GetAsync(context.ClinicId, period, ct));
+    }
+
+    /// <summary>Live machine board for reception (patient names included, staff-only). Employees need the
+    /// team agenda permission; the billed-only variant hides colleagues' client names.</summary>
+    [HttpGet("board")]
+    [EmployeeAccess(EmployeeOperation.ReadTeamAgenda)]
+    public async Task<ActionResult<EquipmentBoard>> Board(
+        [FromQuery] string? date,
+        [FromQuery] Guid? equipmentId,
+        CancellationToken ct
+    )
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await board.GetAsync(context.ClinicId, date, equipmentId, ct));
     }
 }

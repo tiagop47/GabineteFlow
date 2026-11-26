@@ -1,3 +1,5 @@
+using GabineteFlow.Domain.Entities;
+
 namespace GabineteFlow.Scheduling.Abstractions;
 
 public sealed record AvailableSlot(Guid PractitionerId, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
@@ -10,6 +12,15 @@ public interface ISlotRepository
         Guid clinic,
         IReadOnlyList<Guid> practitionerIds,
         Guid serviceId,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct
+    );
+
+    Task<SlotSearchResult> SearchForAppointmentAsync(
+        Guid clinic,
+        Appointment appointment,
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,

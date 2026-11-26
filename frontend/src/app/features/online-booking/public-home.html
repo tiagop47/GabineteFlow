@@ -730,7 +730,22 @@
               <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.name }}</h3>
               @if (item.inMaintenance) {
               <gf-badge tone="warning">Temporariamente indisponível</gf-badge>
-              } @if (item.description) {
+              } @if (equipmentEstimate(item.id); as estimate) {
+              <div class="flex flex-wrap items-center gap-2" data-testid="equipment-estimate">
+                <p class="m-0 text-sm font-medium text-ink tabular-nums">{{ estimate.label }}</p>
+                @if (estimate.serviceId) {
+                <a
+                  [routerLink]="['/marcar', h.slug]"
+                  [queryParams]="{ servico: estimate.serviceId }"
+                  class="inline-flex min-h-11 items-center rounded-full bg-brand-700 px-4 text-sm font-medium text-white no-underline hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                  [attr.aria-label]="'Marcar ' + item.name"
+                  >Marcar</a
+                >
+                }
+              </div>
+              @if (estimate.serviceId) {
+              <p class="m-0 text-xs text-muted">Pedido sujeito a confirmação do gabinete.</p>
+              } } @if (item.description) {
               <p
                 class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
                 [textContent]="item.description"

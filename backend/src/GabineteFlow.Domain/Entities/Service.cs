@@ -1,3 +1,5 @@
+using GabineteFlow.Domain.Exceptions;
+
 namespace GabineteFlow.Domain.Entities;
 
 public sealed class Service : ClinicEntity
@@ -13,7 +15,8 @@ public sealed class Service : ClinicEntity
         decimal price,
         Guid? typeId = null,
         Guid? equipmentId = null,
-        string? description = null
+        string? description = null,
+        bool occupiesPractitioner = true
     )
         : base(clinicId)
     {
@@ -23,14 +26,16 @@ public sealed class Service : ClinicEntity
         DurationMinutes = durationMinutes;
         Price = price;
         TypeId = typeId;
+        OccupiesPractitioner = ValidateOccupancy(equipmentId, occupiesPractitioner);
         EquipmentId = equipmentId;
         Description = ValidDescription(description);
     }
 
     public Guid? TypeId { get; private set; }
 
-    /// <summary>Specific machine that must be free for the whole appointment, besides the practitioner.</summary>
+    /// <summary>Specific machine required for the appointment.</summary>
     public Guid? EquipmentId { get; private set; }
+    public bool OccupiesPractitioner { get; private set; } = true;
 
     public int Version { get; private set; } = 1;
 
@@ -62,16 +67,22 @@ public sealed class Service : ClinicEntity
         decimal price,
         Guid? typeId,
         Guid? equipmentId,
-        string? description
+        string? description,
+        bool? occupiesPractitioner = null
     )
     {
         Name = Rules.Text(name, 100, "Serviço");
         Rules.Duration(durationMinutes);
         Rules.Price(price);
         var text = ValidDescription(description);
+        var blocksPractitioner = ValidateOccupancy(
+            equipmentId,
+            occupiesPractitioner ?? (equipmentId is null || OccupiesPractitioner)
+        );
         DurationMinutes = durationMinutes;
         Price = price;
         TypeId = typeId;
+        OccupiesPractitioner = blocksPractitioner;
         EquipmentId = equipmentId;
         Description = text;
         Version++;
@@ -88,6 +99,13 @@ public sealed class Service : ClinicEntity
     {
         Active = false;
         Version++;
+    }
+
+    private static bool ValidateOccupancy(Guid? equipmentId, bool occupiesPractitioner)
+    {
+        if (!occupiesPractitioner && equipmentId is null)
+            throw new DomainException("Selecione uma máquina para que o serviço ocupe só a máquina.");
+        return occupiesPractitioner;
     }
 
     private static string? ValidDescription(string? value) =>

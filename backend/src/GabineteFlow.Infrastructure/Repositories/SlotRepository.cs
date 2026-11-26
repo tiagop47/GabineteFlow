@@ -1,3 +1,4 @@
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
@@ -20,8 +21,28 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             practitionerId
         ];
 
-    // Six batched reads, independent of team size; no parallel operations on a shared DbContext.
-    public async Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
+    public async Task<SlotSearchResult> SearchForAppointmentAsync(
+        Guid clinic,
+        Appointment appointment,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct
+    ) =>
+        (
+            await SearchManyAsync(
+                clinic,
+                [appointment.PractitionerId],
+                appointment.ServiceId,
+                from,
+                to,
+                stepMinutes,
+                ct,
+                appointment.BlocksPractitioner
+            )
+        )[appointment.PractitionerId];
+
+    public Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
         Guid clinic,
         IReadOnlyList<Guid> practitionerIds,
         Guid serviceId,
@@ -29,6 +50,18 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset to,
         int stepMinutes,
         CancellationToken ct
+    ) => SearchManyAsync(clinic, practitionerIds, serviceId, from, to, stepMinutes, ct, null);
+
+    // Batched reads are independent of team size.
+    private async Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> practitionerIds,
+        Guid serviceId,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct,
+        bool? blocksPractitioner
     )
     {
         if (
@@ -58,14 +91,22 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 {
                     x.DurationMinutes,
                     x.EquipmentId,
-                    EquipmentActive = db.Equipment.Any(e =>
-                        e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active && !e.InMaintenance
-                    ),
+                    x.OccupiesPractitioner,
+                    CleanupMinutes = db
+                        .Equipment.Where(e =>
+                            e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active && !e.InMaintenance
+                        )
+                        .Select(e => (int?)e.CleanupMinutes)
+                        .SingleOrDefault(),
                 })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         var duration = service.DurationMinutes;
         var equipment = service.EquipmentId;
+        var cleanup = service.CleanupMinutes.GetValueOrDefault();
+        var occupiesPractitioner = blocksPractitioner ?? service.OccupiesPractitioner;
+        from = from.ToUniversalTime();
+        to = to.ToUniversalTime();
         var schedules = await db
             .PractitionerAvailability.AsNoTracking()
             .Where(x => x.ClinicId == clinic && ids.Contains(x.PractitionerId))
@@ -86,21 +127,33 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var maxBuffer = links.Count == 0 ? 0 : links.Values.Max(x => x.TransferBufferMinutes);
         var paddedFrom = from.AddMinutes(-maxBuffer);
         var paddedTo = to.AddMinutes(maxBuffer);
+        var machineTo = to.AddMinutes(cleanup);
         var busy = await db
             .Appointments.AsNoTracking()
             .Where(x =>
                 !x.PendingApproval
                 && (
-                    x.ClinicId == clinic && ids.Contains(x.PractitionerId)
-                    || equipment.HasValue && x.ClinicId == clinic && x.EquipmentId == equipment
-                    || x.StaffMemberId.HasValue
-                        && staffIds.Contains(x.StaffMemberId.Value)
-                        && x.StaffOrganizationId.HasValue
-                        && orgIds.Contains(x.StaffOrganizationId.Value)
+                    equipment.HasValue
+                        && x.ClinicId == clinic
+                        && x.EquipmentId == equipment
+                        && x.StartsAt < machineTo
+                        && x.EquipmentBusyUntilUtc > from
+                    || occupiesPractitioner
+                        && x.BlocksPractitioner
+                        && x.StartsAt < paddedTo
+                        && x.EndsAt > paddedFrom
+                        && (
+                            x.ClinicId == clinic && ids.Contains(x.PractitionerId)
+                            || x.StaffMemberId.HasValue
+                                && staffIds.Contains(x.StaffMemberId.Value)
+                                && x.StaffOrganizationId.HasValue
+                                && orgIds.Contains(x.StaffOrganizationId.Value)
+                        )
                 )
-                && x.StartsAt < paddedTo
-                && x.StartsAt > paddedFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
-                && x.EndsAt > paddedFrom
+                && x.StartsAt
+                    > paddedFrom.AddMinutes(
+                        -GabineteFlow.Domain.Rules.MaxDurationMinutes - Equipment.MaxCleanupMinutes
+                    )
                 && (
                     x.Status == AppointmentStatus.Scheduled
                     || x.Status == AppointmentStatus.Confirmed
@@ -112,12 +165,18 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 x.ClinicId,
                 x.PractitionerId,
                 x.EquipmentId,
+                x.EquipmentBusyUntilUtc,
+                x.BlocksPractitioner,
                 x.StaffMemberId,
                 x.StaffOrganizationId,
                 x.StartsAt,
                 x.EndsAt,
             })
             .ToListAsync(ct);
+        var machineBusy = busy.Where(x =>
+                equipment.HasValue && x.ClinicId == clinic && x.EquipmentId == equipment
+            )
+            .ToArray();
         var result = new Dictionary<Guid, SlotSearchResult>();
         foreach (var id in ids)
         {
@@ -125,18 +184,21 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             links.TryGetValue(id, out var staff);
             var zone = schedule?.TimeZone ?? clinicZone;
             // A deactivated machine offers no slots; the practitioner may still be free for other services.
-            if (staff is { Active: false } || equipment.HasValue && !service.EquipmentActive)
+            if (staff is { Active: false } || equipment.HasValue && service.CleanupMinutes is null)
             {
                 result[id] = new([], zone, false);
                 continue;
             }
             var buffer = staff?.TransferBufferMinutes ?? 0;
             var occupied = busy.Where(x =>
-                    x.ClinicId == clinic && x.PractitionerId == id
-                    || equipment.HasValue && x.ClinicId == clinic && x.EquipmentId == equipment
-                    || staff is not null
-                        && x.StaffMemberId == staff.Id
-                        && x.StaffOrganizationId == staff.OrganizationId
+                    occupiesPractitioner
+                    && x.BlocksPractitioner
+                    && (
+                        x.ClinicId == clinic && x.PractitionerId == id
+                        || staff is not null
+                            && x.StaffMemberId == staff.Id
+                            && x.StaffOrganizationId == staff.OrganizationId
+                    )
                 )
                 .ToArray();
             var found = new List<AvailableSlot>();
@@ -152,7 +214,10 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 if (schedule is not null && !schedule.Allows(start, end))
                     continue;
                 if (
-                    occupied.Any(x =>
+                    machineBusy.Any(x =>
+                        x.StartsAt < end.AddMinutes(cleanup) && x.EquipmentBusyUntilUtc > start
+                    )
+                    || occupied.Any(x =>
                         x.StartsAt < end.AddMinutes(x.ClinicId == clinic ? 0 : buffer)
                         && x.EndsAt > start.AddMinutes(x.ClinicId == clinic ? 0 : -buffer)
                     )

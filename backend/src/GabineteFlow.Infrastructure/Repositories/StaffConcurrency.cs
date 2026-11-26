@@ -73,6 +73,8 @@ public static class StaffConcurrency
     {
         if (!staff.Active)
             throw new ConflictException("O colaborador está inativo.");
+        if (!appointment.BlocksPractitioner)
+            return;
         var from = appointment.StartsAt;
         var to = appointment.EndsAt;
         var travelFrom = from.AddMinutes(-staff.TransferBufferMinutes);
@@ -82,7 +84,8 @@ public static class StaffConcurrency
                 .Appointments.AsNoTracking()
                 .AnyAsync(
                     x =>
-                        !x.PendingApproval
+                        x.BlocksPractitioner
+                        && !x.PendingApproval
                         && x.Id != appointment.Id
                         && x.StaffOrganizationId == staff.OrganizationId
                         && x.StaffMemberId == staff.Id

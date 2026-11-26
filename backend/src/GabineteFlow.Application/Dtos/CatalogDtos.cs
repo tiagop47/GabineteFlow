@@ -21,6 +21,8 @@ public sealed record UpdatePatient(string Name, string? Email, string? Phone, st
 
 public sealed record UpdateService(string Name, int DurationMinutes, decimal Price, Guid? TypeId, int Version)
 {
+    public bool? OccupiesPractitioner { get; init; }
+
     // Omitted keeps the current machine, so older clients cannot remove it by accident; null removes it.
     private Guid? equipmentId;
     public Guid? EquipmentId

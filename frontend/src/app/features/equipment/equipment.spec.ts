@@ -318,7 +318,11 @@ describe('Equipamentos', () => {
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     expect(api.saveEquipment).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Nova máquina', active: true, inMaintenance: true }),
+      expect.objectContaining({
+        name: 'Nova máquina',
+        active: true,
+        inMaintenance: true,
+      }),
       null,
     );
     for (const call of api.saveEquipment.mock.calls) {
@@ -338,6 +342,15 @@ describe('Equipamentos', () => {
     const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
     name.value = 'Nova máquina';
     name.dispatchEvent(new Event('input'));
+    const cleanup = form.querySelector<HTMLInputElement>(
+      'input[formcontrolname="cleanupMinutes"]',
+    )!;
+    cleanup.value = '61';
+    cleanup.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    expect(api.saveEquipment).not.toHaveBeenCalled();
+    cleanup.value = '5';
+    cleanup.dispatchEvent(new Event('input'));
     state.value = 'maintenance';
     state.dispatchEvent(new Event('change'));
     fixture.detectChanges();
@@ -345,7 +358,12 @@ describe('Equipamentos', () => {
     await fixture.whenStable();
     expect(api.saveEquipment).toHaveBeenCalledTimes(1);
     expect(api.saveEquipment).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Nova máquina', active: true, inMaintenance: true }),
+      expect.objectContaining({
+        name: 'Nova máquina',
+        active: true,
+        inMaintenance: true,
+        cleanupMinutes: 5,
+      }),
       null,
     );
   });

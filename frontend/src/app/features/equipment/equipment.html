@@ -66,6 +66,28 @@
           }
         </select></label
       >
+      <label class="full">
+        Limpeza entre sessões (min)
+        <input
+          gfField
+          type="number"
+          min="0"
+          max="60"
+          step="1"
+          required
+          formControlName="cleanupMinutes"
+          [attr.aria-describedby]="
+            form.controls.cleanupMinutes.touched && form.controls.cleanupMinutes.invalid
+              ? 'equipment-cleanup-error'
+              : null
+          "
+        />
+      </label>
+      @if (form.controls.cleanupMinutes.touched && form.controls.cleanupMinutes.invalid) {
+      <p class="full field-error" id="equipment-cleanup-error" role="alert">
+        Indique um número inteiro entre 0 e 60 minutos.
+      </p>
+      }
       <label
         class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
         [class.opacity-60]="form.controls.state.value === 'inactive'"

@@ -40,6 +40,7 @@ export class BookingEditor implements OnInit {
   readonly local = input.required<string>();
   readonly initialPatient = input<Patient>();
   readonly initialPractitioner = input<string>('');
+  readonly initialService = input<string>('');
   readonly closed = output<void>();
   readonly saved = output<void>();
   private readonly api = inject(ClinicApi);
@@ -183,6 +184,9 @@ export class BookingEditor implements OnInit {
             this.form.controls.practitionerId.setValue(this.initialPractitioner());
           if (this.practitioners().length === 1)
             this.form.controls.practitionerId.setValue(this.practitioners()[0].id);
+          // Prefill duration and price through the same valueChanges path as a manual choice.
+          if (this.services().some((service) => service.id === this.initialService()))
+            this.form.controls.serviceId.setValue(this.initialService());
           this.loading.set(false);
         },
         error: (e) => {

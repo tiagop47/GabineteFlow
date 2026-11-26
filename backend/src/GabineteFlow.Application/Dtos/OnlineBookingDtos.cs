@@ -324,3 +324,13 @@ public sealed record SavePortalPreIntakeRequest(
 );
 
 public sealed record RevokePortalPreIntakeRequest(int Version);
+
+/// <summary>Estimated next free start per published machine. Never names, counts or appointment ids.</summary>
+public sealed record PublicEquipmentAvailability(
+    Guid EquipmentId,
+    string Name,
+    string? ImageUrl,
+    bool InMaintenance,
+    DateTimeOffset? NextFreeStartsAtUtc,
+    Guid? ServiceId
+);
