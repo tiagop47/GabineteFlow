@@ -635,6 +635,10 @@ export async function installMockApi(
       });
       return;
     }
+    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/equipment-availability$/.test(path)) {
+      await route.fulfill({ json: [] });
+      return;
+    }
     if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/home$/.test(path)) {
       const slug = decodeURIComponent(path.split('/')[4]);
       if (slug === 'inexistente') {
