@@ -88,7 +88,10 @@ for (const viewport of VISUAL_VIEWPORTS) {
     const summary = page.getByRole('complementary', { name: 'Resumo da marcação' });
     await expect(summary).toContainText('Fisioterapia Motora');
     await expect(summary).toContainText('45 minutos');
-    const chooseEquipmentSlot = equipmentCard.getByRole('button', { name: /Pedir este horário/ });
+    await expect(equipmentCard.getByText('Dra. Ana Marques', { exact: true })).toBeVisible();
+    const chooseEquipmentSlot = equipmentCard.getByRole('button', {
+      name: /Pedir este horário com Dra\. Ana Marques/,
+    });
 
     await expectNoHorizontalOverflow(page, `marcar-publico-maquinas@${viewport.width}`);
     await stabilizePage(page);
