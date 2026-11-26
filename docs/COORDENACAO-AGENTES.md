@@ -13,9 +13,9 @@
 
 ## Reservas e pedidos
 
-### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (em curso)
+### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 
-Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, a partir de `main`. Âmbito: endpoint anónimo `GET /api/public/booking/stores`, página pública `/lojas` (cartões, estados, redirect com uma loja), link «Outras lojas» em `/g/:slug` via `hasOtherStores`, metadados estáticos, testes HTTP/Vitest e `docs/MARCACAO-ONLINE.md`. Ficheiros: `PublicBookingController.cs`, `PublicBookingApplicationService.cs`, `IOnlineBookingRepository`/`OnlineBookingRepository`, novos `IPublicStoreDirectory`/`DatabasePublicStoreDirectory`, `PublicPageMetadata`, `DependencyInjection`, `app.routes.ts`, `core/public-route.ts`, `public-state.ts`, `public-stores.*`, `public-home.*`, `online-booking-api.ts`, fixtures/mock e2e. Sem push; gate integral a cargo do coordenador em árvore estável.
+Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, commit `15b0b0c`, a partir de `main`. Endpoint anónimo `GET /api/public/booking/stores` (limite `public-booking`, `no-store`), página `/lojas` com redirect com uma loja, link «Outras lojas» via `hasOtherStores`, metadados estáticos e contrato em `docs/MARCACAO-ONLINE.md`. Provas: `dotnet test` filtro `~Public` 88/88 com PostgreSQL (só publicados, campos exatos, inativo ausente); Vitest `public-stores`+`public-home` 45/45; ESLint, lint:ui, Prettier, `ng build` e `dotnet build` limpos; CSharpier nos 12 ficheiros. E2E: casos `/lojas` adicionados ao `responsive.spec.ts` e fixture/handler em `mock-api.ts`, sem correr (sem contentores/autorização). Sem push; gate integral a cargo do coordenador.
 
 ### 2026-11-25 — Claude Code (orquestrador) — UX prioritária de gabinete e clientes (concluído parcialmente)
 
