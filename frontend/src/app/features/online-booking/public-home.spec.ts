@@ -313,7 +313,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(mapLink?.getAttribute('target')).toBe('_blank');
     expect(mapLink?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(mapLink?.getAttribute('href')).toBe(
-      'https://www.google.com/maps/search/?api=1&query=' +
+      'https://www.google.com/maps/dir/?api=1&destination=' +
         encodeURIComponent('Rua Exemplo, 42, 1100-000 Lisboa'),
     );
 
@@ -1170,7 +1170,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     const url = new URL(link.href);
     expect(url.origin).toBe('https://www.google.com');
-    expect(url.searchParams.get('query')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
+    expect(url.searchParams.get('destination')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
   });
 
   it('barra fixa no telemóvel mostra a próxima vaga mais cedo e botão Marcar', () => {
