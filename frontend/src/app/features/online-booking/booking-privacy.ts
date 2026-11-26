@@ -24,8 +24,8 @@ import { UiButton } from '../../shared/ui/primitives';
         } @else {
           <div class="flex flex-col items-start gap-2">
             <p class="m-0 text-muted">
-              O aviso de privacidade do gabinete está indisponível. Peça-o ao gabinete antes de
-              partilhar os seus dados.
+              O aviso de privacidade está indisponível. Peça uma cópia através dos contactos da
+              página inicial antes de partilhar os seus dados.
             </p>
             @if (failed()) {
               <button gfButton variant="secondary" type="button" (click)="retry.emit()">

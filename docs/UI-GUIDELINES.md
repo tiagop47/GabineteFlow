@@ -24,6 +24,8 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 **Espaçamento** — escala de 4px do Tailwind (`1`=4px … `8`=32px). Padding de cartão `p-6` (desktop) / `p-4` (telemóvel); espaço entre secções `gap-6`; entre campos `gap-4`.
 
+**Páginas públicas** — `rounded-public-card` (20 px) nos cartões e `rounded-public-panel` (28 px) nos painéis. `shadow-public-card-hover` eleva discretamente as opções interativas. As ações principais em cápsula usam a escala de marca da instalação. Nos títulos de página pode usar-se `text-4xl` a partir de 640 px e `text-5xl` a partir de 1024 px. Alvos de toque com pelo menos 44 px.
+
 **Proibido nas features:** cores hexadecimais, `font-size` em px, valores arbitrários (`text-[13px]`, `bg-[#64748b]`, `mt-[7px]`), `font-family`, sombras próprias. Se for preciso um valor novo, entra aqui com justificação.
 
 ## 4. Layout

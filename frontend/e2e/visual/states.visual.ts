@@ -479,7 +479,7 @@ const STATE_CASES: StateScreenCase[] = [
       await expect(
         page.getByRole('heading', { level: 1, name: 'Marcação online indisponível' }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Ver página do gabinete' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Ver página inicial' })).toBeVisible();
     },
   },
   {
@@ -514,6 +514,7 @@ const STATE_CASES: StateScreenCase[] = [
       state: 'loading',
       loadingPaths: [/^\/api\/public\/booking\/[^/]+\/slots$/],
     },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     prepare: async (page) => {
       await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
     },
