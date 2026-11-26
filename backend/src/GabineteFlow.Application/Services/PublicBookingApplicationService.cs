@@ -136,6 +136,11 @@ public sealed class PublicBookingApplicationService(
         return await booking.GetEquipmentAvailabilityAsync(target, ct);
     }
 
+    public Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
+        PublicBookingTarget target,
+        CancellationToken ct
+    ) => booking.GetEquipmentAvailabilityAsync(target, ct);
+
     public Task<OnlineBookingReceipt> RequestAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,

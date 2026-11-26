@@ -200,7 +200,7 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
     [PostgresFact]
     public async Task Public_equipment_availability_searches_up_to_seven_days_ahead_without_leaking_clients()
     {
-        var admin = await Login(fixture.Client(), fixture.AdminUser);
+        var admin = await Login(fixture.Client(), "admin");
         // 2030-09-09 is Monday; practitioner only works on Wednesday (day +2), so today has no slots.
         var today = new DateOnly(2030, 9, 9);
         var wednesday = today.AddDays(2);
