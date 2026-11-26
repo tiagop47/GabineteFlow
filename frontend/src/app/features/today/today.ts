@@ -37,7 +37,7 @@ const ATTENTION: Record<TodayAttentionKind, AttentionPresentation> = {
     route: '/agenda',
   },
   'appointments-to-confirm': {
-    title: 'Consultas por confirmar',
+    title: 'Marcações por confirmar',
     action: 'Confirmar na agenda',
     icon: 'calendar',
     route: '/agenda',
@@ -122,7 +122,7 @@ export class Today {
   protected readonly description = computed(() =>
     this.data() && !this.previousDay()
       ? `${this.greeting()} ${this.dayLabel()}`
-      : 'Consultas, avisos e tarefas do dia.',
+      : 'Marcações, avisos e tarefas do dia.',
   );
   protected readonly attention = computed(() => {
     const data = this.data();
@@ -361,8 +361,8 @@ export class Today {
         return item.count === 1 ? '1 pedido por aceitar' : `${item.count} pedidos por aceitar`;
       case 'appointments-to-confirm':
         return item.count === 1
-          ? '1 consulta por confirmar'
-          : `${item.count} consultas por confirmar`;
+          ? '1 marcação por confirmar'
+          : `${item.count} marcações por confirmar`;
       case 'communication-problems':
         return item.count === 1
           ? '1 mensagem por resolver'

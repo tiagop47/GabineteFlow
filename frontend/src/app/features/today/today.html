@@ -1,5 +1,5 @@
 <gf-page-header title="Hoje" [description]="description()">
-  <a actions gfButton routerLink="/agenda">Abrir agenda</a>
+  <a actions gfButton variant="primary" routerLink="/agenda">Abrir agenda</a>
 </gf-page-header>
 
 @if (profileRequired()) {
@@ -17,7 +17,7 @@
   </p>
   <button
     gfButton
-    variant="secondary"
+    variant="quiet"
     class="w-32 shrink-0 self-start aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:self-auto"
     [attr.aria-disabled]="refreshing()"
     (click)="load()"
@@ -154,7 +154,7 @@
         Mais {{ packs.count - packs.items.length }} {{ packs.count - packs.items.length === 1 ?
         'pack' : 'packs' }} a expirar.
       </p>
-      <a gfButton variant="quiet" routerLink="/pacientes">Ver todos os pacientes</a>
+      <a gfButton variant="quiet" routerLink="/pacientes">Ver todos os clientes</a>
     </div>
     }
   </article>
@@ -198,12 +198,12 @@
   } @else if (previousDay()) {
   <gf-empty-state
     title="Novo dia por carregar"
-    description="Atualize o resumo para consultar as próximas consultas de hoje."
+    description="Atualize o resumo para consultar as próximas marcações de hoje."
   />
   } @else {
   <gf-empty-state
-    title="Sem consultas por vir"
-    description="O resto do dia está livre. Abra a agenda para marcar uma consulta."
+    title="Sem marcações por vir"
+    description="O resto do dia está livre. Abra a agenda para fazer uma marcação."
   />
   }
 </section>
