@@ -13,6 +13,12 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Rota de entrada pública `/` (concluído)
+
+`fix/raiz-router`, commit `ec820cf`. A rota `/` consulta as lojas publicadas para visitantes anónimos e preserva o fluxo da equipa para `returnUrl`. Reserva libertada.
+
+Com o Router real e serviços simulados, a regressão com uma loja recebeu `/entrar?returnUrl=%2Fhoje` antes da correção e passou a receber `/lojas`. Vitest final 1333/1333 (101 ficheiros), ESLint, lint:ui, lint:contrast, Prettier e build aprovados. Um teste de assinaturas falhou numa execução intermédia e passou na repetição sem alterações. Logs em `.local/raiz-*.log`. Gate integral e aceitação na VPS pendentes, a cargo da coordenação da integração.
+
 ### 2026-11-26 — Codex — Correções da revisão aos ecrãs internos (concluído)
 
 `integ/interno` (`gf-wt/integ4`). Corrigidos a seleção de profissional e os valores iniciais em `booking-editor`, os erros em `online-requests`, o foco em `patient-detail` e no shell, as asserções da Configuração, a terminologia clínica e de relatórios e os seletores de `clinic.spec.ts`. Reservas libertadas.
