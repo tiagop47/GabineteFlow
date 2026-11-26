@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, type Page, type Route } from '@playwright/test';
+
+const SYNTHETIC_COVER_PNG = readFileSync(join(__dirname, 'synthetic-cover.png'));
 import type { User } from '../../src/app/core/models';
 import {
   ACTIVITY_REPORT_FIXTURE,
@@ -611,11 +615,18 @@ export async function installMockApi(
       });
       return;
     }
+    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/cover$/.test(path)) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: SYNTHETIC_COVER_PNG,
+      });
+      return;
+    }
     if (
       method === 'GET' &&
       (/^\/api\/public\/booking\/[^/]+\/practitioners\/[^/]+\/photo$/.test(path) ||
-        /^\/api\/public\/booking\/[^/]+\/images\/[^/]+$/.test(path) ||
-        /^\/api\/public\/booking\/[^/]+\/cover$/.test(path))
+        /^\/api\/public\/booking\/[^/]+\/images\/[^/]+$/.test(path))
     ) {
       await route.fulfill({
         status: 200,
