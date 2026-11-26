@@ -5,6 +5,7 @@ import {
   Component,
   computed,
   effect,
+  HostListener,
   inject,
   input,
   signal,
@@ -36,6 +37,7 @@ import { ClinicalRecordEditor } from './clinical-record-editor';
 import { PatientSessionPacks } from './patient-session-packs';
 import { PatientSignatures } from './patient-signatures';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { PageHeader } from '../../shared/ui/page-header';
 import { ToastService } from '../../shared/ui/toast';
 
 @Component({
@@ -54,6 +56,7 @@ import { ToastService } from '../../shared/ui/toast';
     PatientSessionPacks,
     PatientSignatures,
     Dialog,
+    PageHeader,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './patient-detail.html',
@@ -85,6 +88,18 @@ export class PatientDetail {
       this.session.can('Communications.Manage') &&
       (this.session.hasModule?.('Communications') ?? false),
   );
+
+  // Actions beyond «Marcar»: a single one stays visible; more fold into «Mais ações».
+  protected readonly secondaryActions = computed(() => {
+    if (!this.patient()) return 0;
+    return (
+      1 +
+      (this.canManageClinical() ? 1 : 0) +
+      (this.canArchive() || this.canReactivate() ? 1 : 0) +
+      (this.canOpenCommunications() ? 1 : 0)
+    );
+  });
+  protected readonly moreOpen = signal(false);
 
   protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>(
     this.canManageClinical() ? 'clinical' : 'appointments',
@@ -157,6 +172,7 @@ export class PatientDetail {
       if (idChanged) {
         this.patient.set(null);
         this.historyPage.set(1);
+        this.moreOpen.set(false);
         this.archiveDialog.set(null);
         this.archiveError.set('');
         this.archiveStale.set(false);
@@ -280,13 +296,25 @@ export class PatientDetail {
   protected patientAnonymized(patientId: string): void {
     if (patientId !== this.id()) return;
     const notice =
-      'Paciente anonimizado. Os identificadores da ficha e as cópias nas mensagens foram removidos; o histórico clínico e financeiro mantém-se (notas clínicas e cópias de segurança anteriores exigem revisão própria).';
+      'Cliente anonimizado. Os identificadores da ficha e as cópias nas mensagens foram removidos; o histórico clínico e financeiro mantém-se (notas clínicas e cópias de segurança anteriores exigem revisão própria).';
     this.patient.set(null);
     this.archiveDialog.set(null);
     this.archiveNotice.set(notice);
     this.toast.show(notice, { tone: 'success' });
     this.reloadPatient();
     this.reload();
+  }
+
+  @HostListener('document:click', ['$event'])
+  protected onDocumentClick(event: MouseEvent): void {
+    const target = event.target;
+    if (this.moreOpen() && target instanceof Element && !target.closest('[data-more-actions]'))
+      this.moreOpen.set(false);
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onEscapeKey(): void {
+    this.moreOpen.set(false);
   }
 
   protected onTabKeydown(event: KeyboardEvent): void {
