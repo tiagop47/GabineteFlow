@@ -19,22 +19,43 @@ work=$(mktemp -d "$backups/backup.XXXXXX")
 chmod 700 -- "$work"
 active_child=""
 cleanup_work() {
-    rm -rf -- "$work"
+    if [[ -n ${work:-} ]]; then
+        rm -rf -- "$work"
+    fi
+}
+stop_active_child() {
+    local child=${active_child:-}
+    [[ -n $child ]] || return 0
+    active_child=""
+    kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+    local i
+    for (( i = 0; i < 50; i++ )); do
+        kill -0 -- "-$child" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null || true
+    sleep 0.1
 }
 handle_signal() {
     local code=$1
+    set +e
     trap - EXIT INT TERM HUP
-    if [[ -n ${active_child:-} ]]; then
-        kill -TERM "$active_child" 2>/dev/null || true
-        wait "$active_child" 2>/dev/null || true
-        active_child=""
-    fi
+    stop_active_child
     cleanup_work
     exit "$code"
 }
 run_interruptible() {
+    local pgid_mode=0
+    if [[ $- != *m* ]]; then
+        set -m
+        pgid_mode=1
+    fi
     "$@" &
     active_child=$!
+    if (( pgid_mode )); then
+        set +m
+    fi
     local status=0
     wait "$active_child" || status=$?
     active_child=""
