@@ -1200,14 +1200,18 @@ describe('Página pública (/g/:slug)', () => {
     }
   });
 
-  it('abre a localização no Google Maps com mapa SVG estático sem iframe e sem botão duplicado', () => {
+  it('abre a localização no Google Maps com pré-visualização neutra sem iframe antes do clique e sem botão duplicado', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
     fixture.detectChanges();
 
     expect(root().querySelector('#contactos iframe')).toBeNull();
-    expect(root().querySelector('#contactos gf-public-map-card svg[role="img"]')).not.toBeNull();
+    const mapCard = root().querySelector('#contactos gf-public-map-card');
+    expect(mapCard?.textContent).toContain('Ver mapa');
+    expect(mapCard?.textContent).toContain(
+      'O mapa é fornecido pelo Google; ao abrir, aplicam-se as regras de privacidade do Google.',
+    );
     const externalLinks = root().querySelectorAll<HTMLAnchorElement>(
       '#contactos a[target="_blank"]',
     );
