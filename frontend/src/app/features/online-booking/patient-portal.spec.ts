@@ -105,8 +105,10 @@ describe('Área de cliente', () => {
   it('mostra Terminar sessão no cabeçalho e limpa os equipamentos ao sair', async () => {
     const root = await openAuthenticatedPortal();
     const header = root.querySelector('gf-public-header header')!;
-    const logout = header.querySelector('button')!;
-    expect(logout.textContent?.trim()).toBe('Terminar sessão');
+    const logout = header.querySelector<HTMLButtonElement>('button[aria-label="Terminar sessão"]')!;
+    expect(logout.title).toBe('Terminar sessão');
+    expect(logout.querySelector('gf-icon[name="logout"]')).not.toBeNull();
+    expect(logout.textContent?.trim()).toBe('');
     expect(header.querySelector('a')?.textContent).toContain('Página inicial');
     expect(root.querySelector('main > header')?.textContent).toContain(
       'Sessão com ' + sessionEmail,
@@ -117,6 +119,9 @@ describe('Área de cliente', () => {
     expect(root.querySelector(equipmentSection)?.textContent).toContain(equipmentItem.name);
 
     logout.click();
+    fixture.detectChanges();
+    expect(logout.disabled).toBe(true);
+    expect(logout.getAttribute('aria-busy')).toBe('true');
     const request = http.expectOne({ method: 'POST', url: '/api/patient-portal/session/logout' });
     expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf');
     request.flush(null, { status: 204, statusText: 'No Content' });
@@ -834,8 +839,8 @@ describe('Área de cliente', () => {
     // Restore session and click "Terminar sessão" -> broadcasts portal logout only (never staff session key).
     fixture.componentInstance['session'].set('portal-csrf-2');
     fixture.detectChanges();
-    const logoutBtn = Array.from(root.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Terminar sessão'),
+    const logoutBtn = root.querySelector<HTMLButtonElement>(
+      'button[aria-label="Terminar sessão"]',
     )!;
     logoutBtn.click();
     http
@@ -1635,9 +1640,9 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação de teste'));
     await settle();
 
-    const logoutBtn = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
-    ).find((b) => b.textContent?.includes('Terminar sessão'))!;
+    const logoutBtn = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      'button[aria-label="Terminar sessão"]',
+    )!;
     logoutBtn.click();
     http
       .expectOne('/api/patient-portal/session/logout')
@@ -1795,8 +1800,8 @@ describe('Área de cliente', () => {
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('section[aria-labelledby="portal-packs-title"]')).not.toBeNull();
 
-    const logoutBtn = Array.from(root.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Terminar sessão'),
+    const logoutBtn = root.querySelector<HTMLButtonElement>(
+      'button[aria-label="Terminar sessão"]',
     )!;
     logoutBtn.click();
     http

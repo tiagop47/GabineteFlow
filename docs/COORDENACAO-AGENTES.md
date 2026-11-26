@@ -13,6 +13,12 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Sessão na marcação pública (concluído)
+
+Em `ux/portal-sessao`, ícone de saída acessível na Área de cliente e na marcação. `public-booking` reutiliza os contactos da sessão existente, preserva serviço e horário na expiração e exige sessão confirmada para enviar. Contrato atualizado e reserva libertada.
+
+Vitest 108/108 (2 ficheiros), Edge com API simulada 2/2 antes e 2/2 depois a 390/1024 px, lint, lint:ui, lint:contrast, format:check, build de produção e CSharpier (739 ficheiros) aprovados. Capturas em `.local/captures/`. Gate integral pendente de autorização de contentores, a cargo da coordenação da integração.
+
 ### 2026-11-26 — Codex — Rota de entrada pública `/` (concluído)
 
 `fix/raiz-router`, commit `ec820cf`. A rota `/` consulta as lojas publicadas para visitantes anónimos e preserva o fluxo da equipa para `returnUrl`. Reserva libertada.
