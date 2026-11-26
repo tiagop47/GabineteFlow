@@ -2316,14 +2316,27 @@ public sealed class ClinicRepository(
             .OfType<Guid>()
             .Distinct()
             .ToList();
-        var serviceNames =
+        var appointments =
             appointmentIds.Count == 0
-                ? new Dictionary<Guid, string>()
-                : await db
-                    .Appointments.AsNoTracking()
-                    .Where(a => a.ClinicId == clinic && appointmentIds.Contains(a.Id))
-                    .Select(a => new { a.Id, a.ServiceName })
-                    .ToDictionaryAsync(x => x.Id, x => x.ServiceName, ct);
+                ? new List<DailySummaryAppointment>()
+                : await (
+                    from a in db.Appointments.AsNoTracking()
+                    where a.ClinicId == clinic && appointmentIds.Contains(a.Id)
+                    join p in db.Patients.AsNoTracking()
+                        on new { OrganizationId = a.OrganizationId, Id = a.PatientId } equals new
+                        {
+                            p.OrganizationId,
+                            Id = p.Id,
+                        }
+                        into pGroup
+                    from patient in pGroup.DefaultIfEmpty()
+                    select new DailySummaryAppointment(
+                        a.Id,
+                        a.ServiceName,
+                        a.PatientId,
+                        patient != null ? patient.Name : null
+                    )
+                ).ToListAsync(ct);
 
         // A consume counts only while its appointment is not cancelled or a no-show; Void entries never carry one.
         var consumedPackSessions = await db
@@ -2352,7 +2365,7 @@ public sealed class ClinicRepository(
             .CountAsync(ct);
 
         await transaction.CommitAsync(ct);
-        return new DailySummarySnapshot(movements, sales, serviceNames, consumedPackSessions);
+        return new DailySummarySnapshot(movements, sales, appointments, consumedPackSessions);
     }
 
     public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct) =>

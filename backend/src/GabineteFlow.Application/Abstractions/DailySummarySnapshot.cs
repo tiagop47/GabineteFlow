@@ -25,9 +25,17 @@ public sealed record DailySummarySaleLine(
 
 public sealed record DailySummarySale(Guid Id, IReadOnlyList<DailySummarySaleLine> Lines);
 
+/// <summary>Appointment referenced by a session movement; carries the patient when the movement does not.</summary>
+public sealed record DailySummaryAppointment(
+    Guid Id,
+    string ServiceName,
+    Guid PatientId,
+    string? PatientName
+);
+
 public sealed record DailySummarySnapshot(
     IReadOnlyList<DailySummaryMovementRow> Movements,
     IReadOnlyList<DailySummarySale> Sales,
-    IReadOnlyDictionary<Guid, string> ServiceNames,
+    IReadOnlyList<DailySummaryAppointment> Appointments,
     int ConsumedPackSessions
 );
