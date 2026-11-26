@@ -186,6 +186,18 @@ export class EquipmentBoardPage {
     return '';
   }
 
+  /** Avoids repeating the duration when the service name already includes it (e.g. «Solário 20 min»). */
+  protected nextFreeServiceLabel(item: EquipmentBoardItem): string {
+    const name = item.nextFreeServiceName?.trim();
+    if (!name) return '';
+    const minutes = item.nextFreeDurationMinutes;
+    if (!minutes || minutes <= 0) return name;
+    const alreadyMentionsDuration = new RegExp(`\\b${minutes}\\s*(?:min|minutos?)\\b`, 'i').test(
+      name,
+    );
+    return alreadyMentionsDuration ? name : `${name} (${minutes} min)`;
+  }
+
   /** «10:00–10:20 · Ana Silva · Solário 20 min · +5 min limpeza» */
   protected sessionLine(session: EquipmentBoardSession): string {
     const cleanup = Math.round(
