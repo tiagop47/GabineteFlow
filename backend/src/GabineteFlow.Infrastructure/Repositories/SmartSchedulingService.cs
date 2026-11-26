@@ -124,6 +124,12 @@ public sealed class SmartSchedulingService(
         return await (
             from vacancy in db.Appointments.AsNoTracking()
             join practitioner in db.Practitioners on vacancy.PractitionerId equals practitioner.Id
+            let cleanup = db
+                .Equipment.Where(e =>
+                    e.ClinicId == clinic && e.Id == vacancy.EquipmentId && e.Active && !e.InMaintenance
+                )
+                .Select(e => (int?)e.CleanupMinutes)
+                .SingleOrDefault()
             where
                 vacancy.ClinicId == clinic
                 && vacancy.Status == AppointmentStatus.Cancelled
@@ -133,10 +139,13 @@ public sealed class SmartSchedulingService(
                 && activePeople.Contains(practitioner.Id)
                 && (
                     vacancy.EquipmentId == null
-                    || !machineBookings.Any(other =>
-                        other.EquipmentId == vacancy.EquipmentId
-                        && other.StartsAt < vacancy.EndsAt
-                        && other.EquipmentBusyUntilUtc > vacancy.StartsAt
+                    || (
+                        cleanup != null
+                        && !machineBookings.Any(other =>
+                            other.EquipmentId == vacancy.EquipmentId
+                            && other.StartsAt < vacancy.EndsAt.AddMinutes(cleanup ?? 0)
+                            && other.EquipmentBusyUntilUtc > vacancy.StartsAt
+                        )
                     )
                 )
                 && (
@@ -423,18 +432,27 @@ public sealed class SmartSchedulingService(
             )
         )
             throw new ConflictException("Esta vaga já foi ocupada.");
-        if (
-            a.EquipmentId != null
-            && await MachineBookings(clinic)
-                .AnyAsync(
-                    other =>
-                        other.EquipmentId == a.EquipmentId
-                        && other.StartsAt < a.EndsAt
-                        && other.EquipmentBusyUntilUtc > a.StartsAt,
-                    ct
-                )
-        )
-            throw new ConflictException("Esta vaga já foi ocupada.");
+        if (a.EquipmentId is Guid equipmentId)
+        {
+            var cleanup = await db
+                .Equipment.AsNoTracking()
+                .Where(e => e.ClinicId == clinic && e.Id == equipmentId && e.Active && !e.InMaintenance)
+                .Select(e => (int?)e.CleanupMinutes)
+                .SingleOrDefaultAsync(ct);
+            if (cleanup is null)
+                throw new ConflictException("A máquina desta vaga já não está disponível.");
+            if (
+                await MachineBookings(clinic)
+                    .AnyAsync(
+                        other =>
+                            other.EquipmentId == equipmentId
+                            && other.StartsAt < a.EndsAt.AddMinutes(cleanup.Value)
+                            && other.EquipmentBusyUntilUtc > a.StartsAt,
+                        ct
+                    )
+            )
+                throw new ConflictException("Esta vaga já foi ocupada.");
+        }
         return new(a.OrganizationId, clinic, a.ServiceId, a.PractitionerId, a.StartsAt, a.EndsAt);
     }
 
