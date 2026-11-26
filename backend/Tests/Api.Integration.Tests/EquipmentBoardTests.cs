@@ -90,6 +90,46 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
     }
 
     [PostgresFact]
+    public async Task Board_needs_team_agenda_permission_and_never_shows_other_clinics_machines()
+    {
+        var admin = await Login(fixture.Client(), "admin");
+        var own = await Machine(admin, "Solário acesso " + Suffix(), cleanup: 0);
+        var foreign = await SeedForeignEquipment();
+
+        var denied = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            "Profissional sem agenda"
+        );
+        var employee = await Login(fixture.Client(), denied.Username);
+        var forbidden = await employee.GetAsync("/api/equipment/board");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var filtered = await employee.GetAsync($"/api/equipment/board?equipmentId={foreign}");
+        Assert.Equal(HttpStatusCode.Forbidden, filtered.StatusCode);
+
+        var allowed = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            "Profissional com agenda"
+        );
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var staff = await db.StaffMembers.SingleAsync(x => x.Id == allowed.StaffMemberId);
+            staff.SetPermissions([StaffPermissions.TeamAgenda]);
+            await db.SaveChangesAsync();
+        }
+        var board = await Login(fixture.Client(), allowed.Username);
+        var response = await board.GetAsync("/api/equipment/board");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var items = (await response.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("items")
+            .EnumerateArray();
+        Assert.Contains(items, x => x.GetProperty("id").GetGuid() == own);
+        Assert.DoesNotContain(items, x => x.GetProperty("id").GetGuid() == foreign);
+        var other = await board.GetAsync($"/api/equipment/board?equipmentId={foreign}");
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+    }
+
+    [PostgresFact]
     public async Task Public_availability_shows_only_published_machines_without_personal_data()
     {
         const string day = "2032-04-06";
