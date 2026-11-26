@@ -14,9 +14,9 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   template: `
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">{{
-          title()
-        }}</h1>
+        <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">
+          {{ title() }}
+        </h1>
         <ng-content select="[title-meta]" />
       </div>
       @if (description()) {

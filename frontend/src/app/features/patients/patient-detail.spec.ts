@@ -85,12 +85,9 @@ async function settle(fixture: ReturnType<typeof setup>['fixture']): Promise<voi
   fixture.detectChanges();
 }
 
-function openMoreActions(
-  element: HTMLElement,
-  detectChanges: () => void,
-): void {
-  const trigger = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
-    (button) => button.textContent?.includes('Mais ações'),
+function openMoreActions(element: HTMLElement, detectChanges: () => void): void {
+  const trigger = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+    button.textContent?.includes('Mais ações'),
   );
   expect(trigger).toBeDefined();
   trigger!.click();
@@ -185,9 +182,7 @@ describe('Ficha do paciente', () => {
       modules: ['Communications'],
     });
     await settle(withAccess.fixture);
-    openMoreActions(withAccess.fixture.nativeElement, () =>
-      withAccess.fixture.detectChanges(),
-    );
+    openMoreActions(withAccess.fixture.nativeElement, () => withAccess.fixture.detectChanges());
     const link = (withAccess.fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
       'a[href="/comunicacoes"]',
     );
