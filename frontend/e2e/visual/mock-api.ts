@@ -88,6 +88,8 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   /^\/api\/patients\/[^/]+$/,
   /^\/api\/patients\/[^/]+\/appointments$/,
   /^\/api\/patients\/[^/]+\/clinical-records$/,
+  /^\/api\/session-packs\/patients\/[^/]+$/,
+  '/api/documents/signing-requests',
   '/api/cash-register/summary',
   '/api/cash-register/reconciliation',
   '/api/articles',
@@ -380,6 +382,14 @@ export async function installMockApi(
     }
     if (method === 'GET' && /^\/api\/sales\/by-patient\/[^/]+$/.test(path)) {
       await route.fulfill({ json: state === 'empty' ? [] : SALES_FIXTURE });
+      return;
+    }
+    if (method === 'GET' && /^\/api\/session-packs\/patients\/[^/]+$/.test(path)) {
+      await route.fulfill({ json: [] });
+      return;
+    }
+    if (method === 'GET' && path === '/api/documents/signing-requests') {
+      await route.fulfill({ json: [] });
       return;
     }
     if (method === 'GET' && path === '/api/integrations/xd/capabilities') {
