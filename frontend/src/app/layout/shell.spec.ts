@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
@@ -8,6 +9,49 @@ import { Branding } from '../core/branding';
 import { ClinicApi } from '../core/clinic-api';
 import { ScreenLock } from '../core/screen-lock';
 import { Shell } from './shell';
+
+@Component({
+  template: '<button type="button">Funcionários</button>',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class FocusTestPage {}
+
+it('preserva o foco quando mudam só os parâmetros e foca o conteúdo ao mudar de rota', async () => {
+  TestBed.configureTestingModule({
+    imports: [Shell],
+    providers: [
+      provideRouter([
+        { path: 'configuracao', component: FocusTestPage },
+        { path: 'relatorios', component: FocusTestPage },
+      ]),
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: Auth, useValue: {} },
+      { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
+      { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
+    ],
+  });
+  const fixture = TestBed.createComponent(Shell);
+  const router = TestBed.inject(Router);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const main = root.querySelector<HTMLElement>('#main')!;
+  await router.navigateByUrl('/configuracao?tab=servicos');
+  fixture.detectChanges();
+  await vi.waitFor(() => expect(document.activeElement).toBe(main));
+
+  const tab = main.querySelector('button')!;
+  tab.focus();
+  expect(document.activeElement).toBe(tab);
+  await router.navigateByUrl('/configuracao?tab=equipa');
+  fixture.detectChanges();
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(document.activeElement).toBe(tab);
+
+  await router.navigateByUrl('/relatorios');
+  fixture.detectChanges();
+  await vi.waitFor(() => expect(document.activeElement).toBe(main));
+});
 
 describe('Gaveta da navegação', () => {
   afterEach(() => {
