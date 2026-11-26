@@ -583,116 +583,58 @@
   }
 
   <ng-template #equipmentSection>
-    <!-- Equipamentos -->
     @if (h.equipment.length) {
-    <section
-      id="equipamentos"
-      tabindex="-1"
-      class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
-      aria-labelledby="home-equipment-title"
+    <section id="equipamentos" tabindex="-1"
+    class="flex scroll-mt-24 flex-col gap-6 focus:outline-none"
+    aria-labelledby="home-equipment-title"
+  >
+    <div class="flex flex-col gap-1.5">
+      <h2
+        id="home-equipment-title"
+        class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+      >
+        Equipamentos
+      </h2>
+      <p class="m-0 max-w-2xl text-base leading-relaxed text-muted">
+        Consulte a disponibilidade atual e reserve diretamente o equipamento pretendido.
+      </p>
+    </div>
+    <div class="grid gap-6" [class]="equipmentGridClass()">
+      @for (card of equipmentCards(); track card.item.id; let idx = $index) {
+      <gf-public-equipment-card
+        [equipment]="card.item"
+        [slug]="h.slug"
+        [timeZone]="h.timeZone"
+        [bookingAvailable]="h.bookingAvailable"
+        [services]="card.services"
+        [availability]="equipmentAvailability().get(card.item.id) ?? null"
+        [toneIndex]="idx"
+        (servicesJump)="scrollToSection($event, 'servicos')"
+      />
+      }
+    </div>
+    @if (h.bookingAvailable) {
+    <p
+      class="m-0 inline-flex items-center gap-2 text-sm text-muted"
+      data-testid="equipment-confirmation-note"
     >
-      <div class="flex flex-col gap-1">
-        <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">
-          Recursos do gabinete
-        </p>
-        <h2
-          id="home-equipment-title"
-          class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-        >
-          Equipamentos
-        </h2>
-      </div>
-      <div class="grid gap-4" [class]="equipmentGridClass()">
-        @for (card of equipmentCards(); track card.item.id) { @let item = card.item; @let hasImage =
-        item.imageUrl && !failedEquipmentImages().has(item.id);
-        <article
-          class="public-home-card flex min-w-0 flex-col rounded-xl border border-line bg-surface shadow-card"
-        >
-          @if (hasImage) {
-          <div class="mx-3 mt-3 overflow-hidden rounded-lg border border-line bg-subtle">
-            <img
-              [src]="item.imageUrl"
-              alt=""
-              loading="lazy"
-              decoding="async"
-              referrerpolicy="no-referrer"
-              (error)="markEquipmentImageFailed(item.id)"
-              class="block aspect-video w-full object-cover"
-            />
-          </div>
-          }
-          <div class="flex grow flex-col gap-3 p-4 sm:p-5">
-            <div class="flex min-w-0 items-start gap-3">
-              @if (!hasImage) {
-              <span
-                class="grid size-8 shrink-0 place-items-center rounded-sm border border-line bg-brand-50 text-brand-700"
-                aria-hidden="true"
-              >
-                <gf-icon name="sparkles" />
-              </span>
-              }
-              <div class="flex min-w-0 flex-col items-start gap-1">
-                <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.name }}</h3>
-                @if (item.inMaintenance) {
-                <gf-badge tone="warning">Temporariamente indisponível</gf-badge>
-                } @if (equipmentEstimate(item.id); as estimate) {
-                <div class="flex flex-wrap items-center gap-2" data-testid="equipment-estimate">
-                  <p class="m-0 text-sm font-medium text-ink tabular-nums">{{ estimate.label }}</p>
-                  @if (estimate.serviceId) {
-                  <a
-                    gfButton
-                    variant="primary"
-                    class="min-h-11"
-                    [routerLink]="['/marcar', h.slug]"
-                    [queryParams]="{ servico: estimate.serviceId }"
-                    [attr.aria-label]="'Marcar ' + item.name"
-                    >Marcar</a
-                  >
-                  }
-                </div>
-                @if (estimate.serviceId) {
-                <p class="m-0 text-xs text-muted">Pedido sujeito a confirmação do gabinete.</p>
-                } } @if (item.description) {
-                <p
-                  class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
-                  [textContent]="item.description"
-                ></p>
-                }
-              </div>
-            </div>
-            @if (card.services.length) {
-            <div class="mt-auto flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
-              @for (svc of card.services.slice(0, 3); track svc.id) { @if (h.bookingAvailable &&
-              !item.inMaintenance) {
-              <a
-                [routerLink]="['/marcar', h.slug]"
-                [queryParams]="{ servico: svc.id }"
-                class="inline-flex min-h-10 items-center gap-1 rounded-full border border-line bg-subtle px-3 py-1 text-sm font-medium text-brand-700 no-underline hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-8"
-              >
-                <span class="min-w-0 wrap-anywhere"
-                  >{{ svc.name }} · {{ svc.durationMinutes }} min</span
-                >
-                <span class="shrink-0" aria-hidden="true">→</span>
-              </a>
-              } @else {
-              <span class="rounded-sm bg-subtle px-2 py-1 text-sm wrap-anywhere text-muted">
-                {{ svc.name }} · {{ svc.durationMinutes }} min
-              </span>
-              } } @if (card.services.length > 3) {
-              <a
-                [href]="'/g/' + h.slug + '#servicos'"
-                (click)="scrollToSection($event, 'servicos')"
-                class="inline-flex min-h-10 items-center rounded-sm px-2 text-sm text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-8"
-              >
-                +{{ card.services.length - 3 }} serviços
-              </a>
-              }
-            </div>
-            }
-          </div>
-        </article>
-        }
-      </div>
+      <svg
+        class="size-4 shrink-0"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <line x1="12" y1="10" x2="12" y2="16" />
+        <circle cx="12" cy="7.5" r="0.5" fill="currentColor" />
+      </svg>
+      <span>Pedido sujeito a confirmação.</span>
+    </p>
+    }
     </section>
     }
   </ng-template>
