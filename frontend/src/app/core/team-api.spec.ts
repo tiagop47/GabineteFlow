@@ -32,4 +32,17 @@ describe('TeamApi', () => {
     expect(request.request.params.get('page')).toBe('1');
     request.flush({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 });
   });
+
+  it('define e remove o PIN do tablet de assinatura pelos endpoints da equipa', () => {
+    api.setPin('staff-42', '1234').subscribe();
+    const setReq = http.expectOne('/api/team/members/staff-42/pin');
+    expect(setReq.request.method).toBe('PUT');
+    expect(setReq.request.body).toEqual({ pin: '1234' });
+    setReq.flush(null, { status: 204, statusText: 'No Content' });
+
+    api.removePin('staff-42').subscribe();
+    const delReq = http.expectOne('/api/team/members/staff-42/pin');
+    expect(delReq.request.method).toBe('DELETE');
+    delReq.flush(null, { status: 204, statusText: 'No Content' });
+  });
 });
