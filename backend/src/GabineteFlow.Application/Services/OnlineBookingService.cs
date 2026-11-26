@@ -155,6 +155,11 @@ public sealed partial class OnlineBookingService(
         CancellationToken ct
     ) => publicCatalog.GetSlotsAsync(target, serviceId, practitionerId, date, ct);
 
+    public Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
+        PublicBookingTarget target,
+        CancellationToken ct
+    ) => publicCatalog.GetEquipmentAvailabilityAsync(target, ct);
+
     public Task<OnlineBookingReceipt> RequestAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,

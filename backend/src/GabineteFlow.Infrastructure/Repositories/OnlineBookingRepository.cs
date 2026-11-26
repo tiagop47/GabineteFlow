@@ -541,6 +541,38 @@ public sealed class OnlineBookingRepository(
             ))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) =>
+        await db
+            .Equipment.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Active && x.Published)
+            .OrderBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Select(x => new PublicEquipmentAvailability(
+                x.Id,
+                x.Name,
+                db.Set<OnlineBookingPhoto>()
+                    .Any(photo =>
+                        photo.ClinicId == clinic
+                        && photo.PractitionerId == x.Id
+                        && photo.Published
+                        && photo.Png != null
+                    )
+                    ? "/api/public/booking/"
+                        + db.OnlineBookingSettings.Where(s => s.ClinicId == clinic)
+                            .Select(s => s.Slug)
+                            .FirstOrDefault()
+                        + "/images/"
+                        + x.Id.ToString()
+                    : null,
+                x.InMaintenance,
+                null,
+                null
+            ))
+            .ToListAsync(ct);
+
     public async Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,
         string name,

@@ -82,6 +82,121 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         return View(entity);
     }
 
+    public async Task<EquipmentBoardData> GetBoardAsync(
+        Guid clinicId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        Guid? equipmentId,
+        CancellationToken ct
+    )
+    {
+        // Same occupancy filter as the machine exclusion constraint.
+        var sessions = db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && x.EquipmentId != null
+                && !x.PendingApproval
+                && (
+                    x.Status == AppointmentStatus.Scheduled
+                    || x.Status == AppointmentStatus.Confirmed
+                    || x.Status == AppointmentStatus.Completed
+                )
+                && x.StartsAt < toUtc
+                && (x.EquipmentBusyUntilUtc ?? x.EndsAt) > fromUtc
+            );
+        if (equipmentId is Guid only)
+            sessions = sessions.Where(x => x.EquipmentId == only);
+        var slug = await db
+            .OnlineBookingSettings.AsNoTracking()
+            .Where(x => x.ClinicId == clinicId)
+            .Select(x => x.Slug)
+            .SingleOrDefaultAsync(ct);
+        var machines = await db
+            .Equipment.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && (equipmentId == null || x.Id == equipmentId)
+                && (x.Active || equipmentId != null || sessions.Any(a => a.EquipmentId == x.Id))
+            )
+            .OrderByDescending(x => x.Active)
+            .ThenBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Select(x => new
+            {
+                x.Id,
+                x.Name,
+                x.Active,
+                x.InMaintenance,
+                x.CleanupMinutes,
+                // Staff cannot read the admin photo route; the public image is shown only while published.
+                PublicPhoto = x.Active
+                    && x.Published
+                    && db.Set<OnlineBookingPhoto>()
+                        .Any(photo =>
+                            photo.ClinicId == clinicId
+                            && photo.PractitionerId == x.Id
+                            && photo.Published
+                            && photo.Png != null
+                        ),
+                Shortest = db
+                    .Services.Where(s => s.ClinicId == clinicId && s.Active && s.EquipmentId == x.Id)
+                    .OrderBy(s => s.DurationMinutes)
+                    .ThenBy(s => s.Name)
+                    .ThenBy(s => s.Id)
+                    .Select(s => new
+                    {
+                        s.Id,
+                        s.Name,
+                        s.DurationMinutes,
+                    })
+                    .FirstOrDefault(),
+            })
+            .ToListAsync(ct);
+        if (equipmentId.HasValue && machines.Count == 0)
+            throw new NotFoundException();
+        var rows = await sessions
+            .OrderBy(x => x.StartsAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new EquipmentBoardSessionRow(
+                x.Id,
+                x.EquipmentId!.Value,
+                x.PractitionerId,
+                x.StartsAt,
+                x.EndsAt,
+                x.EquipmentBusyUntilUtc ?? x.EndsAt,
+                x.Patient.Name,
+                x.ServiceName,
+                x.Status
+            ))
+            .ToListAsync(ct);
+        var practitioners = await TeamPractitioners
+            .Active(db, clinicId)
+            .AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+        return new(
+            machines
+                .Select(x => new EquipmentBoardMachineRow(
+                    x.Id,
+                    x.Name,
+                    x.Active,
+                    x.InMaintenance,
+                    x.CleanupMinutes,
+                    x.PublicPhoto && slug is not null
+                        ? $"/api/public/booking/{Uri.EscapeDataString(slug)}/images/{x.Id}"
+                        : null,
+                    x.Shortest?.Id,
+                    x.Shortest?.Name,
+                    x.Shortest?.DurationMinutes
+                ))
+                .ToList(),
+            rows,
+            practitioners
+        );
+    }
+
     private static EquipmentView View(Equipment entity) =>
         new(
             entity.Id,
