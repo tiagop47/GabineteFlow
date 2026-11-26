@@ -270,9 +270,15 @@ const STATE_CASES: StateScreenCase[] = [
     route: '/configuracao',
     options: { state: 'empty' },
     ready: async (page) => {
-      await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
-      await expect(page.getByText('Ainda não há máquinas')).toBeVisible();
+      const tabs = page.getByRole('tablist', { name: 'Secções da configuração' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Configuração' })).toBeVisible();
+      await tabs.getByRole('tab', { name: 'Serviços' }).click();
       await expect(page.getByText('Ainda não existem serviços')).toBeVisible();
+      await tabs.getByRole('tab', { name: 'Máquinas' }).click();
+      await expect(page.getByText('Ainda não há máquinas')).toBeVisible();
+      await tabs.getByRole('tab', { name: 'Gabinete' }).click();
+      await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
+      await tabs.getByRole('tab', { name: 'Tipos' }).click();
       await expect(page.getByText('Ainda não tem tipos de serviço criados.')).toBeVisible();
     },
   },
@@ -282,8 +288,15 @@ const STATE_CASES: StateScreenCase[] = [
     options: { state: 'error' },
     ready: async (page) => {
       await expect(page.getByRole('button', { name: 'Atualizar gabinete' })).toBeVisible();
+      const tabs = page.getByRole('tablist', { name: 'Secções da configuração' });
+      await tabs.getByRole('tab', { name: 'Serviços' }).click();
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toHaveCount(1);
+      await tabs.getByRole('tab', { name: 'Máquinas' }).click();
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toHaveCount(1);
+      await tabs.getByRole('tab', { name: 'Funcionários' }).click();
+      await expect(page.getByRole('heading', { name: 'Contas de funcionários' })).toBeVisible();
+      await tabs.getByRole('tab', { name: 'Tipos' }).click();
       await expect(page.getByRole('button', { name: 'Atualizar tipos' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toHaveCount(2);
     },
   },
   {

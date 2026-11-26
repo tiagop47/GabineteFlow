@@ -2,428 +2,879 @@
   title="Configuração"
   description="Gira os serviços, as especialidades e os dados do seu gabinete. A equipa é gerida em Funcionários."
 >
-  <a actions class="secondary" routerLink="/agenda">Abrir agenda</a>
+  <a actions gfButton variant="secondary" routerLink="/agenda">Abrir agenda</a>
 </gf-page-header>
+
+<div class="no-print overflow-x-auto px-1 pt-1">
+  <div
+    role="tablist"
+    aria-label="Secções da configuração"
+    class="flex min-w-max gap-1 border-b border-line"
+  >
+    @for (tab of settingsTabs(); track tab.id; let index = $index) {
+    <button
+      type="button"
+      role="tab"
+      [id]="'settings-tab-' + tab.id"
+      [attr.aria-selected]="activeTab() === tab.id"
+      [attr.aria-controls]="'settings-panel-' + tab.id"
+      [attr.tabindex]="activeTab() === tab.id ? 0 : -1"
+      class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-t-md border-b-2 px-4 py-2.5 text-sm whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      [class.border-brand-700]="activeTab() === tab.id"
+      [class.bg-brand-50]="activeTab() === tab.id"
+      [class.font-semibold]="activeTab() === tab.id"
+      [class.text-brand-800]="activeTab() === tab.id"
+      [class.border-transparent]="activeTab() !== tab.id"
+      [class.bg-transparent]="activeTab() !== tab.id"
+      [class.font-medium]="activeTab() !== tab.id"
+      [class.text-muted]="activeTab() !== tab.id"
+      [class.hover:bg-subtle]="activeTab() !== tab.id"
+      [class.hover:text-ink]="activeTab() !== tab.id"
+      (click)="selectTab(tab.id)"
+      (keydown)="onTabKeydown($event, index)"
+    >
+      {{ tab.label }}
+    </button>
+    }
+  </div>
+</div>
+
 @if (notice()) {
-<gf-alert tone="success">{{ notice() }}</gf-alert>
+<gf-alert tone="success" class="mt-4">{{ notice() }}</gf-alert>
 } @if (error()) {
-<gf-alert tone="danger">
+<gf-alert tone="danger" class="mt-4">
   {{ error() }}
   <button gfButton variant="secondary" class="mt-2 block" (click)="load()">
     Atualizar gabinete
   </button>
 </gf-alert>
 }
-<section class="panel" aria-labelledby="catalog-types-heading">
-  <div class="section-title">
-    <div>
-      <h2 id="catalog-types-heading">Tipos de serviços e especialidades</h2>
-    </div>
-    <gf-icon name="settings" />
-  </div>
-  <p class="help">
-    Agrupe os serviços e, se necessário, defina especialidades como Fisioterapia ou Osteopatia.
-    Funcionários e líder fazem parte da organização independentemente destas classificações.
-  </p>
-  @if (typesError()) {
-  <gf-alert tone="danger">
-    {{ typesError() }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="loadTypes()">
-      Atualizar tipos
-    </button>
-  </gf-alert>
-  }
-  <div class="kind-tabs" role="tablist" aria-label="Selecionar tipo de catálogo">
-    <button
-      #serviceTab
-      id="service-types-tab"
-      gfButton
-      type="button"
-      role="tab"
-      [attr.aria-selected]="selectedKind() === 'Service'"
-      [attr.tabindex]="selectedKind() === 'Service' ? 0 : -1"
-      aria-controls="catalog-types-panel"
-      (click)="selectKind('Service')"
-      (keydown)="onKindTabKeydown($event, serviceTab, practitionerTab)"
-    >
-      Tipos de serviço
-    </button>
-    <button
-      #practitionerTab
-      id="practitioner-types-tab"
-      gfButton
-      type="button"
-      role="tab"
-      [attr.aria-selected]="selectedKind() === 'Practitioner'"
-      [attr.tabindex]="selectedKind() === 'Practitioner' ? 0 : -1"
-      aria-controls="catalog-types-panel"
-      (click)="selectKind('Practitioner')"
-      (keydown)="onKindTabKeydown($event, serviceTab, practitionerTab)"
-    >
-      Especialidades
-    </button>
-  </div>
 
-  <div
-    id="catalog-types-panel"
-    role="tabpanel"
-    [attr.aria-labelledby]="selectedKind() === 'Service' ? 'service-types-tab' : 'practitioner-types-tab'"
-  >
-    <form [formGroup]="typeForm" (ngSubmit)="saveType()">
-      <fieldset class="plain-fieldset form-grid" [disabled]="savingType()">
-        @if (editingType(); as type) {
-        <p class="help">{{ type.kind === 'Service' ? 'Tipo de serviço' : 'Especialidade' }}</p>
-        }
-        <label
-          >Nome do tipo<input
-            gfField
-            formControlName="name"
-            required
-            maxlength="100"
-            placeholder="Ex.: Consulta ou Fisioterapeuta"
-        /></label>
-      </fieldset>
-      <div class="form-actions">
-        <button gfButton type="submit" [disabled]="savingType()">
-          <gf-icon name="plus" />{{ editingType() ? 'Guardar tipo' : 'Adicionar tipo' }}
+<div
+  id="settings-panel-servicos"
+  role="tabpanel"
+  aria-labelledby="settings-tab-servicos"
+  [hidden]="activeTab() !== 'servicos'"
+>
+  <div class="mt-4 grid gap-6">
+    <section gfCard class="p-6" id="workspace-services" aria-labelledby="services-heading">
+      <div class="section-title">
+        <h2 id="services-heading">Serviços</h2>
+        <button
+          gfButton
+          type="button"
+          [variant]="showServiceForm() ? 'secondary' : 'primary'"
+          [disabled]="savingService()"
+          [attr.aria-expanded]="showServiceForm()"
+          aria-controls="service-create-form"
+          (click)="showServiceForm() ? showServiceForm.set(false) : editService(null)"
+        >
+          <gf-icon name="plus" />{{ showServiceForm() ? 'Fechar formulário' : 'Novo serviço' }}
         </button>
-        @if (editingType()) {
-        <button type="button" gfButton [disabled]="savingType()" (click)="cancelType()">
-          Cancelar
+      </div>
+      @if (servicesError()) {
+      <gf-alert tone="danger" class="mb-3">
+        {{ servicesError() }}
+        <button gfButton variant="secondary" class="mt-2 block" (click)="reloadServices()">
+          Atualizar serviços
         </button>
+      </gf-alert>
+      }
+      <div id="service-create-form">
+        @if (showServiceForm()) {
+        <form [formGroup]="serviceForm" (ngSubmit)="addService()">
+          <h3>{{ editingService() ? 'Editar serviço' : 'Novo serviço' }}</h3>
+          <fieldset class="plain-fieldset form-grid" [disabled]="savingService()">
+            <div class="field-with-action full">
+              <div class="field-header">
+                <label for="service-type-select">Tipo de serviço</label>
+                <button
+                  type="button"
+                  gfButton
+                  variant="quiet"
+                  (click)="showQuickServiceType.set(!showQuickServiceType())"
+                >
+                  {{ showQuickServiceType() ? 'Fechar' : 'Criar novo tipo' }}
+                </button>
+              </div>
+              <select
+                gfField
+                id="service-type-select"
+                formControlName="typeId"
+                (change)="onServiceTypeSelect($any($event.target).value)"
+              >
+                <option value="">Sem tipo</option>
+                @for (t of typesFor('Service', editingService()?.typeId); track t.id) {
+                <option [value]="t.id">
+                  {{ t.active === false ? t.name + ' (arquivado)' : t.name }}
+                </option>
+                }
+                <option value="__NEW__">+ Criar novo tipo...</option>
+              </select>
+
+              @if (showQuickServiceType()) {
+              <div class="quick-type-inline">
+                <input
+                  gfField
+                  type="text"
+                  placeholder="Nome do tipo (ex.: Marcação, Tratamento, Fisioterapia)"
+                  [value]="newServiceTypeName()"
+                  (input)="newServiceTypeName.set($any($event.target).value)"
+                  (keydown.enter)="$event.preventDefault(); addQuickType('Service')"
+                  maxlength="100"
+                />
+                <button
+                  type="button"
+                  gfButton
+                  variant="secondary"
+                  [disabled]="savingQuickType() || !newServiceTypeName().trim()"
+                  (click)="addQuickType('Service')"
+                >
+                  {{ savingQuickType() ? 'A criar…' : 'Criar e selecionar' }}
+                </button>
+                <button
+                  type="button"
+                  gfButton
+                  variant="quiet"
+                  (click)="showQuickServiceType.set(false)"
+                >
+                  Cancelar
+                </button>
+              </div>
+              }
+            </div>
+            <label class="full"
+              >Máquina necessária<select gfField formControlName="equipmentId">
+                <option value="">Nenhuma</option>
+                @for (m of equipmentOptions(); track m.id) {
+                <option [value]="m.id">{{ m.active ? m.name : m.name + ' (desativada)' }}</option>
+                }
+              </select></label
+            >
+            @if (serviceForm.controls.equipmentId.value) {
+            <label
+              class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+            >
+              <input
+                type="checkbox"
+                formControlName="machineOnly"
+                class="size-5 shrink-0 accent-brand-700"
+              />
+              <span class="text-sm font-medium text-ink"
+                >Ocupa só a máquina (o profissional fica livre)</span
+              >
+            </label>
+            }
+            <label class="full"
+              >Nome do serviço<input
+                gfField
+                formControlName="name"
+                required
+                maxlength="100"
+                placeholder="Nome do serviço" /></label
+            ><label class="full"
+              >Descrição (opcional)<textarea
+                gfField
+                rows="3"
+                maxlength="500"
+                formControlName="description"
+                placeholder="Breve descrição apresentada na página pública (até 500 caracteres)…"
+              ></textarea></label
+            ><label
+              >Duração (minutos)<input
+                gfField
+                type="number"
+                formControlName="durationMinutes"
+                required
+                min="5"
+                max="480" /></label
+            ><label
+              >Valor padrão (€)<input
+                gfField
+                type="number"
+                formControlName="price"
+                required
+                min="0"
+                max="999999.99"
+                step="0.01"
+            /></label>
+          </fieldset>
+          @if (serviceForm.touched && serviceForm.invalid) {
+          <p class="field-error" role="alert">Preencha o nome, a duração e um valor válido.</p>
+          }
+          <div class="form-actions">
+            <button
+              type="button"
+              gfButton
+              [disabled]="savingService()"
+              (click)="showServiceForm.set(false)"
+            >
+              Cancelar
+            </button>
+            <button gfButton variant="primary" type="submit" [disabled]="savingService()">
+              <gf-icon name="plus" />{{ savingService() ? 'A guardar…' : (editingService() ?
+              'Guardar serviço' : 'Adicionar serviço') }}
+            </button>
+          </div>
+        </form>
         }
       </div>
-    </form>
-
-    @for (t of filteredTypes(); track t.id) {
-    <div class="list-row flex-wrap justify-between">
-      <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
-        <div class="flex flex-wrap items-center gap-2">
-          <strong>{{ t.name }}</strong>
-          <gf-badge [tone]="t.active === false ? 'neutral' : 'success'">
-            {{ t.active === false ? 'Arquivado' : 'Ativo' }}
-          </gf-badge>
+      <div class="mt-4 flex flex-wrap items-end justify-between gap-3">
+        <label class="min-w-0 flex-1 basis-64"
+          >Pesquisar serviços
+          <input
+            gfField
+            type="search"
+            [formControl]="services.query"
+            maxlength="100"
+            placeholder="Nome do serviço"
+          />
+        </label>
+        <div
+          class="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filtrar serviços por estado"
+        >
+          @for (opt of serviceStatusOptions; track opt.value) {
+          <button
+            gfButton
+            type="button"
+            [variant]="serviceStatus() === opt.value ? 'secondary' : 'quiet'"
+            [attr.aria-pressed]="serviceStatus() === opt.value"
+            [class.border-brand-700]="serviceStatus() === opt.value"
+            [class.bg-brand-50]="serviceStatus() === opt.value"
+            (click)="setServiceStatus(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+          }
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <button gfButton [disabled]="savingType()" (click)="editType(t)">Editar tipo</button>
-        <button
-          type="button"
-          gfButton
-          variant="secondary"
-          [disabled]="savingType()"
-          (click)="toggleTypeActive(t)"
-        >
-          {{ t.active === false ? 'Restaurar' : 'Arquivar' }}
+      <gf-pagination
+        label="Paginação de serviços"
+        [page]="services.page()"
+        [totalCount]="services.totalCount()"
+        [disabled]="services.loading()"
+        (pageChange)="services.move($event)"
+      />
+      @if (services.error()) {
+      <gf-alert tone="danger">
+        {{ services.error() }}
+        <button gfButton variant="secondary" class="mt-2 block" (click)="services.reload()">
+          Tentar novamente
         </button>
+      </gf-alert>
+      } @else if (services.loading()) {
+      <p class="sr-only" role="status">A carregar serviços.</p>
+      <div class="settings-list" aria-hidden="true">
+        @for (row of skeletonRows; track row) {
+        <div class="list-row">
+          <div class="grid flex-1 gap-2">
+            <gf-skeleton width="half" />
+            <gf-skeleton width="quarter" />
+          </div>
+        </div>
+        }
       </div>
-    </div>
-    } @empty {
-    <div class="empty-types-box">
-      @if (selectedKind() === 'Service') {
-      <p class="help mt-0">Ainda não tem tipos de serviço criados.</p>
       } @else {
-      <p class="help mt-0">
-        Ainda não tem especialidades criadas. As especialidades são opcionais.
-      </p>
-      }
-      <div class="preset-group">
-        @if (selectedKind() === 'Service') {
-        <span class="preset-label">Para Serviços:</span>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Service', 'Consulta')"
-        >
-          + Consulta
-        </button>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Service', 'Tratamento')"
-        >
-          + Tratamento
-        </button>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Service', 'Fisioterapia')"
-        >
-          + Fisioterapia
-        </button>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Service', 'Avaliação Inicial')"
-        >
-          + Avaliação Inicial
-        </button>
+      <div class="settings-list">
+        @for (s of services.items(); track s.id) {
+        <div class="list-row flex-wrap items-start justify-between">
+          <div class="min-w-0 flex-1 basis-64 wrap-anywhere">
+            <div class="flex flex-wrap items-center gap-2">
+              <strong>{{ s.name }}</strong>
+              <gf-badge [tone]="s.active ? 'success' : 'neutral'">
+                {{ s.active ? 'Ativo' : 'Inativo' }}
+              </gf-badge>
+            </div>
+            <small class="tabular-nums">
+              {{ s.durationMinutes }} min · {{ typeName(s.typeId) }}{{ s.equipmentId ? ' · ' +
+              equipmentName(s.equipmentId) : '' }} ·
+              <span class="whitespace-nowrap">{{ euros(s.price) }}</span>
+            </small>
+            @if (s.description) {
+            <small class="wrap-anywhere">{{ s.description }}</small>
+            }
+          </div>
+          <div class="flex max-w-full flex-wrap items-center gap-2">
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              [disabled]="savingService() || togglingServiceId() === s.id"
+              (click)="editService(s)"
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              [disabled]="savingService() || togglingServiceId() === s.id"
+              (click)="requestToggleService(s)"
+            >
+              {{ s.active ? 'Desativar' : 'Reativar' }}
+            </button>
+          </div>
+        </div>
+        @if (confirmDeactivateService()?.id === s.id) {
+        <gf-alert tone="warning" class="my-2">
+          <p class="m-0 font-medium">
+            Desativar «{{ s.name }}»? As marcações existentes mantêm-se, mas o serviço deixa de
+            aparecer para novas marcações e na página pública.
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              gfButton
+              variant="danger"
+              [disabled]="togglingServiceId() === s.id"
+              (click)="confirmServiceDeactivation()"
+            >
+              {{ togglingServiceId() === s.id ? 'A desativar…' : 'Confirmar desativação' }}
+            </button>
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              [disabled]="togglingServiceId() === s.id"
+              (click)="confirmDeactivateService.set(null)"
+            >
+              Cancelar
+            </button>
+          </div>
+        </gf-alert>
+        } } @empty { @if (services.query.value || serviceStatus() !== 'all') {
+        <gf-empty-state
+          title="Sem resultados"
+          description="Não encontrámos serviços com estes critérios."
+        />
         } @else {
-        <span class="preset-label">Especialidades opcionais:</span>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Practitioner', 'Fisioterapeuta')"
+        <gf-empty-state
+          title="Ainda não existem serviços"
+          description="Crie o primeiro serviço para começar a marcar."
         >
-          + Fisioterapeuta
-        </button>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Practitioner', 'Médico Dentista')"
-        >
-          + Médico Dentista
-        </button>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Practitioner', 'Osteopata')"
-        >
-          + Osteopata
-        </button>
-        <button
-          type="button"
-          class="chip-preset"
-          [disabled]="savingType()"
-          (click)="createPresetType('Practitioner', 'Terapeuta')"
-        >
-          + Terapeuta
-        </button>
-        }
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            class="mt-3"
+            (click)="editService(null)"
+          >
+            Novo serviço
+          </button>
+        </gf-empty-state>
+        } }
       </div>
-    </div>
-    }
-  </div>
-</section>
-<section class="panel" aria-labelledby="equipment-heading">
-  <div class="section-title">
-    <div>
-      <h2 id="equipment-heading">Máquinas</h2>
-    </div>
-    <gf-icon name="settings" />
-  </div>
-  <p class="help">
-    Registe as máquinas que só podem ser usadas por um cliente de cada vez. Num serviço que precisa
-    de uma máquina, a marcação só é possível quando o profissional e a máquina estão livres.
-  </p>
-  @if (equipmentError()) {
-  <gf-alert tone="danger">
-    {{ equipmentError() }}
-    <button gfButton variant="secondary" class="mt-2 block" (click)="loadEquipment()">
-      Tentar novamente
-    </button>
-  </gf-alert>
-  }
-  <form [formGroup]="equipmentForm" (ngSubmit)="saveEquipment()">
-    <fieldset class="plain-fieldset form-grid" [disabled]="savingEquipment()">
-      <label class="full"
-        >Nome da máquina<input
-          gfField
-          formControlName="name"
-          required
-          maxlength="100"
-          placeholder="Ex.: Laser 1"
-          [attr.aria-describedby]="
-            equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid
-              ? 'equipment-name-error'
-              : null
-          "
-      /></label>
-      <label class="full">
-        Limpeza entre sessões (min)
-        <input
-          gfField
-          type="number"
-          min="0"
-          max="60"
-          step="1"
-          required
-          formControlName="cleanupMinutes"
-          [attr.aria-describedby]="
-            equipmentForm.controls.cleanupMinutes.touched && equipmentForm.controls.cleanupMinutes.invalid
-              ? 'equipment-cleanup-error'
-              : null
-          "
-        />
-      </label>
-      @if (equipmentForm.controls.cleanupMinutes.touched &&
-      equipmentForm.controls.cleanupMinutes.invalid) {
-      <p class="full field-error" id="equipment-cleanup-error" role="alert">
-        Indique um número inteiro entre 0 e 60 minutos.
-      </p>
       }
-      <label
-        class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-      >
-        <input
-          type="checkbox"
-          formControlName="published"
-          class="size-5 shrink-0 accent-brand-700"
-        />
-        <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
-      </label>
-      <label class="full"
-        >Descrição pública (opcional)<textarea
-          gfField
-          rows="2"
-          maxlength="300"
-          formControlName="publicDescription"
-          placeholder="Ex.: Laser para recuperação muscular."
-          [attr.aria-describedby]="
-            equipmentForm.controls.publicDescription.touched &&
-            equipmentForm.controls.publicDescription.invalid
-              ? 'equipment-description-error'
-              : null
-          "
-        ></textarea>
-      </label>
-    </fieldset>
-    @if (equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid) {
-    <p class="field-error" id="equipment-name-error" role="alert">
-      Indique o nome da máquina (até 100 caracteres).
-    </p>
-    } @if ( equipmentForm.controls.publicDescription.touched &&
-    equipmentForm.controls.publicDescription.invalid ) {
-    <p class="field-error" id="equipment-description-error" role="alert">
-      A descrição pública não pode exceder 300 caracteres.
-    </p>
-    }
-    <div class="form-actions">
-      <button gfButton type="submit" [disabled]="savingEquipment()">
-        <gf-icon name="plus" />{{ editingEquipment() ? 'Guardar máquina' : 'Adicionar máquina' }}
-      </button>
-      @if (editingEquipment()) {
-      <button gfButton [disabled]="savingEquipment()" (click)="cancelEquipment()">Cancelar</button>
-      }
-    </div>
-  </form>
-  @for (m of equipment(); track m.id) {
-  <div class="list-row flex-wrap justify-between">
-    <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
-      <div class="flex flex-wrap items-center gap-2">
-        <strong>{{ m.name }}</strong>
-        @if (m.active && m.published) {
-        <gf-badge tone="info">Pública</gf-badge>
-        }
-      </div>
-      <small>
-        {{ m.active ? (m.inMaintenance ? 'Em manutenção' : 'Ativa') : 'Desativada' }}@if (!m.active
-        && m.published) { · Oculta na página pública }
-      </small>
-      @if (m.publicDescription) {
-      <small class="wrap-anywhere">{{ m.publicDescription }}</small>
-      }
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      <button gfButton [disabled]="savingEquipment()" (click)="editEquipment(m)">
-        Editar máquina
-      </button>
-      <button gfButton [disabled]="savingEquipment()" (click)="toggleEquipment(m)">
-        {{ m.active ? 'Desativar' : 'Reativar' }}
-      </button>
-    </div>
+    </section>
   </div>
-  } @empty { @if (!equipmentError()) {
-  <gf-empty-state
-    title="Ainda não há máquinas"
-    description="Só precisa delas se algum serviço usar uma."
-  />
-  } }
-</section>
+</div>
+
 <div
-  class="grid items-start gap-6"
-  [class.xl:grid-cols-3]="!!session.user()?.organizationId"
-  [class.xl:grid-cols-2]="!session.user()?.organizationId"
+  id="settings-panel-maquinas"
+  role="tabpanel"
+  aria-labelledby="settings-tab-maquinas"
+  [hidden]="activeTab() !== 'maquinas'"
 >
-  <section
-    class="panel min-w-0"
-    [class.xl:col-span-2]="!!session.user()?.organizationId"
-    id="workspace-services"
-    aria-labelledby="services-heading"
-  >
-    <div class="section-title">
-      <h2 id="services-heading">Serviços</h2>
-      <button
-        gfButton
-        type="button"
-        [variant]="showServiceForm() ? 'secondary' : 'primary'"
-        [disabled]="savingService()"
-        [attr.aria-expanded]="showServiceForm()"
-        aria-controls="service-create-form"
-        (click)="showServiceForm() ? showServiceForm.set(false) : editService(null)"
+  <div class="mt-4 grid gap-6">
+    <section gfCard class="p-6" aria-labelledby="equipment-heading">
+      <div class="section-title">
+        <h2 id="equipment-heading">Máquinas</h2>
+        <button
+          gfButton
+          type="button"
+          [variant]="equipmentFormOpen() ? 'secondary' : 'primary'"
+          [disabled]="savingEquipment()"
+          [attr.aria-expanded]="equipmentFormOpen()"
+          aria-controls="equipment-create-form"
+          (click)="equipmentFormOpen() ? cancelEquipment() : newEquipment()"
+        >
+          <gf-icon name="plus" />{{ equipmentFormOpen() ? 'Fechar formulário' : 'Nova máquina' }}
+        </button>
+      </div>
+      <p class="help">
+        Registe as máquinas que só podem ser usadas por um cliente de cada vez. Num serviço que
+        precisa de uma máquina, a marcação só é possível quando o profissional e a máquina estão
+        livres.
+      </p>
+      @if (equipmentError()) {
+      <gf-alert tone="danger" class="mt-3">
+        {{ equipmentError() }}
+        <button gfButton variant="secondary" class="mt-2 block" (click)="loadEquipment()">
+          Tentar novamente
+        </button>
+      </gf-alert>
+      }
+      <div id="equipment-create-form">
+        @if (equipmentFormOpen()) {
+        <form [formGroup]="equipmentForm" (ngSubmit)="saveEquipment()">
+          <fieldset class="plain-fieldset form-grid" [disabled]="savingEquipment()">
+            <label class="full"
+              >Nome da máquina<input
+                gfField
+                formControlName="name"
+                required
+                maxlength="100"
+                placeholder="Ex.: Laser 1"
+                [attr.aria-describedby]="
+                  equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid
+                    ? 'equipment-name-error'
+                    : null
+                "
+            /></label>
+            <label class="full">
+              Limpeza entre sessões (min)
+              <input
+                gfField
+                type="number"
+                min="0"
+                max="60"
+                step="1"
+                required
+                formControlName="cleanupMinutes"
+                [attr.aria-describedby]="
+                  equipmentForm.controls.cleanupMinutes.touched &&
+                  equipmentForm.controls.cleanupMinutes.invalid
+                    ? 'equipment-cleanup-error'
+                    : null
+                "
+              />
+            </label>
+            @if (equipmentForm.controls.cleanupMinutes.touched &&
+            equipmentForm.controls.cleanupMinutes.invalid) {
+            <p class="full field-error" id="equipment-cleanup-error" role="alert">
+              Indique um número inteiro entre 0 e 60 minutos.
+            </p>
+            }
+            <label
+              class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+            >
+              <input
+                type="checkbox"
+                formControlName="published"
+                class="size-5 shrink-0 accent-brand-700"
+              />
+              <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
+            </label>
+            <label class="full"
+              >Descrição pública (opcional)<textarea
+                gfField
+                rows="2"
+                maxlength="300"
+                formControlName="publicDescription"
+                placeholder="Ex.: Laser para recuperação muscular."
+                [attr.aria-describedby]="
+                  equipmentForm.controls.publicDescription.touched &&
+                  equipmentForm.controls.publicDescription.invalid
+                    ? 'equipment-description-error'
+                    : null
+                "
+              ></textarea>
+            </label>
+          </fieldset>
+          @if (equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid) {
+          <p class="field-error" id="equipment-name-error" role="alert">
+            Indique o nome da máquina (até 100 caracteres).
+          </p>
+          } @if ( equipmentForm.controls.publicDescription.touched &&
+          equipmentForm.controls.publicDescription.invalid ) {
+          <p class="field-error" id="equipment-description-error" role="alert">
+            A descrição pública não pode exceder 300 caracteres.
+          </p>
+          }
+          <div class="form-actions">
+            <button
+              type="button"
+              gfButton
+              [disabled]="savingEquipment()"
+              (click)="cancelEquipment()"
+            >
+              Cancelar
+            </button>
+            <button gfButton variant="primary" type="submit" [disabled]="savingEquipment()">
+              <gf-icon name="plus" />{{ savingEquipment() ? 'A guardar…' : (editingEquipment() ?
+              'Guardar máquina' : 'Adicionar máquina') }}
+            </button>
+          </div>
+        </form>
+        }
+      </div>
+      <div class="settings-list">
+        @for (m of equipment(); track m.id) {
+        <div class="list-row flex-wrap justify-between">
+          <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
+            <div class="flex flex-wrap items-center gap-2">
+              <strong>{{ m.name }}</strong>
+              @if (m.active && m.published) {
+              <gf-badge tone="info">Pública</gf-badge>
+              }
+            </div>
+            <small>
+              {{ m.active ? (m.inMaintenance ? 'Em manutenção' : 'Ativa') : 'Desativada' }}@if
+              (!m.active && m.published) { · Oculta na página pública }
+            </small>
+            @if (m.publicDescription) {
+            <small class="wrap-anywhere">{{ m.publicDescription }}</small>
+            }
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button gfButton [disabled]="savingEquipment()" (click)="editEquipment(m)">
+              Editar máquina
+            </button>
+            <button
+              gfButton
+              variant="secondary"
+              [disabled]="savingEquipment()"
+              (click)="toggleEquipment(m)"
+            >
+              {{ m.active ? 'Desativar' : 'Reativar' }}
+            </button>
+          </div>
+        </div>
+        } @empty { @if (!equipmentError()) {
+        <gf-empty-state
+          title="Ainda não há máquinas"
+          description="Só precisa delas se algum serviço usar uma."
+        >
+          <button type="button" gfButton variant="secondary" class="mt-3" (click)="newEquipment()">
+            Nova máquina
+          </button>
+        </gf-empty-state>
+        } }
+      </div>
+    </section>
+  </div>
+</div>
+
+<div
+  id="settings-panel-tipos"
+  role="tabpanel"
+  aria-labelledby="settings-tab-tipos"
+  [hidden]="activeTab() !== 'tipos'"
+>
+  <div class="mt-4 grid gap-6">
+    <section gfCard class="p-6" aria-labelledby="catalog-types-heading">
+      <div class="section-title">
+        <h2 id="catalog-types-heading">Tipos de serviços e especialidades</h2>
+        <button
+          gfButton
+          type="button"
+          [variant]="typeFormOpen() ? 'secondary' : 'primary'"
+          [disabled]="savingType()"
+          [attr.aria-expanded]="typeFormOpen()"
+          aria-controls="catalog-types-form"
+          (click)="typeFormOpen() ? cancelType() : newType()"
+        >
+          <gf-icon name="plus" />{{ typeFormOpen() ? 'Fechar formulário' : 'Novo tipo' }}
+        </button>
+      </div>
+      <p class="help">
+        Agrupe os serviços e, se necessário, defina especialidades como Fisioterapia ou Osteopatia.
+        Funcionários e líder fazem parte da organização independentemente destas classificações.
+      </p>
+      @if (typesError()) {
+      <gf-alert tone="danger" class="mt-3">
+        {{ typesError() }}
+        <button gfButton variant="secondary" class="mt-2 block" (click)="loadTypes()">
+          Atualizar tipos
+        </button>
+      </gf-alert>
+      }
+      <div class="kind-tabs" role="tablist" aria-label="Selecionar tipo de catálogo">
+        <button
+          #serviceTab
+          id="service-types-tab"
+          gfButton
+          type="button"
+          role="tab"
+          [attr.aria-selected]="selectedKind() === 'Service'"
+          [attr.tabindex]="selectedKind() === 'Service' ? 0 : -1"
+          aria-controls="catalog-types-panel"
+          (click)="selectKind('Service')"
+          (keydown)="onKindTabKeydown($event, serviceTab, practitionerTab)"
+        >
+          Tipos de serviço
+        </button>
+        <button
+          #practitionerTab
+          id="practitioner-types-tab"
+          gfButton
+          type="button"
+          role="tab"
+          [attr.aria-selected]="selectedKind() === 'Practitioner'"
+          [attr.tabindex]="selectedKind() === 'Practitioner' ? 0 : -1"
+          aria-controls="catalog-types-panel"
+          (click)="selectKind('Practitioner')"
+          (keydown)="onKindTabKeydown($event, serviceTab, practitionerTab)"
+        >
+          Especialidades
+        </button>
+      </div>
+
+      <div
+        id="catalog-types-panel"
+        role="tabpanel"
+        [attr.aria-labelledby]="selectedKind() === 'Service' ? 'service-types-tab' : 'practitioner-types-tab'"
       >
-        <gf-icon name="plus" />{{ showServiceForm() ? 'Fechar formulário' : 'Novo serviço' }}
-      </button>
-    </div>
-    @if (servicesError()) {
-    <gf-alert tone="danger" class="mt-3">
-      {{ servicesError() }}
-      <button gfButton variant="secondary" class="mt-2 block" (click)="reloadServices()">
-        Atualizar serviços
-      </button>
-    </gf-alert>
-    }
-    <div id="service-create-form">
-      @if (showServiceForm()) {
-      <form [formGroup]="serviceForm" (ngSubmit)="addService()">
-        <h3>{{ editingService() ? 'Editar serviço' : 'Novo serviço' }}</h3>
-        <fieldset class="plain-fieldset form-grid" [disabled]="savingService()">
+        <div id="catalog-types-form">
+          @if (typeFormOpen()) {
+          <form [formGroup]="typeForm" (ngSubmit)="saveType()">
+            <fieldset class="plain-fieldset form-grid" [disabled]="savingType()">
+              @if (editingType(); as type) {
+              <p class="help">
+                {{ type.kind === 'Service' ? 'Tipo de serviço' : 'Especialidade' }}
+              </p>
+              }
+              <label class="full"
+                >Nome do tipo<input
+                  gfField
+                  formControlName="name"
+                  required
+                  maxlength="100"
+                  placeholder="Ex.: Marcação ou Fisioterapeuta"
+              /></label>
+            </fieldset>
+            <div class="form-actions">
+              <button type="button" gfButton [disabled]="savingType()" (click)="cancelType()">
+                Cancelar
+              </button>
+              <button gfButton variant="primary" type="submit" [disabled]="savingType()">
+                <gf-icon name="plus" />{{ editingType() ? 'Guardar tipo' : 'Adicionar tipo' }}
+              </button>
+            </div>
+          </form>
+          }
+        </div>
+
+        @for (t of filteredTypes(); track t.id) {
+        <div class="list-row flex-wrap justify-between">
+          <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
+            <div class="flex flex-wrap items-center gap-2">
+              <strong>{{ t.name }}</strong>
+              <gf-badge [tone]="t.active === false ? 'neutral' : 'success'">
+                {{ t.active === false ? 'Arquivado' : 'Ativo' }}
+              </gf-badge>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button gfButton [disabled]="savingType()" (click)="editType(t)">Editar tipo</button>
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              [disabled]="savingType()"
+              (click)="toggleTypeActive(t)"
+            >
+              {{ t.active === false ? 'Restaurar' : 'Arquivar' }}
+            </button>
+          </div>
+        </div>
+        } @empty {
+        <div class="empty-types-box">
+          @if (selectedKind() === 'Service') {
+          <p class="help mt-0">Ainda não tem tipos de serviço criados.</p>
+          } @else {
+          <p class="help mt-0">
+            Ainda não tem especialidades criadas. As especialidades são opcionais.
+          </p>
+          }
+          <div class="preset-group">
+            @if (selectedKind() === 'Service') {
+            <span class="preset-label">Para serviços:</span>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Service', 'Marcação')"
+            >
+              + Marcação
+            </button>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Service', 'Tratamento')"
+            >
+              + Tratamento
+            </button>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Service', 'Fisioterapia')"
+            >
+              + Fisioterapia
+            </button>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Service', 'Avaliação inicial')"
+            >
+              + Avaliação inicial
+            </button>
+            } @else {
+            <span class="preset-label">Especialidades opcionais:</span>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Practitioner', 'Fisioterapeuta')"
+            >
+              + Fisioterapeuta
+            </button>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Practitioner', 'Médico dentista')"
+            >
+              + Médico dentista
+            </button>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Practitioner', 'Osteopata')"
+            >
+              + Osteopata
+            </button>
+            <button
+              type="button"
+              class="chip-preset"
+              [disabled]="savingType()"
+              (click)="createPresetType('Practitioner', 'Terapeuta')"
+            >
+              + Terapeuta
+            </button>
+            }
+          </div>
+        </div>
+        }
+      </div>
+    </section>
+  </div>
+</div>
+
+<div
+  id="settings-panel-equipa"
+  role="tabpanel"
+  aria-labelledby="settings-tab-equipa"
+  [hidden]="activeTab() !== 'equipa'"
+>
+  <div class="mt-4 grid gap-6">
+    @if (session.user()?.organizationId) {
+    <section gfCard class="p-6" aria-labelledby="employee-accounts-heading">
+      <h2 id="employee-accounts-heading">Contas de funcionários</h2>
+      <p class="help">
+        Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.
+      </p>
+      <div class="mt-4 flex flex-wrap gap-2">
+        @if (session.canManageTeam()) {
+        <a gfButton variant="secondary" routerLink="/funcionarios">
+          <gf-icon name="people" />Criar e gerir funcionários
+        </a>
+        } @else {
+        <p class="help m-0">
+          A criação de contas e a gestão de acessos pertencem ao líder da organização.
+        </p>
+        } @if (session.can('Availability.Manage')) {
+        <a gfButton variant="quiet" routerLink="/horarios">Gerir horários e ausências</a>
+        }
+      </div>
+    </section>
+    } @else {
+    <section
+      gfCard
+      class="p-6"
+      id="workspace-practitioners"
+      aria-labelledby="practitioners-heading"
+    >
+      @if (availabilityPractitioner(); as selected) {
+      <gf-availability-editor
+        [practitioner]="selected"
+        (closed)="availabilityPractitioner.set(null)"
+      />
+      }
+      <div class="section-title">
+        <h2 id="practitioners-heading">Perfis de agenda</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          @if (session.canManageTeam()) {
+          <a gfButton variant="secondary" routerLink="/funcionarios">
+            <gf-icon name="people" />Gerir funcionários
+          </a>
+          }
+          <button
+            type="button"
+            gfButton
+            [variant]="showPractitionerForm() ? 'secondary' : 'primary'"
+            [disabled]="savingPractitioner()"
+            [attr.aria-expanded]="showPractitionerForm()"
+            aria-controls="practitioner-create-form"
+            (click)="showPractitionerForm() ? showPractitionerForm.set(false) : editPractitioner(null)"
+          >
+            <gf-icon name="plus" />{{ showPractitionerForm() ? 'Fechar formulário' : 'Novo
+            profissional' }}
+          </button>
+        </div>
+      </div>
+      <div id="practitioner-create-form">
+        @if (showPractitionerForm()) {
+        <form [formGroup]="practitionerForm" (ngSubmit)="addPractitioner()">
+          <h3>{{ editingPractitioner() ? 'Editar profissional' : 'Novo profissional' }}</h3>
           <div class="field-with-action full">
             <div class="field-header">
-              <label for="service-type-select">Tipo de serviço</label>
+              <label for="practitioner-type-select">Especialidade (opcional)</label>
               <button
                 type="button"
-                class="link-action"
-                (click)="showQuickServiceType.set(!showQuickServiceType())"
+                gfButton
+                variant="quiet"
+                (click)="showQuickPractitionerType.set(!showQuickPractitionerType())"
               >
-                {{ showQuickServiceType() ? '✕ Fechar' : '+ Criar novo tipo' }}
+                {{ showQuickPractitionerType() ? 'Fechar' : 'Criar especialidade' }}
               </button>
             </div>
             <select
               gfField
-              id="service-type-select"
+              id="practitioner-type-select"
               formControlName="typeId"
-              (change)="onServiceTypeSelect($any($event.target).value)"
+              (change)="onPractitionerTypeSelect($any($event.target).value)"
             >
-              <option value="">Sem tipo</option>
-              @for (t of typesFor('Service', editingService()?.typeId); track t.id) {
+              <option value="">Sem especialidade</option>
+              @for (t of typesFor('Practitioner', editingPractitioner()?.typeId); track t.id) {
               <option [value]="t.id">
                 {{ t.active === false ? t.name + ' (arquivado)' : t.name }}
               </option>
               }
-              <option value="__NEW__">+ Criar novo tipo...</option>
+              <option value="__NEW__">+ Criar especialidade...</option>
             </select>
 
-            @if (showQuickServiceType()) {
+            @if (showQuickPractitionerType()) {
             <div class="quick-type-inline">
               <input
                 gfField
                 type="text"
-                placeholder="Nome do tipo (ex.: Consulta, Tratamento, Fisioterapia)"
-                [value]="newServiceTypeName()"
-                (input)="newServiceTypeName.set($any($event.target).value)"
-                (keydown.enter)="$event.preventDefault(); addQuickType('Service')"
+                placeholder="Nome da especialidade (ex.: Fisioterapia, Medicina dentária)"
+                [value]="newPractitionerTypeName()"
+                (input)="newPractitionerTypeName.set($any($event.target).value)"
+                (keydown.enter)="$event.preventDefault(); addQuickType('Practitioner')"
                 maxlength="100"
               />
               <button
                 type="button"
-                class="secondary compact"
-                [disabled]="savingQuickType() || !newServiceTypeName().trim()"
-                (click)="addQuickType('Service')"
+                gfButton
+                variant="secondary"
+                [disabled]="savingQuickType() || !newPractitionerTypeName().trim()"
+                (click)="addQuickType('Practitioner')"
               >
-                {{ savingQuickType() ? 'A criar…' : 'Criar e Selecionar' }}
+                {{ savingQuickType() ? 'A criar…' : 'Criar e selecionar' }}
               </button>
               <button
                 type="button"
-                class="secondary compact"
-                (click)="showQuickServiceType.set(false)"
+                gfButton
+                variant="quiet"
+                (click)="showQuickPractitionerType.set(false)"
               >
                 Cancelar
               </button>
@@ -431,584 +882,305 @@
             }
           </div>
           <label class="full"
-            >Máquina necessária<select gfField formControlName="equipmentId">
-              <option value="">Nenhuma</option>
-              @for (m of equipmentOptions(); track m.id) {
-              <option [value]="m.id">{{ m.active ? m.name : m.name + ' (desativada)' }}</option>
-              }
-            </select></label
-          >
-          @if (serviceForm.controls.equipmentId.value) {
-          <label
-            class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-          >
-            <input
-              type="checkbox"
-              formControlName="machineOnly"
-              class="size-5 shrink-0 accent-brand-700"
-            />
-            <span class="text-sm font-medium text-ink"
-              >Ocupa só a máquina (o profissional fica livre)</span
-            >
-          </label>
-          }
-          <label class="full"
-            >Nome do serviço<input
+            >Nome<input
               gfField
               formControlName="name"
               required
               maxlength="100"
-              placeholder="Nome do serviço" /></label
-          ><label class="full"
-            >Descrição (opcional)<textarea
-              gfField
-              rows="3"
-              maxlength="500"
-              formControlName="description"
-              placeholder="Breve descrição apresentada na página pública (até 500 caracteres)…"
-            ></textarea></label
-          ><label
-            >Duração (minutos)<input
-              gfField
-              type="number"
-              formControlName="durationMinutes"
-              required
-              min="5"
-              max="480" /></label
-          ><label
-            >Valor padrão (€)<input
-              gfField
-              type="number"
-              formControlName="price"
-              required
-              min="0"
-              max="999999.99"
-              step="0.01"
-          /></label>
-        </fieldset>
-        @if (serviceForm.touched && serviceForm.invalid) {
-        <p class="field-error" role="alert">Preencha o nome, a duração e um valor válido.</p>
-        }
-        <div class="form-actions">
-          <button
-            type="button"
-            class="secondary"
-            [disabled]="savingService()"
-            (click)="showServiceForm.set(false)"
-          >
-            Cancelar
-          </button>
-          <button gfButton variant="primary" type="submit" [disabled]="savingService()">
-            <gf-icon name="plus" />{{ savingService() ? 'A guardar…' : (editingService() ? 'Guardar
-            serviço' : 'Adicionar serviço') }}
-          </button>
-        </div>
-      </form>
-      }
-    </div>
-    <div class="mt-4 flex flex-wrap items-end justify-between gap-3">
-      <label class="min-w-0 flex-1 basis-64"
-        >Pesquisar serviços
-        <input
-          gfField
-          type="search"
-          [formControl]="services.query"
-          maxlength="100"
-          placeholder="Nome do serviço"
-        />
-      </label>
-      <div
-        class="flex flex-wrap items-center gap-1.5"
-        role="group"
-        aria-label="Filtrar serviços por estado"
-      >
-        @for (opt of serviceStatusOptions; track opt.value) {
-        <button
-          gfButton
-          type="button"
-          [variant]="serviceStatus() === opt.value ? 'secondary' : 'quiet'"
-          [attr.aria-pressed]="serviceStatus() === opt.value"
-          [class.border-brand-700]="serviceStatus() === opt.value"
-          [class.bg-brand-50]="serviceStatus() === opt.value"
-          (click)="setServiceStatus(opt.value)"
-        >
-          {{ opt.label }}
-        </button>
-        }
-      </div>
-    </div>
-    <gf-pagination
-      label="Paginação de serviços"
-      [page]="services.page()"
-      [totalCount]="services.totalCount()"
-      [disabled]="services.loading()"
-      (pageChange)="services.move($event)"
-    />
-    @if (services.error()) {
-    <gf-alert tone="danger">
-      {{ services.error() }}
-      <button gfButton variant="secondary" class="mt-2 block" (click)="services.reload()">
-        Tentar novamente
-      </button>
-    </gf-alert>
-    } @else if (services.loading()) {
-    <p class="sr-only" role="status">A carregar serviços.</p>
-    <div class="settings-list" aria-hidden="true">
-      @for (row of skeletonRows; track row) {
-      <div class="list-row">
-        <div class="grid flex-1 gap-2">
-          <gf-skeleton width="half" />
-          <gf-skeleton width="quarter" />
-        </div>
-      </div>
-      }
-    </div>
-    } @else {
-    <div class="settings-list">
-      @for (s of services.items(); track s.id) {
-      <div class="list-row flex-wrap items-start justify-between">
-        <div class="min-w-0 flex-1 basis-64 wrap-anywhere">
-          <div class="flex flex-wrap items-center gap-2">
-            <strong>{{ s.name }}</strong>
-            <gf-badge [tone]="s.active ? 'success' : 'neutral'">
-              {{ s.active ? 'Ativo' : 'Inativo' }}
-            </gf-badge>
-          </div>
-          <small class="tabular-nums">
-            {{ s.durationMinutes }} min · {{ typeName(s.typeId) }}{{ s.equipmentId ? ' · ' +
-            equipmentName(s.equipmentId) : '' }} ·
-            <span class="whitespace-nowrap">{{ euros(s.price) }}</span>
-          </small>
-          @if (s.description) {
-          <small class="wrap-anywhere">{{ s.description }}</small>
+              placeholder="Nome do profissional" /></label
+          >@if (practitionerForm.touched && practitionerForm.invalid) {
+          <p class="field-error" role="alert">Indique o nome do profissional.</p>
           }
-        </div>
-        <div class="flex max-w-full flex-wrap items-center gap-2">
-          <button
-            type="button"
-            gfButton
-            variant="secondary"
-            [disabled]="savingService() || togglingServiceId() === s.id"
-            (click)="editService(s)"
-          >
-            Editar
-          </button>
-          <button
-            type="button"
-            gfButton
-            variant="secondary"
-            [disabled]="savingService() || togglingServiceId() === s.id"
-            (click)="requestToggleService(s)"
-          >
-            {{ s.active ? 'Desativar' : 'Reativar' }}
-          </button>
-        </div>
-      </div>
-      @if (confirmDeactivateService()?.id === s.id) {
-      <gf-alert tone="warning" class="my-2">
-        <p class="m-0 font-medium">
-          Desativar «{{ s.name }}»? As marcações existentes mantêm-se, mas o serviço deixa de
-          aparecer para novas marcações e na página pública.
-        </p>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            gfButton
-            variant="danger"
-            [disabled]="togglingServiceId() === s.id"
-            (click)="confirmServiceDeactivation()"
-          >
-            {{ togglingServiceId() === s.id ? 'A desativar…' : 'Confirmar desativação' }}
-          </button>
-          <button
-            type="button"
-            gfButton
-            variant="secondary"
-            [disabled]="togglingServiceId() === s.id"
-            (click)="confirmDeactivateService.set(null)"
-          >
-            Cancelar
-          </button>
-        </div>
-      </gf-alert>
-      } } @empty { @if (services.query.value || serviceStatus() !== 'all') {
-      <gf-empty-state
-        title="Sem resultados"
-        description="Não encontrámos serviços com estes critérios."
-      />
-      } @else {
-      <gf-empty-state
-        title="Ainda não existem serviços"
-        description="Use «Novo serviço» para começar."
-      />
-      } }
-    </div>
-    }
-  </section>
-  @if (session.user()?.organizationId) {
-  <section class="panel" aria-labelledby="employee-accounts-heading">
-    <h2 id="employee-accounts-heading">Contas de funcionários</h2>
-    <p>Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.</p>
-    @if (session.canManageTeam()) {
-    <a class="secondary" routerLink="/funcionarios"
-      ><gf-icon name="people" />Criar e gerir funcionários</a
-    >
-    } @else {
-    <p class="help">A criação de contas e a gestão de acessos pertencem ao líder da organização.</p>
-    } @if (session.can('Availability.Manage')) {
-    <p><a routerLink="/horarios">Gerir horários e ausências</a></p>
-    }
-  </section>
-  } @else {
-  <section class="panel" id="workspace-practitioners" aria-labelledby="practitioners-heading">
-    @if (availabilityPractitioner(); as selected) {
-    <gf-availability-editor
-      [practitioner]="selected"
-      (closed)="availabilityPractitioner.set(null)"
-    />
-    }
-    <div class="section-title">
-      <h2 id="practitioners-heading">Perfis de agenda</h2>
-      @if (session.canManageTeam()) {
-      <a class="secondary" routerLink="/funcionarios"
-        ><gf-icon name="people" />Gerir funcionários</a
-      >
-      } @if (!session.user()?.organizationId) {
-      <button
-        type="button"
-        class="secondary"
-        [disabled]="savingPractitioner()"
-        [attr.aria-expanded]="showPractitionerForm()"
-        aria-controls="practitioner-create-form"
-        (click)="showPractitionerForm() ? showPractitionerForm.set(false) : editPractitioner(null)"
-      >
-        <gf-icon name="plus" />{{ showPractitionerForm() ? 'Fechar formulário' : 'Novo profissional'
-        }}
-      </button>
-      }
-    </div>
-    <div id="practitioner-create-form">
-      @if (showPractitionerForm()) {
-      <form [formGroup]="practitionerForm" (ngSubmit)="addPractitioner()">
-        <h3>{{ editingPractitioner() ? 'Editar profissional' : 'Novo profissional' }}</h3>
-        <div class="field-with-action full">
-          <div class="field-header">
-            <label for="practitioner-type-select">Especialidade (opcional)</label>
+          <div class="form-actions">
             <button
               type="button"
-              class="link-action"
-              (click)="showQuickPractitionerType.set(!showQuickPractitionerType())"
-            >
-              {{ showQuickPractitionerType() ? '✕ Fechar' : '+ Criar especialidade' }}
-            </button>
-          </div>
-          <select
-            gfField
-            id="practitioner-type-select"
-            formControlName="typeId"
-            (change)="onPractitionerTypeSelect($any($event.target).value)"
-          >
-            <option value="">Sem especialidade</option>
-            @for (t of typesFor('Practitioner', editingPractitioner()?.typeId); track t.id) {
-            <option [value]="t.id">
-              {{ t.active === false ? t.name + ' (arquivado)' : t.name }}
-            </option>
-            }
-            <option value="__NEW__">+ Criar especialidade...</option>
-          </select>
-
-          @if (showQuickPractitionerType()) {
-          <div class="quick-type-inline">
-            <input
-              gfField
-              type="text"
-              placeholder="Nome da especialidade (ex.: Fisioterapia, Medicina Dentária)"
-              [value]="newPractitionerTypeName()"
-              (input)="newPractitionerTypeName.set($any($event.target).value)"
-              (keydown.enter)="$event.preventDefault(); addQuickType('Practitioner')"
-              maxlength="100"
-            />
-            <button
-              type="button"
-              class="secondary compact"
-              [disabled]="savingQuickType() || !newPractitionerTypeName().trim()"
-              (click)="addQuickType('Practitioner')"
-            >
-              {{ savingQuickType() ? 'A criar…' : 'Criar e Selecionar' }}
-            </button>
-            <button
-              type="button"
-              class="secondary compact"
-              (click)="showQuickPractitionerType.set(false)"
+              gfButton
+              [disabled]="savingPractitioner()"
+              (click)="showPractitionerForm.set(false)"
             >
               Cancelar
             </button>
+            <button gfButton variant="primary" type="submit" [disabled]="savingPractitioner()">
+              <gf-icon name="plus" />{{ savingPractitioner() ? 'A guardar…' : (editingPractitioner()
+              ? 'Guardar profissional' : 'Adicionar profissional') }}
+            </button>
           </div>
-          }
-        </div>
-        <label
-          >Nome<input
-            gfField
-            formControlName="name"
-            required
-            maxlength="100"
-            placeholder="Nome do profissional" /></label
-        >@if (practitionerForm.touched && practitionerForm.invalid) {
-        <p class="field-error" role="alert">Indique o nome do profissional.</p>
+        </form>
         }
-        <div class="form-actions">
+      </div>
+      <label class="list-search"
+        >Pesquisar profissionais
+        <input
+          gfField
+          type="search"
+          [formControl]="practitioners.query"
+          maxlength="100"
+          placeholder="Nome do profissional"
+        />
+      </label>
+      <gf-pagination
+        label="Paginação de profissionais"
+        [page]="practitioners.page()"
+        [totalCount]="practitioners.totalCount()"
+        [disabled]="practitioners.loading()"
+        (pageChange)="practitioners.move($event)"
+      />
+      @if (practitioners.error()) {
+      <gf-alert tone="danger">
+        {{ practitioners.error() }}
+        <button gfButton variant="secondary" class="mt-2 block" (click)="practitioners.reload()">
+          Tentar novamente
+        </button>
+      </gf-alert>
+      } @else if (practitioners.loading()) {
+      <p class="sr-only" role="status">A carregar profissionais.</p>
+      <div class="settings-list" aria-hidden="true">
+        @for (row of skeletonRows; track row) {
+        <div class="list-row">
+          <div class="grid flex-1 gap-2">
+            <gf-skeleton width="half" />
+            <gf-skeleton width="quarter" />
+          </div>
+        </div>
+        }
+      </div>
+      } @else {
+      <div class="settings-list">
+        @for (p of practitioners.items(); track p.id) {
+        <div class="list-row">
+          <span class="avatar">{{ p.name.slice(0, 1) }}</span>
+          <div>
+            <strong>{{ p.name }}</strong
+            ><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small>
+          </div>
           <button
             type="button"
-            class="secondary"
-            [disabled]="savingPractitioner()"
-            (click)="showPractitionerForm.set(false)"
+            gfButton
+            variant="secondary"
+            (click)="availabilityPractitioner.set(p)"
           >
-            Cancelar
+            Horário
           </button>
-          <button type="submit" class="secondary" [disabled]="savingPractitioner()">
-            <gf-icon name="plus" />{{ savingPractitioner() ? 'A guardar…' : (editingPractitioner() ?
-            'Guardar profissional' : 'Adicionar profissional') }}
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            class="end"
+            [disabled]="savingPractitioner()"
+            (click)="editPractitioner(p)"
+          >
+            Editar
           </button>
         </div>
-      </form>
-      }
-    </div>
-    <label class="list-search"
-      >Pesquisar profissionais
-      <input
-        gfField
-        type="search"
-        [formControl]="practitioners.query"
-        maxlength="100"
-        placeholder="Nome do profissional"
-      />
-    </label>
-    <gf-pagination
-      label="Paginação de profissionais"
-      [page]="practitioners.page()"
-      [totalCount]="practitioners.totalCount()"
-      [disabled]="practitioners.loading()"
-      (pageChange)="practitioners.move($event)"
-    />
-    @if (practitioners.error()) {
-    <gf-alert tone="danger">
-      {{ practitioners.error() }}
-      <button gfButton variant="secondary" class="mt-2 block" (click)="practitioners.reload()">
-        Tentar novamente
-      </button>
-    </gf-alert>
-    } @else if (practitioners.loading()) {
-    <p class="sr-only" role="status">A carregar profissionais.</p>
-    <div class="settings-list" aria-hidden="true">
-      @for (row of skeletonRows; track row) {
-      <div class="list-row">
-        <div class="grid flex-1 gap-2">
-          <gf-skeleton width="half" />
-          <gf-skeleton width="quarter" />
-        </div>
-      </div>
-      }
-    </div>
-    } @else {
-    <div class="settings-list">
-      @for (p of practitioners.items(); track p.id) {
-      <div class="list-row">
-        <span class="avatar">{{ p.name.slice(0, 1) }}</span>
-        <div>
-          <strong>{{ p.name }}</strong
-          ><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small>
-        </div>
-        <button type="button" class="secondary" (click)="availabilityPractitioner.set(p)">
-          Horário
-        </button>
-        <button
-          class="secondary end"
-          [disabled]="savingPractitioner()"
-          (click)="editPractitioner(p)"
+        } @empty { @if (practitioners.query.value) {
+        <gf-empty-state
+          title="Sem resultados"
+          description="Não encontrámos perfis com esse nome."
+        />
+        } @else {
+        <gf-empty-state
+          title="Ainda não existem perfis de agenda neste gabinete"
+          description="Associe um profissional à agenda deste gabinete."
         >
-          Editar
-        </button>
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            class="mt-3"
+            (click)="editPractitioner(null)"
+          >
+            Novo profissional
+          </button>
+        </gf-empty-state>
+        } }
       </div>
-      } @empty { @if (practitioners.query.value) {
-      <gf-empty-state title="Sem resultados" description="Não encontrámos perfis com esse nome." />
-      } @else {
-      <gf-empty-state
-        title="Ainda não existem perfis de agenda neste gabinete"
-        description="Crie a conta em Funcionários e atribua acesso ao gabinete."
-      />
-      } }
-    </div>
+      }
+      <p class="help">
+        A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a
+        especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se
+        também realizar marcações.
+      </p>
+    </section>
     }
-    <p class="help">
-      A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a
-      especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se
-      também realizar consultas.
-    </p>
-  </section>
-  }
+  </div>
 </div>
-@if (loading()) {
-<p class="sr-only" role="status">A carregar dados do gabinete.</p>
-<section class="panel workspace-panel" aria-hidden="true">
-  <gf-skeleton width="half" />
-  <div class="mt-4 grid gap-3">
-    <gf-skeleton width="three-quarters" />
-    <gf-skeleton width="three-quarters" />
-    <gf-skeleton width="quarter" />
-  </div>
-</section>
-} @else {
-<section class="panel workspace-panel" aria-labelledby="workspace-heading">
-  <div class="section-title">
-    <div>
-      <h2 id="workspace-heading">Identifique o gabinete</h2>
-    </div>
-    <gf-icon name="settings" />
-  </div>
-  <p class="help">
-    Configure este espaço de trabalho e a sua impressão. Os pacientes pertencem à organização e são
-    partilhados entre os seus gabinetes.
-  </p>
-  <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
-    <div class="form-actions">
-      <button type="submit" class="secondary" [disabled]="savingWorkspace() || !workspace()">
-        {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
-      </button>
-    </div>
-    <fieldset class="plain-fieldset form-grid" [disabled]="savingWorkspace() || !workspace()">
-      <label
-        >Nome do gabinete<input
-          gfField
-          formControlName="name"
-          required
-          maxlength="100"
-          autocomplete="organization"
-          placeholder="Nome do seu gabinete"
-      /></label>
-      <label
-        >Fuso horário<select gfField formControlName="timeZone">
-          <option value="Europe/Lisbon">Portugal continental</option>
-          <option value="Atlantic/Madeira">Madeira</option>
-          <option value="Atlantic/Azores">Açores</option>
-          <option value="UTC">UTC</option>
-        </select></label
-      >
-      <label
-        >Formato do talão<select
-          gfField
-          #ticketFormat
-          [value]="ticketPreset()"
-          (change)="setTicketPreset(ticketFormat.value)"
+
+<div
+  id="settings-panel-gabinete"
+  role="tabpanel"
+  aria-labelledby="settings-tab-gabinete"
+  [hidden]="activeTab() !== 'gabinete'"
+>
+  <div class="mt-4 grid gap-6">
+    @if (loading()) {
+    <p class="sr-only" role="status">A carregar dados do gabinete.</p>
+    <section gfCard class="p-6" aria-hidden="true">
+      <gf-skeleton width="half" />
+      <div class="mt-4 grid gap-3">
+        <gf-skeleton width="three-quarters" />
+        <gf-skeleton width="three-quarters" />
+        <gf-skeleton width="quarter" />
+      </div>
+    </section>
+    } @else {
+    <section gfCard class="p-6" aria-labelledby="workspace-heading">
+      <div class="section-title">
+        <h2 id="workspace-heading">Identifique o gabinete</h2>
+      </div>
+      <p class="help">
+        Configure este espaço de trabalho e a sua impressão. Os clientes pertencem à organização e
+        são partilhados entre os seus gabinetes.
+      </p>
+      <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
+        <div class="form-actions">
+          <button
+            type="submit"
+            gfButton
+            variant="primary"
+            [disabled]="savingWorkspace() || !workspace()"
+          >
+            {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
+          </button>
+        </div>
+        <fieldset class="plain-fieldset form-grid" [disabled]="savingWorkspace() || !workspace()">
+          <label
+            >Nome do gabinete<input
+              gfField
+              formControlName="name"
+              required
+              maxlength="100"
+              autocomplete="organization"
+              placeholder="Nome do seu gabinete"
+          /></label>
+          <label
+            >Fuso horário<select gfField formControlName="timeZone">
+              <option value="Europe/Lisbon">Portugal continental</option>
+              <option value="Atlantic/Madeira">Madeira</option>
+              <option value="Atlantic/Azores">Açores</option>
+              <option value="UTC">UTC</option>
+            </select></label
+          >
+          <label
+            >Formato do talão<select
+              gfField
+              #ticketFormat
+              [value]="ticketPreset()"
+              (change)="setTicketPreset(ticketFormat.value)"
+            >
+              <option value="80">Rolo de 80 mm</option>
+              <option value="58">Rolo de 58 mm</option>
+              <option value="custom">Largura personalizada</option>
+            </select></label
+          >
+          @if (ticketPreset() === 'custom') {
+          <label
+            >Largura do talão (mm)<input
+              gfField
+              type="number"
+              formControlName="ticketWidthMm"
+              min="40"
+              max="210"
+              step="1"
+              required
+          /></label>
+          }
+        </fieldset>
+        <p class="help">
+          O fuso define as horas apresentadas na agenda. A alteração mantém o instante das marcações
+          existentes, mas pode mudar a hora apresentada. A largura de impressão é própria deste
+          gabinete; a altura do talão adapta-se ao conteúdo.
+        </p>
+        @if (workspaceForm.touched && workspaceForm.invalid) {
+        <p class="field-error" role="alert">
+          Indique um nome com até 100 caracteres, um fuso horário e uma largura inteira entre 40 e
+          210 mm.
+        </p>
+        }
+      </form>
+    </section>
+
+    <section gfCard class="p-6" aria-labelledby="modules-heading">
+      <div class="section-title">
+        <h2 id="modules-heading">Módulos da organização</h2>
+      </div>
+      <p class="help">
+        As licenças aplicam-se a todos os gabinetes da empresa. A ativação é gerida pela
+        administração da plataforma.
+      </p>
+
+      <div class="modules-grid">
+        <div class="module-card enabled">
+          <div class="module-card-header">
+            <strong>Base</strong>
+            <gf-badge tone="success">Ativo</gf-badge>
+          </div>
+          <p class="mod-desc">
+            Marcações, clientes, ficha clínica, agenda diária e catálogo de serviços.
+          </p>
+        </div>
+
+        <div class="module-card" [class.enabled]="session.hasModule('Communications')">
+          <div class="module-card-header">
+            <strong>Comunicações</strong>
+            <gf-badge [tone]="session.hasModule('Communications') ? 'success' : 'neutral'">
+              {{ session.hasModule('Communications') ? 'Ativo' : 'Não subscrito' }}
+            </gf-badge>
+          </div>
+          <p class="mod-desc">
+            Modelos de mensagem, confirmações e lembretes por SMS e email para clientes.
+          </p>
+        </div>
+
+        <div class="module-card" [class.enabled]="session.hasModule('OnlineBooking')">
+          <div class="module-card-header">
+            <strong>Marcação online</strong>
+            <gf-badge [tone]="session.hasModule('OnlineBooking') ? 'success' : 'neutral'">
+              {{ session.hasModule('OnlineBooking') ? 'Ativo' : 'Não subscrito' }}
+            </gf-badge>
+          </div>
+          <p class="mod-desc">
+            Página pública de agendamento e área de cliente para pedidos de marcação.
+          </p>
+        </div>
+
+        <div class="module-card" [class.enabled]="session.hasModule('Reports')">
+          <div class="module-card-header">
+            <strong>Relatórios</strong>
+            <gf-badge [tone]="session.hasModule('Reports') ? 'success' : 'neutral'">
+              {{ session.hasModule('Reports') ? 'Ativo' : 'Não subscrito' }}
+            </gf-badge>
+          </div>
+          <p class="mod-desc">
+            Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por
+            profissional.
+          </p>
+        </div>
+
+        <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
+          <div class="module-card-header">
+            <strong>Integração XD Software</strong>
+            <gf-badge [tone]="session.hasModule('XdSync') ? 'success' : 'neutral'">
+              {{ session.hasModule('XdSync') ? 'Ativo' : 'Não subscrito' }}
+            </gf-badge>
+          </div>
+          <p class="mod-desc">
+            Sincronização de clientes com faturação XD, conferência de fecho e vendas por
+            colaborador.
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-4 flex justify-end">
+        <a
+          routerLink="/modulos"
+          gfButton
+          variant="quiet"
+          class="inline-flex items-center gap-1.5 no-underline"
         >
-          <option value="80">Rolo de 80 mm</option>
-          <option value="58">Rolo de 58 mm</option>
-          <option value="custom">Largura personalizada</option>
-        </select></label
-      >
-      @if (ticketPreset() === 'custom') {
-      <label
-        >Largura do talão (mm)<input
-          gfField
-          type="number"
-          formControlName="ticketWidthMm"
-          min="40"
-          max="210"
-          step="1"
-          required
-      /></label>
-      }
-    </fieldset>
-    <p class="help">
-      O fuso define as horas apresentadas na agenda. A alteração mantém o instante das marcações
-      existentes, mas pode mudar a hora apresentada. A largura de impressão é própria deste
-      gabinete; a altura do talão adapta-se ao conteúdo.
-    </p>
-    @if (workspaceForm.touched && workspaceForm.invalid) {
-    <p class="field-error" role="alert">
-      Indique um nome com até 100 caracteres, um fuso horário e uma largura inteira entre 40 e 210
-      mm.
-    </p>
+          Ver detalhes das licenças
+        </a>
+      </div>
+    </section>
     }
-  </form>
-</section>
-
-<section class="panel modules-panel" aria-labelledby="modules-heading">
-  <div class="section-title">
-    <div>
-      <h2 id="modules-heading">Módulos da organização</h2>
-    </div>
-    <gf-icon name="wallet" />
   </div>
-  <p class="help">
-    As licenças aplicam-se a todos os gabinetes da empresa. A ativação é gerida pela administração
-    da plataforma.
-  </p>
-
-  <div class="modules-grid">
-    <div class="module-card enabled">
-      <div class="module-card-header">
-        <strong>Base</strong>
-        <gf-badge tone="success">Ativo</gf-badge>
-      </div>
-      <p class="mod-desc">
-        Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços.
-      </p>
-    </div>
-
-    <div class="module-card" [class.enabled]="session.hasModule('Communications')">
-      <div class="module-card-header">
-        <strong>Comunicações</strong>
-        <gf-badge [tone]="session.hasModule('Communications') ? 'success' : 'neutral'">
-          {{ session.hasModule('Communications') ? 'Ativo' : 'Não subscrito' }}
-        </gf-badge>
-      </div>
-      <p class="mod-desc">
-        Modelos de mensagem, confirmações e lembretes por SMS e email para pacientes.
-      </p>
-    </div>
-
-    <div class="module-card" [class.enabled]="session.hasModule('OnlineBooking')">
-      <div class="module-card-header">
-        <strong>Marcação online</strong>
-        <gf-badge [tone]="session.hasModule('OnlineBooking') ? 'success' : 'neutral'">
-          {{ session.hasModule('OnlineBooking') ? 'Ativo' : 'Não subscrito' }}
-        </gf-badge>
-      </div>
-      <p class="mod-desc">
-        Página pública de agendamento e área de cliente para pedidos de consulta.
-      </p>
-    </div>
-
-    <div class="module-card" [class.enabled]="session.hasModule('Reports')">
-      <div class="module-card-header">
-        <strong>Relatórios</strong>
-        <gf-badge [tone]="session.hasModule('Reports') ? 'success' : 'neutral'">
-          {{ session.hasModule('Reports') ? 'Ativo' : 'Não subscrito' }}
-        </gf-badge>
-      </div>
-      <p class="mod-desc">
-        Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por
-        profissional.
-      </p>
-    </div>
-
-    <div class="module-card" [class.enabled]="session.hasModule('XdSync')">
-      <div class="module-card-header">
-        <strong>Integração XD Software</strong>
-        <gf-badge [tone]="session.hasModule('XdSync') ? 'success' : 'neutral'">
-          {{ session.hasModule('XdSync') ? 'Ativo' : 'Não subscrito' }}
-        </gf-badge>
-      </div>
-      <p class="mod-desc">
-        Sincronização de clientes com faturação XD, conferência de fecho e vendas por colaborador.
-      </p>
-    </div>
-  </div>
-
-  <div class="mt-4 flex justify-end">
-    <a routerLink="/modulos" class="secondary inline-flex items-center gap-1.5 no-underline">
-      Ver detalhes das licenças
-    </a>
-  </div>
-</section>
-}
+</div>
