@@ -242,6 +242,127 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
     }
 
     [PostgresFact]
+    public async Task Daily_summary_ignores_pack_sessions_of_cancelled_or_no_show_appointments()
+    {
+        var clock = new Clock();
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
+        );
+        using var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        using (
+            var login = await Send(
+                client,
+                HttpMethod.Post,
+                "/api/auth/login",
+                new { username = "admin", password = fixture.Password }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        var patient = (
+            await Created(
+                client,
+                "/api/patients",
+                new { name = "Paciente " + Guid.NewGuid().ToString("N")[..8] }
+            )
+        )
+            .GetProperty("id")
+            .GetGuid();
+        var service = (
+            await Created(
+                client,
+                "/api/services",
+                new
+                {
+                    name = "Sessão " + Guid.NewGuid().ToString("N")[..8],
+                    durationMinutes = 30,
+                    price = 35m,
+                }
+            )
+        ).GetProperty("id").GetGuid();
+        var practitioner = await Practitioner("Profissional " + Guid.NewGuid().ToString("N")[..8]);
+
+        var packArticle = (
+            await Created(
+                client,
+                "/api/articles",
+                new
+                {
+                    name = "Pack " + Guid.NewGuid().ToString("N")[..8],
+                    price = 50m,
+                    taxRate = 23m,
+                    kind = "Product",
+                }
+            )
+        ).GetProperty("id").GetGuid();
+        using (
+            var template = await Send(
+                client,
+                HttpMethod.Post,
+                "/api/session-packs/templates",
+                new { articleId = packArticle, sessionCount = 4 }
+            )
+        )
+            Assert.Equal(HttpStatusCode.Created, template.StatusCode);
+        using (
+            var sold = await Send(
+                client,
+                HttpMethod.Post,
+                "/api/sales",
+                new
+                {
+                    method = "Cash",
+                    patientId = patient,
+                    items = new[] { new { articleId = packArticle, quantity = 1 } },
+                },
+                Guid.NewGuid().ToString("N")
+            )
+        )
+            Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
+
+        var cancelled = await Appointment(
+            client,
+            patient,
+            service,
+            practitioner,
+            Day0.AddDays(1).AddHours(1)
+        );
+        var kept = await Appointment(client, patient, service, practitioner, Day0.AddDays(1).AddHours(3));
+        foreach (var id in new[] { cancelled, kept })
+            using (
+                var settled = await Send(
+                    client,
+                    HttpMethod.Post,
+                    $"/api/appointments/{id}/settle-pack",
+                    new { packId = (Guid?)null },
+                    Guid.NewGuid().ToString("N")
+                )
+            )
+                Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+
+        var details = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{cancelled}");
+        var version = details.GetProperty("appointment").GetProperty("version").GetInt32();
+        using (
+            var cancel = await Send(
+                client,
+                HttpMethod.Post,
+                $"/api/appointments/{cancelled}/cancel",
+                new { },
+                version: $"\"{version}\""
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+
+        using var response = await client.GetAsync($"/api/reports/daily-summary?date={Day}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var report = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, report.GetProperty("sessions").GetProperty("pack").GetInt32());
+        Assert.Equal(1, report.GetProperty("sessions").GetProperty("total").GetInt32());
+    }
+
+    [PostgresFact]
     public async Task Daily_summary_is_admin_only_validates_the_date_and_answers_empty_days()
     {
         using var admin = await Login("admin");
@@ -360,7 +481,8 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         HttpMethod method,
         string url,
         object body,
-        string? key = null
+        string? key = null,
+        string? version = null
     )
     {
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
@@ -368,6 +490,8 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
             request.Headers.Add("Idempotency-Key", key);
+        if (version is not null)
+            request.Headers.Add("If-Match", version);
         return await client.SendAsync(request);
     }
 }
