@@ -106,14 +106,15 @@ public enum EquipmentBoardStatus
 }
 
 /// <summary>Staff-only session on the machine board. The patient name is withheld from employees
-/// who may not see that colleague's clients.</summary>
+/// who may not see that colleague's clients; for them the appointment id and service name are
+/// withheld too, leaving only the occupation (times, duration, status).</summary>
 public sealed record EquipmentBoardSession(
-    Guid AppointmentId,
+    Guid? AppointmentId,
     DateTimeOffset StartsAtUtc,
     DateTimeOffset EndsAtUtc,
     DateTimeOffset BusyUntilUtc,
     string? PatientName,
-    string ServiceName,
+    string? ServiceName,
     int DurationMinutes,
     AppointmentStatus Status
 );

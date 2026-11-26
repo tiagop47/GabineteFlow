@@ -70,13 +70,14 @@ public sealed class EquipmentBoardService(
                 if (first is not null)
                     next = new(first.StartsAt, first.PractitionerId);
             }
-            items.Add(Compose(machine, data.Sessions, current, now, next, ShowName));
+            items.Add(Compose(machine, data.Sessions, current, now, next, Identify));
         }
         return new(day, workspace.TimeZone, now, items);
     }
 
-    // Employees limited to billed colleagues never receive a colleague's client name here.
-    private bool ShowName(EquipmentBoardSessionRow session) =>
+    // Employees limited to billed colleagues never receive a colleague's client, appointment or
+    // service here: the session stays only as occupation (times, duration, status).
+    private bool Identify(EquipmentBoardSessionRow session) =>
         !scope.TeamBoardBilledOnly || session.PractitionerId == scope.PractitionerId;
 
     public sealed record NextFree(DateTimeOffset StartsAtUtc, Guid PractitionerId);
@@ -89,7 +90,7 @@ public sealed class EquipmentBoardService(
         IReadOnlyList<EquipmentBoardSessionRow> currentSessions,
         DateTimeOffset now,
         NextFree? next,
-        Func<EquipmentBoardSessionRow, bool> showName
+        Func<EquipmentBoardSessionRow, bool> identify
     )
     {
         var occupying = currentSessions
@@ -105,16 +106,20 @@ public sealed class EquipmentBoardService(
             : EquipmentBoardStatus.Free;
         var sessions = daySessions
             .Where(x => x.EquipmentId == machine.Id)
-            .Select(x => new EquipmentBoardSession(
-                x.AppointmentId,
-                x.StartsAtUtc,
-                x.EndsAtUtc,
-                x.BusyUntilUtc,
-                showName(x) ? x.PatientName : null,
-                x.ServiceName,
-                (int)Math.Round((x.EndsAtUtc - x.StartsAtUtc).TotalMinutes),
-                x.Status
-            ))
+            .Select(x =>
+            {
+                var identified = identify(x);
+                return new EquipmentBoardSession(
+                    identified ? x.AppointmentId : null,
+                    x.StartsAtUtc,
+                    x.EndsAtUtc,
+                    x.BusyUntilUtc,
+                    identified ? x.PatientName : null,
+                    identified ? x.ServiceName : null,
+                    (int)Math.Round((x.EndsAtUtc - x.StartsAtUtc).TotalMinutes),
+                    x.Status
+                );
+            })
             .ToList();
         var bookable = machine.Active && !machine.InMaintenance && next is not null;
         return new(
