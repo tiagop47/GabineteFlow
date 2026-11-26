@@ -145,19 +145,7 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
             )
         )
             Assert.Equal(HttpStatusCode.Created, paid.StatusCode);
-        var second = await Appointment(client, patient, service, practitioner, Day0.AddDays(1).AddHours(3));
-        using (
-            var settled = await Send(
-                client,
-                HttpMethod.Post,
-                $"/api/appointments/{second}/settle-pack",
-                new { packId = (Guid?)null },
-                Guid.NewGuid().ToString("N")
-            )
-        )
-            Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
-
-        // Pack purchase counts as session revenue; the article sale is voided the same day.
+        // Pack purchase counts as session revenue and must exist before a session is settled from it.
         using (
             var sold = await Send(
                 client,
@@ -173,6 +161,19 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
             )
         )
             Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
+        var second = await Appointment(client, patient, service, practitioner, Day0.AddDays(1).AddHours(3));
+        using (
+            var settled = await Send(
+                client,
+                HttpMethod.Post,
+                $"/api/appointments/{second}/settle-pack",
+                new { packId = (Guid?)null },
+                Guid.NewGuid().ToString("N")
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+
+        // The article sale is voided the same day.
         var saleId = (await Sold(client, "Card", patient, [(article, 2)])).GetProperty("id").GetGuid();
         await Sold(client, "MbWay", null, [(article, 1)]);
         using (
