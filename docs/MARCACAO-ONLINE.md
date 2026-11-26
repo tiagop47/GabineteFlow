@@ -62,6 +62,8 @@ Numa instalação com vários gabinetes, `/lojas` apresenta os cartões das loja
 
 O resumo acompanha o percurso. Na fila existente, a receção aprova e confirma por telefone. Só a aprovação ocupa a vaga. Sem confirmação automática ou promessa de entrega de SMS/email.
 
+Abaixo de 640 px, o catálogo mostra os três primeiros serviços e permite expandir a lista em «Ver todos». A pesquisa mostra todos os resultados. No passo «Horário», a barra «Próxima vaga» usa o primeiro horário da pesquisa atual por ordem cronológica. «Marcar» seleciona esse horário e abre o passo de identificação.
+
 A barra de etapas permite voltar às anteriores. Após o envio, o foco passa para o título do comprovativo. «Copiar referência» copia apenas a referência do pedido e dá indicação de cópia manual se a área de transferência estiver indisponível.
 
 Na Área de cliente, «Atualizar pedidos» consulta a página atual. Se a atualização falhar, a lista identifica a última leitura da mesma página e permite repetir. Ao mudar de página ou perder a sessão, os dados anteriores são retirados. O foco regressa ao título da lista antes da leitura. Uma falha temporária ao verificar a sessão permite repetir essa verificação. Se a sessão estiver inválida ou tiver terminado, a Área de cliente apresenta o pedido de um novo link. «Privacidade e cookies» abre no próprio ecrã.
@@ -106,7 +108,7 @@ JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG 
 
 `GET /api/public/booking/{slug}/equipment-availability` segue as regras de endereço, licença, 404 e limite `public-booking` da pesquisa de vagas. Exige a marcação online ativa e responde `no-store`. Devolve apenas máquinas ativas e publicadas com `{ equipmentId, name, imageUrl, inMaintenance, nextFreeStartsAtUtc, serviceId }`. Nunca inclui nomes de clientes ou profissionais, contagens ou identificadores de marcações. Para cada serviço publicado da máquina, a resposta procura hoje, no fuso do gabinete, a primeira vaga com horários publicados, antecedência, limpeza e ocupação iguais aos da pesquisa pública. Escolhe a vaga mais cedo e, em caso de empate, o serviço mais curto. Em manutenção, sem serviço publicado ou sem vaga hoje, a hora é `null`.
 
-Na homepage, cada cartão de máquina mostra «Próxima vaga estimada: 15:25» com «Marcar» para `/marcar/:slug?servico=…`, «Sem vagas hoje» ou «Em manutenção». Indica «Pedido sujeito a confirmação do gabinete», porque o pedido online não reserva a vaga. A leitura repete-se a cada 60 s com a página visível e ao regressar ao separador. Uma falha conserva a última estimativa.
+Na homepage, cada cartão de equipamento mostra «Próxima vaga estimada: 15:25» com «Marcar» para `/marcar/:slug?servico=…`, «Sem vagas hoje» ou «Em manutenção». A secção apresenta uma única nota, «Pedido sujeito a confirmação.», quando a marcação online está disponível. A leitura repete-se a cada 60 s com a página visível e ao regressar ao separador. Uma falha conserva a última estimativa.
 
 ### Imagem de capa da homepage
 
