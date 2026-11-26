@@ -24,6 +24,12 @@ Os campos opcionais em texto simples são `tagline` (120 caracteres), `about` (2
 
 Em **Configuração → Máquinas**, «Mostrar na página pública» controla `published` (desligado por omissão) e `publicDescription` aceita até 300 caracteres. A homepage só inclui máquinas ativas e publicadas do próprio gabinete quando a secção está ligada. Os cartões apresentam nome, descrição e fotografia publicada. Ver a [próxima vaga estimada por máquina](#próxima-vaga-estimada-por-máquina).
 
+### Qualidade da página pública
+
+No topo de **Marcação online** surge o cartão «Qualidade da página pública», calculado no frontend com os dados já carregados pela página (sem endpoints novos). Cada ponto mostra o estado OK, Recomendado ou Em falta, um texto curto e uma ligação «Corrigir» que muda de separador e faz scroll até ao campo; nos pontos OK a ligação aparece como «Editar» discreto. Os itens estão ordenados por estado: Em falta, Recomendado, OK e, no fim, os que não se aplicam. Os pontos essenciais são imagem de capa, frase de apresentação (20–120 caracteres), morada completa, telefone ou email público, horário de funcionamento, aviso de privacidade, pelo menos um serviço online com descrição e, quando há máquinas publicadas, estes com fotografia e descrição pública (falhas parciais ficam como recomendação); fotografia da equipa e destaques contam como recomendações. O marcador «x de y pontos essenciais» e a barra de progresso refletem só os itens aplicáveis; com tudo essencial concluído surge «Pronta a publicar». A verificação não bloqueia a publicação: ao ativar a página com pontos essenciais em falta, uma confirmação lista-os e permite «Publicar mesmo assim». O botão «Pré-visualizar página» abre `/g/:slug` num separador novo.
+
+Os uploads avisam no cliente quando a imagem fica abaixo do recomendado, lendo as dimensões antes de enviar: a capa pede 16:9 com mínimo de 1600×900 px; as fotografias de equipamentos pedem 4:3 ou 16:9, mínimo de 1200 px de largura, luz natural e sem pessoas.
+
 ### Entrada do cliente e novidades
 
 `/g/:slug` é a entrada habitual no ambiente de cliente do estabelecimento. Na mesma experiência, um visitante vê as novidades publicadas, informação do espaço e as ações de marcação e entrada na conta. Com uma sessão válida para o estabelecimento, a entrada apresenta também as ações da Área de cliente e os pedidos do próprio cliente. As ligações existentes de marcação e conta continuam válidas.
@@ -38,13 +44,13 @@ Provar no navegador os percursos de visitante, sessão expirada e cliente autent
 
 `GET /api/public/booking/{slug}/home` é anónimo, usa o limite `public-booking` e responde com `Cache-Control: no-store`. Um endereço inválido, desconhecido, despublicado ou sem licença devolve 404. A resposta inclui `clinicName`, `slug`, `timeZone`, `tagline`, `about`, `intro` (da configuração de marcação), `highlights`, `bookingAvailable` e `bookingPaused`, mais as seguintes secções.
 
-| Campo | Conteúdo publicado |
-| --- | --- |
-| `news` | Novidades publicadas, da mais recente para a mais antiga, com `id`, `title`, `body` e `publishedAt`. |
-| `services` | Serviços ativos da seleção pública, com `id`, `name`, `durationMinutes`, `description` e `category`. |
-| `team` | Profissionais aptos para marcação, com `id`, `name` e `imageUrl` opcional. |
-| `equipment` | Máquinas ativas e publicadas, com `id`, `name` e `description`. |
-| `contacts` | `addressLine`, `postalCode`, `city`, `phone`, `email` e `openingHours` do perfil do gabinete. |
+| Campo       | Conteúdo publicado                                                                                   |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| `news`      | Novidades publicadas, da mais recente para a mais antiga, com `id`, `title`, `body` e `publishedAt`. |
+| `services`  | Serviços ativos da seleção pública, com `id`, `name`, `durationMinutes`, `description` e `category`. |
+| `team`      | Profissionais aptos para marcação, com `id`, `name` e `imageUrl` opcional.                           |
+| `equipment` | Máquinas ativas e publicadas, com `id`, `name` e `description`.                                      |
+| `contacts`  | `addressLine`, `postalCode`, `city`, `phone`, `email` e `openingHours` do perfil do gabinete.        |
 
 O servidor devolve listas vazias para secções ocultas e `contacts: null` se os contactos estiverem ocultos ou vazios. `bookingAvailable` exige marcação ativa, pelo menos um serviço público ativo e um profissional apto, mesmo com as respetivas secções ocultas. `bookingPaused` indica que a página continua publicada com a marcação desativada. A resposta exclui preços, pacientes, consultas, notas, contactos de funcionários e dados da sessão do portal. Os endpoints anónimos em `/api/public` estão isentos da exigência de alterar a palavra-passe da sessão operacional (`PasswordChangeRequired`) e mantêm as suas regras de acesso e limites.
 
@@ -158,12 +164,12 @@ A receção pode propor outro horário num pedido associado a uma conta da Área
 
 A proposta pertence ao `Appointment` e tem `ProposalStatus` (`None`, `Proposed`, `Accepted`, `Declined`, `Expired`), `ProposalVersion`, intervalo proposto e instante da proposta. `None` é o valor inicial para pedidos existentes. O horário original mantém-se até à aceitação.
 
-| Ação | Resultado |
-| --- | --- |
-| Propor ou substituir | `Proposed` com nova versão. Validar disponibilidade ao propor. O pedido continua com `PendingApproval = true`. A vaga continua disponível até à aceitação. |
-| Titular aceita | `Accepted`. Aplicar o intervalo proposto, manter `Scheduled`, limpar `PendingApproval` e incrementar a versão da marcação. A aceitação nunca concede `ClinicalAccessAuthorized`. |
-| Titular recusa ou receção encerra | `Declined`, marcação `Cancelled`, sem aprovação pendente. A autoria distingue os dois casos para auditoria e repetição. |
-| Prazo termina | `Expired`, marcação `Cancelled`, sem aprovação pendente. As leituras mostram a expiração mesmo antes da limpeza persistida. |
+| Ação                              | Resultado                                                                                                                                                                        |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Propor ou substituir              | `Proposed` com nova versão. Validar disponibilidade ao propor. O pedido continua com `PendingApproval = true`. A vaga continua disponível até à aceitação.                       |
+| Titular aceita                    | `Accepted`. Aplicar o intervalo proposto, manter `Scheduled`, limpar `PendingApproval` e incrementar a versão da marcação. A aceitação nunca concede `ClinicalAccessAuthorized`. |
+| Titular recusa ou receção encerra | `Declined`, marcação `Cancelled`, sem aprovação pendente. A autoria distingue os dois casos para auditoria e repetição.                                                          |
+| Prazo termina                     | `Expired`, marcação `Cancelled`, sem aprovação pendente. As leituras mostram a expiração mesmo antes da limpeza persistida.                                                      |
 
 O prazo da proposta é distinto do início pedido. Fila interna, expiração e lista do portal usam o prazo vigente e o intervalo proposto quando há proposta ativa. O reagendamento comum fica reservado a marcações efetivas, fora deste fluxo. Proposta, substituição, recusa, encerramento e expiração prescindem de SMS e email. Uma aceitação confirmada pode acionar apenas as comunicações de marcação já previstas nas definições existentes.
 
@@ -171,12 +177,12 @@ O prazo da proposta é distinto do início pedido. Fila interna, expiração e l
 
 Os percursos usam `Cache-Control: no-store`, licença `OnlineBooking` ativa e CSRF nas mutações. As ações do portal exigem página ativa, sessão válida com papel `Patient` no gabinete do slug e `PortalRequestOwnerId` da própria conta. Mutações do portal têm limite de frequência.
 
-| Operação | Autorização e resultado |
-| --- | --- |
-| `GET /api/online-booking/requests` | Líder ou receção com acesso ao gabinete. Acrescenta estado, versão, horário, prazo e `canProposeInPortal`. A identidade da conta fica apenas no servidor. |
-| `GET /api/online-booking/requests/{id}/proposal-slots?date=AAAA-MM-DD` | Líder ou receção com acesso ao gabinete. Devolve vagas publicadas para o dia, usando o serviço e o profissional do pedido. |
-| `POST /api/online-booking/requests/{id}/propose` | Líder ou receção do gabinete. Recebe início ISO 8601 com offset e `If-Match`. 200 com pedido e ETag. 428 sem precondição válida, 412 para versão obsoleta, 409 para pedido sem conta associada, encerrado ou horário indisponível. |
-| `GET /api/patient-portal/session/{slug}/requests` | Titular. A lista paginada representa `Proposed` e `Expired`, com horário e prazo aplicáveis e versão da proposta. |
+| Operação                                                                              | Autorização e resultado                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/online-booking/requests`                                                    | Líder ou receção com acesso ao gabinete. Acrescenta estado, versão, horário, prazo e `canProposeInPortal`. A identidade da conta fica apenas no servidor.                                                                                      |
+| `GET /api/online-booking/requests/{id}/proposal-slots?date=AAAA-MM-DD`                | Líder ou receção com acesso ao gabinete. Devolve vagas publicadas para o dia, usando o serviço e o profissional do pedido.                                                                                                                     |
+| `POST /api/online-booking/requests/{id}/propose`                                      | Líder ou receção do gabinete. Recebe início ISO 8601 com offset e `If-Match`. 200 com pedido e ETag. 428 sem precondição válida, 412 para versão obsoleta, 409 para pedido sem conta associada, encerrado ou horário indisponível.             |
+| `GET /api/patient-portal/session/{slug}/requests`                                     | Titular. A lista paginada representa `Proposed` e `Expired`, com horário e prazo aplicáveis e versão da proposta.                                                                                                                              |
 | `POST /api/patient-portal/session/{slug}/requests/{id}/proposal/accept` ou `/decline` | Titular. Recebe `proposalVersion`. 200 com o estado confirmado. A mesma ação já concluída pelo titular na mesma versão devolve o resultado original. 409 para versão substituída, expirada, encerrada, transição incompatível ou vaga perdida. |
 
 Erros comuns: 400 para pedido inválido, 401 para sessão inválida, 403 para capacidade insuficiente, 404 para pedido inexistente, de outro titular, anonimizado ou fora do gabinete. A página pública indisponível devolve 404. O limite de frequência devolve 429. A proteção do percurso interno existente mantém o 404 quando a política oculta a fila a um papel sem acesso.

@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, OnlineBookingCoverPhotoView } from './online-booking-api';
+import { imageSize } from './image-size';
 import { preparePublicCoverPhoto } from './prepare-public-cover-photo';
 
 @Component({
@@ -32,6 +33,7 @@ export class OnlineBookingCoverPhoto implements OnInit {
   protected readonly stale = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly saved = signal(false);
+  protected readonly sizeWarning = signal<string | null>(null);
   protected readonly busy = computed(() => this.loading() || this.preparing() || this.saving());
   protected readonly preview = computed(() => {
     const image = this.image();
@@ -73,14 +75,27 @@ export class OnlineBookingCoverPhoto implements OnInit {
     this.preparing.set(true);
     this.error.set(null);
     this.saved.set(false);
+    this.sizeWarning.set(null);
     try {
+      try {
+        const size = await imageSize(file);
+        if (size.width < 1600 || size.height < 900) {
+          this.sizeWarning.set(
+            `A imagem escolhida tem ${size.width}×${size.height} px. Para uma capa nítida, recomenda-se um mínimo de 1600×900 px.`,
+          );
+        }
+      } catch {
+        // Undecodable files are rejected by the preparation step below.
+      }
       const png = await preparePublicCoverPhoto(file);
       if (!this.destroy.destroyed) this.image.set(png);
     } catch (error) {
-      if (!this.destroy.destroyed)
+      if (!this.destroy.destroyed) {
+        this.sizeWarning.set(null);
         this.error.set(
           error instanceof Error ? error.message : 'Não foi possível preparar a imagem de capa.',
         );
+      }
     } finally {
       field.value = '';
       if (!this.destroy.destroyed) this.preparing.set(false);
@@ -90,6 +105,7 @@ export class OnlineBookingCoverPhoto implements OnInit {
   protected remove(): void {
     this.image.set(null);
     this.error.set(null);
+    this.sizeWarning.set(null);
     this.saved.set(false);
   }
 
