@@ -280,7 +280,7 @@ export class PatientDetail {
   protected patientAnonymized(patientId: string): void {
     if (patientId !== this.id()) return;
     const notice =
-      'Paciente anonimizado. Os identificadores da ficha e as cópias nas mensagens foram removidos; o histórico clínico e financeiro mantém-se (notas clínicas e cópias de segurança anteriores exigem revisão própria).';
+      'Cliente anonimizado. Os identificadores da ficha e as cópias nas mensagens foram removidos; o histórico clínico e financeiro mantém-se (notas clínicas e cópias de segurança anteriores exigem revisão própria).';
     this.patient.set(null);
     this.archiveDialog.set(null);
     this.archiveNotice.set(notice);

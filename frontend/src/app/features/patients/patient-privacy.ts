@@ -29,8 +29,8 @@ interface CommunicationPreferences {
 }
 
 const preferenceFields = [
-  { key: 'transactionalSmsAllowed', label: 'SMS sobre consultas' },
-  { key: 'transactionalEmailAllowed', label: 'Email sobre consultas' },
+  { key: 'transactionalSmsAllowed', label: 'SMS sobre marcações' },
+  { key: 'transactionalEmailAllowed', label: 'Email sobre marcações' },
   { key: 'birthdaySmsAllowed', label: 'SMS de aniversário' },
   { key: 'promotionalSmsConsent', label: 'Campanhas por SMS' },
   { key: 'promotionalEmailConsent', label: 'Campanhas por email' },
@@ -54,8 +54,8 @@ type PreferenceKey = PreferenceField['key'];
         Preferências de comunicação
       </h2>
       <p class="m-0 text-sm text-muted">
-        Aplicam-se a todos os gabinetes desta organização. Por omissão, o paciente recebe os avisos
-        sobre consultas: desmarque se recusar. Guardar preferências não envia mensagens.
+        Aplicam-se a todos os gabinetes desta organização. Por omissão, o cliente recebe os avisos
+        sobre marcações: desmarque se recusar. Guardar preferências não envia mensagens.
       </p>
       <div>
         <button
@@ -90,7 +90,7 @@ type PreferenceKey = PreferenceField['key'];
             class="flex flex-col gap-2"
             [disabled]="busy() || !patient().active || prefsSaveForbidden()"
           >
-            <legend class="text-sm font-semibold">Consultas, lembretes e aniversário</legend>
+            <legend class="text-sm font-semibold">Marcações, lembretes e aniversário</legend>
             <label class="flex items-center gap-2 text-sm"
               ><input
                 type="checkbox"
@@ -99,7 +99,7 @@ type PreferenceKey = PreferenceField['key'];
                 (ngModelChange)="editPreference('transactionalSmsAllowed', $event)"
                 [disabled]="hasPreferenceConflict('transactionalSmsAllowed')"
               />
-              Permitir SMS sobre consultas</label
+              Permitir SMS sobre marcações</label
             >
             <label class="flex items-center gap-2 text-sm"
               ><input
@@ -109,7 +109,7 @@ type PreferenceKey = PreferenceField['key'];
                 (ngModelChange)="editPreference('transactionalEmailAllowed', $event)"
                 [disabled]="hasPreferenceConflict('transactionalEmailAllowed')"
               />
-              Permitir email sobre consultas</label
+              Permitir email sobre marcações</label
             >
             <label class="flex items-center gap-2 text-sm"
               ><input
@@ -149,7 +149,7 @@ type PreferenceKey = PreferenceField['key'];
             >
           </fieldset>
           <p class="m-0 text-sm text-muted">
-            O consentimento promocional é independente dos avisos sobre consultas e pode ser
+            O consentimento promocional é independente dos avisos sobre marcações e pode ser
             retirado em qualquer altura.
           </p>
           @if (prefsSaveError()) {
@@ -165,13 +165,13 @@ type PreferenceKey = PreferenceField['key'];
                   </p>
                   <ul class="m-0 flex flex-col gap-1 pl-5 text-muted">
                     <li>
-                      SMS sobre consultas:
+                      SMS sobre marcações:
                       <strong class="text-ink">{{
                         latest.transactionalSmsAllowed ? 'Permitido' : 'Recusado'
                       }}</strong>
                     </li>
                     <li>
-                      Email sobre consultas:
+                      Email sobre marcações:
                       <strong class="text-ink">{{
                         latest.transactionalEmailAllowed ? 'Permitido' : 'Recusado'
                       }}</strong>
@@ -319,14 +319,14 @@ type PreferenceKey = PreferenceField['key'];
             [disabled]="busy()"
             (click)="toggleAnonymize()"
           >
-            {{ busyKey() === 'anonymize' ? 'A anonimizar…' : 'Anonimizar paciente' }}
+            {{ busyKey() === 'anonymize' ? 'A anonimizar…' : 'Anonimizar cliente' }}
           </button>
         }
       </div>
       @if (confirmingExport()) {
         <div class="flex flex-col gap-2">
           <p class="m-0 text-sm text-muted">
-            O ficheiro reúne todos os dados pessoais guardados sobre o paciente. Descarregar agora?
+            O ficheiro reúne todos os dados pessoais guardados sobre o cliente. Descarregar agora?
           </p>
           @if (exportError()) {
             <gf-alert tone="danger">{{ exportError() }}</gf-alert>
@@ -723,7 +723,7 @@ export class PatientPrivacy {
               return;
             }
             const url = URL.createObjectURL(blob);
-            const filename = `paciente-${patientId}.json`;
+            const filename = `cliente-${patientId}.json`;
             this.rawExportUrl = url;
             this.exportDownloadUrl.set(this.sanitizer.bypassSecurityTrustUrl(url));
             this.exportDownloadName.set(filename);

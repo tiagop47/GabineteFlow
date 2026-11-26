@@ -1,7 +1,7 @@
-<gf-page-header title="Pacientes" description="Fichas, contactos e marcações de cada paciente.">
+<gf-page-header title="Clientes" description="Fichas, contactos e marcações de cada cliente.">
   <div actions>
     <button gfButton variant="primary" type="button" (click)="editor.set(true)">
-      <gf-icon name="plus" />Novo paciente
+      <gf-icon name="plus" />Novo cliente
     </button>
   </div>
 </gf-page-header>
@@ -15,7 +15,7 @@
 <section class="panel">
   <div class="toolbar flex-col items-stretch gap-3 md:flex-row md:items-center">
     <label class="search-box flex-1"
-      ><span class="sr-only">Pesquisar pacientes por nome ou NIF</span
+      ><span class="sr-only">Pesquisar clientes por nome ou NIF</span
       ><gf-icon name="search" /><input
         type="search"
         [formControl]="list.query"
@@ -57,7 +57,7 @@
   </div>
 
   @if (updatingResults()) {
-  <p class="sr-only" role="status">A procurar pacientes.</p>
+  <p class="sr-only" role="status">A procurar clientes.</p>
   } @if (list.error()) {
   <gf-alert tone="danger" class="mt-4">{{ list.error() }}</gf-alert>
   <button gfButton variant="secondary" type="button" class="mt-3" (click)="list.reload()">
@@ -72,7 +72,7 @@
   >
     <thead>
       <tr>
-        <th scope="col">Paciente</th>
+        <th scope="col">Cliente</th>
         <th scope="col">Contacto</th>
         <th scope="col">NIF</th>
       </tr>
@@ -95,11 +95,11 @@
   <div class="overflow-x-auto">
     <table gfTable class="table-cards mt-4" [attr.aria-busy]="updatingResults()">
       <caption class="sr-only">
-        {{ archivedOnly() ? 'Clientes arquivados' : 'Pacientes' }}
+        {{ archivedOnly() ? 'Clientes arquivados' : 'Clientes' }}
       </caption>
       <thead>
         <tr>
-          <th scope="col">Paciente</th>
+          <th scope="col">Cliente</th>
           <th scope="col">Contacto</th>
           <th scope="col">NIF</th>
         </tr>
@@ -140,7 +140,7 @@
   </div>
   } @else if (list.query.value) {
   <gf-empty-state
-    title="Não encontrámos esse paciente."
+    title="Não encontrámos esse cliente."
     description="Experimente outro nome ou NIF."
   />
   } @else if (archivedOnly()) {
@@ -153,8 +153,8 @@
     title="A primeira ficha começa aqui."
     [description]="
         xdAvailable()
-          ? 'Crie um paciente ou importe a sua carteira de clientes do XD.'
-          : 'Crie a primeira ficha de paciente.'
+          ? 'Crie um cliente ou importe a sua carteira de clientes do XD.'
+          : 'Crie a primeira ficha de cliente.'
       "
   >
     @if (xdAvailable()) {
@@ -163,18 +163,18 @@
         <gf-icon name="link" />Importar clientes do XD
       </button>
       <button gfButton variant="secondary" type="button" (click)="editor.set(true)">
-        Criar novo paciente local
+        Criar novo cliente local
       </button>
     </div>
     } @else {
     <button gfButton variant="primary" type="button" class="mt-4" (click)="editor.set(true)">
-      Criar paciente
+      Criar cliente
     </button>
     }
   </gf-empty-state>
   } @if (!list.error() && (list.totalCount() > 0 || list.totalPages() > 1)) {
   <gf-pagination
-    label="Paginação de pacientes"
+    label="Paginação de clientes"
     [page]="list.page()"
     [totalCount]="list.totalCount()"
     [disabled]="updatingResults()"

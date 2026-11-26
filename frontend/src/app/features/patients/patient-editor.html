@@ -1,5 +1,5 @@
 <gf-dialog
-  [title]="patient() ? 'Editar paciente' : 'Novo paciente'"
+  [title]="patient() ? 'Editar cliente' : 'Novo cliente'"
   [busy]="busy()"
   (closed)="requestClose()"
 >
@@ -148,7 +148,7 @@
     </div>
   </form>
   @if (confirmDiscard()) {
-  <gf-dialog title="Descartar paciente?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
+  <gf-dialog title="Descartar cliente?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
     <p class="m-0">Os dados que introduziu ainda não foram guardados e serão perdidos.</p>
     <div class="form-actions">
       <button
