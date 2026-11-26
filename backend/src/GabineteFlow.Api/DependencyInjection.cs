@@ -443,7 +443,9 @@ public static class DependencyInjection
             app.UseHsts();
         app.UseHttpsRedirection();
         app.UseSecurityHeaders();
-        app.UseDefaultFiles();
+        // No UseDefaultFiles: it would rewrite "/" to "/index.html" and the static file would win
+        // over the MapMethods("/") endpoint that injects the public store tags. SPA navigations are
+        // covered by MapFallbackToFile and direct file hits by UseStaticFiles.
         app.UseStaticFiles();
         app.UseRouting();
         app.UseAuthentication();
