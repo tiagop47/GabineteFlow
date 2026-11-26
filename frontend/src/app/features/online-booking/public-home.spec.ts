@@ -306,12 +306,12 @@ describe('Página pública (/g/:slug)', () => {
     expect(mapLink).not.toBeNull();
     expect(mapLink?.getAttribute('aria-label')).toBeNull();
     expect(mapLink?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Ver no mapa (abre no Google Maps)',
+      'Abrir direções (abre no Google Maps)',
     );
     expect(mapLink?.getAttribute('target')).toBe('_blank');
     expect(mapLink?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(mapLink?.getAttribute('href')).toBe(
-      'https://www.google.com/maps/search/?api=1&query=' +
+      'https://www.google.com/maps/dir/?api=1&destination=' +
         encodeURIComponent('Rua Exemplo, 42, 1100-000 Lisboa'),
     );
 
@@ -609,7 +609,7 @@ describe('Página pública (/g/:slug)', () => {
     },
   );
 
-  it('em #contactos omite <dl> e md:grid-cols-2 quando só há horários', () => {
+  it('em #contactos omite <dl>, mapa e grelha lg:grid-cols-12 quando só há horários', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
       ...fullHome,
@@ -627,8 +627,9 @@ describe('Página pública (/g/:slug)', () => {
 
     expect(root().querySelector('#contactos')).not.toBeNull();
     expect(root().querySelector('#contactos dl')).toBeNull();
-    const card = root().querySelector('#contactos > div');
-    expect(card?.classList.contains('md:grid-cols-2')).toBe(false);
+    expect(root().querySelector('#contactos gf-public-map-card')).toBeNull();
+    const grid = root().querySelector('#contactos > div');
+    expect(grid?.classList.contains('lg:grid-cols-12')).toBe(false);
   });
 
   it('omite destaques de contactos no hero quando só há email', () => {
@@ -713,7 +714,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('#contactos')).toBeNull();
   });
 
-  it('mostra o link discreto «Outras lojas» quando há mais lojas publicadas na instalação', () => {
+  it('mostra o link discreto «Outros locais» quando há mais estabelecimentos publicados na instalação', () => {
     fixture.detectChanges();
     http
       .expectOne('/api/public/booking/gabinete-exemplo/home')
@@ -721,8 +722,8 @@ describe('Página pública (/g/:slug)', () => {
     flushAnonymousPortal();
     fixture.detectChanges();
 
-    const link = root().querySelector<HTMLAnchorElement>('a[href="/lojas"]');
-    expect(link?.textContent?.trim()).toBe('Outras lojas');
+    const link = root().querySelector<HTMLAnchorElement>('footer a[href="/lojas"]');
+    expect(link?.textContent?.trim()).toBe('Outros locais');
   });
 
   it('omite «Outras lojas» quando só existe uma loja publicada', () => {
@@ -1174,22 +1175,126 @@ describe('Página pública (/g/:slug)', () => {
     }
   });
 
-  it('abre a localização no Google Maps sem incorporar iframe de terceiros', () => {
+  it('abre a localização no Google Maps com mapa SVG estático sem iframe e sem botão duplicado', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
     fixture.detectChanges();
 
     expect(root().querySelector('#contactos iframe')).toBeNull();
-    const link = Array.from(root().querySelectorAll<HTMLAnchorElement>('#contactos a')).find((a) =>
-      a.textContent?.includes('Abrir no Google Maps'),
+    expect(root().querySelector('#contactos gf-public-map-card svg[role="img"]')).not.toBeNull();
+    const externalLinks = root().querySelectorAll<HTMLAnchorElement>(
+      '#contactos a[target="_blank"]',
     );
-    expect(link).toBeDefined();
-    expect(link!.getAttribute('target')).toBe('_blank');
-    expect(link!.getAttribute('rel')).toBe('noopener noreferrer');
-    const url = new URL(link!.href);
+    expect(externalLinks.length).toBe(1);
+    const link = externalLinks[0];
+    expect(link.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Abrir direções (abre no Google Maps)',
+    );
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    const url = new URL(link.href);
     expect(url.origin).toBe('https://www.google.com');
-    expect(url.searchParams.get('query')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
+    expect(url.searchParams.get('destination')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
+  });
+
+  it('barra fixa no telemóvel mostra a próxima vaga mais cedo e botão Marcar', () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    const originalIo = globalThis.IntersectionObserver;
+    class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+
+    try {
+      fixture.detectChanges();
+      http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+      flushAnonymousPortal();
+      fixture.detectChanges();
+      http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+        {
+          equipmentId: 'e1',
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-26T16:10:00Z',
+          serviceId: 's1',
+        },
+        {
+          equipmentId: 'e2',
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-26T15:25:00Z',
+          serviceId: 's2',
+        },
+      ]);
+      fixture.detectChanges();
+
+      callbacks.at(-1)?.(
+        [
+          {
+            isIntersecting: false,
+            boundingClientRect: { bottom: -10 } as DOMRectReadOnly,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      );
+      fixture.detectChanges();
+
+      const bar = root().querySelector('aside.sticky-cta-bar');
+      expect(bar).not.toBeNull();
+      expect(bar?.textContent).toContain('Próxima vaga 15:25');
+      const cta = bar?.querySelector<HTMLAnchorElement>('a[href="/marcar/gabinete-exemplo"]');
+      expect(cta?.textContent?.trim()).toBe('Marcar');
+      expect(cta?.classList.contains('w-full')).toBe(false);
+    } finally {
+      vi.stubGlobal('IntersectionObserver', originalIo);
+    }
+  });
+
+  it('barra fixa no telemóvel omite hora inventada quando não há vagas de equipamento', () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    const originalIo = globalThis.IntersectionObserver;
+    class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+
+    try {
+      fixture.detectChanges();
+      http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+        ...fullHome,
+        equipment: [],
+      });
+      flushAnonymousPortal();
+      fixture.detectChanges();
+
+      callbacks.at(-1)?.(
+        [
+          {
+            isIntersecting: false,
+            boundingClientRect: { bottom: -10 } as DOMRectReadOnly,
+          } as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      );
+      fixture.detectChanges();
+
+      const bar = root().querySelector('aside.sticky-cta-bar');
+      expect(bar).not.toBeNull();
+      expect(bar?.textContent).not.toContain('Próxima vaga');
+      const cta = bar?.querySelector<HTMLAnchorElement>('a[href="/marcar/gabinete-exemplo"]');
+      expect(cta?.textContent?.trim()).toBe('Marcar');
+      expect(cta?.classList.contains('w-full')).toBe(true);
+    } finally {
+      vi.stubGlobal('IntersectionObserver', originalIo);
+    }
   });
 
   it('pedido Proposed apresenta proposedStartsAt e alerta de novo horário', () => {
