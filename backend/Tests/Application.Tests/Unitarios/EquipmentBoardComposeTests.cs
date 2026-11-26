@@ -59,12 +59,19 @@ public sealed class EquipmentBoardComposeTests
     }
 
     [Fact]
-    public void Hidden_names_are_removed_from_sessions()
+    public void Hidden_sessions_keep_only_the_occupation()
     {
         var machine = Machine();
         var sessions = new[] { Session(machine.Id, 0, 20, 20) };
         var item = EquipmentBoardService.Compose(machine, sessions, sessions, T0, null, _ => false);
-        Assert.Null(Assert.Single(item.Sessions).PatientName);
+        var session = Assert.Single(item.Sessions);
+        Assert.Null(session.AppointmentId);
+        Assert.Null(session.PatientName);
+        Assert.Null(session.ServiceName);
+        Assert.Equal(T0, session.StartsAtUtc);
+        Assert.Equal(T0.AddMinutes(20), session.EndsAtUtc);
+        Assert.Equal(20, session.DurationMinutes);
+        Assert.Equal(AppointmentStatus.Scheduled, session.Status);
     }
 
     private static EquipmentBoardItem Compose(
