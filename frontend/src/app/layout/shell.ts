@@ -273,11 +273,10 @@ export class Shell implements OnInit {
         this.currentUrl.set(currentUrl);
         this.syncActiveGroup();
         this.navOpen.set(false);
-        const bookingTabChanged =
+        const queryChanged =
           previousUrl !== currentUrl &&
-          previousUrl.split('?')[0] === '/marcacao-online' &&
-          currentUrl.split('?')[0] === '/marcacao-online';
-        if (!bookingTabChanged) {
+          previousUrl.replace(/\?[^#]*/, '') === currentUrl.replace(/\?[^#]*/, '');
+        if (!queryChanged) {
           this.focusMain();
           this.announceRoute();
         }
