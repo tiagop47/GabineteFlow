@@ -1,0 +1,84 @@
+<section gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-labelledby="page-quality-title">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h2 id="page-quality-title" class="m-0 text-lg font-semibold text-ink">
+        Qualidade da página pública
+      </h2>
+      <p class="m-0 mt-1 text-sm text-muted">
+        Verificação do conteúdo antes de publicar. Não bloqueia a publicação.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <gf-badge [tone]="ready() ? 'success' : 'neutral'" class="tabular-nums">
+        {{ essentialDone() }} de {{ essentialTotal() }} pontos essenciais
+      </gf-badge>
+      @if (previewHref(); as href) {
+      <a gfButton variant="secondary" [href]="href" target="_blank" rel="noopener">
+        Pré-visualizar página
+      </a>
+      }
+    </div>
+  </div>
+
+  <div
+    class="h-2 w-full overflow-hidden rounded-full bg-subtle"
+    role="progressbar"
+    [attr.aria-valuenow]="essentialDone()"
+    aria-valuemin="0"
+    [attr.aria-valuemax]="essentialTotal()"
+    aria-label="Pontos essenciais concluídos"
+  >
+    <div
+      class="h-full rounded-full bg-brand-700 transition-all"
+      [style.width.%]="progressPercent()"
+    ></div>
+  </div>
+
+  @if (ready()) {
+  <gf-alert tone="success">Pronta a publicar.</gf-alert>
+  }
+
+  <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+    @for (item of items(); track item.id) {
+    <li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div class="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
+        <gf-badge
+          [tone]="stateTone(item)"
+          class="w-fit shrink-0 sm:mt-0.5 sm:w-28 sm:justify-center"
+        >
+          {{ stateLabel(item) }}
+        </gf-badge>
+        <div class="min-w-0">
+          <p class="m-0 text-sm font-medium wrap-anywhere text-ink">{{ item.title }}</p>
+          <p class="m-0 mt-0.5 text-sm wrap-anywhere text-muted">{{ item.detail }}</p>
+        </div>
+      </div>
+      @if (item.applies && item.fix; as fix) {
+      <div class="flex shrink-0 items-center sm:pt-0.5">
+        @if (item.state === 'ok') { @if (fix.href; as href) {
+        <a
+          class="rounded-sm text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [routerLink]="href"
+          >Editar</a
+        >
+        } @else if (fix.tab) {
+        <button
+          type="button"
+          class="rounded-sm text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          (click)="fixRequested.emit(item)"
+        >
+          Editar
+        </button>
+        } } @else { @if (fix.href; as href) {
+        <a gfButton variant="quiet" [routerLink]="href">Corrigir</a>
+        } @else if (fix.tab) {
+        <button gfButton variant="quiet" type="button" (click)="fixRequested.emit(item)">
+          Corrigir
+        </button>
+        } }
+      </div>
+      }
+    </li>
+    }
+  </ul>
+</section>

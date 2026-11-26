@@ -53,6 +53,17 @@
     }
   </section>
 
+  @if (settingsLoaded() && profileLoaded()) {
+  <gf-online-booking-quality-card
+    [items]="quality().items"
+    [essentialDone]="quality().essentialDone"
+    [essentialTotal]="quality().essentialTotal"
+    [ready]="quality().ready"
+    [previewHref]="qualityPreviewHref()"
+    (fixRequested)="fixQualityItem($event)"
+  />
+  }
+
   <!-- Barra horizontal de separadores -->
   <div #tabScroller class="overflow-x-auto px-1 pt-1">
     <div
@@ -198,5 +209,22 @@
     (closed)="photoPerson.set(null)"
     (saved)="refreshReadiness()"
   />
+  } @if (qualityConfirm()) {
+  <gf-dialog title="Publicar página com pontos em falta" (closed)="qualityConfirm.set(null)">
+    <p class="m-0 text-sm text-ink">A página vai ficar visível com estes pontos em falta:</p>
+    <ul class="m-0 mt-2 list-disc pl-5 text-sm text-ink">
+      @for (title of qualityMissingTitles(); track title) {
+      <li>{{ title }}</li>
+      }
+    </ul>
+    <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <button gfButton variant="secondary" type="button" (click)="qualityConfirm.set(null)">
+        Voltar
+      </button>
+      <button gfButton variant="primary" type="button" (click)="confirmPublish()">
+        Publicar mesmo assim
+      </button>
+    </div>
+  </gf-dialog>
   } }
 </div>

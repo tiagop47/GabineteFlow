@@ -22,6 +22,7 @@ import { errorMessage } from '../../core/errors';
 import { Practitioner, Service } from '../../core/models';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { Dialog } from '../../shared/dialog';
 import {
   OnlineBookingApi,
   OnlineBookingReadiness,
@@ -31,8 +32,15 @@ import {
 import { OnlineBookingNewsEditor } from './online-booking-news-editor';
 import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
 import { OnlineBookingPublicProfileTab } from './online-booking-public-profile-tab';
+import { OnlineBookingQualityCard } from './online-booking-quality-card';
 import { OnlineBookingRulesTab } from './online-booking-rules-tab';
 import { OnlineBookingServicesTeamTab } from './online-booking-services-team-tab';
+import {
+  computePageQuality,
+  PageQualityInput,
+  QualityEquipment,
+  QualityItem,
+} from './page-quality';
 import {
   DEFAULT_ONLINE_BOOKING_TAB,
   HeaderStatusBadge,
@@ -71,6 +79,8 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
     OnlineBookingRulesTab,
     OnlineBookingServicesTeamTab,
     OnlineBookingPublicProfileTab,
+    OnlineBookingQualityCard,
+    Dialog,
     ...UI_PRIMITIVES,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -156,6 +166,12 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected readonly readiness = signal<OnlineBookingReadiness | null>(null);
   protected readonly editing = signal<Practitioner | null>(null);
   protected readonly photoPerson = signal<{ id: string; name: string } | null>(null);
+
+  // Public page quality checklist assets (all from existing endpoints, no backend changes).
+  protected readonly coverPresent = signal<boolean | null>(null);
+  protected readonly equipmentStates = signal<QualityEquipment[] | null>(null);
+  protected readonly teamPhotoStates = signal<Record<string, boolean> | null>(null);
+  protected readonly qualityConfirm = signal<'settings' | 'profile' | null>(null);
   private readonly saved = signal<{ slug: string; enabled: boolean } | null>(null);
   private version = 0;
 
@@ -257,6 +273,47 @@ export class OnlineBookingSettingsPage implements OnInit {
       : { label: 'Página pública: Oculta', tone: 'neutral' };
   });
 
+  protected readonly qualityPreviewHref = computed(() => {
+    const slug = this.savedSlug();
+    return slug ? `/g/${encodeURIComponent(slug)}` : null;
+  });
+
+  protected readonly quality = computed(() => {
+    this.formTick();
+    this.profileFormTick();
+    const profile = this.profileForm.controls;
+    const settings = this.form.controls;
+    const teamPhotos = this.teamPhotoStates();
+    const input: PageQualityInput = {
+      tagline: profile.tagline.value,
+      addressLine: profile.addressLine.value,
+      postalCode: profile.postalCode.value,
+      city: profile.city.value,
+      phone: profile.phone.value,
+      email: profile.email.value,
+      openingHours: profile.openingHours.value,
+      privacyNotice: settings.privacyNotice.value,
+      showContacts: profile.showContacts.value,
+      showTeam: profile.showTeam.value,
+      services: this.services(),
+      selectedServiceIds: this.selected(),
+      highlights: this.highlights(),
+      coverPresent: this.coverPresent(),
+      equipment: this.equipmentStates(),
+      team: (this.readiness()?.bookablePractitioners ?? []).map((person) => ({
+        id: person.id,
+        name: person.name,
+        hasPhoto: teamPhotos?.[person.id] === true,
+      })),
+      teamPhotosLoaded: teamPhotos !== null,
+    };
+    return computePageQuality(input);
+  });
+
+  protected readonly qualityMissingTitles = computed(() =>
+    this.quality().missingEssential.map((item) => item.title),
+  );
+
   protected readonly quickLink = computed<QuickPublicLink | null>(() => {
     const bookingUrl = this.publicUrl();
     if (bookingUrl) {
@@ -325,7 +382,52 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.refreshReadiness(),
       this.loadSettingsAndServices(),
       this.loadProfile(),
+      this.loadQualityAssets(),
     ]);
+  }
+
+  private async loadQualityAssets(): Promise<void> {
+    const cover = firstValueFrom(this.api.coverPhoto())
+      .then((photo) => this.coverPresent.set(photo.pngBase64 !== null))
+      .catch(() => this.coverPresent.set(null));
+    const equipment = firstValueFrom(this.clinic.equipment())
+      .then(async (list) => {
+        const published = list.filter((item) => item.active && item.published);
+        const states = await Promise.all(
+          published.map(async (item): Promise<QualityEquipment> => {
+            let hasPhoto = false;
+            try {
+              const photo = await firstValueFrom(this.api.equipmentPhoto(item.id));
+              hasPhoto = photo.published && photo.pngBase64 !== null;
+            } catch {
+              // A missing or forbidden photo reads as "no published photo" in the checklist.
+            }
+            return {
+              id: item.id,
+              name: item.name,
+              hasPhoto,
+              hasDescription: !!item.publicDescription?.trim(),
+            };
+          }),
+        );
+        this.equipmentStates.set(states);
+      })
+      .catch(() => this.equipmentStates.set([]));
+    await Promise.all([cover, equipment]);
+  }
+
+  private async loadTeamPhotos(ids: string[]): Promise<void> {
+    const entries = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const photo = await firstValueFrom(this.api.photo(id));
+          return [id, photo.published && photo.pngBase64 !== null] as const;
+        } catch {
+          return [id, false] as const;
+        }
+      }),
+    );
+    this.teamPhotoStates.set(Object.fromEntries(entries));
   }
 
   protected hasTabUnsavedChanges(tab: OnlineBookingTab): boolean {
@@ -522,9 +624,17 @@ export class OnlineBookingSettingsPage implements OnInit {
     this.highlightError.set(null);
   }
 
-  protected async saveProfile(): Promise<void> {
+  protected saveProfile(): void {
     this.profileForm.markAllAsTouched();
     if (this.profileForm.invalid || this.profileSaving()) return;
+    if (this.needsPublishConfirm('profile')) {
+      this.qualityConfirm.set('profile');
+      return;
+    }
+    void this.performProfileSave();
+  }
+
+  private async performProfileSave(): Promise<void> {
     const draft = this.newHighlight().trim();
     if (draft) {
       if (draft.length > 80) {
@@ -604,10 +714,28 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   protected async refreshReadiness(): Promise<void> {
     try {
-      this.readiness.set(await firstValueFrom(this.api.readiness()));
+      const result = await firstValueFrom(this.api.readiness());
+      this.readiness.set(result);
+      this.teamPhotoStates.set(null);
+      void this.loadTeamPhotos(result.bookablePractitioners.map((person) => person.id));
     } catch {
       this.readiness.set(null);
+      this.teamPhotoStates.set({});
     }
+  }
+
+  protected fixQualityItem(item: QualityItem): void {
+    const fix = item.fix;
+    if (!fix?.tab) return;
+    this.selectTab(fix.tab);
+    if (!fix.anchor) return;
+    // Panels stay mounted under [hidden]; scroll once the target tab is visible.
+    setTimeout(() => {
+      const element = document.getElementById(fix.anchor!);
+      if (!element) return;
+      element.scrollIntoView?.({ block: 'center' });
+      if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+    });
   }
 
   protected async copy(url: string): Promise<void> {
@@ -633,7 +761,41 @@ export class OnlineBookingSettingsPage implements OnInit {
     }
   }
 
-  protected async save(): Promise<void> {
+  private pageVisibleWith(override: boolean | null, enabled: boolean): boolean {
+    return override === null ? enabled : override;
+  }
+
+  private pageCurrentlyVisible(): boolean {
+    return this.pageVisibleWith(this.savedPagePublished(), this.saved()?.enabled ?? false);
+  }
+
+  private needsPublishConfirm(kind: 'settings' | 'profile'): boolean {
+    if (this.qualityMissingTitles().length === 0) return false;
+    const override = this.savedPagePublished();
+    let willBeVisible: boolean;
+    if (kind === 'settings') {
+      willBeVisible = this.pageVisibleWith(override, this.form.controls.enabled.value);
+    } else {
+      const mode = this.profileForm.controls.pagePublishedMode.value;
+      const enabled = this.saved()?.enabled ?? false;
+      willBeVisible =
+        mode === 'published'
+          ? true
+          : mode === 'hidden'
+            ? false
+            : this.pageVisibleWith(override, enabled);
+    }
+    return willBeVisible && !this.pageCurrentlyVisible();
+  }
+
+  protected confirmPublish(): void {
+    const kind = this.qualityConfirm();
+    this.qualityConfirm.set(null);
+    if (kind === 'settings') void this.performSettingsSave();
+    else if (kind === 'profile') void this.performProfileSave();
+  }
+
+  protected save(): void {
     if (
       !this.settingsLoaded() ||
       this.form.invalid ||
@@ -641,6 +803,14 @@ export class OnlineBookingSettingsPage implements OnInit {
       (this.form.controls.enabled.value && !this.readiness()?.bookablePractitioners.length)
     )
       return;
+    if (this.needsPublishConfirm('settings')) {
+      this.qualityConfirm.set('settings');
+      return;
+    }
+    void this.performSettingsSave();
+  }
+
+  private async performSettingsSave(): Promise<void> {
     this.saving.set(true);
     this.error.set(null);
     this.settingsStale.set(false);
