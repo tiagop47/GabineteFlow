@@ -20,6 +20,13 @@ export const routes: Routes = [
       import('./features/establishments/establishments').then((m) => m.Establishments),
   },
   {
+    // Public store chooser of the installation: anonymous, outside the authenticated shell.
+    path: 'lojas',
+    title: 'Escolha a sua loja · GabineteFlow',
+    loadComponent: () =>
+      import('./features/online-booking/public-stores').then((m) => m.PublicStores),
+  },
+  {
     // Public clinic homepage: anonymous, outside the authenticated shell.
     path: 'g/:slug',
     title: 'GabineteFlow',

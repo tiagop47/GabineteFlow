@@ -111,6 +111,9 @@ public static class DependencyInjection
         builder.Services.AddScoped<IEstablishmentDirectory>(sp =>
             sp.GetRequiredService<DatabaseEstablishmentAccessService>()
         );
+        builder.Services.AddScoped<IPublicStoreDirectory>(sp => new DatabasePublicStoreDirectory(
+            accessConnection
+        ));
         builder.Services.AddScoped<IXdIntegrationService, EstablishmentXdService>();
     }
 
@@ -508,6 +511,11 @@ public static class DependencyInjection
             "/marcar/{slug}/conta",
             publicPageMethods,
             (HttpContext ctx, PublicPageMetadata pages) => pages.RenderAccountShell(ctx)
+        );
+        app.MapMethods(
+            "/lojas",
+            publicPageMethods,
+            (HttpContext ctx, PublicPageMetadata pages) => pages.RenderStoresShell(ctx)
         );
         app.MapFallbackToFile("index.html");
 

@@ -242,6 +242,58 @@ public sealed class PublicPageMetadata(
     public IResult RenderAccountShell(HttpContext http) =>
         HtmlResponse(http, StaffInstallTag.Replace(template.Read(), string.Empty), StatusCodes.Status200OK);
 
+    /// <summary>Store chooser (/lojas): static link-preview tags, cached per origin like the clinic pages.</summary>
+    public IResult RenderStoresShell(HttpContext http)
+    {
+        var origin = $"{http.Request.Scheme}://{http.Request.Host}";
+        var key = (Route: "public-meta:lojas", Slug: "", Origin: origin);
+        if (cache.TryGetValue(key, out CachedPage? hit) && hit is not null)
+            return Respond(http, hit);
+        var page = new CachedPage(false, StoresHtml(origin));
+        cache.Set(
+            key,
+            page,
+            new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = Lifetime, Size = 1 }
+        );
+        return Respond(http, page);
+    }
+
+    private string StoresHtml(string origin)
+    {
+        const string title = "Escolha a sua loja · GabineteFlow";
+        const string description = "Escolha a loja e marque a sua consulta online.";
+        var pageUrl = $"{origin}/lojas";
+        var tags = new StringBuilder()
+            .Append("<title>")
+            .Append(Encode(title))
+            .Append("</title>")
+            .Append("<meta name=\"description\" content=\"")
+            .Append(Encode(description))
+            .Append("\" />")
+            .Append("<link rel=\"canonical\" href=\"")
+            .Append(Encode(pageUrl))
+            .Append("\" />")
+            .Append("<meta property=\"og:type\" content=\"website\" />")
+            .Append("<meta property=\"og:site_name\" content=\"GabineteFlow\" />")
+            .Append("<meta property=\"og:title\" content=\"")
+            .Append(Encode(title))
+            .Append("\" />")
+            .Append("<meta property=\"og:description\" content=\"")
+            .Append(Encode(description))
+            .Append("\" />")
+            .Append("<meta property=\"og:url\" content=\"")
+            .Append(Encode(pageUrl))
+            .Append("\" />")
+            .Append("<meta name=\"twitter:card\" content=\"summary\" />")
+            .Append("<meta name=\"twitter:title\" content=\"")
+            .Append(Encode(title))
+            .Append("\" />")
+            .Append("<meta name=\"twitter:description\" content=\"")
+            .Append(Encode(description))
+            .Append("\" />");
+        return Inject(template.Read(), tags.ToString());
+    }
+
     private static IResult Respond(HttpContext http, CachedPage page)
     {
         http.Response.Headers.CacheControl = page.NotFound ? "no-store" : $"public,max-age={CacheSeconds}";
