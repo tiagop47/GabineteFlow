@@ -1088,4 +1088,74 @@ describe('Autorização clínica e recebimento integral', () => {
       ).some((item) => item.textContent?.includes('Liquidar com pack')),
     ).toBe(false);
   });
+
+  it('deixa de mostrar pagamento registado ou alerta de pack após cancelar marcação com sessão devolvida', async () => {
+    const eligiblePack = {
+      id: 'pack-1',
+      name: 'Pack Fisioterapia',
+      serviceId: 'service',
+      serviceName: 'Consulta',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    api.transition.mockReturnValue(
+      of({ ...appointment, status: 'Cancelled' as const, paymentRecorded: false, version: 2 }),
+    );
+    const fixture = await render({ packs: [eligiblePack] });
+
+    const settleButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((item) => item.textContent?.includes('Liquidar com pack'))!;
+    settleButton.click();
+    fixture.detectChanges();
+
+    http.expectOne('/api/appointments/appointment/settle-pack').flush({
+      appointmentId: 'appointment',
+      packId: 'pack-1',
+      packName: 'Pack Fisioterapia',
+      remainingSessions: 5,
+      grantedSessions: 10,
+      consumedSessions: 5,
+    });
+    await fixture.whenStable();
+    flushSessionPacks();
+    for (const refreshReq of http.match(
+      (r) =>
+        r.url.includes('/api/appointments/appointment') &&
+        r.method === 'GET' &&
+        r.url.includes('enrichXd'),
+    )) {
+      refreshReq.flush({
+        ...details,
+        appointment: { ...appointment, paymentRecorded: true },
+      });
+    }
+    flushSessionPacks();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Sessão descontada do pack');
+
+    const cancelButton = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((item) => item.textContent?.includes('Cancelar marcação'))!;
+    cancelButton.click();
+    fixture.detectChanges();
+    const [, confirmCancel] = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '.confirmation button',
+      ) as NodeListOf<HTMLButtonElement>,
+    );
+    confirmCancel.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Pagamento registado');
+    expect(fixture.nativeElement.textContent).not.toContain('Sessão descontada do pack');
+  });
 });

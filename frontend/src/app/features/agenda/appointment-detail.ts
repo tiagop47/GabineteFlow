@@ -393,6 +393,7 @@ export class AppointmentDetail {
         this.api.transition(this.data()!.appointment, action),
       );
       this.data.update((data) => (data ? { ...data, appointment } : data));
+      if (action === 'cancel') this.settlePackResult.set(null);
       this.confirming.set(null);
       this.changed.emit();
     } catch (error) {

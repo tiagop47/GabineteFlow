@@ -1203,6 +1203,18 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        // An anonymized patient must not regain active pack balance; cancel proceeds without restore.
+        if (
+            await db.Patients.AnyAsync(
+                x =>
+                    x.OrganizationId == appointment.OrganizationId
+                    && x.Id == appointment.PatientId
+                    && x.IsAnonymized,
+                ct
+            )
+        )
+            return;
+
         // The appointment version has been claimed before touching the pack, as in settlement.
         var ledger = db.SessionPackLedgerEntries.Where(x =>
             x.ClinicId == context.ClinicId
@@ -1251,6 +1263,7 @@ public sealed class ClinicRepository(
         db.AuditEntries.Add(
             new(context.ClinicId, context.ActorId, "SessionPack.Restored", packId.Value, now)
         );
+        appointment.ClearRecordedPayment();
         await Save(ct);
     }
 
@@ -1495,6 +1508,7 @@ public sealed class ClinicRepository(
                     .Appointments.Where(x =>
                         x.ClinicId == context.ClinicId
                         && x.Id == appointmentId
+                        && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
                         && !x.PaymentRecorded
                         && !db.CashMovements.Any(m =>
                             m.ClinicId == context.ClinicId
