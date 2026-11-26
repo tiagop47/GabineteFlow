@@ -735,9 +735,11 @@
                 <p class="m-0 text-sm font-medium text-ink tabular-nums">{{ estimate.label }}</p>
                 @if (estimate.serviceId) {
                 <a
+                  gfButton
+                  variant="primary"
+                  class="min-h-11"
                   [routerLink]="['/marcar', h.slug]"
                   [queryParams]="{ servico: estimate.serviceId }"
-                  class="inline-flex min-h-11 items-center rounded-full bg-brand-700 px-4 text-sm font-medium text-white no-underline hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                   [attr.aria-label]="'Marcar ' + item.name"
                   >Marcar</a
                 >
@@ -1005,7 +1007,7 @@
         <p class="m-0 mt-1 text-xs text-muted">{{ city }}</p>
         } @if (h.hasOtherStores) {
         <a
-          class="mt-1 inline-flex min-h-10 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          class="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           [routerLink]="['/lojas']"
           >Outras lojas</a
         >

@@ -98,13 +98,15 @@ describe('Escolha de loja (/lojas)', () => {
     expect(cover?.getAttribute('src')).toContain('/api/public/booking/loja-lousada/cover');
     expect(cover?.getAttribute('alt')).toBe('');
 
+    expect(root().querySelector('h1')?.textContent?.trim()).toBe('Escolha a sua loja');
+
     const links = Array.from(cards[0].querySelectorAll<HTMLAnchorElement>('a[gfButton]'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       '/g/loja-lousada',
       '/marcar/loja-lousada',
     ]);
-    expect(links[0].textContent?.trim()).toBe('Ver loja');
-    expect(links[1].textContent?.trim()).toBe('Marcar');
+    expect(links[0].textContent?.trim()).toBe('Ver loja: Loja Lousada');
+    expect(links[1].textContent?.trim()).toBe('Marcar: Loja Lousada');
 
     // Loja sem marcação online não oferece a ação «Marcar».
     const paredes = cards[1].querySelectorAll('a[gfButton]');
