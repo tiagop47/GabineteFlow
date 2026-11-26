@@ -284,6 +284,45 @@ public sealed class OnlineBookingRepository(
         );
     }
 
+    public async Task<IReadOnlyList<PublicStoreRow>> ListPublishedStoresAsync(
+        Guid organizationId,
+        IReadOnlyCollection<Guid> clinicIds,
+        CancellationToken ct
+    ) =>
+        await (
+            from settings in db.OnlineBookingSettings.AsNoTracking()
+            join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
+            join clinic in db.Clinics.AsNoTracking() on settings.ClinicId equals clinic.Id
+            join profile in db.PublicProfiles.AsNoTracking()
+                on settings.ClinicId equals profile.ClinicId
+                into profiles
+            from profile in profiles.DefaultIfEmpty()
+            join cover in db.OnlineBookingCoverPhotos.AsNoTracking()
+                on settings.ClinicId equals cover.ClinicId
+                into covers
+            from cover in covers.DefaultIfEmpty()
+            where
+                owner.OrganizationId == organizationId
+                && clinicIds.Contains(settings.ClinicId)
+                && (
+                    profile != null && profile.PagePublished != null
+                        ? profile.PagePublished.Value
+                        : settings.Enabled
+                )
+            orderby clinic.Name
+            select new PublicStoreRow(
+                settings.ClinicId,
+                settings.Slug,
+                clinic.Name,
+                profile != null && profile.ShowContacts ? profile.AddressLine : null,
+                profile != null && profile.ShowContacts ? profile.PostalCode : null,
+                profile != null && profile.ShowContacts ? profile.City : null,
+                profile != null && profile.ShowContacts ? profile.Phone : null,
+                cover != null && cover.Png != null,
+                settings.Enabled
+            )
+        ).ToListAsync(ct);
+
     private async Task<IReadOnlyList<PublicNewsItem>> ListPublishedNewsAsync(
         Guid clinic,
         CancellationToken ct
