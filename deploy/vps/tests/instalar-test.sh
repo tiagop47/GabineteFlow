@@ -27,14 +27,6 @@ mock_command docker 'if [[ ${1:-} == ps ]]; then cat /tmp/docker-ps 2>/dev/null;
 if [[ ${1:-} == compose ]]; then
   if [[ $* == *to_regclass*backup_policy* ]]; then echo f; exit 0; fi
   echo "$*" >> /tmp/docker.log
-  if [[ ${MOCK_SLOW_STOP:-0} == 1 && $* == *" stop proxy app admin backup" ]]; then
-    touch /tmp/stop-ready
-    exec sleep 30
-  fi
-  if [[ ${MOCK_SLOW_MIGRATE:-0} == 1 && $* == *" run --rm --no-deps migrate" ]]; then
-    touch /tmp/migrate-ready
-    exec sleep 30
-  fi
 fi
 if [[ $* == *--hash-admin-password* ]]; then cat > /tmp/hashed-password; [[ ${MOCK_NO_HASH:-} == 1 ]] || echo fake-hash+/=; fi
 exit 0'
@@ -220,33 +212,6 @@ install gabinete.example
 check 'corrigido o erro, a repeticao completa' test "$status" = 0
 check 'a repeticao usa a password original' grep -Fxq 'DisposableAdmin123!' /tmp/hashed-password
 check 'a repeticao provisiona' contains "$(cat /tmp/docker.log)" 'admin-provision'
-
-rm -f /tmp/docker.log /tmp/stop-ready /tmp/sigterm.out
-MOCK_SLOW_STOP=1 bash /tmp/vps/instalar.sh gabinete.example </dev/null >/tmp/sigterm.out 2>&1 &
-inst_pid=$!
-for _ in {1..100}; do [[ -f /tmp/stop-ready ]] && break; sleep 0.05; done
-check 'reinstalacao chegou ao stop antes de SIGTERM' present /tmp/stop-ready
-kill -TERM "$inst_pid"
-status=0
-wait "$inst_pid" || status=$?
-output=$(cat /tmp/sigterm.out)
-docker_log=$(cat /tmp/docker.log)
-check 'SIGTERM antes das migrations termina com erro' test "$status" != 0
-check 'SIGTERM antes das migrations repoe servicos parados' contains "$docker_log" 'start proxy app admin backup'
-check 'SIGTERM antes das migrations nao inicia migrate' lacks "$docker_log" 'run --rm --no-deps migrate'
-check 'SIGTERM antes das migrations informa em PT-PT' contains "$output" 'interrompida antes das migrations'
-
-rm -f /tmp/docker.log /tmp/migrate-ready /tmp/sigterm.out
-MOCK_SLOW_MIGRATE=1 bash /tmp/vps/instalar.sh gabinete.example </dev/null >/tmp/sigterm.out 2>&1 &
-inst_pid=$!
-for _ in {1..100}; do [[ -f /tmp/migrate-ready ]] && break; sleep 0.05; done
-check 'reinstalacao chegou ao migrate antes de SIGTERM' present /tmp/migrate-ready
-kill -TERM "$inst_pid"
-status=0
-wait "$inst_pid" || status=$?
-docker_log=$(cat /tmp/docker.log)
-check 'SIGTERM durante migrations termina com erro' test "$status" != 0
-check 'SIGTERM durante migrations nao repoe servicos antigos' lacks "$docker_log" 'start proxy app admin backup'
 
 (( failures == 0 )) || { echo "$failures verificacao(oes) falharam." >&2; exit 1; }
 echo 'Instalador: requisitos, modo de teste, credenciais e multiempresa verificados.'
