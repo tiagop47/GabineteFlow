@@ -322,6 +322,12 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
     fix: { tab: 'pagina-publica', anchor: 'quality-highlights' },
   });
 
+  // Checklist order: what needs attention first, «não se aplica» last.
+  const STATE_ORDER: Record<QualityState, number> = { missing: 0, attention: 1, ok: 2 };
+  items.sort(
+    (a, b) => (a.applies ? STATE_ORDER[a.state] : 3) - (b.applies ? STATE_ORDER[b.state] : 3),
+  );
+
   const applicable = items.filter((item) => item.applies);
   const essentials = applicable.filter((item) => item.essential);
   // «Em falta» blocks readiness; «Recomendado» warns without blocking once data is loaded.

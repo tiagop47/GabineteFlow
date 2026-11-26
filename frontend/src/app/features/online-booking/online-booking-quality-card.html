@@ -29,7 +29,7 @@
     aria-label="Pontos essenciais concluídos"
   >
     <div
-      class="h-full rounded-full bg-brand-700 transition-[width]"
+      class="h-full rounded-full bg-brand-700 transition-all"
       [style.width.%]="progressPercent()"
     ></div>
   </div>
@@ -41,8 +41,11 @@
   <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
     @for (item of items(); track item.id) {
     <li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-      <div class="flex min-w-0 items-start gap-3">
-        <gf-badge [tone]="stateTone(item)" class="mt-0.5 shrink-0">
+      <div class="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
+        <gf-badge
+          [tone]="stateTone(item)"
+          class="w-fit shrink-0 sm:mt-0.5 sm:w-28 sm:justify-center"
+        >
           {{ stateLabel(item) }}
         </gf-badge>
         <div class="min-w-0">
@@ -50,15 +53,29 @@
           <p class="m-0 mt-0.5 text-sm wrap-anywhere text-muted">{{ item.detail }}</p>
         </div>
       </div>
-      @if (item.applies) {
-      <div class="shrink-0 sm:pt-0.5">
-        @if (item.fix?.href; as href) {
+      @if (item.applies && item.fix; as fix) {
+      <div class="flex shrink-0 items-center sm:pt-0.5">
+        @if (item.state === 'ok') { @if (fix.href; as href) {
+        <a
+          class="rounded-sm text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [routerLink]="href"
+          >Editar</a
+        >
+        } @else if (fix.tab) {
+        <button
+          type="button"
+          class="rounded-sm text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          (click)="fixRequested.emit(item)"
+        >
+          Editar
+        </button>
+        } } @else { @if (fix.href; as href) {
         <a gfButton variant="quiet" [routerLink]="href">Corrigir</a>
-        } @else if (item.fix?.tab) {
+        } @else if (fix.tab) {
         <button gfButton variant="quiet" type="button" (click)="fixRequested.emit(item)">
           Corrigir
         </button>
-        }
+        } }
       </div>
       }
     </li>
