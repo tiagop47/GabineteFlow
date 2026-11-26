@@ -48,7 +48,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
     id: 'agenda-dia-carregado',
     route: '/agenda',
     ready: async (page) => {
-      await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Agenda de marcações' })).toBeVisible();
       await expect(page.locator('.resource-appointment').first()).toBeVisible();
     },
   },
@@ -75,7 +75,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
     id: 'pacientes-lista-carregado',
     route: '/pacientes',
     ready: async (page) => {
-      await expect(page.getByRole('heading', { level: 1, name: 'Pacientes' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Clientes' })).toBeVisible();
       await expect(page.getByText('Beatriz Almeida Costa')).toBeVisible();
     },
   },
@@ -100,7 +100,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
         page.getByRole('heading', { level: 1, name: 'Beatriz Almeida Costa' }),
       ).toBeVisible();
       await expect(
-        page.getByRole('heading', { level: 2, name: 'Consultas do paciente' }),
+        page.getByRole('heading', { level: 2, name: 'Marcações do cliente' }),
       ).toBeVisible();
     },
   },
