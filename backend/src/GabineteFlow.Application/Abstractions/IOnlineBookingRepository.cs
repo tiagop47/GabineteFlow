@@ -53,11 +53,21 @@ public interface IOnlineBookingRepository
 
     Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct);
 
+    /// <summary>True when the clinic has a non-empty cover photo stored, without loading the PNG bytes.</summary>
+    Task<bool> HasCoverPhotoAsync(Guid clinic, CancellationToken ct);
+
     /// <summary>Saves the homepage content; a concurrent first save or a stale version is a stale-version error.</summary>
     Task SaveProfileAsync(PublicProfile profile, bool isNew, ClinicContext context, CancellationToken ct);
 
     /// <summary>Active practitioners with a configured working schedule; others are never offered online.</summary>
     Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(Guid clinic, CancellationToken ct);
+
+    /// <summary>Subject IDs (practitioners or equipment) of this clinic that currently have a published non-empty photo.</summary>
+    Task<IReadOnlySet<Guid>> ListPublishedPhotoSubjectIdsAsync(
+        Guid clinic,
+        IReadOnlyCollection<Guid> subjectIds,
+        CancellationToken ct
+    );
 
     /// <summary>Published, active machines of the clinic, with their public photo when published.</summary>
     Task<IReadOnlyList<PublicPractitioner>> ListPublishedEquipmentForBookingAsync(

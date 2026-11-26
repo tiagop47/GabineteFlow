@@ -59,8 +59,10 @@
     [essentialDone]="quality().essentialDone"
     [essentialTotal]="quality().essentialTotal"
     [ready]="quality().ready"
+    [published]="isPagePublished()"
     [previewHref]="qualityPreviewHref()"
     (fixRequested)="fixQualityItem($event)"
+    (retryRequested)="retryQualityItem($event)"
   />
   }
 
@@ -191,6 +193,7 @@
       (addHighlightRequested)="addHighlight()"
       (removeHighlightRequested)="removeHighlight($event)"
       (openRulesTab)="selectTab('marcacao', true)"
+      (coverPhotoChanged)="onCoverPhotoChanged($event)"
     />
   </div>
 
