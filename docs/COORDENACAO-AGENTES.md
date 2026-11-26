@@ -13,6 +13,14 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Devolução de sessões de pack na agenda (concluído)
+
+`fix/agenda-maquinas`, worktree `agenda-fix`. Cancelamento, histórico `Restore` e resumo por dia do movimento em `ClinicRepository`, ficha e contrato de caixa. PostgreSQL descartável com 35 testes do filtro de packs/caixa, incluídos nos 73 do filtro conjunto. Migration e modelo alinhados, build de produção do frontend e 64 testes da ficha e relatórios aprovados. Reserva libertada. Integração e gate integral a cargo do coordenador.
+
+### 2026-11-26 — Codex — Integridade da agenda com máquinas (concluído)
+
+`fix/agenda-maquinas`, worktree `agenda-fix`. Alteração de limpeza e vagas em `EquipmentRepository`, `SmartSchedulingService` e `SCHEDULING.md`. Quatro regressões falharam no original. PostgreSQL descartável com 56 testes do filtro de agenda, incluídos nos 73 do filtro conjunto. Build da solução e CSharpier aprovados. Reserva libertada. Integração e gate integral a cargo do coordenador.
+
 ### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 
 Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, commit `15b0b0c`, a partir de `main`. Endpoint anónimo `GET /api/public/booking/stores` (limite `public-booking`, `no-store`), página `/lojas` com redirect com uma loja, link «Outras lojas» via `hasOtherStores`, metadados estáticos e contrato em `docs/MARCACAO-ONLINE.md`. Provas: `dotnet test` filtro `~Public` 88/88 com PostgreSQL (só publicados, campos exatos, inativo ausente); Vitest `public-stores`+`public-home` 45/45; ESLint, lint:ui, Prettier, `ng build` e `dotnet build` limpos; CSharpier nos 12 ficheiros. E2E: casos `/lojas` adicionados ao `responsive.spec.ts` e fixture/handler em `mock-api.ts`, sem correr (sem contentores/autorização). Sem push; gate integral a cargo do coordenador.
