@@ -157,7 +157,7 @@ session.user()?.roles?.includes('Reception'))) {
   />} @if (effectiveMode() === 'day' && canReadBoard() && !resourceGrid().resources.length) {
   <gf-empty-state
     title="Nenhum profissional com agenda neste gabinete"
-    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem realiza marcações aqui (pode reutilizar um perfil antigo com as suas marcações).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
+    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem atende clientes aqui (pode reutilizar um perfil antigo com as suas marcações).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
   />
   } @else if (effectiveMode() === 'day') {
   <p class="sr-only">
