@@ -127,7 +127,7 @@ describe('O meu gabinete', () => {
     );
     fixture.destroy();
   });
-  it('repete a marcação do horário depois de uma falha', async () => {
+  it('repete a consulta do horário depois de uma falha', async () => {
     get.mockReturnValueOnce(throwError(() => new Error('Falha'))).mockReturnValueOnce(
       of({
         practitionerId: 'ana',
