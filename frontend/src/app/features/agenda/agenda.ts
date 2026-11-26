@@ -90,6 +90,7 @@ export class Agenda {
   /** A refresh failed: the board keeps what was last loaded for this period, from this instant. */
   protected readonly staleSince = signal<string | null>(null);
   protected readonly receptionOpen = signal(false);
+  protected readonly weekAllHours = signal(false);
   private lastLoadedAt = '';
   protected readonly refresh = signal(0);
   protected readonly editor = signal<string | null>(null);
@@ -102,10 +103,16 @@ export class Agenda {
   } | null>(null);
   private readonly weekSlotCursor = signal<{ day: string; hour: number } | null>(null);
   protected readonly activeWeekSlot = computed(() => {
+    const hours = this.hours();
+    const minHour = hours[0] ?? 0;
+    const maxHour = hours[hours.length - 1] ?? 23;
     const stored = this.weekSlotCursor();
-    return stored && this.days().includes(stored.day)
-      ? stored
-      : { day: this.date(), hour: Math.floor(this.defaultSlotMinute() / 60) };
+    if (stored && this.days().includes(stored.day) && hours.includes(stored.hour)) return stored;
+    const defaultHour = Math.min(
+      maxHour,
+      Math.max(minHour, Math.floor(this.defaultSlotMinute() / 60)),
+    );
+    return { day: this.date(), hour: defaultHour };
   });
   protected readonly statusLabels = STATUS_LABELS;
   protected readonly skeletonRows = [1, 2, 3, 4, 5, 6];
@@ -252,7 +259,31 @@ export class Agenda {
       noShow: all.filter((a) => a.status === 'NoShow').length,
     };
   });
-  protected readonly hours = computed(() => Array.from({ length: 24 }, (_, hour) => hour));
+  protected readonly weekHourBounds = computed(() => {
+    if (this.weekAllHours()) return { first: 0, last: 23 };
+    let first = 8;
+    let last = 20;
+    const zone = this.session.timeZone();
+    for (const appointment of this.filtered()) {
+      const startLocal = localInput(appointment.startsAt, zone);
+      const endLocal = localInput(appointment.endsAt, zone);
+      const startHour = Number(startLocal.slice(11, 13));
+      const endMinute = Number(endLocal.slice(11, 13)) * 60 + Number(endLocal.slice(14, 16));
+      const endHour =
+        endLocal.slice(0, 10) > startLocal.slice(0, 10)
+          ? 23
+          : endMinute > startHour * 60
+            ? Math.floor((endMinute - 1) / 60)
+            : startHour;
+      if (startHour < first) first = startHour;
+      if (endHour > last) last = Math.min(23, endHour);
+    }
+    return { first, last };
+  });
+  protected readonly hours = computed(() => {
+    const { first, last } = this.weekHourBounds();
+    return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+  });
   protected readonly rows = computed(() => {
     const bySlot = new Map<string, Appointment[]>();
     for (const appointment of this.filtered()) {
@@ -280,6 +311,9 @@ export class Agenda {
       this.practitioner();
       this.session.user();
       this.cancelledGroup.set([]);
+    });
+    effect(() => {
+      this.receptionOpen.set(this.readReceptionOpen(this.session.user()?.id));
     });
     afterEveryRender(() => {
       const element = this.scroll()?.nativeElement;
@@ -543,13 +577,16 @@ export class Agenda {
   }
   protected onWeekSlotKeydown(event: KeyboardEvent, day: string, hour: number): void {
     const days = this.days();
+    const hours = this.hours();
+    const minHour = hours[0] ?? 0;
+    const maxHour = hours[hours.length - 1] ?? 23;
     let column = days.indexOf(day);
     switch (event.key) {
       case 'ArrowDown':
-        hour = Math.min(23, hour + 1);
+        hour = Math.min(maxHour, hour + 1);
         break;
       case 'ArrowUp':
-        hour = Math.max(0, hour - 1);
+        hour = Math.max(minHour, hour - 1);
         break;
       case 'ArrowLeft':
         column = Math.max(0, column - 1);
@@ -558,10 +595,10 @@ export class Agenda {
         column = Math.min(days.length - 1, column + 1);
         break;
       case 'Home':
-        hour = 0;
+        hour = minHour;
         break;
       case 'End':
-        hour = 23;
+        hour = maxHour;
         break;
       default:
         return;
@@ -570,6 +607,25 @@ export class Agenda {
     this.weekScroll()
       ?.nativeElement.querySelector<HTMLButtonElement>(`[data-week-slot="${days[column]}:${hour}"]`)
       ?.focus();
+  }
+  private receptionStorageKey(userId: string | undefined): string {
+    return `gf.agenda.receptionListOpen.${userId || 'anon'}`;
+  }
+  private readReceptionOpen(userId: string | undefined): boolean {
+    try {
+      return localStorage.getItem(this.receptionStorageKey(userId)) === '1';
+    } catch {
+      return false;
+    }
+  }
+  protected toggleReceptionOpen(): void {
+    const next = !this.receptionOpen();
+    this.receptionOpen.set(next);
+    try {
+      localStorage.setItem(this.receptionStorageKey(this.session.user()?.id), next ? '1' : '0');
+    } catch {
+      // Storage unavailable.
+    }
   }
   protected move(direction: number): void {
     this.date.update((d) => addDays(d, direction * (this.effectiveMode() === 'week' ? 7 : 1)));
