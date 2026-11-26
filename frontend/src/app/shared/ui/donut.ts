@@ -96,9 +96,9 @@ export function formatDonutPercent(percent: number): string {
 @Component({
   selector: 'gf-donut',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-w-0' },
+  host: { class: 'block min-w-0 @container' },
   template: `
-    <div class="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
+    <div class="flex flex-col items-center gap-6 @sm:flex-row @sm:items-center">
       <div class="relative h-40 w-40 shrink-0">
         <svg viewBox="0 0 160 160" class="h-full w-full" aria-hidden="true" focusable="false">
           <circle
@@ -129,13 +129,17 @@ export function formatDonutPercent(percent: number): string {
           }
         </svg>
         <div
-          class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center"
+          class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center"
           aria-hidden="true"
         >
           <span class="text-xs font-medium text-muted">{{ totalLabel() }}</span>
-          <span class="mt-0.5 text-base font-semibold text-ink tabular-nums">{{
-            totalText()
-          }}</span>
+          <span
+            class="mt-0.5 font-semibold text-ink tabular-nums"
+            [class.text-sm]="valueFormat() === 'currency'"
+            [class.leading-tight]="valueFormat() === 'currency'"
+            [class.text-base]="valueFormat() !== 'currency'"
+            >{{ totalText() }}</span
+          >
         </div>
       </div>
 
