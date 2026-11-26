@@ -68,6 +68,7 @@ export interface Equipment {
   published?: boolean;
   publicDescription?: string | null;
   cleanupMinutes?: number;
+  hasPublishedPhoto?: boolean;
   version: number;
 }
 export type EquipmentBoardStatus = 'Free' | 'InSession' | 'Cleaning' | 'Maintenance' | 'Inactive';

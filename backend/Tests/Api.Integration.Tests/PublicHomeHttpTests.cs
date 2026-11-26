@@ -78,6 +78,9 @@ public sealed class PublicHomeHttpTests
         booking
             .Setup(x => x.GetProfileAsync(root.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((PublicProfile?)null);
+        booking
+            .Setup(x => x.HasCoverPhotoAsync(root.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
         using var factory = Staff(root, booking);
         using var client = Client(factory);
         using var get = await client.GetAsync("/api/online-booking/profile");
@@ -103,6 +106,9 @@ public sealed class PublicHomeHttpTests
         booking
             .Setup(x => x.GetProfileAsync(root.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
+        booking
+            .Setup(x => x.HasCoverPhotoAsync(root.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
         booking
             .Setup(x =>
                 x.SaveProfileAsync(
@@ -187,6 +193,9 @@ public sealed class PublicHomeHttpTests
         booking
             .Setup(x => x.GetProfileAsync(root.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((PublicProfile?)null);
+        booking
+            .Setup(x => x.HasCoverPhotoAsync(root.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
         booking
             .Setup(x =>
                 x.SaveProfileAsync(
