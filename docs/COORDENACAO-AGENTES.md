@@ -15,7 +15,11 @@
 
 ### 2026-11-26 — Codex — Integração do redesenho público (em curso)
 
-Worktree u{0060}integ/redesignu{0060}, passagem explícita dos quatro lotes. Âmbito: frontoffice público, tokens, documentação e provas Angular/Playwright com API simulada. Sem operações em dados de desenvolvimento, contentores ou push.
+Worktree `integ/redesign`, passagem explícita dos quatro lotes. Âmbito: frontoffice público, tokens, documentação e provas Angular/Playwright com API simulada. Sem operações em dados de desenvolvimento, contentores ou push.
+
+### 2026-11-26 — Codex — Redesenho da marcação pública (concluído)
+
+Worktree `gf-wt/rd4`, branch `ux/redesign-4`. Visual e textos de `/marcar/:slug`, textos fixos de `/g/:slug` e documentação. Vitest 152/152, ESLint, lint:ui, lint:contrast, Prettier e build aprovados. Edge com API simulada: 12/12 na marcação e 30 capturas antes/depois a 390/1024/1440 px em `.local/captures/lote-4/`. Cinco falhas da homepage também reproduzidas com os ficheiros de base por falta de mocks de `equipment-availability`. Reserva libertada. Gate integral a cargo da integração.
 
 ### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 
