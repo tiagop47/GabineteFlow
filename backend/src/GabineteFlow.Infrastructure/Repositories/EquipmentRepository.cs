@@ -68,6 +68,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         if (entity.Version != request.Version)
             throw new StaleVersionException();
         var deactivated = entity.Active && !request.Active;
+        var previousCleanup = entity.CleanupMinutes;
         entity.Update(
             request.Name,
             request.Active,
@@ -76,10 +77,50 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             request.InMaintenanceSpecified ? request.InMaintenance ?? false : entity.InMaintenance,
             request.CleanupMinutes
         );
+        if (entity.CleanupMinutes != previousCleanup)
+            await UpdateAppointmentCleanupAsync(context.ClinicId, id, entity.CleanupMinutes, ct);
         Audit(context, deactivated ? "Equipment.Deactivated" : "Equipment.Updated", id);
         await SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return View(entity);
+    }
+
+    private async Task UpdateAppointmentCleanupAsync(
+        Guid clinicId,
+        Guid equipmentId,
+        int cleanupMinutes,
+        CancellationToken ct
+    )
+    {
+        var now = clock.GetUtcNow();
+        try
+        {
+            await db
+                .Appointments.Where(x =>
+                    x.ClinicId == clinicId
+                    && x.EquipmentId == equipmentId
+                    && x.EndsAt > now
+                    && x.Status != AppointmentStatus.Cancelled
+                    && x.Status != AppointmentStatus.NoShow
+                )
+                .ExecuteUpdateAsync(
+                    set =>
+                        set.SetProperty(
+                            x => x.EquipmentBusyUntilUtc,
+                            x => x.EndsAt.AddMinutes(cleanupMinutes)
+                        ),
+                    ct
+                );
+        }
+        catch (PostgresException ex)
+            when (ex.SqlState == PostgresErrorCodes.ExclusionViolation
+                && ex.ConstraintName == "appointment_equipment_overlap"
+            )
+        {
+            throw new ConflictException(
+                "A nova limpeza sobrepõe-se a marcações já existentes: reduza a duração da limpeza ou reagende as sessões afetadas."
+            );
+        }
     }
 
     public async Task<EquipmentBoardData> GetBoardAsync(
