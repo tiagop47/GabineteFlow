@@ -620,6 +620,13 @@ public sealed class TeamAdministrationService(
     {
         if (!Enum.TryParse<EstablishmentRole>(request.Role, out var role) || !Enum.IsDefined(role))
             throw new DomainException("Papel inválido.");
+        if (
+            request.CreateNewProfile
+            && (role != EstablishmentRole.Practitioner || request.PractitionerId.HasValue)
+        )
+            throw new DomainException(
+                "Para criar um perfil novo, escolha o papel Funcionário e deixe o perfil existente por selecionar."
+            );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
         var subscription = await LockOrganizationAsync(admin, ct);
@@ -662,7 +669,7 @@ public sealed class TeamAdministrationService(
                     && x.StaffMemberId == id,
                 ct
             );
-            var profileId = request.PractitionerId ?? prior?.PractitionerId;
+            var profileId = request.CreateNewProfile ? null : request.PractitionerId ?? prior?.PractitionerId;
             var practitioner = profileId.HasValue
                 ? await db.Practitioners.SingleOrDefaultAsync(
                     x => x.ClinicId == establishmentId && x.Id == profileId && x.Active,
