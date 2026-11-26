@@ -73,10 +73,10 @@ public sealed class OnlineBookingRequestsService(
                 "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
             );
         if (!request.PatientActive)
-            throw new ConflictException("O paciente encontra-se inativo ou anonimizado.");
+            throw new ConflictException("O cliente encontra-se inativo ou anonimizado.");
         if (!request.EffectiveExpiresAt.HasValue || request.EffectiveExpiresAt.Value <= now)
             throw new ConflictException(
-                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+                "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
         var settings = await booking.GetSettingsAsync(clinic, ct);
         if (settings is null || !settings.Enabled)

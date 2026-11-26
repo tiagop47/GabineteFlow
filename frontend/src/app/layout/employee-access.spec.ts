@@ -252,13 +252,13 @@ describe('Área restrita do funcionário', () => {
     expect(session.can('Patients.Manage')).toBe(false);
   });
 
-  it('apresenta apenas as próprias consultas e detalhes sem pagamentos ou ações de gestão', async () => {
+  it('apresenta apenas as próprias marcações e detalhes sem pagamentos ou ações de gestão', async () => {
     const own: Appointment = {
       id: 'own-appointment',
       patientId: 'patient',
-      patientName: 'Paciente próprio',
+      patientName: 'Cliente próprio',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       practitionerId: 'own',
       practitionerName: 'Ana',
       startsAt: new Date().toISOString(),
@@ -267,14 +267,14 @@ describe('Área restrita do funcionário', () => {
       version: 1,
     };
     api.appointments.mockReturnValue(
-      of([own, { ...own, id: 'other', patientName: 'Paciente alheio', practitionerId: 'other' }]),
+      of([own, { ...own, id: 'other', patientName: 'Cliente alheio', practitionerId: 'other' }]),
     );
     api.appointment.mockReturnValue(
       of({ appointment: own, xd: { status: 'NotAvailable', customer: null } }),
     );
     const harness = await RouterTestingHarness.create('/agenda');
-    expect(harness.routeNativeElement!.textContent).toContain('Paciente próprio');
-    expect(harness.routeNativeElement!.textContent).not.toContain('Paciente alheio');
+    expect(harness.routeNativeElement!.textContent).toContain('Cliente próprio');
+    expect(harness.routeNativeElement!.textContent).not.toContain('Cliente alheio');
     (harness.routeNativeElement!.querySelector('.appointment') as HTMLButtonElement).click();
     harness.fixture.detectChanges();
     await harness.fixture.whenStable();

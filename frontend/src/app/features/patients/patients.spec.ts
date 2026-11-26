@@ -61,13 +61,13 @@ function setup(
   return { fixture, load, element: fixture.nativeElement as HTMLElement };
 }
 
-describe('Lista de pacientes', () => {
+describe('Lista de clientes', () => {
   it('mostra skeleton de linhas e estado anunciado durante a carga', () => {
     const { fixture, element } = setup(() => NEVER);
     fixture.detectChanges();
 
     expect(element.querySelector('p.sr-only[role="status"]')?.textContent).toContain(
-      'A procurar pacientes.',
+      'A procurar clientes.',
     );
     const skeleton = element.querySelector('[data-testid="patients-skeleton"]');
     expect(skeleton?.getAttribute('aria-hidden')).toBe('true');
@@ -93,9 +93,7 @@ describe('Lista de pacientes', () => {
     fixture.detectChanges();
     expect(element.querySelector('table')).toBe(table);
     expect(link.hasAttribute('href')).toBe(false);
-    expect(element.querySelector('p[role="status"]')?.textContent).toContain(
-      'A procurar pacientes',
-    );
+    expect(element.querySelector('p[role="status"]')?.textContent).toContain('A procurar clientes');
     expect(element.querySelector('[data-testid="patients-skeleton"]')).toBeNull();
 
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -131,18 +129,18 @@ describe('Lista de pacientes', () => {
     expect(element.querySelector('gf-empty-state')?.textContent).toContain(
       'A primeira ficha começa aqui.',
     );
-    expect(element.textContent).toContain('Criar paciente');
+    expect(element.textContent).toContain('Criar cliente');
 
     const input = element.querySelector<HTMLInputElement>('input[type="search"]')!;
-    input.value = 'Paciente inexistente';
+    input.value = 'Cliente inexistente';
     input.dispatchEvent(new Event('input'));
     await new Promise((resolve) => setTimeout(resolve, 300));
     fixture.detectChanges();
 
     const state = element.querySelector('gf-empty-state')?.textContent ?? '';
-    expect(state).toContain('Não encontrámos esse paciente.');
+    expect(state).toContain('Não encontrámos esse cliente.');
     expect(state).toContain('Experimente outro nome ou NIF.');
-    expect(element.textContent).not.toContain('Criar paciente');
+    expect(element.textContent).not.toContain('Criar cliente');
     fixture.destroy();
   });
 
@@ -230,7 +228,7 @@ describe('Lista de pacientes', () => {
 
     const state = element.querySelector('gf-empty-state')?.textContent ?? '';
     expect(state).toContain('Sem clientes arquivados.');
-    expect(element.textContent).not.toContain('Criar paciente');
+    expect(element.textContent).not.toContain('Criar cliente');
     fixture.destroy();
   });
 });

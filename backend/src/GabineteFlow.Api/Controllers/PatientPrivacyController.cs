@@ -39,7 +39,7 @@ public sealed class PatientPrivacyController(PatientPrivacyService privacy, Clin
     {
         var export = await privacy.ExportAsync(context, id, ct);
         Response.Headers.CacheControl = "no-store";
-        Response.Headers.ContentDisposition = $"attachment; filename=\"paciente-{id:N}.json\"";
+        Response.Headers.ContentDisposition = $"attachment; filename=\"cliente-{id:N}.json\"";
         return Ok(export);
     }
 

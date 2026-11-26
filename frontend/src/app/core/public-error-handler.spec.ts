@@ -25,7 +25,7 @@ describe('PublicErrorHandler', () => {
 
     const cause = new Error('SMTP auth secret=SuperSecretPass123 nif=299999990');
     const err = new Error(
-      'Falha ao abrir ficha de paciente.ficticio@example.invalid (+351910000001)',
+      'Falha ao abrir ficha de cliente.ficticio@example.invalid (+351910000001)',
       { cause },
     );
 
@@ -37,7 +37,7 @@ describe('PublicErrorHandler', () => {
     expect(consoleError).toHaveBeenCalledOnce();
     const serialized = JSON.stringify(consoleError.mock.calls[0]);
     expect(serialized).toContain(internal.reference()!);
-    expect(serialized).not.toContain('paciente.ficticio@example.invalid');
+    expect(serialized).not.toContain('cliente.ficticio@example.invalid');
     expect(serialized).not.toContain('910000001');
     expect(serialized).not.toContain('299999990');
     expect(serialized).not.toContain('SuperSecretPass123');

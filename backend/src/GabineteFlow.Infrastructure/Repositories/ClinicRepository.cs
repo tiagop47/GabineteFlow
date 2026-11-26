@@ -764,7 +764,7 @@ public sealed class ClinicRepository(
                 await transaction.CommitAsync(ct);
                 return;
             }
-            throw new ConflictException("O paciente já tem uma ligação XD. A substituição exige revisão.");
+            throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
         }
         db.CustomerReferences.Add(reference);
         Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
@@ -1105,7 +1105,7 @@ public sealed class ClinicRepository(
             )
         )
             throw new ConflictException(
-                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+                "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
         if (appointment.Version != version)
             throw new StaleVersionException();
@@ -1124,7 +1124,7 @@ public sealed class ClinicRepository(
                 ct
             )
         )
-            throw new ConflictException("O paciente encontra-se inativo ou anonimizado.");
+            throw new ConflictException("O cliente encontra-se inativo ou anonimizado.");
 
         if (
             action == "Appointment.OnlineApproved"
@@ -1137,7 +1137,7 @@ public sealed class ClinicRepository(
                 ct
             )
         )
-            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
+            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o cliente.");
         var cleanupMinutes = action is "Appointment.OnlineApproved" or "Appointment.Rescheduled"
             ? await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
             : 0;
@@ -1308,7 +1308,7 @@ public sealed class ClinicRepository(
             )
         )
             throw new ConflictException(
-                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+                "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
         if (appointment.Version != version)
             throw new StaleVersionException();
@@ -1352,7 +1352,7 @@ public sealed class ClinicRepository(
                 ct
             )
         )
-            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
+            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o cliente.");
         var cleanupMinutes = await EquipmentBooking.GetCleanupMinutesAsync(
             db,
             context.ClinicId,
@@ -1495,12 +1495,12 @@ public sealed class ClinicRepository(
                     .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == appointmentId, ct)
                 ?? throw new NotFoundException();
             if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
-                throw new DomainException("O paciente do movimento não corresponde à consulta.");
+                throw new DomainException("O cliente do movimento não corresponde à marcação.");
             if (movement.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
             {
                 if (movement.Amount != appointment.ExpectedPrice)
                     throw new DomainException(
-                        "Registe o valor integral previsto para a consulta. Pagamentos parciais não são suportados."
+                        "Registe o valor integral previsto para a marcação. Pagamentos parciais não são suportados."
                     );
                 // Atomic compare-and-set on the appointment PK: competing API instances cannot both claim it.
                 // The marker, movement and audit commit together, including when the client closes the receipt.
@@ -1519,7 +1519,7 @@ public sealed class ClinicRepository(
                     .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true), ct);
                 if (claimed != 1)
                     throw new ConflictException(
-                        "Esta consulta já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
+                        "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
                     );
             }
         }
@@ -2607,7 +2607,7 @@ public sealed class ClinicRepository(
     internal static string UniqueConstraintMessage(DbUpdateException exception) =>
         IsClinicalRecordSubmissionConflict(exception)
             ? ClinicalRecordIdempotencyConflictMessage
-            : "Já existe uma associação para este cliente ou paciente.";
+            : "Já existe uma associação para esta ficha ou cliente XD.";
 
     private static string AppointmentConflictMessage(DbUpdateException exception) =>
         (exception.InnerException as PostgresException)?.ConstraintName switch

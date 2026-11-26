@@ -26,7 +26,7 @@ public sealed class PatientSessionPack : ClinicEntity
     )
         : base(clinicId)
     {
-        PatientId = Rules.Identifier(patientId, "Paciente");
+        PatientId = Rules.Identifier(patientId, "Cliente");
         TemplateId = Rules.Identifier(templateId, "Modelo de pack");
         SaleId = Rules.Identifier(saleId, "Venda");
         SaleLineId = Rules.Identifier(saleLineId, "Linha de venda");

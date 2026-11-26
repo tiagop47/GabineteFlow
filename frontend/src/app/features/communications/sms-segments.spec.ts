@@ -14,7 +14,7 @@ describe('Contagem de SMS (igual ao servidor)', () => {
   });
 
   it('acentos portugueses fora do GSM-7 passam a UCS-2: 70 por SMS', () => {
-    expect(estimateSms('Olá, a sua consulta está confirmada.').encoding).toBe('UCS-2');
+    expect(estimateSms('Olá, a sua marcação está confirmada.').encoding).toBe('UCS-2');
     expect(estimateSms('á'.repeat(70)).segments).toBe(1);
     expect(estimateSms('á'.repeat(71)).segments).toBe(2);
   });

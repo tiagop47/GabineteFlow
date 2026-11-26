@@ -206,7 +206,7 @@ const PORTAL_REQUESTS_SENTINEL_FIXTURE: PortalRequestsFixture = {
     {
       id: 'req-sentinel-private-1',
       startsAt: '2026-10-17T14:00:00.000Z', // 15:00 Europe/Lisbon
-      serviceName: 'Consulta Sentinela Privada Aurora',
+      serviceName: 'Marcação Sentinela Privada Aurora',
       practitionerName: 'Dra. Beatriz Sentinela',
       status: 'Pending',
     },
@@ -683,7 +683,7 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
     // Secondary clinic (401) must remain free of primary clinic's private requests.
     await expect(page.getByRole('region', { name: 'Os meus pedidos' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Os meus pedidos' })).toHaveCount(0);
-    await expect(page.getByText('Consulta Sentinela Privada Aurora')).toHaveCount(0);
+    await expect(page.getByText('Marcação Sentinela Privada Aurora')).toHaveCount(0);
     await expect(page.getByText('Dra. Beatriz Sentinela')).toHaveCount(0);
     await expect(page.getByText('Aguarda confirmação')).toHaveCount(0);
 
@@ -720,7 +720,7 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
 
     const ownRequestsSection = homePage.getByRole('region', { name: 'Os meus pedidos' });
     await expect(ownRequestsSection).toBeVisible();
-    await expect(ownRequestsSection.getByText('Consulta Sentinela Privada Aurora')).toBeVisible();
+    await expect(ownRequestsSection.getByText('Marcação Sentinela Privada Aurora')).toBeVisible();
     await expect(ownRequestsSection.getByText('Dra. Beatriz Sentinela')).toBeVisible();
 
     await accountPage.setViewportSize({ width: 1440, height: 900 });
@@ -734,7 +734,7 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
     // Home tab on the same slug must immediately drop the private section while keeping public content.
     await expect(homePage.getByRole('region', { name: 'Os meus pedidos' })).toHaveCount(0);
     await expect(homePage.getByRole('heading', { name: 'Os meus pedidos' })).toHaveCount(0);
-    await expect(homePage.getByText('Consulta Sentinela Privada Aurora')).toHaveCount(0);
+    await expect(homePage.getByText('Marcação Sentinela Privada Aurora')).toHaveCount(0);
     await expect(homePage.getByText('Dra. Beatriz Sentinela')).toHaveCount(0);
     await expect(
       homePage.getByRole('heading', { level: 1, name: HOME_PRIMARY_FIXTURE.clinicName }),

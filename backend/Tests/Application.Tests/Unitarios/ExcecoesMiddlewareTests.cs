@@ -242,8 +242,8 @@ public sealed class ExcecoesMiddlewareTests
     }
 
     [Theory]
-    [InlineData("domain", 400, "Confirme o nome do paciente para anonimizar.")]
-    [InlineData("conflict", 409, "O paciente tem consultas futuras. Cancele-as antes de anonimizar.")]
+    [InlineData("domain", 400, "Confirme o nome do cliente para anonimizar.")]
+    [InlineData("conflict", 409, "O cliente tem marcações futuras. Cancele-as antes de anonimizar.")]
     [InlineData("admin-domain", 400, "Nome comercial inválido.")]
     [InlineData("admin-not-found", 404, "Conta não encontrada nesta organização.")]
     [InlineData("admin-conflict", 409, "Esta empresa já tem líder.")]

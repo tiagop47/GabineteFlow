@@ -77,7 +77,7 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await customer.getByRole('button', { name: 'Novo cliente' }).click();
   await expect(customer.getByLabel('Nome', { exact: true })).toHaveValue(`Cliente ${suffix}`);
   await customer.getByLabel('Telemóvel').fill('912345678');
-  await shot(page, '4b-novo-cliente');
+  await shot(page, '4b-novo-paciente');
   await customer.getByRole('button', { name: 'Criar e usar nesta venda' }).click();
   await expect(pay.getByText(`Cliente ${suffix}`)).toBeVisible();
   await expect(pay.getByText('O talão não serve de fatura')).toBeVisible();
