@@ -18,7 +18,7 @@ public sealed class PatientPrivacyService(
     IDocumentSigningService? signatures = null
 )
 {
-    public const string AnonymizedName = "Paciente anonimizado";
+    public const string AnonymizedName = "Cliente anonimizado";
 
     // Authorizations live in the communications module; the patient is resolved here with the clinic's own scope.
     public async Task<GabineteFlow.Communications.PatientCommunicationPreferences> GetCommunicationPreferencesAsync(
@@ -212,11 +212,11 @@ public sealed class PatientPrivacyService(
                 StringComparison.CurrentCultureIgnoreCase
             )
         )
-            throw new DomainException("Escreva o nome do paciente para confirmar a anonimização.");
+            throw new DomainException("Escreva o nome do cliente para confirmar a anonimização.");
         if (
             await store.HasUpcomingAppointmentsAsync(patient.OrganizationId, patientId, clock.GetUtcNow(), ct)
         )
-            throw new ConflictException("O paciente tem consultas futuras. Cancele-as antes de anonimizar.");
+            throw new ConflictException("O cliente tem marcações futuras. Cancele-as antes de anonimizar.");
         await store.AnonymizeAsync(context, patient.OrganizationId, patientId, request.Version, ct);
     }
 }

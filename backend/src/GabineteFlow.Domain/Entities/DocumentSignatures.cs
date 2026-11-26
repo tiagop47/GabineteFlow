@@ -116,7 +116,7 @@ public sealed class SigningRequest : ClinicEntity
         if (accessSecretHash is not { Length: 64 })
             throw new DomainException("Segredo inválido.");
         OrganizationId = Rules.Identifier(organizationId, "Organização");
-        PatientId = Rules.Identifier(patientId, "Paciente");
+        PatientId = Rules.Identifier(patientId, "Cliente");
         TemplateVersionId = Rules.Identifier(templateVersionId, "Modelo");
         Kind = kind;
         AccessSecretHash = accessSecretHash;
@@ -233,7 +233,7 @@ public sealed class SignedDocument : ClinicEntity
     {
         OrganizationId = Rules.Identifier(organizationId, "Organização");
         SigningRequestId = Rules.Identifier(signingRequestId, "Pedido");
-        PatientId = Rules.Identifier(patientId, "Paciente");
+        PatientId = Rules.Identifier(patientId, "Cliente");
         TemplateVersionId = template.Id;
         TemplateKey = template.TemplateKey;
         TemplateRevision = template.Revision;
@@ -295,7 +295,7 @@ public sealed class DocumentRevocation : ClinicEntity
     {
         OrganizationId = Rules.Identifier(organizationId, "Organização");
         SignedDocumentId = Rules.Identifier(signedDocumentId, "Documento");
-        PatientId = Rules.Identifier(patientId, "Paciente");
+        PatientId = Rules.Identifier(patientId, "Cliente");
         Scope = scope;
         RevokedByUserId = Rules.Text(revokedByUserId, 450, "Utilizador");
         RevokedAtUtc = at.ToUniversalTime();
