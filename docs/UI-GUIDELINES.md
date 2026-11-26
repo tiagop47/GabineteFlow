@@ -56,6 +56,7 @@ Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_
 | Tabela | `<table gfTable>` com caption, thead, th scope, tbody; colocar em contentor overflow-x-auto |
 | Grelha | `<div gfGrid class="grid-cols-2 gap-3">...</div>`; linhas/colunas de calendários dinâmicos podem ser vinculadas pelo template |
 | Esqueleto | `<gf-skeleton width="half" />`; `shape` line/block/circle e `width` full/three-quarters/half/quarter; sempre `aria-hidden`, com o ecrã a fornecer `<p class="sr-only" role="status">A carregar.</p>` |
+| Gráfico circular (donut) | `<gf-donut [slices]="..." [total]="..." valueFormat="currency" />` em `donut.ts`; SVG `aria-hidden` com cores dos tokens, total central `tabular-nums`, legenda `<dl>` com valor e `%` em `pt-PT` e anel neutro quando o total é 0 |
 | Cabeçalho de página | `gf-page-header` em `page-header.ts`. Seguir a secção 4 |
 | Aviso temporário | `ToastService` e `gf-toast-outlet` em `toast.ts` |
 
