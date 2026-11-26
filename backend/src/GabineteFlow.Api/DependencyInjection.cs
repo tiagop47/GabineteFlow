@@ -523,6 +523,12 @@ public static class DependencyInjection
             publicPageMethods,
             (HttpContext ctx, PublicPageMetadata pages) => pages.RenderStoresShell(ctx)
         );
+        // The root redirects client-side to the store chooser for anonymous visitors.
+        app.MapMethods(
+            "/",
+            publicPageMethods,
+            (HttpContext ctx, PublicPageMetadata pages) => pages.RenderRootShell(ctx)
+        );
         app.MapFallbackToFile("index.html");
 
         return app;

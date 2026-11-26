@@ -7,6 +7,7 @@ import {
   agendaReader,
   licensed,
 } from './core/auth';
+import { rootLanding } from './features/online-booking/root-landing';
 export const routes: Routes = [
   {
     // Isolated tablet signing mode: no staff guard, outside the authenticated shell.
@@ -64,8 +65,9 @@ export const routes: Routes = [
     loadComponent: () => import('./features/login/login').then((m) => m.Login),
   },
   {
+    // Root: anonymous visitors go to the public store page when one is published.
     path: '',
-    canActivate: [authenticated],
+    canActivate: [rootLanding],
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
       {
