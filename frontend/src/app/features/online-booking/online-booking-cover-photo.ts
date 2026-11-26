@@ -6,13 +6,13 @@ import {
   OnInit,
   computed,
   inject,
+  output,
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, OnlineBookingCoverPhotoView } from './online-booking-api';
-import { imageSize } from './image-size';
 import { preparePublicCoverPhoto } from './prepare-public-cover-photo';
 
 @Component({
@@ -23,6 +23,7 @@ import { preparePublicCoverPhoto } from './prepare-public-cover-photo';
   templateUrl: './online-booking-cover-photo.html',
 })
 export class OnlineBookingCoverPhoto implements OnInit {
+  readonly changed = output<boolean>();
   private readonly api = inject(OnlineBookingApi);
   private readonly destroy = inject(DestroyRef);
   protected readonly original = signal<OnlineBookingCoverPhotoView | null>(null);
@@ -77,18 +78,15 @@ export class OnlineBookingCoverPhoto implements OnInit {
     this.saved.set(false);
     this.sizeWarning.set(null);
     try {
-      try {
-        const size = await imageSize(file);
-        if (size.width < 1600 || size.height < 900) {
+      const prepared = await preparePublicCoverPhoto(file);
+      if (!this.destroy.destroyed) {
+        if (prepared.width < 1600 || prepared.height < 900) {
           this.sizeWarning.set(
-            `A imagem escolhida tem ${size.width}×${size.height} px. Para uma capa nítida, recomenda-se um mínimo de 1600×900 px.`,
+            `A imagem escolhida tem ${prepared.width}×${prepared.height} px. Para uma capa nítida, recomenda-se um mínimo de 1600×900 px.`,
           );
         }
-      } catch {
-        // Undecodable files are rejected by the preparation step below.
+        this.image.set(prepared.pngBase64);
       }
-      const png = await preparePublicCoverPhoto(file);
-      if (!this.destroy.destroyed) this.image.set(png);
     } catch (error) {
       if (!this.destroy.destroyed) {
         this.sizeWarning.set(null);
@@ -125,6 +123,7 @@ export class OnlineBookingCoverPhoto implements OnInit {
       this.original.set(photo);
       this.image.set(photo.pngBase64);
       this.saved.set(true);
+      this.changed.emit(photo.pngBase64 !== null);
     } catch (error) {
       if (this.destroy.destroyed) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {

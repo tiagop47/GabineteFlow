@@ -26,7 +26,7 @@ describe('Preparação da imagem de capa', () => {
     const image = { width, height, close };
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(image));
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(prefix + 'AA==');
-    expect(await preparePublicCoverPhoto(file)).toBe('AA==');
+    expect(await preparePublicCoverPhoto(file)).toEqual({ pngBase64: 'AA==', width, height });
     expect(drawImage).toHaveBeenCalledExactlyOnceWith(image, ...crop, 0, 0, 1200, 675);
     expect(close).toHaveBeenCalledOnce();
   });
@@ -39,7 +39,11 @@ describe('Preparação da imagem de capa', () => {
       .mockReturnValueOnce(oversized)
       .mockReturnValueOnce(oversized)
       .mockReturnValueOnce(prefix + limit);
-    expect(await preparePublicCoverPhoto(file)).toBe(limit);
+    expect(await preparePublicCoverPhoto(file)).toEqual({
+      pngBase64: limit,
+      width: 1600,
+      height: 900,
+    });
     expect(drawImage.mock.calls.map((args) => args.slice(-2))).toEqual([
       [1200, 675],
       [1024, 576],
