@@ -15,7 +15,7 @@
       <span class="flex flex-col">
         <span class="text-sm font-semibold text-ink">Página de marcação ativa</span>
         <span class="text-xs font-normal text-muted">
-          Permitir que os pacientes peçam marcações através do link público
+          Permitir que os clientes peçam marcações através do link público
         </span>
       </span>
     </label>
@@ -58,7 +58,7 @@
           "
         />
         <span id="min-notice-hours-help" class="text-xs font-normal text-muted">
-          Tempo mínimo antes da consulta
+          Tempo mínimo antes da marcação
         </span>
         @if (fieldError('minNoticeHours'); as minNoticeErr) {
         <span id="min-notice-hours-error" class="text-xs font-normal text-danger">
@@ -141,7 +141,7 @@
         Este texto é público quando a página está ativa. Identifique a entidade responsável e o
         contacto de privacidade. Inclua finalidades, bases legais, destinatários e transferências,
         prazos de conservação, direitos e como reclamar à CNPD. Use texto simples e evite dados de
-        pacientes.
+        clientes.
       </span>
       @if (fieldError('privacyNotice'); as privacyErr) {
       <span id="online-booking-privacy-error" class="text-xs font-normal text-danger">
@@ -160,10 +160,10 @@
       />
       <span class="flex flex-col">
         <span class="text-sm font-semibold text-ink"
-          >Permitir pré-ficha clínica antes da consulta</span
+          >Permitir pré-ficha clínica antes da marcação</span
         >
         <span class="text-xs font-normal text-muted">
-          Os clientes com consulta aceite podem preencher opcionalmente motivo, alergias e medicação
+          Os clientes com marcação aceite podem preencher opcionalmente motivo, alergias e medicação
           na Área de cliente. Apenas profissionais com acesso clínico autorizado podem ler o
           conteúdo.
         </span>
@@ -191,8 +191,8 @@
     }
 
     <gf-alert tone="info">
-      Só aparecem profissionais com horário configurado em Horários. Os pacientes não recebem SMS
-      nem email: a receção confirma cada pedido por telefone e aceita-o na Agenda.
+      Só aparecem profissionais com horário configurado em Horários. Os clientes não recebem SMS nem
+      email: a receção confirma cada pedido por telefone e aceita-o na Agenda.
     </gf-alert>
 
     @if (showFeedback()) { @if (error()) {
