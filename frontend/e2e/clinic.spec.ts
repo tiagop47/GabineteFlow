@@ -37,6 +37,7 @@ test('criar cliente, configurar serviço, marcar, reagendar e cancelar através 
   await expect(page.locator('gf-alert[tone="success"]').getByRole('status')).toContainText(
     'Serviço criado',
   );
+  await page.getByRole('tab', { name: 'Funcionários', exact: true }).click();
   await page.getByRole('link', { name: 'Criar e gerir funcionários', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Funcionários' })).toBeVisible();
   const newEmployeePanel = page
@@ -60,7 +61,7 @@ test('criar cliente, configurar serviço, marcar, reagendar e cancelar através 
     .getByRole('button', { name: 'Criar cliente', exact: true })
     .click();
   await expect(page.getByRole('heading', { name: `Cliente ${suffix}` })).toBeVisible();
-  await page.getByRole('button', { name: 'Nova marcação' }).click();
+  await page.getByRole('button', { name: 'Marcar', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog
     .getByRole('combobox', { name: 'Serviço', exact: true })
