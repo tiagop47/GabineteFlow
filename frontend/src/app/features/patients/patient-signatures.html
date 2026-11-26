@@ -21,7 +21,7 @@
       }
       <button
         gfButton
-        variant="primary"
+        variant="secondary"
         type="button"
         class="min-h-11"
         [disabled]="!canStartNew()"
@@ -51,9 +51,9 @@
   <div
     class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-subtle p-4"
   >
-    <div class="flex flex-col gap-1">
+    <div class="flex min-w-0 flex-col gap-1">
       <div class="flex flex-wrap items-center gap-2">
-        <strong class="text-sm text-ink">
+        <strong class="text-sm wrap-anywhere text-ink">
           {{ latest.title || 'Consentimento RGPD e comunicações' }}
         </strong>
         <gf-badge [tone]="statusTone(latest.status)"> {{ statusLabel(latest.status) }} </gf-badge>
@@ -112,7 +112,21 @@
       </select>
     </label>
 
-    @if (!witnessLoading() && witnessOptions().length === 0) {
+    @if (witnessError()) {
+    <gf-alert tone="danger">{{ witnessError() }}</gf-alert>
+    <div>
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="min-h-11"
+        [disabled]="witnessLoading()"
+        (click)="retryWitnesses()"
+      >
+        Tentar novamente
+      </button>
+    </div>
+    } @else if (!witnessLoading() && witnessOptions().length === 0) {
     <gf-alert tone="warning">
       Não existe nenhuma testemunha ativa neste gabinete. Crie o seu perfil de colaborador em Equipa
       ou associe um colaborador ao gabinete antes de recolher assinaturas.
@@ -151,6 +165,9 @@
   <gf-skeleton class="mt-3" shape="block" />
   } @else if (copyError()) {
   <gf-alert tone="danger">{{ copyError() }}</gf-alert>
+  <button gfButton variant="secondary" type="button" class="mt-3 min-h-11" (click)="retryCopy()">
+    Tentar novamente
+  </button>
   } @else if (activeCopy(); as copy) {
   <gf-signed-document-copy [copy]="copy" [timeZone]="session.timeZone()" />
   }
