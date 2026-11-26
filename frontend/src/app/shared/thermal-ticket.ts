@@ -241,7 +241,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
             <div>Obrigado pela preferência</div>
             @if (bookingQr(); as qr) {
               <div class="receipt-divider">--------------------------------</div>
-              <div class="receipt-qr-heading">Marque a sua próxima marcação</div>
+              <div class="receipt-qr-heading">Faça a sua próxima marcação</div>
               <div class="receipt-qr" [innerHTML]="qr.safeSvg"></div>
               <div class="receipt-qr-url">{{ qr.url }}</div>
             }

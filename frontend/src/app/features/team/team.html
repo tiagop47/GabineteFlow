@@ -371,8 +371,8 @@
   </p>
   } @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
   <p class="subtle">
-    Tem acesso aos gabinetes pela liderança da organização. Se também realiza marcações, pode
-    associar um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.
+    Tem acesso aos gabinetes pela liderança da organização. Se também atende clientes, pode associar
+    um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.
   </p>
   } @for (assignment of member.assignments; track assignment.establishmentId) {
   <div class="assignment">

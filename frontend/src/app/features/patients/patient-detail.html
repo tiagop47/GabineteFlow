@@ -77,7 +77,7 @@
       [disabled]="!p.active"
       (click)="editor.set(true)"
     >
-      <gf-icon name="plus" />Marcar marcação
+      <gf-icon name="plus" />Nova marcação
     </button>
     @if (canManageClinical()) {
     <button
@@ -124,7 +124,7 @@
 </gf-alert>
 } @if (!p.active && p.isArchived && !p.isAnonymized) {
 <gf-alert tone="warning" class="mb-4">
-  Cliente arquivado. O histórico e as marcações já marcadas mantêm-se. Até à reativação, ficam
+  Cliente arquivado. O histórico e as marcações existentes mantêm-se. Até à reativação, ficam
   suspensos os avisos automáticos e a criação de novas marcações e de novos registos clínicos.
 </gf-alert>
 } @if (patientEditor()) {
@@ -503,9 +503,9 @@
   @if (mode === 'archive') {
   <p class="m-0 text-sm text-ink">
     Arquivar <strong>{{ p.name }}</strong>? A ficha deixa de aparecer na lista habitual e nas
-    pesquisas de novas marcações. O histórico e as marcações já marcadas mantêm-se. Até à
-    reativação, ficam suspensos os avisos automáticos e a criação de novas marcações e de novos
-    registos clínicos.
+    pesquisas de novas marcações. O histórico e as marcações existentes mantêm-se. Até à reativação,
+    ficam suspensos os avisos automáticos e a criação de novas marcações e de novos registos
+    clínicos.
   </p>
   } @else {
   <p class="m-0 text-sm text-ink">
