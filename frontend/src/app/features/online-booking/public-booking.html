@@ -21,7 +21,12 @@
   [clinicName]="page()?.clinicName ?? null"
 />
 } @else { @if (page(); as p) {
-<gf-public-header [slug]="slug()" [clinicName]="p.clinicName" [backToHome]="true" />
+<gf-public-header
+  [allowStoreSwitch]="true"
+  [slug]="slug()"
+  [clinicName]="p.clinicName"
+  [backToHome]="true"
+/>
 }
 <main
   id="main"
