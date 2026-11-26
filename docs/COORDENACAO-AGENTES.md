@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Regressões EquipmentBoard da página pública (concluído)
+
+`EquipmentBoardTests`: corrigida a expectativa UTC de setembro (09:00 Lisboa = 08:00 UTC), com asserções de data/hora local; os dois cenários leem a versão atual das definições pela API, pois partilham o gabinete do fixture. Antes: 2 falhas/5; depois: 5/5. Filtro conjunto EquipmentBoard/PublicHome/PublicBooking/OnlineBooking: 84/84, zero ignorados; `dotnet csharpier check .` em `backend/`: 741 ficheiros conformes. Catálogo e cache sem alterações. Reservas libertadas; sem contentores, SMS/XD ou push. Gate integral pendente para o integrador, conforme âmbito limitado aos testes pedido pelo coordenador.
+
 ### 2026-11-26 — Codex — Seletor de loja no cabeçalho público (concluído)
 
 Worktree `seletor`, ramo `ux/seletor-loja`. `public-chrome.ts`, testes e atributos dos cabeçalhos de `/g` e `/marcar`; corpo de `public-home.html` preservado. Lista lazy, erro/repetição, Escape/clique fora e restauro de foco. Vitest filtrado 111/111; ESLint, lint:ui, Prettier e build aprovados. Edge com API sintética 390/1440: lazy, foco, rotas e ausência de overflow; capturas `.local/captures/seletor-{390,1440}.png`. Sem indicador em `/marcar`, permite descoberta inicial mesmo numa instalação com uma loja (documentado no contrato). Reserva libertada; integração/gate conjunto pelo coordenador, sem contentores executados.

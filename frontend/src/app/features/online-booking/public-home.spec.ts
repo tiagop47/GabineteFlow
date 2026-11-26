@@ -517,7 +517,7 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const card = root().querySelector('#equipamentos article')!;
-    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]'));
+    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]:not([gfButton])'));
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
       services.slice(0, 3).map((service) => `/marcar/gabinete-exemplo?servico=${service.id}`),
     );
@@ -570,17 +570,14 @@ describe('Página pública (/g/:slug)', () => {
     ]);
     fixture.detectChanges();
 
-    const estimates = Array.from(
-      root().querySelectorAll('#equipamentos [data-testid="equipment-estimate"]'),
+    const badges = Array.from(
+      root().querySelectorAll('#equipamentos [data-testid="equipment-status-badge"]'),
     ).map((x) => x.textContent?.replace(/\s+/g, ' ').trim());
-    expect(estimates).toEqual([
-      'Próxima vaga estimada: 15:25Marcar',
-      'Sem vagas hoje',
-      'Em manutenção',
-    ]);
+    expect(badges).toEqual(['Livre sábado às 15:25', 'Marcação na loja', 'Indisponível']);
     const cta = root().querySelector<HTMLAnchorElement>(
-      '#equipamentos [data-testid="equipment-estimate"] a',
+      '#equipamentos [data-testid="equipment-estimate"] a[href^="/marcar/"]',
     );
+    expect(cta?.textContent?.trim()).toBe('Ver disponibilidade');
     expect(cta?.getAttribute('href')).toBe(
       `/marcar/gabinete-exemplo?servico=${fullHome.services[0].id}`,
     );
@@ -598,9 +595,7 @@ describe('Página pública (/g/:slug)', () => {
       .expectOne('/api/public/booking/gabinete-exemplo/equipment-availability')
       .flush(null, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
-    expect(root().querySelector('#equipamentos')?.textContent).toContain(
-      'Próxima vaga estimada: 15:25',
-    );
+    expect(root().querySelector('#equipamentos')?.textContent).toContain('Livre sábado às 15:25');
   });
 
   it.each([
@@ -622,7 +617,7 @@ describe('Página pública (/g/:slug)', () => {
       const card = root().querySelector('#equipamentos article')!;
       const badge = card.querySelector('[data-testid="equipment-status-badge"]');
       expect(badge?.textContent?.trim() ?? null).toBe(
-        inMaintenance ? 'Temporariamente indisponível' : null,
+        inMaintenance ? 'Indisponível' : 'Marcação na loja',
       );
       expect(card.textContent).toContain('Avaliação inicial · 45 min');
       expect(card.querySelector('a[href^="/marcar/"]')).toBeNull();
@@ -1154,20 +1149,49 @@ describe('Página pública (/g/:slug)', () => {
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
     fixture.detectChanges();
-    http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
-      {
-        equipmentId: 'eq-1',
-        name: 'Ondas de Choque',
-        imageUrl: null,
-        inMaintenance: false,
-        nextFreeStartsAtUtc: '2026-11-07T15:25:00Z',
-        serviceId: fullHome.services[0].id,
-      },
-    ]);
-    fixture.detectChanges();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-07T10:00:00Z'));
+      http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+        {
+          equipmentId: 'eq-1',
+          name: 'Ondas de Choque',
+          imageUrl: null,
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-07T15:25:00Z',
+          serviceId: fullHome.services[0].id,
+        },
+        {
+          equipmentId: 'eq-2',
+          name: 'Solário 2',
+          imageUrl: null,
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-08T09:00:00Z',
+          serviceId: fullHome.services[0].id,
+        },
+      ]);
+      fixture.detectChanges();
 
-    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    expect(hero.textContent).toContain('Próxima vaga hoje às 15:25');
+      const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+      expect(hero.textContent).toContain('Próxima vaga hoje às 15:25');
+
+      // When only tomorrow's slot is available, shows "amanhã às HH:MM"
+      window.dispatchEvent(new Event('focus'));
+      http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+        {
+          equipmentId: 'eq-2',
+          name: 'Solário 2',
+          imageUrl: null,
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-08T09:00:00Z',
+          serviceId: fullHome.services[0].id,
+        },
+      ]);
+      fixture.detectChanges();
+      expect(hero.textContent).toContain('Próxima vaga amanhã às 09:00');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('usa linguagem neutra e sem eyebrows em maiúsculas nas secções redesenhadas', () => {
@@ -1200,14 +1224,18 @@ describe('Página pública (/g/:slug)', () => {
     }
   });
 
-  it('abre a localização no Google Maps com mapa SVG estático sem iframe e sem botão duplicado', () => {
+  it('abre a localização no Google Maps com pré-visualização neutra sem iframe antes do clique e sem botão duplicado', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
     fixture.detectChanges();
 
     expect(root().querySelector('#contactos iframe')).toBeNull();
-    expect(root().querySelector('#contactos gf-public-map-card svg[role="img"]')).not.toBeNull();
+    const mapCard = root().querySelector('#contactos gf-public-map-card');
+    expect(mapCard?.textContent).toContain('Ver mapa');
+    expect(mapCard?.textContent).toContain(
+      'O mapa é fornecido pelo Google; ao abrir, aplicam-se as regras de privacidade do Google.',
+    );
     const externalLinks = root().querySelectorAll<HTMLAnchorElement>(
       '#contactos a[target="_blank"]',
     );
@@ -1222,6 +1250,23 @@ describe('Página pública (/g/:slug)', () => {
     expect(url.searchParams.get('destination')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
   });
 
+  it('mostra "desde X €" nos cartões de serviços apenas quando o servidor envia preço', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      services: [
+        { ...fullHome.services[0], price: 35 },
+        { ...fullHome.services[1], price: null },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const priceBadges = Array.from(root().querySelectorAll('[data-testid="service-price"]'));
+    expect(priceBadges).toHaveLength(1);
+    expect(priceBadges[0].textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^desde 35,00\s*€$/);
+  });
+
   it('barra fixa no telemóvel mostra a próxima vaga mais cedo e botão Marcar', () => {
     const callbacks: IntersectionObserverCallback[] = [];
     const originalIo = globalThis.IntersectionObserver;
@@ -1234,6 +1279,8 @@ describe('Página pública (/g/:slug)', () => {
       unobserve() {}
     }
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-26T10:00:00Z'));
 
     try {
       fixture.detectChanges();
@@ -1269,11 +1316,12 @@ describe('Página pública (/g/:slug)', () => {
 
       const bar = root().querySelector('aside.sticky-cta-bar');
       expect(bar).not.toBeNull();
-      expect(bar?.textContent).toContain('Próxima vaga 15:25');
+      expect(bar?.textContent).toContain('Próxima vaga hoje às 15:25');
       const cta = bar?.querySelector<HTMLAnchorElement>('a[href="/marcar/gabinete-exemplo"]');
       expect(cta?.textContent?.trim()).toBe('Marcar');
       expect(cta?.classList.contains('w-full')).toBe(false);
     } finally {
+      vi.useRealTimers();
       vi.stubGlobal('IntersectionObserver', originalIo);
     }
   });

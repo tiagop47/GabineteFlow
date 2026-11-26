@@ -551,6 +551,10 @@ describe('Preparar a marcação online', () => {
     )!;
     showEquipment.click();
 
+    const showPrices = root.querySelector<HTMLInputElement>('input[formcontrolname="showPrices"]')!;
+    expect(showPrices.checked).toBe(false);
+    showPrices.click();
+
     const highlightInput = root.querySelector<HTMLInputElement>(
       'input[aria-label="Novo destaque"]',
     )!;
@@ -580,6 +584,7 @@ describe('Preparar a marcação online', () => {
         phone: '+351 210 000 000',
         email: 'exemplo@exemplo.pt',
         showEquipment: true,
+        showPrices: true,
         highlights: [
           'Destaque 1',
           'Destaque 2',

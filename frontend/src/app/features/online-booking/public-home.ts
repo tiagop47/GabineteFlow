@@ -30,7 +30,7 @@ import {
   switchMap,
   takeUntil,
 } from 'rxjs';
-import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import { dateLabel, euros, localDate, timeLabel } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -50,6 +50,7 @@ import { PublicEquipmentCard } from './public-equipment-card';
 import { PublicMapCard } from './public-map-card';
 import {
   formatPublicAddress,
+  formatPublicSlotRelative,
   safePublicBookingImageUrl,
   sanitizeTelHref,
 } from './public-presentation';
@@ -159,7 +160,7 @@ export class PublicHome {
         earliestUtc = item.nextFreeStartsAtUtc;
       }
     }
-    return earliestUtc ? timeLabel(earliestUtc, h.timeZone) : null;
+    return earliestUtc ? formatPublicSlotRelative(earliestUtc, h.timeZone) : null;
   });
 
   protected readonly hasProposedRequest = computed(() =>
@@ -270,6 +271,7 @@ export class PublicHome {
   );
 
   protected readonly sanitizeTelHref = sanitizeTelHref;
+  protected readonly formatPrice = euros;
 
   protected readonly mapUrl = computed(() => {
     const address = this.formattedAddress();
