@@ -15,8 +15,50 @@ retry_seconds=${BACKUP_RETRY_SECONDS:-3600}
 policy_id=6f1d2a8e-4b4c-4f0e-9d1a-0c2b6a7e5b01
 key=$state/id_ed25519
 sep=$'\x1f'
+active_work=""
+active_child=""
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+
+cleanup_work() {
+    if [[ -n ${active_work:-} ]]; then
+        rm -rf -- "$active_work"
+        active_work=""
+    fi
+}
+
+cleanup_stale_work() {
+    [[ -d $backups ]] || return 0
+    find "$backups" -mindepth 1 -maxdepth 1 -type d -name '.work.*' -exec rm -rf -- {} +
+}
+
+handle_signal() {
+    local code=$1
+    trap - EXIT INT TERM HUP
+    if [[ -n ${active_child:-} ]]; then
+        kill -TERM "$active_child" 2>/dev/null || true
+        wait "$active_child" 2>/dev/null || true
+        active_child=""
+    fi
+    cleanup_work
+    exit "$code"
+}
+
+install_traps() {
+    trap cleanup_work EXIT
+    trap 'handle_signal 130' INT
+    trap 'handle_signal 143' TERM
+    trap 'handle_signal 129' HUP
+}
+
+run_interruptible() {
+    "$@" &
+    active_child=$!
+    local status=0
+    wait "$active_child" || status=$?
+    active_child=""
+    return "$status"
+}
 query() { psql -X -q -v ON_ERROR_STOP=1 -tA -F "$sep" "$@"; }
 # Writes take values only as psql variables (:'name'), never interpolated into SQL text.
 write() { psql -X -q -v ON_ERROR_STOP=1 "$@" >/dev/null; }
@@ -115,16 +157,18 @@ SQL
 }
 
 upload() { # id host port user dir hostkey file -> 0 on success; sets result
-    local id=$1 host=$2 port=$3 user=$4 dir=$5 hostkey=$6 file=$7 name batch output listing old cutoff
+    local id=$1 host=$2 port=$3 user=$4 dir=$5 hostkey=$6 file=$7 name batch sftp_out output listing old cutoff
     name=$(basename "$file")
     sftp_options "$host" "$port" "$hostkey"
     batch=$(mktemp "$state/batch.XXXXXX")
+    sftp_out=$(mktemp "$state/sftp.XXXXXX")
     { mkdir_batch "$dir"
       printf 'put "%s" "%s/%s.partial"\n' "$file" "$dir" "$name"
       printf -- '-rm "%s/%s"\n' "$dir" "$name"
       printf 'rename "%s/%s.partial" "%s/%s"\n' "$dir" "$name" "$dir" "$name"
       printf 'put "%s.sha256" "%s/%s.sha256"\n' "$file" "$dir" "$name"; } > "$batch"
-    if ! output=$(sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" 2>&1); then
+    if ! run_interruptible sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" > "$sftp_out" 2>&1; then
+        output=$(cat "$sftp_out")
         local observed
         observed=$(observe_key "$host" "$port" "$hostkey")
         if [[ -n $observed && $observed != "$hostkey" ]]; then
@@ -132,9 +176,10 @@ upload() { # id host port user dir hostkey file -> 0 on success; sets result
         else
             result="falhou: $(clip "$output")"
         fi
-        rm -f -- "$batch" "$known"
+        rm -f -- "$batch" "$known" "$sftp_out"
         return 1
     fi
+    rm -f -- "$sftp_out"
     # Remote retention by the UTC timestamp in the file name; only files this agent created.
     cutoff=$(date -u -d "-$remote_days days" +%Y%m%dT%H%M%SZ)
     printf 'ls -1 "%s"\n' "$dir" > "$batch"
@@ -180,37 +225,41 @@ run_backup() { # run_id
         finish "$run" Failed "Nao foi possivel escrever em $backups: verifique o espaco em disco." "" "" "" false ""
         return
     fi
+    chmod 700 -- "$work"
+    active_work=$work
     log "Backup $run iniciado."
     local extra_files=() certificate
     for certificate in admin-tls.pfx admin-tls.crt; do
         if [[ -f $config_dir/$certificate ]]; then
             if ! cp -- "$config_dir/$certificate" "$work/$certificate"; then
                 finish "$run" Failed "Nao foi possivel copiar o certificado TLS do painel." "" "" "" false ""
-                rm -rf -- "$work"
+                cleanup_work
                 return
             fi
+            chmod 600 -- "$work/$certificate"
             extra_files+=("$certificate")
         fi
     done
-    if ! pg_dump --format=custom --no-owner > "$work/database.dump" 2> "$work/error" \
-        || ! pg_restore --list "$work/database.dump" > /dev/null 2>> "$work/error" \
-        || ! tar -C "$keys_dir" -czf "$work/data-protection-keys.tar.gz" . 2>> "$work/error" \
+    if ! run_interruptible pg_dump --format=custom --no-owner > "$work/database.dump" 2> "$work/error" \
+        || ! run_interruptible pg_restore --list "$work/database.dump" > /dev/null 2>> "$work/error" \
+        || ! run_interruptible tar -C "$keys_dir" -czf "$work/data-protection-keys.tar.gz" . 2>> "$work/error" \
         || ! cp -- "$config_dir/config.env" "$work/config.env" 2>> "$work/error" \
         || ! cp -- "$config_dir/data-protection.pfx" "$work/data-protection.pfx" 2>> "$work/error" \
-        || ! tar -C "$work" -czf "$work/$name" database.dump data-protection-keys.tar.gz config.env data-protection.pfx "${extra_files[@]}" 2>> "$work/error"; then
+        || ! chmod 600 -- "$work/database.dump" "$work/data-protection-keys.tar.gz" "$work/config.env" "$work/data-protection.pfx" 2>> "$work/error" \
+        || ! run_interruptible tar -C "$work" -czf "$work/$name" database.dump data-protection-keys.tar.gz config.env data-protection.pfx "${extra_files[@]}" 2>> "$work/error"; then
         finish "$run" Failed "Copia local falhou: $(clip "$(cat "$work/error")")" "" "" "" false ""
-        rm -rf -- "$work"
+        cleanup_work
         return
     fi
     final=$name
     if (( ${#recipients[@]} > 0 )); then
         local args=() recipient
         for recipient in "${recipients[@]}"; do args+=(-r "$recipient"); done
-        if age "${args[@]}" -o "$work/$name.age" "$work/$name" 2> "$work/error"; then
+        if run_interruptible age "${args[@]}" -o "$work/$name.age" "$work/$name" 2> "$work/error"; then
             final=$name.age encrypted=true
         else
             finish "$run" Failed "Cifra falhou: $(clip "$(cat "$work/error")")" "" "" "" false ""
-            rm -rf -- "$work"
+            cleanup_work
             return
         fi
     fi
@@ -222,7 +271,7 @@ run_backup() { # run_id
         || ! printf '%s  %s\n' "$sha" "$final" > "$backups/$final.sha256"; then
         rm -f -- "$backups/$final.partial" "$backups/$final" "$backups/$final.sha256"
         finish "$run" Failed "Nao foi possivel guardar o arquivo em $backups: verifique o espaco em disco." "" "" "" false ""
-        rm -rf -- "$work"
+        cleanup_work
         return
     fi
 
@@ -248,7 +297,7 @@ run_backup() { # run_id
     fi
 
     find "$backups" -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz*' -mtime "+$local_days" -delete
-    rm -rf -- "$work"
+    cleanup_work
     finish "$run" "$status" "${message% }" "$final" "$size" "$sha" "$encrypted" "$restored" "${results%$'\n'}"
 }
 
@@ -314,8 +363,11 @@ run_scheduled() {
 main() {
     command -v age >/dev/null && command -v sftp >/dev/null || { log 'age/sftp em falta na imagem.'; exit 1; }
     mkdir -p "$state" "$backups"
+    chmod 700 "$state" "$backups"
     exec 8>"$state/.lock"
     flock -n 8 || { log 'Outro agente ja esta ativo.'; exit 1; }
+    install_traps
+    cleanup_stale_work
     ensure_key
     log "Agente iniciado. Chave publica: $(cat "$key.pub")"
     schema=false
@@ -348,7 +400,7 @@ SQL
             [[ -n $run ]] && run_backup "$run"
         fi
         if schedule_due; then run_scheduled; fi
-        sleep "$poll"
+        run_interruptible sleep "$poll"
     done
 }
 
