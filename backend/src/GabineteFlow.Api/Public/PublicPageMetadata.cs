@@ -362,7 +362,7 @@ public sealed class PublicPageMetadata(
         );
     }
 
-    private static IResult HtmlResponse(HttpContext http, string html, int statusCode)
+    internal static IResult HtmlResponse(HttpContext http, string html, int statusCode)
     {
         const string contentType = "text/html; charset=utf-8";
         if (!HttpMethods.IsHead(http.Request.Method))
