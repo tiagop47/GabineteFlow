@@ -16,15 +16,19 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
     private static readonly DateTimeOffset Day0 = new(2032, 6, 15, 12, 0, 0, TimeSpan.Zero);
     private const string Day = "2032-06-15";
 
-    private sealed class Clock : TimeProvider
+    // The pack-consume test uses its own day: tests share the fixture clinic, so the same
+    // day would leak its sale and ledger entries into the revenue-split assertions.
+    private const string PackDay = "2032-06-16";
+
+    private sealed class Clock(DateTimeOffset instant) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Day0;
+        public override DateTimeOffset GetUtcNow() => instant;
     }
 
     [PostgresFact]
     public async Task Daily_summary_splits_revenue_sessions_and_clients_like_the_cash_register()
     {
-        var clock = new Clock();
+        var clock = new Clock(Day0);
         await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
@@ -245,7 +249,7 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
     [PostgresFact]
     public async Task Daily_summary_ignores_pack_sessions_of_cancelled_or_no_show_appointments()
     {
-        var clock = new Clock();
+        var clock = new Clock(Day0.AddDays(1));
         await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
@@ -356,7 +360,7 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         )
             Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
 
-        using var response = await client.GetAsync($"/api/reports/daily-summary?date={Day}");
+        using var response = await client.GetAsync($"/api/reports/daily-summary?date={PackDay}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var report = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(1, report.GetProperty("sessions").GetProperty("pack").GetInt32());
