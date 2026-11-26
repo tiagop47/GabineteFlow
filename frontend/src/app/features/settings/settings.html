@@ -80,7 +80,7 @@
             formControlName="name"
             required
             maxlength="100"
-            placeholder="Ex.: Consulta ou Fisioterapeuta"
+            placeholder="Ex.: Sessão ou Tratamento"
         /></label>
       </fieldset>
       <div class="form-actions">
@@ -134,9 +134,9 @@
           type="button"
           class="chip-preset"
           [disabled]="savingType()"
-          (click)="createPresetType('Service', 'Consulta')"
+          (click)="createPresetType('Service', 'Sessão')"
         >
-          + Consulta
+          + Sessão
         </button>
         <button
           type="button"
@@ -406,7 +406,7 @@
               <input
                 gfField
                 type="text"
-                placeholder="Nome do tipo (ex.: Consulta, Tratamento, Fisioterapia)"
+                placeholder="Nome do tipo (ex.: Sessão, Tratamento, Avaliação)"
                 [value]="newServiceTypeName()"
                 (input)="newServiceTypeName.set($any($event.target).value)"
                 (keydown.enter)="$event.preventDefault(); addQuickType('Service')"
@@ -842,7 +842,7 @@
     <p class="help">
       A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a
       especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se
-      também realizar marcações.
+      também atender clientes.
     </p>
   </section>
   }

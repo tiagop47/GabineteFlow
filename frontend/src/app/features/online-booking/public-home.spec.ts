@@ -19,7 +19,7 @@ describe('Página pública (/g/:slug)', () => {
     timeZone: 'Europe/Lisbon',
     tagline: 'Fisioterapia e bem-estar clínico',
     about: 'Linha 1 com <script>alert(1)</script>\nLinha 2 de apresentação.',
-    intro: 'Marque a sua marcação de forma simples.',
+    intro: 'Faça a sua marcação de forma simples.',
     contacts: {
       addressLine: 'Rua Exemplo, 42',
       postalCode: '1100-000',

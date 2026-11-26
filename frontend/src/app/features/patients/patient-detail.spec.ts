@@ -202,12 +202,12 @@ describe('Ficha do cliente', () => {
     withoutModule.fixture.destroy();
   });
 
-  it('coloca a ação principal «Marcar marcação» antes das secundárias', async () => {
+  it('coloca a ação principal «Nova marcação» antes das secundárias', async () => {
     const { fixture } = setup(['Reception']);
     await settle(fixture);
     const header = (fixture.nativeElement as HTMLElement).querySelector('header')!;
     const first = header.querySelector('button, a')!;
-    expect(first.textContent).toContain('Marcar marcação');
+    expect(first.textContent).toContain('Nova marcação');
     expect(first.className).toContain('brand-700');
     fixture.destroy();
   });
@@ -594,7 +594,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.querySelector('gf-dialog')).toBeNull();
     expect(element.textContent).toContain('Arquivado');
     expect(element.textContent).toContain('avisos automáticos');
-    expect(findButton(element, 'Marcar marcação')?.disabled).toBe(true);
+    expect(findButton(element, 'Nova marcação')?.disabled).toBe(true);
     expect(findButton(element, 'Novo registo clínico')?.disabled).toBe(true);
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
 
@@ -613,7 +613,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
       expect.objectContaining({ id: 'pat-1', version: 4 }),
       true,
     );
-    expect(findButton(element, 'Marcar marcação')?.disabled).toBe(false);
+    expect(findButton(element, 'Nova marcação')?.disabled).toBe(false);
     expect(findButton(element, 'Arquivar cliente')).toBeDefined();
     fixture.destroy();
   });
@@ -660,7 +660,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.textContent).toContain('Arquivado');
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
     expect(findButton(element, 'Reativar cliente')).toBeUndefined();
-    expect(findButton(element, 'Marcar marcação')?.disabled).toBe(true);
+    expect(findButton(element, 'Nova marcação')?.disabled).toBe(true);
     fixture.destroy();
   });
 
