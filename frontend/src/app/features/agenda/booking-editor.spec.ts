@@ -120,7 +120,7 @@ describe('Criar paciente durante uma marcação', () => {
     const search = html.querySelector('input[type="search"]')!;
     expect(search.getAttribute('aria-invalid')).toBe('true');
     const message = html.querySelector('#' + search.getAttribute('aria-describedby'))!;
-    expect(message.textContent).toContain('Selecione um paciente');
+    expect(message.textContent).toContain('Selecione um cliente');
     expect(message.hasAttribute('role')).toBe(false);
     expect(document.activeElement).toBe(search);
     expect(api.book).not.toHaveBeenCalled();
@@ -169,15 +169,15 @@ describe('Criar paciente durante uma marcação', () => {
     mount();
     fixture.componentInstance['search'].setValue('Maria');
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('A procurar pacientes');
+    expect(fixture.nativeElement.textContent).toContain('A procurar clientes');
     await vi.waitFor(() => expect(api.patients).toHaveBeenCalledWith('Maria'));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).not.toContain('Nenhum paciente encontrado');
+    expect(fixture.nativeElement.textContent).not.toContain('Nenhum cliente encontrado');
     click('Tentar novamente');
     await vi.waitFor(() => expect(api.patients).toHaveBeenCalledTimes(2));
     fixture.detectChanges();
     expect(api.patients).toHaveBeenLastCalledWith('Maria');
-    expect(fixture.nativeElement.textContent).toContain('Nenhum paciente encontrado');
+    expect(fixture.nativeElement.textContent).toContain('Nenhum cliente encontrado');
   });
 
   it('protege o rascunho e só abre a pesquisa ao alterar o paciente', () => {
@@ -340,7 +340,7 @@ describe('Criar paciente durante uma marcação', () => {
     const search = fixture.nativeElement.querySelector('input[type="search"]');
     search.value = patient.name;
     search.dispatchEvent(new Event('input'));
-    click('Novo paciente');
+    click('Novo cliente');
     expect(input('name').value).toBe(patient.name);
     fill('phone', patient.phone!);
     click('Criar paciente');
@@ -385,7 +385,7 @@ describe('Criar paciente durante uma marcação', () => {
     mount(patient);
     fillBooking();
     const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');
-    click('Novo paciente');
+    click('Novo cliente');
     click('Voltar à marcação');
     expect(fixture.nativeElement.querySelector('.selected-patient').textContent).toContain(
       patient.name,
@@ -433,7 +433,7 @@ describe('Criar paciente durante uma marcação', () => {
       capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
     });
     mount();
-    click('Novo paciente');
+    click('Novo cliente');
     fill('name', 'Novo Paciente Criado Pelo Funcionario');
     fill('phone', '912345678');
     click('Criar paciente');
@@ -461,7 +461,7 @@ describe('Criar paciente durante uma marcação', () => {
   it('mantém a ficha aberta se a criação falhar, sem criar uma marcação', async () => {
     mount();
     fillBooking();
-    click('Novo paciente');
+    click('Novo cliente');
     fill('name', patient.name);
     click('Criar paciente');
     created.error(new HttpErrorResponse({ status: 503 }));
@@ -476,5 +476,45 @@ describe('Criar paciente durante uma marcação', () => {
     expect(fixture.nativeElement.textContent).toContain('Descartar paciente?');
     click('Descartar e fechar');
     expect(input('durationMinutes').value).toBe('50');
+  });
+
+  it('recolhe Mais opções por omissão, mostra ajuda de horas extra só fora do horário e pré-seleciona profissional em serviço de máquina', () => {
+    api.services.mockReturnValue(
+      of([
+        {
+          id: 'machine',
+          name: 'Laser',
+          active: true,
+          durationMinutes: 20,
+          price: 30,
+          occupiesPractitioner: false,
+        },
+      ]),
+    );
+    api.practitioners.mockReturnValue(
+      of([
+        { id: 'p1', name: 'Ana', active: true },
+        { id: 'p2', name: 'Bruno', active: true },
+      ]),
+    );
+    mount(patient);
+    const html = fixture.nativeElement as HTMLElement;
+    const more = html.querySelector<HTMLElement>('#booking-more-options')!;
+    expect(more.hidden).toBe(true);
+    expect(html.textContent).not.toContain('horas extra');
+
+    // Machine-only service auto-selects a practitioner and prefills duration/price.
+    fill('serviceId', 'machine');
+    expect(input('practitionerId').value).toBe('p1');
+    expect(input('durationMinutes').value).toBe('20');
+    expect(input('expectedPrice').value).toBe('30');
+
+    // Outside 08:00–20:00 reveals the overtime note.
+    fill('startsAt', '2026-11-10T21:30');
+    expect(html.textContent).toContain('horas extra');
+
+    // Toggle "Mais opções" opens the collapsible section.
+    click('Mais opções');
+    expect(more.hidden).toBe(false);
   });
 });
