@@ -127,7 +127,7 @@ export function strokesToSvgPaths(strokes: readonly StrokePolyline[]): string[] 
             class="pointer-events-none absolute inset-0 m-0 flex items-center justify-center p-4 text-center text-sm text-muted select-none"
             aria-hidden="true"
           >
-            Assine na área abaixo com o dedo ou caneta
+            Assine nesta área com o dedo ou caneta
           </p>
         }
       </div>
@@ -172,7 +172,7 @@ export class SigningCanvas implements AfterViewInit, OnDestroy {
   protected readonly ariaLabel = computed(() =>
     this.strokes().length > 0
       ? `Área de assinatura preenchida com ${this.strokes().length} traço(s).`
-      : 'Área de assinatura vazia. Assine na área abaixo.',
+      : 'Área de assinatura vazia. Assine nesta área.',
   );
 
   private activePointerId: number | null = null;

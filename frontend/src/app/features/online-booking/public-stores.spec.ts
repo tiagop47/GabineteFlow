@@ -98,29 +98,33 @@ describe('Escolha de loja (/lojas)', () => {
     expect(cover?.getAttribute('src')).toContain('/api/public/booking/loja-lousada/cover');
     expect(cover?.getAttribute('alt')).toBe('');
 
+    expect(root().querySelector('h1')?.textContent?.trim()).toBe('Escolha a sua loja');
+
     const links = Array.from(cards[0].querySelectorAll<HTMLAnchorElement>('a[gfButton]'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
       '/g/loja-lousada',
       '/marcar/loja-lousada',
     ]);
-    expect(links[0].textContent?.trim()).toBe('Ver loja');
-    expect(links[1].textContent?.trim()).toBe('Marcar');
+    expect(links[0].textContent?.trim()).toBe('Ver loja: Loja Lousada');
+    expect(links[1].textContent?.trim()).toBe('Marcar: Loja Lousada');
 
-    // Loja sem marcação online não oferece a ação «Marcar».
+    // Loja sem marcação online não oferece a ação «Marcar» e mantém a área de capa neutra.
     const paredes = cards[1].querySelectorAll('a[gfButton]');
     expect(paredes).toHaveLength(1);
     expect(paredes[0].getAttribute('href')).toBe('/g/loja-paredes');
     expect(cards[1].querySelector('img')).toBeNull();
+    expect(cards[1].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
 
     // Telefone sem algarismos fica como texto, sem ligação tel:.
     const penafiel = cards[2];
     expect(penafiel.querySelector('a[href^="tel:"]')).toBeNull();
     expect(penafiel.textContent).toContain('---');
 
-    // Uma capa indisponível desaparece sem afetar o cartão.
+    // Uma capa indisponível cai para o marcador neutro sem afetar o cartão.
     cover?.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(cards[0].querySelector('img')).toBeNull();
+    expect(cards[0].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
     expect(cards[0].textContent).toContain('Loja Lousada');
   });
 
