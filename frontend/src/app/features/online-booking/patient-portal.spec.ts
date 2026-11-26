@@ -80,7 +80,7 @@ describe('Área de cliente', () => {
     http.expectOne(endpoint).flush({ token: 'portal-csrf', contact: { email: sessionEmail } });
     await settle();
     flushPacks();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação de teste'));
     return fixture.nativeElement as HTMLElement;
   }
 
@@ -221,7 +221,7 @@ describe('Área de cliente', () => {
     await settle();
     const section = root.querySelector(equipmentSection)!;
     expect(section.textContent).toContain('Não foi possível carregar os equipamentos');
-    expect(root.textContent).toContain('Consulta de teste');
+    expect(root.textContent).toContain('Marcação de teste');
     section.querySelector('button')!.click();
     http.expectOne(equipmentEndpoint).flush(null, { status: 404, statusText: 'Not Found' });
     await settle();
@@ -331,9 +331,9 @@ describe('Área de cliente', () => {
     await settle();
     flushEquipment();
     flushPacks();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação de teste'));
     await settle();
-    expect(root.textContent).toContain('Consulta de teste');
+    expect(root.textContent).toContain('Marcação de teste');
     expect(root.querySelector('[role=alert]')).toBeNull();
   });
 
@@ -434,7 +434,7 @@ describe('Área de cliente', () => {
         { id: 'srv-cancelada', name: 'Cancelada futura' },
         { id: 'srv-expirada', name: 'Pedido expirado' },
         { id: 'srv-falta', name: 'Falta futura' },
-        { id: 'srv-recente', name: 'Consulta recente' },
+        { id: 'srv-recente', name: 'Marcação recente' },
       ],
       practitioners: [{ id: 'rui', name: 'Rui' }],
     });
@@ -458,7 +458,7 @@ describe('Área de cliente', () => {
         {
           id: 'futuro-longe',
           startsAt: later,
-          serviceName: 'Consulta sexta',
+          serviceName: 'Marcação sexta',
           practitionerName: 'Ana',
           status: 'Accepted',
         },
@@ -489,7 +489,7 @@ describe('Área de cliente', () => {
         {
           id: 'futuro-perto',
           startsAt: soon,
-          serviceName: 'Consulta segunda',
+          serviceName: 'Marcação segunda',
           practitionerName: 'Ana',
           status: 'Pending',
         },
@@ -512,14 +512,14 @@ describe('Área de cliente', () => {
         {
           id: 'passado-antigo',
           startsAt: olderPast,
-          serviceName: 'Consulta antiga',
+          serviceName: 'Marcação antiga',
           practitionerName: 'Rui',
           status: 'NoShow',
         },
         {
           id: 'passado-recente',
           startsAt: recentPast,
-          serviceName: 'Consulta recente',
+          serviceName: 'Marcação recente',
           serviceId: 'srv-recente',
           practitionerName: 'Rui',
           status: 'Accepted',
@@ -553,17 +553,17 @@ describe('Área de cliente', () => {
     ).map((li) => li.textContent?.trim() ?? '');
 
     expect(upcomingItems).toHaveLength(2);
-    expect(upcomingItems[0]).toContain('Consulta segunda');
-    expect(upcomingItems[1]).toContain('Consulta sexta');
+    expect(upcomingItems[0]).toContain('Marcação segunda');
+    expect(upcomingItems[1]).toContain('Marcação sexta');
 
     expect(pastItems).toHaveLength(7);
     expect(pastItems[0]).toContain('Cancelada futura');
     expect(pastItems[1]).toContain('Concluída futura');
     expect(pastItems[2]).toContain('Falta futura');
-    expect(pastItems[3]).toContain('Consulta recente');
+    expect(pastItems[3]).toContain('Marcação recente');
     expect(pastItems[4]).toContain('Pedido expirado');
     expect(pastItems[5]).toContain('Serviço indisponível');
-    expect(pastItems[6]).toContain('Consulta antiga');
+    expect(pastItems[6]).toContain('Marcação antiga');
     const rebookLinks = Array.from(
       root.querySelectorAll('section[aria-labelledby="portal-past-title"] li a'),
     );
@@ -694,15 +694,15 @@ describe('Área de cliente', () => {
     await settle();
     flushEquipment();
     flushPacks();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta anterior'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação anterior'));
     await settle();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('Consulta anterior');
+    expect(root.textContent).toContain('Marcação anterior');
 
     syncSession({ type: 'changed', slug: 'outro-gabinete' });
     await settle();
 
-    expect(root.textContent).not.toContain('Consulta anterior');
+    expect(root.textContent).not.toContain('Marcação anterior');
     expect(root.querySelector('input#portal-email')).not.toBeNull();
     http.expectNone(endpoint);
   });
@@ -738,15 +738,15 @@ describe('Área de cliente', () => {
     flushEquipment();
     flushPacks();
     const newRequests = http.expectOne(endpoint + '/requests?page=1');
-    oldRequests.flush(requestList('Consulta anterior'));
+    oldRequests.flush(requestList('Marcação anterior'));
     await settle();
     const root = fixture.nativeElement as HTMLElement;
     expect(root.textContent).toContain('A carregar os pedidos');
-    expect(root.textContent).not.toContain('Consulta anterior');
+    expect(root.textContent).not.toContain('Marcação anterior');
 
-    newRequests.flush(requestList('Consulta atual'));
+    newRequests.flush(requestList('Marcação atual'));
     await settle();
-    expect(root.textContent).toContain('Consulta atual');
+    expect(root.textContent).toContain('Marcação atual');
   });
 
   it('ignora uma resposta não autorizada da lista anterior com a nova sessão ativa', async () => {
@@ -763,13 +763,13 @@ describe('Área de cliente', () => {
     await settle();
     flushEquipment();
     flushPacks();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta atual'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação atual'));
     await settle();
 
     oldRequests.flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('Consulta atual');
+    expect(root.textContent).toContain('Marcação atual');
     expect(root.querySelector('[role=alert]')).toBeNull();
   });
 
@@ -819,7 +819,7 @@ describe('Área de cliente', () => {
         {
           id: 'req-late',
           startsAt: '2099-05-10T10:00:00Z',
-          serviceName: 'Consulta atrasada',
+          serviceName: 'Marcação atrasada',
           practitionerName: 'Ana Silva',
           status: 'Accepted',
         },
@@ -828,7 +828,7 @@ describe('Área de cliente', () => {
     await settle();
 
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).not.toContain('Consulta atrasada');
+    expect(root.textContent).not.toContain('Marcação atrasada');
     expect(root.querySelector('input#portal-email')).not.toBeNull();
 
     // Restore session and click "Terminar sessão" -> broadcasts portal logout only (never staff session key).
@@ -857,7 +857,7 @@ describe('Área de cliente', () => {
     await settle();
     flushEquipment();
     flushPacks();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta inicial'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação inicial'));
     await settle();
 
     const root = fixture.nativeElement as HTMLElement;
@@ -870,26 +870,26 @@ describe('Área de cliente', () => {
     fixture.detectChanges();
     expect(document.activeElement?.textContent).toContain('Os meus pedidos');
     expect(root.textContent).toContain('A atualizar os pedidos…');
-    expect(root.textContent).toContain('Consulta inicial');
+    expect(root.textContent).toContain('Marcação inicial');
 
     http
       .expectOne(endpoint + '/requests?page=1')
       .flush(null, { status: 503, statusText: 'Unavailable' });
     await settle();
 
-    expect(root.textContent).toContain('Consulta inicial');
+    expect(root.textContent).toContain('Marcação inicial');
     expect(root.querySelector('[role=alert]')?.textContent).toContain(
       'Não foi possível atualizar os pedidos. A mostrar a última leitura desta página.',
     );
 
     clickButton('Tentar novamente');
     expect(document.activeElement?.textContent).toContain('Os meus pedidos');
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta atualizada'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação atualizada'));
     await settle();
 
     expect(root.querySelector('[role=alert]')).toBeNull();
-    expect(root.textContent).not.toContain('Consulta inicial');
-    expect(root.textContent).toContain('Consulta atualizada');
+    expect(root.textContent).not.toContain('Marcação inicial');
+    expect(root.textContent).toContain('Marcação atualizada');
     expect(root.textContent).toContain('Pedidos atualizados.');
   });
 
@@ -902,7 +902,7 @@ describe('Área de cliente', () => {
     flushEquipment();
     flushPacks();
     http.expectOne(endpoint + '/requests?page=1').flush({
-      ...requestList('Consulta página 1'),
+      ...requestList('Marcação página 1'),
       hasMore: true,
     });
     await settle();
@@ -925,22 +925,22 @@ describe('Área de cliente', () => {
     ]);
     expect(root.querySelector('[role=status]')?.textContent).toContain('A carregar página 2');
     expect(root.querySelector('gf-skeleton')).not.toBeNull();
-    expect(root.textContent).not.toContain('Consulta página 1');
+    expect(root.textContent).not.toContain('Marcação página 1');
 
     http
       .expectOne(endpoint + '/requests?page=2')
       .flush(null, { status: 503, statusText: 'Unavailable' });
     await settle();
-    expect(root.textContent).not.toContain('Consulta página 1');
+    expect(root.textContent).not.toContain('Marcação página 1');
     expect(root.textContent).not.toContain('A mostrar a última leitura desta página.');
     expect(root.querySelector('[role=alert]')?.textContent).toContain(
       'Não foi possível carregar os pedidos.',
     );
 
     clickButton('Tentar novamente');
-    http.expectOne(endpoint + '/requests?page=2').flush(requestList('Consulta página 2'));
+    http.expectOne(endpoint + '/requests?page=2').flush(requestList('Marcação página 2'));
     await settle();
-    expect(root.textContent).toContain('Consulta página 2');
+    expect(root.textContent).toContain('Marcação página 2');
 
     clickButton('Atualizar pedidos');
     http
@@ -950,7 +950,7 @@ describe('Área de cliente', () => {
 
     expect(broadcastLogout).toHaveBeenCalledTimes(1);
     expect(root.textContent).not.toContain(sessionEmail);
-    expect(root.textContent).not.toContain('Consulta página 2');
+    expect(root.textContent).not.toContain('Marcação página 2');
     expect(root.querySelector('input#portal-email')).not.toBeNull();
     expect(root.querySelector('[role=alert]')?.textContent).toContain(
       'A sessão terminou. Peça um novo link de acesso.',
@@ -981,7 +981,7 @@ describe('Área de cliente', () => {
           id: 'confirmada',
           startsAt: soonConfirmed,
           endsAt: soonConfirmedEnd,
-          serviceName: 'Consulta confirmada',
+          serviceName: 'Marcação confirmada',
           practitionerName: 'Ana',
           status: 'Accepted',
         },
@@ -1024,7 +1024,7 @@ describe('Área de cliente', () => {
     expect(upcomingItems[0].textContent).toContain('Novo horário proposto');
     expect(upcomingItems[0].textContent).toContain('Avaliação proposta');
     expect(upcomingItems[0].textContent).toContain('Aceitar horário');
-    expect(upcomingItems[1].textContent).toContain('Consulta confirmada');
+    expect(upcomingItems[1].textContent).toContain('Marcação confirmada');
 
     expect(pastItems).toHaveLength(1);
     expect(pastItems[0].textContent).toContain('Proposta expirada');
@@ -1505,7 +1505,7 @@ describe('Área de cliente', () => {
     const href = link.getAttribute('href')!;
     expect(href).toContain('https://calendar.google.com/calendar/render');
     const params = new URL(href).searchParams;
-    expect(params.get('text')).toBe('Consulta — Gabinete de teste');
+    expect(params.get('text')).toBe('Marcação — Gabinete de teste');
     expect(params.get('ctz')).toBeNull();
     expect(params.get('details')).toContain('Profissional: Ana');
     expect(params.get('details')).toContain('Área de cliente:');
@@ -1549,7 +1549,7 @@ describe('Área de cliente', () => {
       const blob = createObjectURL.mock.calls[0][0];
       expect(blob.type).toBe('text/calendar;charset=utf-8');
       const ics = (await blob.text()).replace(/\r\n /g, '');
-      expect(ics).toContain('SUMMARY:Consulta — Gabinete de teste');
+      expect(ics).toContain('SUMMARY:Marcação — Gabinete de teste');
       expect(ics).toContain('UID:pedido-sintetico@gabineteflow');
       expect(ics).toContain('Área de cliente:');
       expect(ics).not.toContain('Terapia secreta');
@@ -1632,7 +1632,7 @@ describe('Área de cliente', () => {
     await settle();
     flushEquipment();
     flushPacks();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta de teste'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação de teste'));
     await settle();
 
     const logoutBtn = Array.from(
@@ -1652,7 +1652,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação'));
     flushEquipment();
     const root = fixture.nativeElement as HTMLElement;
     const section = root.querySelector<HTMLElement>(
@@ -1720,7 +1720,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação'));
     flushEquipment();
     flushPacks([]);
     await settle();
@@ -1736,13 +1736,13 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta visível'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação visível'));
     flushEquipment();
     http.expectOne(packsEndpoint).flush(null, { status: 503, statusText: 'Unavailable' });
     await settle();
 
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain('Consulta visível');
+    expect(root.textContent).toContain('Marcação visível');
     let section = root.querySelector<HTMLElement>('section[aria-labelledby="portal-packs-title"]')!;
     expect(section.textContent).toContain('Não foi possível carregar os seus packs de sessões');
 
@@ -1756,7 +1756,7 @@ describe('Área de cliente', () => {
         id: 'pack-1',
         packName: 'Pack de teste',
         serviceId: 'srv-1',
-        serviceName: 'Consulta',
+        serviceName: 'Marcação',
         totalSessions: 3,
         remainingSessions: 2,
         expiresAt: null,
@@ -1768,7 +1768,7 @@ describe('Área de cliente', () => {
     section = root.querySelector<HTMLElement>('section[aria-labelledby="portal-packs-title"]')!;
     expect(section.textContent).toContain('Pack de teste');
     expect(section.textContent).toContain('2 de 3 sessões disponíveis');
-    expect(root.textContent).toContain('Consulta visível');
+    expect(root.textContent).toContain('Marcação visível');
   });
 
   it('limpa os packs ao terminar a sessão', async () => {
@@ -1776,7 +1776,7 @@ describe('Área de cliente', () => {
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
     await settle();
-    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Consulta'));
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação'));
     flushEquipment();
     http.expectOne(packsEndpoint).flush([
       {
@@ -1919,7 +1919,7 @@ describe('Área de cliente', () => {
 
       expect(root.textContent).toContain('Pré-ficha guardada.');
       expect(root.textContent).toContain('Pré-ficha preenchida');
-      expect(document.activeElement?.textContent).toContain('Pré-ficha antes da consulta');
+      expect(document.activeElement?.textContent).toContain('Pré-ficha antes da marcação');
     });
 
     it('bloqueia a gravação sem motivo válido e sem consentimento', async () => {
@@ -2111,7 +2111,7 @@ describe('Área de cliente', () => {
       expect(preIntakeForm(root)).not.toBeNull();
     });
 
-    it('mostra a pré-ficha submetida em só-leitura numa consulta passada e revoga com confirmação inline', async () => {
+    it('mostra a pré-ficha submetida em só-leitura numa marcação passada e revoga com confirmação inline', async () => {
       const confirmSpy = vi.fn(() => false);
       vi.stubGlobal('confirm', confirmSpy);
       try {

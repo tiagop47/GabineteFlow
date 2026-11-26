@@ -150,14 +150,14 @@ export const routes: Routes = [
         path: 'pacientes',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Patients.Manage')],
-        title: 'Pacientes · GabineteFlow',
+        title: 'Clientes · GabineteFlow',
         loadComponent: () => import('./features/patients/patients').then((m) => m.Patients),
       },
       {
         path: 'pacientes/:id',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Patients.Manage')],
-        title: 'Ficha do paciente · GabineteFlow',
+        title: 'Ficha do cliente · GabineteFlow',
         loadComponent: () =>
           import('./features/patients/patient-detail').then((m) => m.PatientDetail),
       },

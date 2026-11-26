@@ -34,7 +34,7 @@ describe('Módulos da organização', () => {
   });
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('distingue falha de leitura de lista vazia e repete só a consulta', async () => {
+  it('distingue falha de leitura de lista vazia e repete só a marcação', async () => {
     const fixture = TestBed.createComponent(Modules);
     fixture.detectChanges();
     const http = TestBed.inject(HttpTestingController);

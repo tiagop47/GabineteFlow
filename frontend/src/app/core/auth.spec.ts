@@ -469,7 +469,7 @@ describe('Segurança HTTP', () => {
       reference: 'REF-1',
       startsAt: '2026-11-20T10:00:00Z',
       endsAt: '2026-11-20T10:30:00Z',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       practitionerName: 'Ana',
     });
   });

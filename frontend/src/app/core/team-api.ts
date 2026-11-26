@@ -30,12 +30,12 @@ export const STAFF_PERMISSIONS = [
   {
     code: 'Agenda.Team',
     label: 'Ver a agenda de toda a equipa',
-    hint: 'Vê as consultas dos colegas e pode registar a chegada dos seus clientes. Sem esta opção vê apenas a própria agenda.',
+    hint: 'Vê as marcações dos colegas e pode registar a chegada dos seus clientes. Sem esta opção vê apenas a própria agenda.',
   },
   {
     code: 'Agenda.TeamBilled',
-    label: 'Ver a agenda da equipa — só consultas faturadas no XD',
-    hint: 'Vê toda a própria agenda e, dos colegas, apenas as consultas de pacientes ligados ao XD com fatura (FT, FR ou FS) não anulada nesse dia. Se também tiver «Ver a agenda de toda a equipa», vê tudo.',
+    label: 'Ver a agenda da equipa — só marcações faturadas no XD',
+    hint: 'Vê toda a própria agenda e, dos colegas, apenas as marcações de clientes ligados ao XD com fatura (FT, FR ou FS) não anulada nesse dia. Se também tiver «Ver a agenda de toda a equipa», vê tudo.',
   },
 ] as const;
 /** Agenda profile of a workspace: whose it is in the team and how many appointments it holds. */

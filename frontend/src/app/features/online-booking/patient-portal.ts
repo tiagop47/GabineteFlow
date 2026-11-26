@@ -481,14 +481,14 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                   tabindex="-1"
                   class="m-0 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                 >
-                  Pré-ficha antes da consulta
+                  Pré-ficha antes da marcação
                 </h2>
                 @if (preIntakeTargetLabel(); as target) {
                   <p class="m-0 text-sm text-muted">{{ target }}</p>
                 }
               </div>
               <p class="m-0 text-sm text-muted">
-                Opcional — ajuda o profissional a preparar a sua consulta.
+                Opcional — ajuda o profissional a preparar a sua marcação.
               </p>
               @if (preIntakeNotice(); as notice) {
                 <gf-alert tone="success">{{ notice }}</gf-alert>
@@ -525,7 +525,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                     (submit)="$event.preventDefault(); savePreIntake()"
                   >
                     <label class="flex flex-col gap-1 text-sm font-medium">
-                      Motivo principal da consulta
+                      Motivo principal da marcação
                       <textarea
                         gfField
                         rows="3"
@@ -548,7 +548,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                         <span
                           id="pre-intake-main-reason-error"
                           class="text-xs font-normal text-danger"
-                          >Indique o motivo principal da consulta.</span
+                          >Indique o motivo principal da marcação.</span
                         >
                       }
                     </label>
@@ -597,7 +597,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                       <span
                         >Confirmo que sou o titular ou representante legal autorizado e consinto
                         expressamente o tratamento destes dados de saúde para preparação da minha
-                        consulta. Posso retirar este consentimento e limpar a pré-ficha a qualquer
+                        marcação. Posso retirar este consentimento e limpar a pré-ficha a qualquer
                         momento antes da incorporação clínica.</span
                       >
                     </label>
@@ -666,7 +666,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 } @else if (preIntakeReadOnly(); as view) {
                   <dl class="m-0 flex flex-col gap-3 text-sm">
                     <div>
-                      <dt class="font-medium text-ink">Motivo principal da consulta</dt>
+                      <dt class="font-medium text-ink">Motivo principal da marcação</dt>
                       <dd class="m-0 mt-1 wrap-anywhere whitespace-pre-line">
                         {{ view.mainReason }}
                       </dd>
@@ -1829,7 +1829,7 @@ export class PatientPortal implements OnInit, OnChanges {
           this.closePreIntake();
         } else if (error.status === 409) {
           this.preIntakeError.set(
-            'Não foi possível guardar: a pré-ficha já não pode ser alterada ou a consulta não está disponível.',
+            'Não foi possível guardar: a pré-ficha já não pode ser alterada ou a marcação não está disponível.',
           );
         } else if (error.status === 412) {
           this.preIntakeError.set(

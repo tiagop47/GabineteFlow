@@ -19,7 +19,7 @@ describe('Página pública (/g/:slug)', () => {
     timeZone: 'Europe/Lisbon',
     tagline: 'Fisioterapia e bem-estar clínico',
     about: 'Linha 1 com <script>alert(1)</script>\nLinha 2 de apresentação.',
-    intro: 'Marque a sua consulta de forma simples.',
+    intro: 'Marque a sua marcação de forma simples.',
     contacts: {
       addressLine: 'Rua Exemplo, 42',
       postalCode: '1100-000',
@@ -34,7 +34,7 @@ describe('Página pública (/g/:slug)', () => {
         id: 'svc-1',
         name: 'Avaliação inicial',
         durationMinutes: 45,
-        description: 'Primeira consulta de avaliação.',
+        description: 'Primeira marcação de avaliação.',
         category: 'Fisioterapia',
       },
       {
@@ -976,14 +976,14 @@ describe('Página pública (/g/:slug)', () => {
         {
           id: 'req-3',
           startsAt: '2025-01-10T10:00:00Z',
-          serviceName: 'Consulta antiga 1',
+          serviceName: 'Marcação antiga 1',
           practitionerName: 'Ana Silva',
           status: 'Completed',
         },
         {
           id: 'req-4',
           startsAt: '2024-01-10T10:00:00Z',
-          serviceName: 'Consulta antiga 2',
+          serviceName: 'Marcação antiga 2',
           practitionerName: 'Rui Costa',
           status: 'Completed',
         },

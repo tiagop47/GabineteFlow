@@ -283,13 +283,13 @@ describe('Preparar a marcação online', () => {
     };
     const booking = root.querySelector('figure[aria-labelledby="booking-intro-preview"]')!;
     const home = root.querySelector('figure[aria-labelledby="booking-tagline-preview"]')!;
-    enter('intro', 'Escolha a sua consulta');
+    enter('intro', 'Escolha a sua marcação');
     enter('tagline', 'Fisioterapia e reabilitação');
 
-    expect(booking.textContent).toContain('Escolha a sua consulta');
+    expect(booking.textContent).toContain('Escolha a sua marcação');
     expect(booking.textContent).not.toContain('Fisioterapia e reabilitação');
     expect(home.textContent).toContain('Fisioterapia e reabilitação');
-    expect(home.textContent).not.toContain('Escolha a sua consulta');
+    expect(home.textContent).not.toContain('Escolha a sua marcação');
 
     saveSettings.mockReturnValue(
       of({ slug: 'teste', enabled: true, version: 2, intro: '  Fisioterapia e reabilitação  ' }),
@@ -302,14 +302,14 @@ describe('Preparar a marcação online', () => {
     expect(home.querySelectorAll('p')).toHaveLength(2);
 
     saveSettings.mockReturnValue(
-      of({ slug: 'teste', enabled: true, version: 3, intro: '  Escolha a sua consulta  ' }),
+      of({ slug: 'teste', enabled: true, version: 3, intro: '  Escolha a sua marcação  ' }),
     );
     root
       .querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-intro-help"]')!
       .form!.dispatchEvent(new Event('submit'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(home.textContent).toContain('Escolha a sua consulta');
+    expect(home.textContent).toContain('Escolha a sua marcação');
     expect(saveProfile).not.toHaveBeenCalled();
     fixture.destroy();
   });
@@ -983,7 +983,7 @@ describe('Preparar a marcação online', () => {
       of([
         {
           id: 's1',
-          name: 'Consulta',
+          name: 'Marcação',
           durationMinutes: 30,
           price: 0,
           active: true,
@@ -1065,7 +1065,7 @@ describe('Preparar a marcação online', () => {
       of([
         {
           id: 's1',
-          name: 'Consulta',
+          name: 'Marcação',
           durationMinutes: 30,
           price: 0,
           active: true,

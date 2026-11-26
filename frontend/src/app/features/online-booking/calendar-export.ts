@@ -70,7 +70,7 @@ function eventText(input: CalendarAppointmentInput): { summary: string; descript
     .filter((line): line is string => line !== null)
     .join('\n');
   return {
-    summary: clinic ? `Consulta — ${clinic}` : 'Consulta',
+    summary: clinic ? `Marcação — ${clinic}` : 'Marcação',
     description,
   };
 }
@@ -85,7 +85,7 @@ function sanitizeUid(id: string): string {
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
-  return cleaned || 'consulta';
+  return cleaned || 'marcação';
 }
 
 export function isValidTimeZone(timeZone?: string | null): timeZone is string {
@@ -141,8 +141,8 @@ export function calendarEventFilename(id: string): string {
       .replace(/[^\w.-]/g, '-')
       .replace(/-+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'consulta';
-  return `consulta-${safe}.ics`;
+      .slice(0, 60) || 'marcação';
+  return `marcação-${safe}.ics`;
 }
 
 export function downloadIcsFile(filename: string, content: string): void {
