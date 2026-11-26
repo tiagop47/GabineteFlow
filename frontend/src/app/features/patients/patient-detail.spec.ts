@@ -85,7 +85,7 @@ async function settle(fixture: ReturnType<typeof setup>['fixture']): Promise<voi
   fixture.detectChanges();
 }
 
-describe('Ficha do paciente', () => {
+describe('Ficha do cliente', () => {
   it('repete a leitura da ficha, anuncia a carga e retira o alerta após recuperar', async () => {
     const recovered = new Subject<Patient>();
     const read = vi
@@ -117,7 +117,7 @@ describe('Ficha do paciente', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(clinicalTimeline).not.toHaveBeenCalled();
     expect(text).not.toContain('Registo clínico e evolução');
-    expect(text).toContain('Consultas do paciente');
+    expect(text).toContain('Marcações do cliente');
     fixture.destroy();
   });
 
@@ -202,12 +202,12 @@ describe('Ficha do paciente', () => {
     withoutModule.fixture.destroy();
   });
 
-  it('coloca a ação principal «Marcar consulta» antes das secundárias', async () => {
+  it('coloca a ação principal «Marcar marcação» antes das secundárias', async () => {
     const { fixture } = setup(['Reception']);
     await settle(fixture);
     const header = (fixture.nativeElement as HTMLElement).querySelector('header')!;
     const first = header.querySelector('button, a')!;
-    expect(first.textContent).toContain('Marcar consulta');
+    expect(first.textContent).toContain('Marcar marcação');
     expect(first.className).toContain('brand-700');
     fixture.destroy();
   });
@@ -224,13 +224,13 @@ describe('Ficha do paciente', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(clinicalTimeline).toHaveBeenCalledTimes(1);
     expect(text).not.toContain('Registo clínico e evolução');
-    expect(text).toContain('Consultas do paciente');
+    expect(text).toContain('Marcações do cliente');
     fixture.destroy();
   });
 });
 
-describe('Histórico do paciente', () => {
-  it('permite chegar às consultas além das primeiras vinte', async () => {
+describe('Histórico do cliente', () => {
+  it('permite chegar às marcações além das primeiras vinte', async () => {
     const history = vi.fn((_id: string, page: number) =>
       of({
         items: [],
@@ -269,7 +269,7 @@ describe('Histórico do paciente', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
-    buttons.find((button) => button.textContent?.includes('Consultas'))!.click();
+    buttons.find((button) => button.textContent?.includes('Marcações'))!.click();
     fixture.detectChanges();
     const pagination = fixture.debugElement.query(By.directive(Pagination))
       .componentInstance as Pagination;
@@ -282,7 +282,7 @@ describe('Histórico do paciente', () => {
   });
 });
 
-describe('Estados do histórico de consultas', () => {
+describe('Estados do histórico de marcações', () => {
   function setupHistory(history: () => Observable<PagedResult<PatientAppointmentHistoryItem>>) {
     const load = vi.fn(history);
     TestBed.configureTestingModule({
@@ -328,7 +328,7 @@ describe('Estados do histórico de consultas', () => {
     const { fixture, element } = setupHistory(() => NEVER);
     fixture.detectChanges();
 
-    expect(element.textContent).toContain('A carregar consultas.');
+    expect(element.textContent).toContain('A carregar marcações.');
     expect(
       element.querySelector('[data-testid="appointments-skeleton"]')?.getAttribute('aria-hidden'),
     ).toBe('true');
@@ -351,21 +351,21 @@ describe('Estados do histórico de consultas', () => {
     fixture.destroy();
   });
 
-  it('mostra estado vazio quando não há consultas', () => {
+  it('mostra estado vazio quando não há marcações', () => {
     const { fixture, element } = setupHistory(() =>
       of({ items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 1 }),
     );
     fixture.detectChanges();
 
     expect(element.querySelector('gf-empty-state')?.textContent).toContain(
-      'Ainda sem consultas registadas.',
+      'Ainda sem marcações registadas.',
     );
     fixture.destroy();
   });
 });
 
-describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
-  it('cancela a leitura de compras do paciente A ao trocar para o paciente B e nunca mostra dados de A em B', async () => {
+describe('Compras do cliente: isolamento entre fichas (RGPD)', () => {
+  it('cancela a leitura de compras do cliente A ao trocar para o cliente B e nunca mostra dados de A em B', async () => {
     const salesA = new Subject<Sale[]>();
     const salesB = new Subject<Sale[]>();
     let unsubscribedA = false;
@@ -402,7 +402,7 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
             patient: (id: string) =>
               of({
                 id,
-                name: id === 'patient-a' ? 'Paciente A' : 'Paciente B',
+                name: id === 'patient-a' ? 'Cliente A' : 'Cliente B',
                 active: true,
                 phone: null,
                 email: null,
@@ -440,9 +440,9 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
     salesA.next([
       {
         id: 'sale-a',
-        reference: 'REF-PACIENTE-A',
+        reference: 'REF-Cliente-A',
         patientId: 'patient-a',
-        patientName: 'Paciente A',
+        patientName: 'Cliente A',
         method: 'Cash',
         total: 99,
         createdAt: '2026-11-10T10:00:00Z',
@@ -458,8 +458,8 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
-    expect(text).toContain('Paciente B');
-    expect(text).not.toContain('REF-PACIENTE-A');
+    expect(text).toContain('Cliente B');
+    expect(text).not.toContain('REF-Cliente-A');
     expect(text).toContain('Sem compras.');
     fixture.destroy();
   });
@@ -594,7 +594,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.querySelector('gf-dialog')).toBeNull();
     expect(element.textContent).toContain('Arquivado');
     expect(element.textContent).toContain('avisos automáticos');
-    expect(findButton(element, 'Marcar consulta')?.disabled).toBe(true);
+    expect(findButton(element, 'Marcar marcação')?.disabled).toBe(true);
     expect(findButton(element, 'Novo registo clínico')?.disabled).toBe(true);
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
 
@@ -613,15 +613,15 @@ describe('Arquivo e reativação de cliente na ficha', () => {
       expect.objectContaining({ id: 'pat-1', version: 4 }),
       true,
     );
-    expect(findButton(element, 'Marcar consulta')?.disabled).toBe(false);
+    expect(findButton(element, 'Marcar marcação')?.disabled).toBe(false);
     expect(findButton(element, 'Arquivar cliente')).toBeDefined();
     fixture.destroy();
   });
 
-  it('explica em texto visível e no título porque «Editar paciente» está desativado numa ficha anonimizada', async () => {
+  it('explica em texto visível e no título porque «Editar cliente» está desativado numa ficha anonimizada', async () => {
     const anonymized: Patient = {
       id: 'pat-anon-edit',
-      name: 'Paciente Anonimizado',
+      name: 'Cliente Anonimizado',
       email: null,
       phone: null,
       taxNumber: null,
@@ -633,7 +633,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const edit = findButton(element, 'Editar paciente');
+    const edit = findButton(element, 'Editar cliente');
     expect(edit?.disabled).toBe(true);
     expect(edit?.getAttribute('title')).toContain('anonimizada');
     expect(edit?.getAttribute('aria-describedby')).toBe('anonymized-edit-note');
@@ -660,7 +660,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.textContent).toContain('Arquivado');
     expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
     expect(findButton(element, 'Reativar cliente')).toBeUndefined();
-    expect(findButton(element, 'Marcar consulta')?.disabled).toBe(true);
+    expect(findButton(element, 'Marcar marcação')?.disabled).toBe(true);
     fixture.destroy();
   });
 
@@ -687,7 +687,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
   it('retira as ações de arquivo e reativação assim que a anonimização é confirmada', async () => {
     const patient: Patient = {
       id: 'pat-anonymize',
-      name: 'Paciente de teste',
+      name: 'Cliente de teste',
       email: null,
       phone: null,
       taxNumber: null,
@@ -702,7 +702,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     fixture.detectChanges();
 
     expect(findButton(element, 'Arquivar cliente')).toBeDefined();
-    const anonymize = findButton(element, 'Anonimizar paciente');
+    const anonymize = findButton(element, 'Anonimizar cliente');
     expect(anonymize).toBeDefined();
     anonymize!.click();
     fixture.detectChanges();
@@ -731,12 +731,12 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(
       TestBed.inject(ToastService)
         .toasts()
-        .some((t) => t.message.includes('Paciente anonimizado')),
+        .some((t) => t.message.includes('Cliente anonimizado')),
     ).toBe(true);
 
     reloaded.next({
       ...patient,
-      name: 'Paciente anonimizado',
+      name: 'Cliente anonimizado',
       active: false,
       isArchived: false,
       isAnonymized: true,
@@ -765,7 +765,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
   it('mantém o aviso de anonimização e o toast visíveis mesmo se a recarga da ficha falhar', async () => {
     const patient: Patient = {
       id: 'pat-anon-reload-fail',
-      name: 'Paciente Falha Recarga',
+      name: 'Cliente Falha Recarga',
       email: null,
       phone: null,
       taxNumber: null,
@@ -778,7 +778,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    findButton(element, 'Anonimizar paciente')!.click();
+    findButton(element, 'Anonimizar cliente')!.click();
     fixture.detectChanges();
     const confirm = element.querySelector<HTMLInputElement>(
       'gf-patient-privacy input[autocomplete="off"]',
@@ -798,7 +798,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(
       TestBed.inject(ToastService)
         .toasts()
-        .some((t) => t.message.includes('Paciente anonimizado')),
+        .some((t) => t.message.includes('Cliente anonimizado')),
     ).toBe(true);
     http
       .match({ method: 'GET', url: '/api/session-packs/patients/pat-anon-reload-fail' })
@@ -818,7 +818,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
   it('mantém a ficha carregada ao guardar preferências de comunicação', async () => {
     const { fixture, element, patientLoader } = setupArchive({
       id: 'pat-preferences',
-      name: 'Paciente de teste',
+      name: 'Cliente de teste',
       email: null,
       phone: null,
       taxNumber: null,
