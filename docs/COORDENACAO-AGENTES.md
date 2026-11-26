@@ -13,6 +13,12 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Nome dos perfis de agenda em vários gabinetes (concluído)
+
+`fix/nome-perfil-agenda` (`gf-wt/fix-nome`). A sincronização transacional de `UpdateAsync` já abrangia os dois gabinetes e reparava divergências antigas ao guardar. O seletor recarrega os perfis ao guardar, assinala a divergência e oferece criação explícita através da API. A troca preserva a proteção do histórico. Reservas libertadas.
+
+PostgreSQL 18.7 local, filtro `Team` 41/41, sem ignorados. Antes da correção, a sincronização passou e a criação explícita devolveu 400. Vitest Equipa 58/58 após duas falhas reproduzidas, Edge com API simulada 2/2 a 390 e 1440 px. Lint, lint:ui, format:check, build Angular e CSharpier passaram. Gate integral com contentores e verificação na VPS pendentes.
+
 ### 2026-11-26 — Codex — Correções da revisão aos ecrãs internos (concluído)
 
 `integ/interno` (`gf-wt/integ4`). Corrigidos a seleção de profissional e os valores iniciais em `booking-editor`, os erros em `online-requests`, o foco em `patient-detail` e no shell, as asserções da Configuração, a terminologia clínica e de relatórios e os seletores de `clinic.spec.ts`. Reservas libertadas.
