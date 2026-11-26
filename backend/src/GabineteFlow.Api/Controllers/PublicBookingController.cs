@@ -3,6 +3,7 @@ using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -13,8 +14,11 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/public/booking/{slug}")]
 [AllowAnonymous]
 [EnableRateLimiting("public-booking")]
-public sealed class PublicBookingController(PublicBookingApplicationService booking) : ControllerBase
+public sealed class PublicBookingController(PublicBookingApplicationService booking, IMemoryCache cache)
+    : ControllerBase
 {
+    private static readonly TimeSpan EquipmentAvailabilityCacheLifetime = TimeSpan.FromSeconds(60);
+
     [HttpGet]
     public async Task<ActionResult<PublicBookingPage>> Page(string slug, CancellationToken ct)
     {
@@ -54,7 +58,7 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
     public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct) =>
         Ok(await booking.GetPrivacyAsync(slug, ct));
 
-    /// <summary>Estimated next free start today per published machine; no client or appointment data.</summary>
+    /// <summary>Estimated next free start within 7 days per published machine; cached 60s per clinic, no personal data.</summary>
     [HttpGet("equipment-availability")]
     public async Task<ActionResult<IReadOnlyList<PublicEquipmentAvailability>>> EquipmentAvailability(
         string slug,
@@ -62,7 +66,24 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
     )
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(await booking.GetEquipmentAvailabilityAsync(slug, ct));
+        var target = await booking.ResolveAsync(slug, ct);
+        var cacheKey = $"public-equipment-availability:{target.ClinicId:N}";
+        if (
+            cache.TryGetValue(cacheKey, out IReadOnlyList<PublicEquipmentAvailability>? cached)
+            && cached is not null
+        )
+            return Ok(cached);
+        var availability = await booking.GetEquipmentAvailabilityAsync(target, ct);
+        cache.Set(
+            cacheKey,
+            availability,
+            new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = EquipmentAvailabilityCacheLifetime,
+                Size = 1,
+            }
+        );
+        return Ok(availability);
     }
 
     [HttpGet("slots")]
