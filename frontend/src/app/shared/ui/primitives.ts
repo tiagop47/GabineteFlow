@@ -23,10 +23,11 @@ export class UiButton {
   readonly layout = input<'inline' | 'stack'>('inline');
   protected readonly classes = computed(
     () =>
-      `inline-flex min-h-10 gap-2 rounded-md border px-3 py-2 text-sm font-semibold no-underline disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start text-left whitespace-normal' : 'items-center justify-center'} ${
+      `inline-flex min-h-10 gap-2 rounded-md border px-3.5 py-2 text-sm font-semibold no-underline transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start text-left whitespace-normal' : 'items-center justify-center'} ${
         {
-          primary: 'border-brand-700 bg-brand-700 text-white hover:bg-brand-800',
-          secondary: 'border-line bg-surface text-ink hover:bg-subtle',
+          primary:
+            'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 print:shadow-none',
+          secondary: 'border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle',
           danger: 'border-danger bg-danger-soft text-danger hover:bg-surface',
           quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle',
         }[this.variant()]
@@ -38,14 +39,17 @@ export class UiButton {
   selector: 'input[gfField], select[gfField], textarea[gfField]',
   host: {
     // line-strong: a control boundary needs 3:1 (WCAG 1.4.11); 16px text avoids the iOS zoom on focus.
-    class: `min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
+    class: `min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-base text-ink transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
   },
 })
 export class UiField {}
 
 @Directive({
   selector: '[gfCard]',
-  host: { class: 'min-w-0 rounded-lg border border-line bg-surface text-ink' },
+  host: {
+    class:
+      'min-w-0 rounded-lg border border-line bg-surface text-ink shadow-card print:shadow-none',
+  },
 })
 export class UiCard {}
 
@@ -59,7 +63,7 @@ export class UiBadge {
   readonly tone = input<'neutral' | 'success' | 'warning' | 'danger' | 'info'>('neutral');
   protected readonly classes = computed(
     () =>
-      `inline-flex items-center rounded-sm px-2 py-1 text-xs font-medium ${
+      `inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
         {
           neutral: 'bg-subtle text-ink',
           success: 'bg-success-soft text-success',
@@ -98,7 +102,7 @@ export class UiAlert {
   readonly tone = input<'info' | 'success' | 'warning' | 'danger'>('info');
   protected readonly classes = computed(
     () =>
-      `rounded-sm border p-3 text-sm ${
+      `rounded-md border p-3 text-sm ${
         {
           info: 'border-info bg-info-soft text-info',
           success: 'border-success bg-success-soft text-success',
@@ -113,7 +117,7 @@ export class UiAlert {
   selector: 'table[gfTable]',
   host: {
     class:
-      'w-full border-collapse text-left text-sm text-ink [&_th]:border-b [&_th]:border-line [&_th]:bg-subtle [&_th]:p-3 [&_th]:font-semibold [&_td]:border-b [&_td]:border-line [&_td]:p-3',
+      'w-full border-collapse text-left text-sm text-ink [&_th]:border-b [&_th]:border-line [&_th]:bg-subtle/70 [&_th]:px-3 [&_th]:py-2.5 [&_th]:text-xs [&_th]:font-semibold [&_th]:text-muted [&_td]:border-b [&_td]:border-line [&_td]:p-3 [&_tbody_tr]:transition-colors [&_tbody_tr]:duration-150 [&_tbody_tr:hover]:bg-subtle/50',
   },
 })
 export class UiTable {}
