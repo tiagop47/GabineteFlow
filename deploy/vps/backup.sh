@@ -14,8 +14,36 @@ mkdir -p "$backups"
 chmod 700 "$backups"
 exec 8>"$backups/.backup.lock"
 flock -n 8 || { echo 'Ja existe um backup em curso.' >&2; exit 1; }
+find "$backups" -mindepth 1 -maxdepth 1 -type d -name 'backup.*' -exec rm -rf -- {} +
 work=$(mktemp -d "$backups/backup.XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+chmod 700 -- "$work"
+active_child=""
+cleanup_work() {
+    rm -rf -- "$work"
+}
+handle_signal() {
+    local code=$1
+    trap - EXIT INT TERM HUP
+    if [[ -n ${active_child:-} ]]; then
+        kill -TERM "$active_child" 2>/dev/null || true
+        wait "$active_child" 2>/dev/null || true
+        active_child=""
+    fi
+    cleanup_work
+    exit "$code"
+}
+run_interruptible() {
+    "$@" &
+    active_child=$!
+    local status=0
+    wait "$active_child" || status=$?
+    active_child=""
+    return "$status"
+}
+trap cleanup_work EXIT
+trap 'handle_signal 130' INT
+trap 'handle_signal 143' TERM
+trap 'handle_signal 129' HUP
 compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
 policy_id=6f1d2a8e-4b4c-4f0e-9d1a-0c2b6a7e5b01 # same row as backup/agente.sh
 stop() { printf '%s Nenhum arquivo novo foi publicado; os backups anteriores foram mantidos.\n' "$1" >&2; exit 1; }
@@ -42,30 +70,35 @@ case $schema in
     *) stop 'Resposta inesperada ao ler a politica de backup.' ;;
 esac
 
-"${compose[@]}" exec -T postgres pg_dump --format=custom --no-owner -U gabineteflow gabineteflow > "$work/database.dump"
-"${compose[@]}" exec -T postgres pg_restore --list < "$work/database.dump" >/dev/null
-"${compose[@]}" run --rm --no-deps --entrypoint tar app -C /data/keys -czf - . > "$work/data-protection-keys.tar.gz"
+run_interruptible "${compose[@]}" exec -T postgres pg_dump --format=custom --no-owner -U gabineteflow gabineteflow > "$work/database.dump"
+run_interruptible "${compose[@]}" exec -T postgres pg_restore --list < "$work/database.dump" >/dev/null
+run_interruptible "${compose[@]}" run --rm --no-deps --entrypoint tar app -C /data/keys -czf - . > "$work/data-protection-keys.tar.gz"
 cp -- .env "$work/config.env"
 cp -- secrets/data-protection.pfx "$work/data-protection.pfx"
+chmod 600 -- "$work/database.dump" "$work/data-protection-keys.tar.gz" "$work/config.env" "$work/data-protection.pfx"
 extra_files=()
 for certificate in admin-tls.pfx admin-tls.crt; do
     if [[ -f secrets/$certificate ]]; then
         cp -- "secrets/$certificate" "$work/$certificate"
+        chmod 600 -- "$work/$certificate"
         extra_files+=("$certificate")
     fi
 done
 members=(database.dump data-protection-keys.tar.gz config.env data-protection.pfx "${extra_files[@]}")
 archive="$backups/gabineteflow-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+encrypt_archive() {
+    tar -czf - -C "$work" "${members[@]}" \
+        | "${compose[@]}" run --rm -T --no-deps --entrypoint age backup "${recipients[@]}"
+}
 # Built inside the work folder and moved only when complete: a failure leaves no partial or plaintext archive.
 if (( ${#recipients[@]} > 0 )); then
     # The plaintext archive exists only as a stream into age.
-    tar -czf - -C "$work" "${members[@]}" \
-        | "${compose[@]}" run --rm -T --no-deps --entrypoint age backup "${recipients[@]}" > "$work/archive" \
+    run_interruptible encrypt_archive > "$work/archive" \
         || stop 'A cifra age falhou.'
     [[ $(head -c 21 "$work/archive") == age-encryption.org/v1 ]] || stop 'A cifra age nao produziu um arquivo valido.'
     archive+=.age
 else
-    tar -czf "$work/archive" -C "$work" "${members[@]}"
+    run_interruptible tar -czf "$work/archive" -C "$work" "${members[@]}"
     echo 'AVISO: sem chaves de cifra age na politica de backup; copia local NAO cifrada.' >&2
     echo 'Configure as chaves publicas no painel Admin, em Backups, para cifrar as copias seguintes.' >&2
 fi
