@@ -44,8 +44,8 @@
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
     @for (store of stores(); track store.slug) {
     <article gfCard class="flex flex-col overflow-hidden p-0 shadow-card">
-      @if (coverFor(store); as cover) {
-      <div class="aspect-video w-full overflow-hidden bg-subtle">
+      <div class="aspect-video w-full overflow-hidden border-b border-line/60 bg-brand-50">
+        @if (coverFor(store); as cover) {
         <img
           [src]="cover"
           alt=""
@@ -57,8 +57,18 @@
           (error)="markCoverFailed(store.slug)"
           class="block size-full object-cover"
         />
+        } @else {
+        <div
+          class="grid size-full place-items-center text-brand-700"
+          aria-hidden="true"
+          data-testid="store-cover-placeholder"
+        >
+          <span class="grid size-12 place-items-center rounded-xl bg-brand-100">
+            <gf-icon name="building" class="size-6" />
+          </span>
+        </div>
+        }
       </div>
-      }
       <div class="flex flex-1 flex-col gap-3 p-5">
         <h2 class="m-0 text-lg leading-snug font-semibold wrap-anywhere text-ink">
           {{ store.name }}
