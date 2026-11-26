@@ -5,6 +5,7 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -1190,8 +1191,67 @@ public sealed class ClinicRepository(
         if (closingActiveProposal)
             Audit(context.ClinicId, context.ActorId, "Appointment.ProposalClosed", appointment.Id);
         await Save(ct);
+        if (action == "Appointment.Cancelled" && appointment.PaymentRecorded)
+            await RestorePackSessionAsync(context, appointment, ct);
         await transaction.CommitAsync(ct);
         return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
+    }
+
+    private async Task RestorePackSessionAsync(
+        ClinicContext context,
+        Appointment appointment,
+        CancellationToken ct
+    )
+    {
+        // The appointment version has been claimed before touching the pack, as in settlement.
+        var ledger = db.SessionPackLedgerEntries.Where(x =>
+            x.ClinicId == context.ClinicId
+            && x.PatientId == appointment.PatientId
+            && x.AppointmentId == appointment.Id
+        );
+        var packId = await ledger
+            .Where(x =>
+                x.Kind == SessionPackLedgerKind.Consume
+                && !ledger.Any(e => e.Kind == SessionPackLedgerKind.Restore)
+            )
+            .Select(x => (Guid?)x.PackId)
+            .SingleOrDefaultAsync(ct);
+        if (packId is null)
+            return;
+
+        var pack = db.PatientSessionPacks.Where(x =>
+            x.ClinicId == context.ClinicId && x.Id == packId && x.PatientId == appointment.PatientId
+        );
+        var restored = await pack.Where(x => x.ConsumedSessions > 0 && x.VoidedAtUtc == null)
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.RemainingSessions, x => x.RemainingSessions + 1)
+                        .SetProperty(x => x.ConsumedSessions, x => x.ConsumedSessions - 1)
+                        .SetProperty(x => x.Version, x => x.Version + 1),
+                ct
+            );
+        if (restored != 1)
+            throw new ConflictException(
+                "Não foi possível devolver a sessão ao pack. Atualize e tente novamente."
+            );
+
+        var balance = await pack.Select(x => x.RemainingSessions).SingleAsync(ct);
+        var now = clock.GetUtcNow();
+        db.SessionPackLedgerEntries.Add(
+            SessionPackLedgerEntry.Restore(
+                context.ClinicId,
+                packId.Value,
+                appointment.PatientId,
+                appointment.Id,
+                balance,
+                context.ActorId,
+                now
+            )
+        );
+        db.AuditEntries.Add(
+            new(context.ClinicId, context.ActorId, "SessionPack.Restored", packId.Value, now)
+        );
+        await Save(ct);
     }
 
     public async Task<AppointmentView> ApproveOnlineAppointmentAsync(

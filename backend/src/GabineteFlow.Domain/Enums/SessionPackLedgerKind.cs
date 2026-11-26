@@ -6,4 +6,5 @@ public enum SessionPackLedgerKind
     Consume,
     Void,
     Adjust,
+    Restore,
 }
