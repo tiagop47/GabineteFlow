@@ -21,7 +21,6 @@ function baseInput(overrides: Partial<PageQualityInput> = {}): PageQualityInput 
     coverPresent: true,
     equipment: [{ id: 'e1', name: 'Laser', hasPhoto: true, hasDescription: true }],
     team: [{ id: 'p1', name: 'Ana', hasPhoto: true }],
-    teamPhotosLoaded: true,
     ...overrides,
   };
 }
@@ -112,6 +111,15 @@ describe('Qualidade da página pública', () => {
       }),
     );
     expect(item(allBare, 'services').state).toBe('missing');
+
+    const allDescribed = computePageQuality(
+      baseInput({
+        services: [{ id: 's1', name: 'Consulta', description: 'Avaliação.' }],
+        selectedServiceIds: new Set(['s1']),
+      }),
+    );
+    expect(item(allDescribed, 'services').state).toBe('ok');
+    expect(item(allDescribed, 'services').fix?.href).toBe('/configuracao');
   });
 
   it('verifica fotografia e descrição dos equipamentos publicados', () => {
@@ -141,13 +149,19 @@ describe('Qualidade da página pública', () => {
     expect(item(none, 'equipment').applies).toBe(false);
     expect(item(none, 'equipment').state).toBe('ok');
 
-    const loading = computePageQuality(baseInput({ equipment: null }));
+    const loading = computePageQuality(baseInput({ equipment: 'loading' }));
     expect(item(loading, 'equipment').state).toBe('attention');
     expect(item(loading, 'equipment').pending).toBe(true);
     expect(item(loading, 'equipment').detail).toContain('A verificar');
     // Enquanto carrega, o ponto essencial não conta como concluído nem como em falta.
     expect(loading.essentialDone).toBe(loading.essentialTotal - 1);
     expect(loading.missingEssential).toHaveLength(0);
+
+    const errored = computePageQuality(baseInput({ equipment: 'error' }));
+    expect(item(errored, 'equipment').state).toBe('error');
+    expect(item(errored, 'equipment').retry).toBe('equipment');
+    expect(errored.ready).toBe(false);
+    expect(errored.essentialDone).toBe(errored.essentialTotal - 1);
   });
 
   it('trata fotografia da equipa como recomendação e respeita a secção visível', () => {
@@ -167,8 +181,13 @@ describe('Qualidade da página pública', () => {
     const hidden = computePageQuality(baseInput({ showTeam: false }));
     expect(item(hidden, 'team').applies).toBe(false);
 
-    const loading = computePageQuality(baseInput({ teamPhotosLoaded: false }));
+    const loading = computePageQuality(baseInput({ team: 'loading' }));
     expect(item(loading, 'team').state).toBe('attention');
+    expect(item(loading, 'team').pending).toBe(true);
+
+    const errored = computePageQuality(baseInput({ team: 'error' }));
+    expect(item(errored, 'team').state).toBe('error');
+    expect(item(errored, 'team').retry).toBe('team');
   });
 
   it('recomenda destaques e nunca ultrapassa a contagem essencial', () => {
@@ -194,7 +213,7 @@ describe('Qualidade da página pública', () => {
     const groups = result.items.map((entry) =>
       !entry.applies ? 'na' : entry.state === 'missing' ? 'missing' : entry.state,
     );
-    const rank = { missing: 0, attention: 1, ok: 2, na: 3 } as const;
+    const rank = { error: 0, missing: 1, attention: 2, ok: 3, na: 4 } as const;
     const sorted = [...groups].sort((a, b) => rank[a] - rank[b]);
     expect(groups).toEqual(sorted);
     expect(groups[0]).toBe('missing');

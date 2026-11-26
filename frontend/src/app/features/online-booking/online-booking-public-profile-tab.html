@@ -275,7 +275,8 @@
     <!-- Destaques do gabinete -->
     <div
       id="quality-highlights"
-      class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4 md:p-5"
+      tabindex="-1"
+      class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 md:p-5"
     >
       <div class="flex items-center justify-between gap-2">
         <h3 class="m-0 text-base font-semibold text-ink">Destaques do gabinete</h3>
@@ -359,5 +360,10 @@
   </form>
   }
 </section>
-<gf-online-booking-cover-photo id="quality-cover" class="mt-6 block" />
+<gf-online-booking-cover-photo
+  id="quality-cover"
+  tabindex="-1"
+  class="mt-6 block focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+  (changed)="coverPhotoChanged.emit($event)"
+/>
 <gf-online-booking-qr-codes class="mt-6 block" [slug]="slug()" [clinicName]="clinicName()" />

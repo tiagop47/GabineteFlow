@@ -21,7 +21,7 @@ describe('Preparação de fotografias públicas', () => {
       .mockReturnValueOnce('data:image/png;base64,AA==');
     expect(
       await preparePublicPhoto(new File(['synthetic'], 'photo.jpg', { type: 'image/jpeg' })),
-    ).toBe('AA==');
+    ).toEqual({ pngBase64: 'AA==', width: 1600, height: 1200 });
     expect(encoded).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledOnce();
   });

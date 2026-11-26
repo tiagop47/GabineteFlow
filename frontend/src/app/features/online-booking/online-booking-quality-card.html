@@ -16,6 +16,8 @@
       <a gfButton variant="secondary" [href]="href" target="_blank" rel="noopener">
         Pré-visualizar página
       </a>
+      } @else {
+      <span class="text-xs text-muted">Pré-visualização disponível após publicação.</span>
       }
     </div>
   </div>
@@ -35,7 +37,10 @@
   </div>
 
   @if (ready()) {
-  <gf-alert tone="success">Pronta a publicar.</gf-alert>
+  <gf-alert tone="success">
+    {{ published() ? 'Página publicada com todos os pontos essenciais concluídos.' : 'Pronta a
+    publicar.' }}
+  </gf-alert>
   }
 
   <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
@@ -53,18 +58,24 @@
           <p class="m-0 mt-0.5 text-sm wrap-anywhere text-muted">{{ item.detail }}</p>
         </div>
       </div>
-      @if (item.applies && item.fix; as fix) {
+      @if (item.state === 'error' && item.retry; as retryTarget) {
+      <div class="flex shrink-0 items-center sm:pt-0.5">
+        <button gfButton variant="quiet" type="button" (click)="retryRequested.emit(retryTarget)">
+          Tentar novamente
+        </button>
+      </div>
+      } @else if (item.applies && item.fix; as fix) {
       <div class="flex shrink-0 items-center sm:pt-0.5">
         @if (item.state === 'ok') { @if (fix.href; as href) {
         <a
-          class="rounded-sm text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          class="inline-flex min-h-10 items-center rounded-sm px-2 text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           [routerLink]="href"
           >Editar</a
         >
         } @else if (fix.tab) {
         <button
           type="button"
-          class="rounded-sm text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          class="inline-flex min-h-10 items-center rounded-sm px-2 text-sm font-medium text-muted underline decoration-line underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           (click)="fixRequested.emit(item)"
         >
           Editar
