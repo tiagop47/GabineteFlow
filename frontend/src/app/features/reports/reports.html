@@ -89,12 +89,19 @@
     <button
       gfButton
       variant="secondary"
+      class="min-h-11"
       [disabled]="!canPrintDailySummary()"
       (click)="exportDailySummaryCsv()"
     >
       <gf-icon name="download" /> Exportar CSV
     </button>
-    <button gfButton variant="primary" [disabled]="!canPrintDailySummary()" (click)="printA4()">
+    <button
+      gfButton
+      variant="primary"
+      class="min-h-11"
+      [disabled]="!canPrintDailySummary()"
+      (click)="printA4()"
+    >
       <gf-icon name="printer" /> Imprimir resumo do dia (A4)
     </button>
     } @else {
@@ -486,7 +493,7 @@
           id="daily-summary-date"
           gfField
           type="date"
-          class="w-auto"
+          class="min-h-11 w-auto"
           [value]="dailyDate()"
           [disabled]="loadingDailySummary()"
           (change)="onDailyDateChange($event)"
@@ -499,7 +506,9 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <span>{{ failure.message }}</span>
         @if (failure.canRetry) {
-        <button gfButton variant="secondary" (click)="loadDailySummary()">Tentar novamente</button>
+        <button gfButton variant="secondary" class="min-h-11" (click)="loadDailySummary()">
+          Tentar novamente
+        </button>
         }
       </div>
     </gf-alert>
@@ -518,7 +527,7 @@
       <gf-skeleton shape="block" />
       <gf-skeleton shape="block" />
     </div>
-    <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
       <gf-skeleton shape="block" />
       <gf-skeleton shape="block" />
     </div>
@@ -562,9 +571,9 @@
     </div>
 
     <!-- 2 Donuts -->
-    <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
       <section gfCard class="daily-donut-card p-4 md:p-6">
-        <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Receita (€): Artigos vs Sessões</h3>
+        <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Receita (€): artigos vs. sessões</h3>
         <gf-donut
           [slices]="dailyRevenueSlices()"
           [total]="summary.revenue.total"
@@ -575,7 +584,7 @@
       </section>
 
       <section gfCard class="daily-donut-card p-4 md:p-6">
-        <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Sessões: Avulsas vs Packs</h3>
+        <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Sessões: avulsas vs. packs</h3>
         <gf-donut
           [slices]="dailySessionsSlices()"
           [total]="summary.sessions.total"
