@@ -42,17 +42,28 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section gfCard class="mb-4 min-w-0" aria-labelledby="online-requests-title">
-      <h2
-        #requestsHeading
-        id="online-requests-title"
-        class="m-0 flex items-center gap-2 border-b border-line px-4 py-2 text-base font-semibold"
-        tabindex="-1"
-      >
-        Pedidos de marcação online
-        @if (requests().length) {
-          <gf-badge tone="info">{{ requests().length }}</gf-badge>
-        }
-      </h2>
+      <div class="flex items-center justify-between gap-3 px-4 py-2">
+        <h2
+          #requestsHeading
+          id="online-requests-title"
+          class="m-0 flex items-center gap-2 text-base font-semibold"
+          tabindex="-1"
+        >
+          Pedidos de marcação online
+          <gf-badge [tone]="requests().length ? 'info' : 'neutral'">{{
+            requests().length
+          }}</gf-badge>
+        </h2>
+        <button
+          gfButton
+          variant="quiet"
+          [attr.aria-expanded]="isOpen()"
+          aria-controls="online-requests-body"
+          (click)="toggleExpanded()"
+        >
+          {{ isOpen() ? 'Recolher' : 'Abrir' }}
+        </button>
+      </div>
       <p class="sr-only" role="status">
         @if (loadingRequests()) {
           A carregar os pedidos de marcação online.
@@ -70,7 +81,12 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
           }
         }
       </p>
-      <div class="h-40 overflow-y-auto px-4 py-2" [attr.aria-busy]="loadingRequests()">
+      <div
+        id="online-requests-body"
+        [hidden]="!isOpen()"
+        class="max-h-64 overflow-y-auto border-t border-line px-4 py-2 md:max-h-44"
+        [attr.aria-busy]="loadingRequests()"
+      >
         @if (loadError()) {
           <gf-alert tone="danger" class="mb-3">
             <p class="m-0 wrap-anywhere">{{ loadError() }}</p>
@@ -90,13 +106,13 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
           <gf-alert tone="danger" class="mb-3 wrap-anywhere">{{ error() }}</gf-alert>
         }
         @if (requests().length) {
-          <p class="text-sm text-muted">
+          <p class="m-0 mb-1 text-xs text-muted">
             Confirme o contacto antes de aceitar. O horário só fica reservado após aprovação;
             pedidos por aceitar expiram em 24 horas.
           </p>
           <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
             @for (r of requestPages.items(); track r.id) {
-              <li class="flex flex-col gap-3 py-3 md:flex-row md:items-start md:justify-between">
+              <li class="flex flex-col gap-2 py-2 md:flex-row md:items-center md:justify-between">
                 <div class="min-w-0 flex-1 wrap-anywhere">
                   <p class="m-0 font-medium">
                     {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
@@ -473,6 +489,12 @@ export class OnlineRequests implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly loadError = signal<string | null>(null);
   protected readonly loadingRequests = signal(false);
+  protected readonly expanded = signal<boolean | null>(null);
+  protected readonly isOpen = computed(() => {
+    const manual = this.expanded();
+    if (manual !== null) return manual;
+    return this.requests().length > 0 || !!this.loadError() || !!this.error();
+  });
   protected readonly chosen = signal<Partial<Record<string, string | null>>>({});
   private readonly proposalDayHeadingEl =
     viewChild<ElementRef<HTMLElement>>('proposalDayHeadingEl');
@@ -483,6 +505,10 @@ export class OnlineRequests implements OnInit {
 
   async ngOnInit(): Promise<void> {
     await this.load();
+  }
+
+  protected toggleExpanded(): void {
+    this.expanded.set(!this.isOpen());
   }
 
   protected isBusy(id: string): boolean {
