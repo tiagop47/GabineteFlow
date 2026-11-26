@@ -3,6 +3,7 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Auth, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { StaffPinSection } from '../../shared/staff-pin-section';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
 const strong = (control: AbstractControl) => {
@@ -18,7 +19,7 @@ const confirmed = (group: AbstractControl) => {
 /** The user's own password. Also the only reachable screen after someone else reset it. */
 @Component({
   selector: 'gf-account',
-  imports: [ReactiveFormsModule, RouterLink, UiAlert, UiButton, UiField],
+  imports: [ReactiveFormsModule, RouterLink, StaffPinSection, UiAlert, UiButton, UiField],
   templateUrl: './account.html',
   styleUrl: '../login/login.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -29,6 +30,7 @@ export class Account {
   private readonly route = inject(ActivatedRoute);
   protected readonly session = inject(Session);
   protected readonly forced = computed(() => this.session.user()?.mustChangePassword === true);
+  protected readonly staffMemberId = computed(() => this.session.user()?.staffMemberId ?? null);
   protected readonly form = inject(FormBuilder).nonNullable.group(
     {
       currentPassword: ['', [Validators.required, Validators.maxLength(512)]],
