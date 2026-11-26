@@ -755,6 +755,52 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Archived_patient_makes_session_reads_answer_like_sign()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await OpenedTablet(world, id, secret);
+
+        await Archive(leader, patient);
+
+        // Pending reads revalidate the patient like SignAsync: 409 PatientInactive.
+        using (var session = await tablet.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+        using (var preview = await SendSigning(tablet, "/api/signing/session/preview", Choices(false, false)))
+            Assert.Equal(HttpStatusCode.Conflict, preview.StatusCode);
+        using (
+            var sign = await SendSigning(
+                tablet,
+                "/api/signing/session/sign",
+                SignBody(false, false, new string('a', 64))
+            )
+        )
+            Assert.Equal(HttpStatusCode.Conflict, sign.StatusCode);
+
+        // The signed copy read revalidates too.
+        var signedPatient = await Patient(leader);
+        var (signedId, signedSecret) = await CreateRequest(leader, signedPatient);
+        using var signedTablet = await OpenedTablet(world, signedId, signedSecret);
+        var hash = (await Preview(signedTablet, false, false)).GetProperty("renderedSha256").GetString()!;
+        using (
+            var signed = await SendSigning(
+                signedTablet,
+                "/api/signing/session/sign",
+                SignBody(false, false, hash)
+            )
+        )
+            Assert.Equal(HttpStatusCode.Created, signed.StatusCode);
+        await Archive(leader, signedPatient);
+
+        using (var copy = await signedTablet.GetAsync("/api/signing/session/copy"))
+            Assert.Equal(HttpStatusCode.Conflict, copy.StatusCode);
+        using (var session = await signedTablet.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+    }
+
+    [PostgresFact]
     public async Task Leader_publishes_a_new_revision_and_signed_proofs_keep_the_exact_previous_text()
     {
         await using var world = await CreateWorld();
@@ -862,6 +908,18 @@ public sealed class SigningTests : IAsyncLifetime
 
     private static Task<JsonElement> Preferences(HttpClient leader, Guid patient) =>
         leader.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}/communication-preferences");
+
+    private static async Task Archive(HttpClient leader, Guid patient)
+    {
+        var record = await leader.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}");
+        using var response = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/patients/{patient}/active",
+            new { active = false, version = record.GetProperty("version").GetInt32() }
+        );
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 
     private static async Task<(Guid Id, string Secret)> CreateRequest(HttpClient client, Guid patient)
     {

@@ -84,8 +84,16 @@ export class SigningSession implements OnInit {
   protected readonly pin = signal('');
   protected readonly unlockBusy = signal(false);
   protected readonly unlockError = signal('');
+  /** 'self' is the logged staff member; 'witness' lets the backend fall back to the request witness. */
+  protected readonly unlockActor = signal<'self' | 'witness'>('witness');
 
   protected readonly clinicTimeZone = computed(() => this.session.timeZone() || 'Europe/Lisbon');
+
+  /** The logged collaborator can only unlock with their own PIN when they have a staff member record. */
+  protected readonly unlockSelf = computed(() => {
+    const user = this.session.user();
+    return user?.staffMemberId ? { id: user.staffMemberId, name: user.name } : null;
+  });
 
   protected readonly missingRequirements = computed<string[]>(() => {
     const missing: string[] = [];
@@ -369,6 +377,7 @@ export class SigningSession implements OnInit {
   protected openUnlockDialog(): void {
     this.pin.set('');
     this.unlockError.set('');
+    this.unlockActor.set(this.unlockSelf() ? 'self' : 'witness');
     this.unlockDialogOpen.set(true);
   }
 
@@ -390,7 +399,7 @@ export class SigningSession implements OnInit {
       await firstValueFrom(
         this.api.unlock(
           {
-            staffMemberId: this.session.user()?.staffMemberId ?? null,
+            staffMemberId: this.unlockActor() === 'self' ? (this.unlockSelf()?.id ?? null) : null,
             pin: pinValue,
           },
           this.csrfToken(),
@@ -402,7 +411,7 @@ export class SigningSession implements OnInit {
     } catch (error) {
       this.pin.set('');
       if (error instanceof HttpErrorResponse && error.status === 403) {
-        this.unlockError.set('PIN incorreto ou conta temporariamente bloqueada. Tente novamente.');
+        this.unlockError.set('PIN inválido ou colaborador sem PIN definido.');
       } else if (error instanceof HttpErrorResponse && error.status === 409) {
         this.unlockError.set(
           'Ainda existe uma assinatura pendente. Conclua ou cancele o pedido antes de sair.',
