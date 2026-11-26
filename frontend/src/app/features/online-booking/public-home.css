@@ -28,6 +28,6 @@
 
 @media (width < 40rem) {
   ::ng-deep html:has(gf-public-home > .sticky-cta-bar) {
-    scroll-padding-bottom: calc(3.75rem + max(0.75rem, env(safe-area-inset-bottom)));
+    scroll-padding-bottom: calc(4.5rem + max(0.75rem, env(safe-area-inset-bottom)));
   }
 }
