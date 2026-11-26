@@ -33,7 +33,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
   };
   const vacancy: Vacancy = {
     id: 'vacancy',
-    serviceName: 'Consulta',
+    serviceName: 'Marcação',
     practitionerName: 'Ana',
     startsAt: '2030-01-07T10:00:00Z',
     endsAt: '2030-01-07T11:00:00Z',
@@ -70,7 +70,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       ],
     });
   });
-  it('selecionar vaga e paciente não cria consulta; aprovação impede duplo clique', async () => {
+  it('selecionar vaga e cliente não cria marcação; aprovação impede duplo clique', async () => {
     const fixture = TestBed.createComponent(SmartScheduling);
     await fixture.whenStable();
     await fixture.componentInstance['chooseVacancy'](vacancy);
@@ -96,7 +96,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
     await previous;
     expect(fixture.componentInstance['suggestions']()).toEqual([]);
   });
-  it('conflito ao aprovar mantém a consulta por criar e obriga a nova seleção', async () => {
+  it('conflito ao aprovar mantém a marcação por criar e obriga a nova seleção', async () => {
     const updated = { ...suggestion, endsAt: '2030-01-07T10:45:00Z' };
     api.suggestions.mockReturnValueOnce(of([suggestion])).mockReturnValueOnce(of([updated]));
     api.approve.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
@@ -128,7 +128,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       patientName: 'Inês Costa',
       patientPhone: null,
       serviceId: 's1',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       preferredPractitionerId: null,
       earliestStart: '2030-01-07T09:00:00Z',
       latestEnd: '2030-01-07T18:00:00Z',
@@ -207,7 +207,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       patientName: 'Carla Dias',
       patientPhone: null,
       serviceId: 's1',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       preferredPractitionerId: null,
       earliestStart: '2030-01-07T09:00:00Z',
       latestEnd: '2030-01-07T18:00:00Z',
@@ -270,7 +270,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       patientName: 'Carla Dias',
       patientPhone: null,
       serviceId: 's1',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       preferredPractitionerId: null,
       earliestStart: '2030-01-07T09:00:00Z',
       latestEnd: '2030-01-07T18:00:00Z',
@@ -334,7 +334,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       patientName: 'Carla Dias',
       patientPhone: null,
       serviceId: 's1',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       preferredPractitionerId: null,
       earliestStart: '2030-01-07T09:00:00Z',
       latestEnd: '2030-01-07T18:00:00Z',
@@ -390,7 +390,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       patientName: 'Carla Dias',
       patientPhone: null,
       serviceId: 's1',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       preferredPractitionerId: null,
       earliestStart: '2030-01-07T09:00:00Z',
       latestEnd: '2030-01-07T18:00:00Z',
@@ -465,7 +465,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
     expect(form.textContent).toContain('Complete os dados da lista de espera.');
     const patientSelect = element.querySelector<HTMLSelectElement>('#waitlist-patient')!;
     expect(patientSelect.getAttribute('aria-invalid')).toBe('true');
-    expect(element.querySelector('#waitlist-patient-error')?.textContent).toContain('paciente');
+    expect(element.querySelector('#waitlist-patient-error')?.textContent).toContain('cliente');
     expect(document.activeElement).toBe(patientSelect);
 
     // Fill fields and click submit while API request stays pending.
@@ -505,7 +505,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       patientName: 'Carla Dias',
       patientPhone: null,
       serviceId: 's1',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       preferredPractitionerId: null,
       earliestStart: '2030-01-07T09:00:00Z',
       latestEnd: '2030-01-07T18:00:00Z',
@@ -576,7 +576,7 @@ it('envia os instantes apresentados e os recursos com a versão da sugestão', (
       {
         entryId: 'entry',
         version: 2,
-        patientName: 'Paciente de teste',
+        patientName: 'Cliente de teste',
         patientPhone: null,
         startsAt: '2030-01-07T10:00:00Z',
         endsAt: '2030-01-07T10:30:00Z',

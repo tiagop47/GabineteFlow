@@ -1,7 +1,7 @@
 ﻿<div class="space-y-6">
   <gf-page-header
     title="Agenda Inteligente"
-    description="Preencha vagas de consultas canceladas com a lista de espera."
+    description="Preencha vagas de marcações canceladas com a lista de espera."
   >
     <button
       #formTrigger
@@ -29,13 +29,13 @@
   <section gfCard class="space-y-4 p-4 md:p-6" aria-labelledby="waitlist-form-title">
     <h2 id="waitlist-form-title" class="text-lg font-semibold">Novo pedido</h2>
     <p class="text-sm text-muted">
-      Registe a disponibilidade confirmada pelo paciente. As horas usam o fuso do gabinete ({{
+      Registe a disponibilidade confirmada pelo cliente. As horas usam o fuso do gabinete ({{
       session.timeZone() }}).
     </p>
     <form novalidate (ngSubmit)="add()">
       <fieldset [disabled]="busy()" class="m-0 grid min-w-0 gap-4 border-0 p-0 md:grid-cols-2">
         <label class="block">
-          Pesquisar paciente
+          Pesquisar cliente
           <input
             #patientSearch
             gfField
@@ -50,7 +50,7 @@
           >
         </label>
         <label class="block">
-          Paciente
+          Cliente
           <select
             gfField
             id="waitlist-patient"
@@ -61,7 +61,7 @@
             (ngModelChange)="clearFormFieldError('patientId')"
             required
           >
-            <option value="">Selecione o paciente</option>
+            <option value="">Selecione o cliente</option>
             @for (patient of patients(); track patient.id) {
             <option [value]="patient.id">{{ patient.name }}</option>
             }
@@ -73,7 +73,7 @@
           } @else if (searching()) {
           <span class="text-sm text-muted" role="status">A pesquisar…</span>
           } @else if (searched() && !patients().length) {
-          <span class="text-sm text-muted" role="status">Nenhum paciente encontrado.</span>
+          <span class="text-sm text-muted" role="status">Nenhum cliente encontrado.</span>
           }
         </label>
         <label class="block">
@@ -192,7 +192,7 @@
     } @else if (!vacancies().length) {
     <gf-empty-state
       title="Sem vagas por preencher"
-      description="As vagas de consultas canceladas aparecem aqui quando ainda estão livres."
+      description="As vagas de marcações canceladas aparecem aqui quando ainda estão livres."
     />
     } @else {
     <div class="grid gap-6 xl:grid-cols-2">
@@ -223,7 +223,7 @@
           Sugestões da lista de espera
         </h3>
         @if (!selectedVacancy()) {
-        <p class="text-sm text-muted">Escolha uma vaga para ver os pacientes compatíveis.</p>
+        <p class="text-sm text-muted">Escolha uma vaga para ver os clientes compatíveis.</p>
         } @else if (loadingSuggestions()) {
         <p class="sr-only" role="status">A procurar sugestões…</p>
         <gf-skeleton shape="block" />
@@ -249,7 +249,7 @@
         <p class="wrap-anywhere">{{ suggestion.patientName }}</p>
         <p>{{ intervalLabel(suggestion.startsAt, suggestion.endsAt) }}</p>
         <p class="text-sm text-muted">
-          Confirme este horário com o paciente antes de criar a marcação.
+          Confirme este horário com o cliente antes de criar a marcação.
         </p>
         @if (suggestion.patientPhone) {
         <gf-whatsapp-contact [phone]="suggestion.patientPhone" />
@@ -272,7 +272,7 @@
         </div>
         } @else if (suggestions().length) {
         <p class="text-sm text-muted">
-          Pacientes compatíveis por ordem de entrada. O horário fica livre até à aprovação.
+          Clientes compatíveis por ordem de entrada. O horário fica livre até à aprovação.
         </p>
         @for (suggestion of suggestionPages.items(); track suggestion.entryId) {
         <div class="space-y-2 border-t border-line pt-3">
@@ -296,7 +296,7 @@
         <gf-list-pages [list]="suggestionPages" label="Páginas de sugestões" />
         } } @else {
         <gf-empty-state
-          title="Sem pacientes compatíveis"
+          title="Sem clientes compatíveis"
           description="Nenhum pedido da lista de espera corresponde a esta vaga."
         />
         }
@@ -335,7 +335,7 @@
     } @else if (!entries().length) {
     <gf-empty-state
       title="Sem pedidos na lista de espera"
-      description="Adicione um pedido quando um paciente quiser antecipar uma consulta."
+      description="Adicione um pedido quando um cliente quiser antecipar uma marcação."
     />
     } @else {
     <div class="overflow-x-auto">
@@ -345,7 +345,7 @@
         </caption>
         <thead>
           <tr>
-            <th scope="col">Paciente e serviço</th>
+            <th scope="col">Cliente e serviço</th>
             <th scope="col">Disponibilidade</th>
             <th scope="col">Estado</th>
             <th scope="col">Ações</th>
