@@ -1,0 +1,75 @@
+<article
+  class="motion-safe:duration-panel flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card motion-safe:transition motion-safe:ease-motion"
+  [class.hover:border-brand-200]="hasInteractiveAction()"
+  [class.hover:shadow-card-hover]="hasInteractiveAction()"
+  [class.motion-safe:hover:-translate-y-0.5]="hasInteractiveAction()"
+>
+  <gf-public-media
+    [imageUrl]="imageUrl()"
+    [imageKey]="slug() + '/' + equipment().id"
+    [toneIndex]="toneIndex()"
+    [statusBadge]="statusBadge()"
+  />
+
+  <div class="flex flex-1 flex-col justify-between gap-5 p-5 sm:p-6">
+    <div class="flex min-w-0 flex-col gap-2">
+      <h3 class="m-0 text-xl leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
+        {{ equipment().name }}
+      </h3>
+      @if (equipment().description) {
+      <p
+        class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+        [textContent]="equipment().description"
+      ></p>
+      }
+    </div>
+
+    @if (services().length) {
+    <div class="flex flex-wrap items-center gap-2">
+      @for (svc of services().slice(0, 3); track svc.id) { @if (bookingAvailable() &&
+      !isUnavailable()) {
+      <a
+        [routerLink]="['/marcar', slug()]"
+        [queryParams]="{ servico: svc.id }"
+        class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-subtle px-3.5 py-2 text-sm font-medium text-brand-700 no-underline hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      >
+        <span class="min-w-0 wrap-anywhere">{{ svc.name }} · {{ svc.durationMinutes }} min</span>
+        <span class="shrink-0" aria-hidden="true">→</span>
+      </a>
+      } @else {
+      <span
+        class="inline-flex min-h-9 items-center rounded-full bg-subtle px-3 py-1 text-sm wrap-anywhere text-muted"
+      >
+        {{ svc.name }} · {{ svc.durationMinutes }} min
+      </span>
+      } } @if (services().length > 3) {
+      <a
+        [href]="'/g/' + slug() + '#servicos'"
+        (click)="servicesJump.emit($event)"
+        class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      >
+        +{{ services().length - 3 }} serviços
+      </a>
+      }
+    </div>
+    } @if (showFooter()) { @if (estimate(); as est) {
+    <div
+      class="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-4"
+      data-testid="equipment-estimate"
+    >
+      <p class="m-0 text-sm font-medium text-muted tabular-nums">{{ est.label }}</p>
+      @if (bookingAvailable() && !isUnavailable() && est.serviceId) {
+      <a
+        gfButton
+        variant="primary"
+        class="min-h-11 rounded-full! px-5"
+        [routerLink]="['/marcar', slug()]"
+        [queryParams]="{ servico: est.serviceId }"
+        [attr.aria-label]="'Marcar ' + equipment().name"
+        >Marcar</a
+      >
+      }
+    </div>
+    } }
+  </div>
+</article>

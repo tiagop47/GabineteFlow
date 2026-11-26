@@ -75,7 +75,7 @@ public sealed class PublicPageMetadata(
         if (!string.IsNullOrWhiteSpace(knownSlug))
         {
             actionHref = "/g/" + Uri.EscapeDataString(knownSlug);
-            actionLabel = "Ver página do gabinete";
+            actionLabel = "Ver página inicial";
         }
 
         return StatusPage(
@@ -135,7 +135,7 @@ public sealed class PublicPageMetadata(
                     max-width: 32rem;
                     background: var(--surface);
                     border: 1px solid var(--line);
-                    border-radius: 14px;
+                    border-radius: 28px;
                     padding: 32px 24px;
                     text-align: center;
                     box-shadow: 0 1px 2px rgb(36 59 50 / 0.06);
@@ -165,7 +165,7 @@ public sealed class PublicPageMetadata(
                     min-height: 44px;
                     min-width: 44px;
                     padding: 10px 20px;
-                    border-radius: 10px;
+                    border-radius: 999px;
                     background: var(--brand);
                     color: #fffefa;
                     font: inherit;
@@ -299,8 +299,8 @@ public sealed class PublicPageMetadata(
 
     private string StoresHtml(string origin, bool keepStaffInstall = false)
     {
-        const string title = "Escolha a sua loja · GabineteFlow";
-        const string description = "Escolha a loja e marque a sua consulta online.";
+        const string title = "Estabelecimentos · GabineteFlow";
+        const string description = "Escolha o estabelecimento e faça a sua marcação online.";
         var pageUrl = $"{origin}/lojas";
         var tags = new StringBuilder()
             .Append("<title>")
