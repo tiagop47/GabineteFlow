@@ -21,7 +21,7 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/hoje');
   await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Atendimento' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gestão' })).toBeVisible();
   await stabilizePage(page);
 
   const auditReport: Record<string, Awaited<ReturnType<typeof runAxeAudit>>> = {};
@@ -84,8 +84,9 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
       .soft(await page.locator('.nav-group-toggle[aria-expanded="true"]').count())
       .toBeLessThanOrEqual(1);
   }
-  // The group with the most children ("Vendas e caixa") is the tightest fit; capture it.
-  await page.getByRole('button', { name: 'Vendas e caixa' }).click();
+  // Capture the single management group with all its children shown.
+  const management = page.getByRole('button', { name: 'Gestão' });
+  if ((await management.getAttribute('aria-expanded')) === 'false') await management.click();
   await stabilizePage(page);
   await expect.soft(page).toHaveScreenshot('shell-admin-1366-grupo-aberto.png', {
     fullPage: true,
