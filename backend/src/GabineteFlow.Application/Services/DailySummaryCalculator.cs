@@ -18,6 +18,7 @@ public static class DailySummaryCalculator
     public static DailySummaryReport Build(DailySummarySnapshot snapshot, DateOnly date)
     {
         var sales = snapshot.Sales.ToDictionary(x => x.Id);
+        var appointments = snapshot.Appointments.ToDictionary(x => x.Id);
         decimal articles = 0m;
         decimal sessionsRevenue = 0m;
         decimal other = 0m;
@@ -28,7 +29,13 @@ public static class DailySummaryCalculator
         foreach (var m in snapshot.Movements)
         {
             var sign = m.Type == CashMovementType.Expense ? -1m : 1m;
-            var bucket = Bucket(clients, ref anonymous, m.PatientId, m.PatientName);
+            DailySummaryAppointment? appointment = null;
+            if (m.AppointmentId is { } appointmentId)
+                appointments.TryGetValue(appointmentId, out appointment);
+            // Session payments record no patient on the movement; the appointment carries it.
+            var patientId = m.PatientId ?? appointment?.PatientId;
+            var patientName = m.PatientId is null ? appointment?.PatientName : m.PatientName;
+            var bucket = Bucket(clients, ref anonymous, patientId, patientName);
             if (m.SaleId is { } saleId)
             {
                 if (sales.TryGetValue(saleId, out var sale))
@@ -53,11 +60,11 @@ public static class DailySummaryCalculator
                     bucket.AddLine(m, new DailySummaryLine(m.Description, 1, sign * m.Amount));
                 }
             }
-            else if (m.Type == CashMovementType.Income && m.AppointmentId is { } appointmentId)
+            else if (m.Type == CashMovementType.Income && m.AppointmentId is not null)
             {
                 sessionsRevenue += m.Amount;
-                individual.Add(appointmentId);
-                var description = snapshot.ServiceNames.GetValueOrDefault(appointmentId) ?? m.Description;
+                individual.Add(m.AppointmentId.Value);
+                var description = appointment?.ServiceName ?? m.Description;
                 bucket.AddLine(m, new DailySummaryLine(description, 1, m.Amount));
             }
             else
