@@ -14,7 +14,12 @@ public sealed record UpdateTeamMember(string Name, bool Active, int TransferBuff
 
 public sealed record SetTeamMemberPermissions(IReadOnlyList<string>? Permissions, int Version);
 
-public sealed record AssignTeamMember(string Role, Guid? PractitionerId = null, int Version = 0);
+public sealed record AssignTeamMember(
+    string Role,
+    Guid? PractitionerId = null,
+    int Version = 0,
+    bool CreateNewProfile = false
+);
 
 public sealed record CreateOrganizationEstablishment(string Name, string? TimeZone = null);
 
