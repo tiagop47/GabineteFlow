@@ -53,11 +53,11 @@ describe('Apresentação pública de contactos e imagens', () => {
     expect(safePublicBookingImageUrl(value, origin)).toBeNull();
   });
 
-  it('formata a próxima vaga relativa em pt-PT (agora, hoje, amanhã e dia da semana)', () => {
+  it('formata a próxima vaga relativa em pt-PT (hoje, amanhã e dia da semana)', () => {
     // 2026-11-23 is Monday 10:00 UTC (Europe/Lisbon = UTC in November)
     const now = Date.parse('2026-11-23T10:00:00Z');
     expect(formatEquipmentFreeLabel('2026-11-23T10:15:00Z', 'Europe/Lisbon', now)).toBe(
-      'Livre agora',
+      'Livre às 10:15',
     );
     expect(formatEquipmentFreeLabel('2026-11-23T15:30:00Z', 'Europe/Lisbon', now)).toBe(
       'Livre às 15:30',
