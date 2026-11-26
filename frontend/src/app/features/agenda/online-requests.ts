@@ -796,7 +796,10 @@ export class OnlineRequests implements OnInit {
         this.loadError.set(null);
       }
     } catch (error) {
-      if (generation === this.loadGeneration) this.loadError.set(errorMessage(error));
+      if (generation === this.loadGeneration) {
+        this.loadError.set(errorMessage(error));
+        if (this.expanded() === false) this.expanded.set(true);
+      }
     } finally {
       if (generation === this.loadGeneration) this.loadingRequests.set(false);
     }
