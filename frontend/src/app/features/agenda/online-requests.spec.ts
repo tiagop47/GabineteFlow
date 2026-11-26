@@ -493,4 +493,28 @@ describe('Online requests', () => {
     expect(body.hidden).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
+
+  it('reabre o painel recolhido para mostrar um erro ao atualizar os pedidos', async () => {
+    const approval = new Subject<unknown>();
+    api.approve.mockReturnValue(approval);
+    const fixture = await start(request);
+    api.pending.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+
+    const html = fixture.nativeElement as HTMLElement;
+    const body = html.querySelector<HTMLElement>('#online-requests-body')!;
+    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="online-requests-body"]')!;
+    accept(html);
+    toggle.click();
+    fixture.detectChanges();
+    expect(body.hidden).toBe(true);
+
+    approval.next({});
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(body.hidden).toBe(false);
+    });
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(body.querySelector('[role="alert"]')?.textContent).toContain('Tentar novamente');
+  });
 });
