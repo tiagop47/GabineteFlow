@@ -47,6 +47,7 @@ import {
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { PublicEquipmentCard } from './public-equipment-card';
+import { PublicMapCard } from './public-map-card';
 import { PublicState } from './public-state';
 
 interface ServiceGroup {
@@ -85,6 +86,7 @@ const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
     PublicAvatar,
     PublicEquipmentCard,
     PublicHeader,
+    PublicMapCard,
     PublicState,
     ...UI_PRIMITIVES,
   ],
@@ -265,7 +267,7 @@ export class PublicHome {
   protected readonly mapUrl = computed(() => {
     const address = this.formattedAddress();
     return address
-      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`
       : null;
   });
 
@@ -349,6 +351,22 @@ export class PublicHome {
     const count = this.home()?.equipment.length ?? 0;
     if (count <= 1) return 'max-w-xl grid-cols-1';
     return 'grid-cols-1 md:grid-cols-2';
+  });
+
+  protected readonly nextAvailableSlot = computed<string | null>(() => {
+    const home = this.home();
+    if (!home) return null;
+    let earliestMs = Number.POSITIVE_INFINITY;
+    let earliestIso: string | null = null;
+    for (const item of this.equipmentAvailability().values()) {
+      if (item.inMaintenance || !item.nextFreeStartsAtUtc) continue;
+      const ms = Date.parse(item.nextFreeStartsAtUtc);
+      if (Number.isFinite(ms) && ms < earliestMs) {
+        earliestMs = ms;
+        earliestIso = item.nextFreeStartsAtUtc;
+      }
+    }
+    return earliestIso ? timeLabel(earliestIso, home.timeZone) : null;
   });
 
   /** 1 stays full-width; 2/4 use two columns; 3+ use three on desktop to limit orphans. */
