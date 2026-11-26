@@ -13,6 +13,7 @@
 
 ## Reservas e pedidos
 
+<<<<<<< HEAD
 ### 2026-11-26 — Codex — Correções da revisão Argon (concluído)
 
 `integ/redesign`, commits `12fb045`, `1e3ae04` e `6ef93a9`. Seis achados corrigidos. Vitest 1294/1294, HTTP de metadados 22/22 com PostgreSQL, CSharpier, ESLint, UI, contraste, Prettier e build aprovados. Edge com API simulada 28/28 nos percursos públicos e na Área de cliente. A execução que inclui `loaded.visual.ts` inteiro teve 21 falhas fora destes percursos, todas reproduzidas em `d7c8655`. Revisão visual dos 39 estados a 390/1024/1440 px e 66 capturas em `.local/captures/integ2/`. Reserva libertada. Gate integral e aceitação na instalação pendentes.
@@ -24,6 +25,15 @@ Worktree `integ/redesign`. Quatro lotes fundidos pela ordem prevista. Homepage, 
 ### 2026-11-26 — Codex — Redesenho da marcação pública (concluído)
 
 Worktree `gf-wt/rd4`, branch `ux/redesign-4`. Visual e textos de `/marcar/:slug`, textos fixos de `/g/:slug` e documentação. Vitest 152/152, ESLint, lint:ui, lint:contrast, Prettier e build aprovados. Edge com API simulada: 12/12 na marcação e 30 capturas antes/depois a 390/1024/1440 px em `.local/captures/lote-4/`. Cinco falhas da homepage também reproduzidas com os ficheiros de base por falta de mocks de `equipment-availability`. Reserva libertada. Gate integral a cargo da integração.
+=======
+### 2026-11-26 — Codex — Devolução de sessões de pack na agenda (concluído)
+
+`fix/agenda-maquinas`, worktree `agenda-fix`. Cancelamento, histórico `Restore` e resumo por dia do movimento em `ClinicRepository`, ficha e contrato de caixa. PostgreSQL descartável com 35 testes do filtro de packs/caixa, incluídos nos 73 do filtro conjunto. Migration e modelo alinhados, build de produção do frontend e 64 testes da ficha e relatórios aprovados. Reserva libertada. Integração e gate integral a cargo do coordenador.
+
+### 2026-11-26 — Codex — Integridade da agenda com máquinas (concluído)
+
+`fix/agenda-maquinas`, worktree `agenda-fix`. Alteração de limpeza e vagas em `EquipmentRepository`, `SmartSchedulingService` e `SCHEDULING.md`. Quatro regressões falharam no original. PostgreSQL descartável com 56 testes do filtro de agenda, incluídos nos 73 do filtro conjunto. Build da solução e CSharpier aprovados. Reserva libertada. Integração e gate integral a cargo do coordenador.
+>>>>>>> fix/agenda-maquinas
 
 ### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 

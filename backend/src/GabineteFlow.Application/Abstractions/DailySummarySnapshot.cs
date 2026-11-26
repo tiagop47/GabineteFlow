@@ -37,5 +37,5 @@ public sealed record DailySummarySnapshot(
     IReadOnlyList<DailySummaryMovementRow> Movements,
     IReadOnlyList<DailySummarySale> Sales,
     IReadOnlyList<DailySummaryAppointment> Appointments,
-    int ConsumedPackSessions
+    int NetPackSessions
 );

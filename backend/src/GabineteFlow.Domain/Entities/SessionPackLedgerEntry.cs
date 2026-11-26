@@ -98,6 +98,28 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
         DateTimeOffset at
     ) => new(clinicId, packId, patientId, SessionPackLedgerKind.Void, -previousRemaining, 0, actorId, at);
 
+    public static SessionPackLedgerEntry Restore(
+        Guid clinicId,
+        Guid packId,
+        Guid patientId,
+        Guid appointmentId,
+        int balanceAfter,
+        string actorId,
+        DateTimeOffset at
+    ) =>
+        new(
+            clinicId,
+            packId,
+            patientId,
+            SessionPackLedgerKind.Restore,
+            1,
+            balanceAfter,
+            actorId,
+            at,
+            appointmentId: appointmentId,
+            reason: "Cancelamento da marcação"
+        );
+
     public static SessionPackLedgerEntry Adjust(
         Guid clinicId,
         Guid packId,
