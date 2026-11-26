@@ -2,7 +2,7 @@
 <gf-patient-editor
   [initialName]="newPatientName()"
   cancelLabel="Voltar à marcação"
-  contextMessage="Depois de criar o paciente, regressa à marcação com os dados que já preencheu."
+  contextMessage="Depois de criar o cliente, regressa à marcação com os dados que já preencheu."
   (closed)="creatingPatient.set(false)"
   (saved)="patientCreated($event)"
 />
@@ -54,10 +54,10 @@
     </p>
     }
     <fieldset [disabled]="busy()" class="plain-fieldset">
-      <div class="patient-select">
+      <div class="patient-select mb-4">
         @if (!selected()) {
-        <label
-          >Paciente<input
+        <label class="flex flex-col gap-1"
+          >Cliente<input
             gfField
             #searchField
             [formControl]="search"
@@ -72,12 +72,12 @@
         /></label>
         @if (patientRequired()) {
         <p id="booking-patient-error" class="field-error m-0 mt-1">
-          Selecione um paciente nos resultados ou crie uma ficha.
+          Selecione um cliente nos resultados ou crie uma ficha.
         </p>
         } }
-        <div class="patient-create">
-          <button type="button" class="text-button" (click)="creatingPatient.set(true)">
-            <gf-icon name="plus" />Novo paciente
+        <div class="patient-create mt-1 mb-2 flex justify-end">
+          <button gfButton variant="quiet" type="button" (click)="creatingPatient.set(true)">
+            <gf-icon name="plus" />Novo cliente
           </button>
         </div>
         @if (selected(); as patient) {
@@ -85,11 +85,11 @@
           <span class="avatar">{{ patient.name.slice(0, 1) }}</span
           ><span
             ><strong>{{ patient.name }}</strong
-            ><small>{{ patient.phone || patient.email || 'Paciente selecionado' }}</small></span
-          ><button type="button" class="text-button" (click)="changePatient()">Alterar</button>
+            ><small>{{ patient.phone || patient.email || 'Cliente selecionado' }}</small></span
+          ><button gfButton variant="quiet" type="button" (click)="changePatient()">Alterar</button>
         </div>
         } @else if (searching()) {
-        <p class="help" role="status">A procurar pacientes…</p>
+        <p class="help" role="status">A procurar clientes…</p>
         } @else if (searchError()) {
         <p class="field-error" role="alert">{{ searchError() }}</p>
         <button gfButton type="button" variant="secondary" (click)="retrySearch()">
@@ -98,23 +98,23 @@
         } @else {
         <div class="patient-options" role="group" aria-label="Resultados da pesquisa">
           @for (patient of patients(); track patient.id) {
-          <button type="button" (click)="selected.set(patient)">
+          <button type="button" class="min-h-10" (click)="selected.set(patient)">
             <strong>{{ patient.name }}</strong
             ><span>{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span>
           </button>
           } @empty {
           <p class="help">
             {{ session.ownAgendaOnly() && (!search.value || search.value.trim().length < 2) ?
-            'Pesquise pelo menos dois caracteres ou use «Novo paciente» para criar a ficha.' :
-            'Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.' }}
+            'Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.' :
+            'Nenhum cliente encontrado. Use «Novo cliente» para criar a ficha.' }}
           </p>
           }
         </div>
         }
       </div>
-      <div class="form-grid">
-        <div class="full min-w-0">
-          <label>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="min-w-0 md:col-span-2">
+          <label class="flex flex-col gap-1">
             Serviço
             <select
               gfField
@@ -134,7 +134,7 @@
           }
         </div>
         <div class="min-w-0">
-          <label>
+          <label class="flex flex-col gap-1">
             Data e hora
             <input
               gfField
@@ -154,7 +154,7 @@
           }
         </div>
         <div class="min-w-0">
-          <label>
+          <label class="flex flex-col gap-1">
             Profissional
             <select
               gfField
@@ -169,79 +169,105 @@
               }
             </select>
           </label>
-          @if (practitionerInvalid) {
+          @if (selectedService()?.occupiesPractitioner === false) {
+          <p class="m-0 mt-1 text-xs text-muted">Serviço de máquina — não ocupa o profissional.</p>
+          } @if (practitionerInvalid) {
           <p id="booking-practitioner-error" class="field-error m-0 mt-1">
             Selecione um profissional.
           </p>
           }
         </div>
-        <div class="min-w-0">
-          <label>
-            Duração (minutos)
-            <input
-              gfField
-              formControlName="durationMinutes"
-              type="number"
-              min="5"
-              max="480"
-              required
-              [attr.aria-invalid]="durationInvalid ? true : null"
-              [attr.aria-describedby]="durationInvalid ? 'booking-duration-error' : null"
-            />
-          </label>
-          @if (durationInvalid) {
-          <p id="booking-duration-error" class="field-error m-0 mt-1">
-            Indique uma duração entre 5 e 480 minutos.
-          </p>
-          }
-        </div>
-        <div class="min-w-0">
-          <label>
-            Valor previsto (€)
-            <input
-              gfField
-              formControlName="expectedPrice"
-              type="number"
-              min="0"
-              max="999999.99"
-              step="0.01"
-              required
-              [attr.aria-invalid]="priceInvalid ? true : null"
-              [attr.aria-describedby]="priceInvalid ? 'booking-price-error' : null"
-            />
-          </label>
-          @if (priceInvalid) {
-          <p id="booking-price-error" class="field-error m-0 mt-1">
-            Indique um valor entre 0 e 999 999,99 €.
-          </p>
-          }
-        </div>
-        <div class="full min-w-0">
-          <label>
-            Observações administrativas
-            <span class="help">Opcional. Não incluir informação clínica.</span>
-            <textarea
-              gfField
-              formControlName="administrativeNotes"
-              maxlength="1000"
-              rows="2"
-              placeholder="Por exemplo, contacto preferencial"
-              [attr.aria-invalid]="notesInvalid ? true : null"
-              [attr.aria-describedby]="notesInvalid ? 'booking-notes-error' : null"
-            ></textarea>
-          </label>
-          @if (notesInvalid) {
-          <p id="booking-notes-error" class="field-error m-0 mt-1">Use até 1000 caracteres.</p>
-          }
+      </div>
+
+      <div class="mt-4 border-t border-line pt-3">
+        <button
+          gfButton
+          variant="quiet"
+          type="button"
+          class="w-full justify-between"
+          [attr.aria-expanded]="moreOptionsOpen()"
+          aria-controls="booking-more-options"
+          (click)="moreOptionsOpen.set(!moreOptionsOpen())"
+        >
+          <span>{{ moreOptionsOpen() ? 'Menos opções' : 'Mais opções' }}</span>
+          <span class="text-xs font-normal text-muted tabular-nums">{{ optionsSummary() }}</span>
+        </button>
+        <div
+          id="booking-more-options"
+          [hidden]="!moreOptionsOpen()"
+          class="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2"
+        >
+          <div class="min-w-0">
+            <label class="flex flex-col gap-1">
+              Duração (minutos)
+              <input
+                gfField
+                formControlName="durationMinutes"
+                type="number"
+                min="5"
+                max="480"
+                required
+                [attr.aria-invalid]="durationInvalid ? true : null"
+                [attr.aria-describedby]="durationInvalid ? 'booking-duration-error' : null"
+              />
+            </label>
+            @if (durationInvalid) {
+            <p id="booking-duration-error" class="field-error m-0 mt-1">
+              Indique uma duração entre 5 e 480 minutos.
+            </p>
+            }
+          </div>
+          <div class="min-w-0">
+            <label class="flex flex-col gap-1">
+              Valor previsto (€)
+              <input
+                gfField
+                formControlName="expectedPrice"
+                type="number"
+                min="0"
+                max="999999.99"
+                step="0.01"
+                required
+                [attr.aria-invalid]="priceInvalid ? true : null"
+                [attr.aria-describedby]="priceInvalid ? 'booking-price-error' : null"
+              />
+            </label>
+            @if (priceInvalid) {
+            <p id="booking-price-error" class="field-error m-0 mt-1">
+              Indique um valor entre 0 e 999 999,99 €.
+            </p>
+            }
+          </div>
+          <div class="min-w-0 md:col-span-2">
+            <label class="flex flex-col gap-1">
+              Observações administrativas
+              <span class="text-xs font-normal text-muted"
+                >Opcional. Não incluir informação clínica.</span
+              >
+              <textarea
+                gfField
+                formControlName="administrativeNotes"
+                maxlength="1000"
+                rows="2"
+                placeholder="Por exemplo, contacto preferencial"
+                [attr.aria-invalid]="notesInvalid ? true : null"
+                [attr.aria-describedby]="notesInvalid ? 'booking-notes-error' : null"
+              ></textarea>
+            </label>
+            @if (notesInvalid) {
+            <p id="booking-notes-error" class="field-error m-0 mt-1">Use até 1000 caracteres.</p>
+            }
+          </div>
         </div>
       </div>
     </fieldset>
-    <p class="help">
+    @if (isOutsideHours()) {
+    <p class="mt-3 mb-0 text-sm text-muted">
       Pode marcar fora do horário habitual, por exemplo em horas extra. Confirme a disponibilidade
       com o profissional.
     </p>
-    @if (error()) {
-    <p class="alert" role="alert">{{ error() }}</p>
+    } @if (error()) {
+    <gf-alert tone="danger" class="mt-3">{{ error() }}</gf-alert>
     }
     <div class="form-actions">
       <button

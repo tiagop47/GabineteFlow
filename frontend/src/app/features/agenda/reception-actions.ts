@@ -14,30 +14,34 @@ import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
   imports: [Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (appointment().patientPhone; as phone) {
-      <a class="block text-sm text-brand-700 underline" [href]="'tel:' + phone">{{ phone }}</a>
-    }
-    @if (whatsappUrl(); as url) {
-      <a gfButton variant="quiet" [href]="url" target="_blank" rel="noopener noreferrer">
-        <gf-icon name="message" /> WhatsApp
-        <span class="sr-only">
-          — confirmar consulta de {{ appointment().patientName }} (abre numa nova janela)</span
-        >
-      </a>
-    }
-    @if (appointment().status === 'Scheduled' || appointment().status === 'Confirmed') {
-      @if (appointment().attendance === 'Arrived') {
-        <gf-badge tone="info">Na receção · Chegou</gf-badge>
-      } @else if (appointment().attendance === 'InService') {
-        <gf-badge tone="success">Em atendimento</gf-badge>
-      } @else if (!appointment().pendingApproval && canReceive()) {
-        <button gfButton class="mt-2" [disabled]="busy()" (click)="arrive()">
-          {{ busy() ? 'A registar…' : 'Registar chegada' }}
-        </button>
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+      @if (appointment().patientPhone; as phone) {
+        <a class="text-sm font-medium text-brand-700 underline" [href]="'tel:' + phone">{{
+          phone
+        }}</a>
       }
-    }
+      @if (whatsappUrl(); as url) {
+        <a gfButton variant="quiet" [href]="url" target="_blank" rel="noopener noreferrer">
+          <gf-icon name="message" /> WhatsApp
+          <span class="sr-only">
+            — confirmar marcação de {{ appointment().patientName }} (abre numa nova janela)</span
+          >
+        </a>
+      }
+      @if (appointment().status === 'Scheduled' || appointment().status === 'Confirmed') {
+        @if (appointment().attendance === 'Arrived') {
+          <gf-badge tone="info">Na receção · Chegou</gf-badge>
+        } @else if (appointment().attendance === 'InService') {
+          <gf-badge tone="success">Em atendimento</gf-badge>
+        } @else if (!appointment().pendingApproval && canReceive()) {
+          <button gfButton variant="primary" [disabled]="busy()" (click)="arrive()">
+            {{ busy() ? 'A registar…' : 'Registar chegada' }}
+          </button>
+        }
+      }
+    </div>
     @if (error()) {
-      <gf-alert tone="danger">{{ error() }}</gf-alert>
+      <gf-alert tone="danger" class="mt-2">{{ error() }}</gf-alert>
     }
   `,
 })
