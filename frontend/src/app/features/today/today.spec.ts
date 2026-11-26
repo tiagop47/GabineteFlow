@@ -132,7 +132,7 @@ describe('Hoje', () => {
     const fixture = await start(practitioner);
     const text = fixture.nativeElement.textContent ?? '';
 
-    expect(text).toContain('Consultas por confirmar');
+    expect(text).toContain('Marcações por confirmar');
     expect(text).not.toContain('Caixa por abrir');
     expect(text).not.toContain('Contactos por confirmar no XD');
     expect(text).not.toContain('Mensagens por resolver');
@@ -789,7 +789,7 @@ describe('Hoje — packs a expirar e pré-ficha', () => {
     expect(fichaLinks[0].className).toContain('min-h-10');
 
     const allLink = Array.from(html.querySelectorAll('a')).find((a) =>
-      a.textContent?.includes('Ver todos os pacientes'),
+      a.textContent?.includes('Ver todos os clientes'),
     );
     expect(allLink?.getAttribute('href')).toBe('/pacientes');
     expect(allLink?.className).toContain('min-h-10');
@@ -824,7 +824,7 @@ describe('Hoje — packs a expirar e pré-ficha', () => {
     const fixture = await start();
     const text = fixture.nativeElement.textContent ?? '';
     expect(text).toContain('Packs a expirar');
-    expect(text).not.toContain('Ver todos os pacientes');
+    expect(text).not.toContain('Ver todos os clientes');
     expect(text).not.toContain('a expirar ·');
   });
 
