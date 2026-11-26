@@ -9,7 +9,7 @@ describe('PublicMapCard', () => {
     }).compileComponents();
   });
 
-  it('renderiza mapa SVG estático sem iframe e link seguro para direções no Google Maps', () => {
+  it('mostra pré-visualização neutra sem iframe antes do clique e carrega Google Maps ao clicar em Ver mapa', () => {
     const fixture = TestBed.createComponent(PublicMapCard);
     fixture.componentRef.setInput('clinicName', 'Atelier Aurora · Porto');
     fixture.componentRef.setInput('address', 'Rua Exemplo, 42, 4050-377 Porto');
@@ -22,10 +22,8 @@ describe('PublicMapCard', () => {
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('iframe')).toBeNull();
-    const svg = el.querySelector('svg[role="img"]');
-    expect(svg).not.toBeNull();
-    expect(svg?.getAttribute('aria-label')).toBe(
-      'Mapa ilustrativo da localização de Atelier Aurora · Porto',
+    expect(el.textContent).toContain(
+      'O mapa é fornecido pelo Google; ao abrir, aplicam-se as regras de privacidade do Google.',
     );
     expect(el.textContent).toContain('Porto');
     expect(el.textContent).toContain('Rua Exemplo, 42, 4050-377 Porto');
@@ -37,9 +35,28 @@ describe('PublicMapCard', () => {
       'Abrir direções (abre no Google Maps)',
     );
     expect(link?.getAttribute('href')).toContain('https://www.google.com/maps/dir/?api=1');
+
+    const openBtn = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Ver mapa'),
+    );
+    expect(openBtn).toBeDefined();
+    openBtn?.click();
+    fixture.detectChanges();
+
+    const iframe = el.querySelector('iframe');
+    expect(iframe).not.toBeNull();
+    expect(iframe?.getAttribute('src')).toBe(
+      'https://www.google.com/maps?q=Rua%20Exemplo%2C%2042%2C%204050-377%20Porto&output=embed',
+    );
+    expect(iframe?.getAttribute('loading')).toBe('lazy');
+    expect(iframe?.getAttribute('referrerpolicy')).toBe('no-referrer-when-downgrade');
+    expect(iframe?.getAttribute('title')).toBe('Mapa de localização de Atelier Aurora · Porto');
+    expect(
+      Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Ver mapa')),
+    ).toBeUndefined();
   });
 
-  it('usa o nome do estabelecimento no rodapé do mapa quando não há localidade', () => {
+  it('usa o nome do estabelecimento quando não há localidade e reinicia o mapa ao mudar de morada', () => {
     const fixture = TestBed.createComponent(PublicMapCard);
     fixture.componentRef.setInput('clinicName', 'Espaço Central');
     fixture.componentRef.setInput('address', 'Avenida Principal, 10');
@@ -52,5 +69,13 @@ describe('PublicMapCard', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Espaço Central');
     expect(el.textContent).toContain('Avenida Principal, 10');
+
+    el.querySelector('button')?.click();
+    fixture.detectChanges();
+    expect(el.querySelector('iframe')).not.toBeNull();
+
+    fixture.componentRef.setInput('address', 'Rua Nova, 20');
+    fixture.detectChanges();
+    expect(el.querySelector('iframe')).toBeNull();
   });
 });

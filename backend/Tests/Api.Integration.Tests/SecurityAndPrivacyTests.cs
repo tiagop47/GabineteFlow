@@ -413,6 +413,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         using var response = await client.GetAsync("/api/auth/csrf");
         var csp = response.Headers.GetValues("Content-Security-Policy").Single();
         Assert.Contains("frame-ancestors 'none'", csp);
+        Assert.Contains("frame-src https://www.google.com;", csp);
         Assert.Contains("script-src 'self';", csp);
         Assert.Contains("object-src 'none'", csp);
         Assert.Equal("DENY", response.Headers.GetValues("X-Frame-Options").Single());
