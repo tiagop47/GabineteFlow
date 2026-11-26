@@ -469,6 +469,9 @@ public sealed class OnlineBookingRepository(
     public Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct) =>
         db.PublicProfiles.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
 
+    public Task<bool> HasCoverPhotoAsync(Guid clinic, CancellationToken ct) =>
+        db.OnlineBookingCoverPhotos.AsNoTracking().AnyAsync(p => p.ClinicId == clinic && p.Png != null, ct);
+
     public async Task SaveProfileAsync(
         PublicProfile profile,
         bool isNew,
@@ -550,6 +553,27 @@ public sealed class OnlineBookingRepository(
                     : null
             )
         ).ToListAsync(ct);
+
+    public async Task<IReadOnlySet<Guid>> ListPublishedPhotoSubjectIdsAsync(
+        Guid clinic,
+        IReadOnlyCollection<Guid> subjectIds,
+        CancellationToken ct
+    )
+    {
+        if (subjectIds.Count == 0)
+            return new HashSet<Guid>();
+        var ids = await db.Set<OnlineBookingPhoto>()
+            .AsNoTracking()
+            .Where(photo =>
+                photo.ClinicId == clinic
+                && photo.Published
+                && photo.Png != null
+                && subjectIds.Contains(photo.PractitionerId)
+            )
+            .Select(photo => photo.PractitionerId)
+            .ToListAsync(ct);
+        return ids.ToHashSet();
+    }
 
     public async Task<IReadOnlyList<PublicPractitioner>> ListPublishedEquipmentForBookingAsync(
         Guid clinic,

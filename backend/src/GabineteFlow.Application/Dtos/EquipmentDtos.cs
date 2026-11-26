@@ -10,7 +10,8 @@ public sealed record EquipmentView(
     bool Published = false,
     string? PublicDescription = null,
     bool InMaintenance = false,
-    int CleanupMinutes = 0
+    int CleanupMinutes = 0,
+    bool HasPublishedPhoto = false
 );
 
 public sealed record CreateEquipment(
