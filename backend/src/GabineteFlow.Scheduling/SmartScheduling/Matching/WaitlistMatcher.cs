@@ -61,7 +61,7 @@ public sealed class WaitlistMatcher
     private static RankedMatch? Match(WaitlistCandidate candidate, AppointmentVacancy vacancy)
     {
         Rules.Identifier(candidate.EntryId, "Entrada de lista de espera");
-        Rules.Identifier(candidate.PatientId, "Paciente");
+        Rules.Identifier(candidate.PatientId, "Cliente");
         Rules.Duration(candidate.DurationMinutes);
         var duration = TimeSpan.FromMinutes(candidate.DurationMinutes);
         var start = candidate

@@ -364,7 +364,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         );
         Assert.Equal(JsonValueKind.Null, after.GetProperty("xd").GetProperty("customer").ValueKind);
         Assert.Equal(
-            "Paciente anonimizado",
+            "Cliente anonimizado",
             after.GetProperty("appointment").GetProperty("patientName").GetString()
         );
         using var edit = await Send(
@@ -514,7 +514,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var stored = await db.Patients.AsNoTracking().SingleAsync(x => x.Id == patient);
         Assert.Equal(
-            ("Paciente anonimizado", null, null, null, false),
+            ("Cliente anonimizado", null, null, null, false),
             (stored.Name, stored.Email, stored.Phone, stored.TaxNumber, stored.Active)
         );
         Assert.Equal(1, await db.ClinicalRecords.CountAsync(x => x.PatientId == patient));
