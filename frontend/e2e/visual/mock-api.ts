@@ -644,7 +644,7 @@ export async function installMockApi(
       });
       return;
     }
-    if (method === 'GET' && path === '/api/public/booking/stores') {
+    if (method === 'GET' && path === '/api/public/stores') {
       await route.fulfill({
         json: state === 'empty' ? { stores: [] } : PUBLIC_STORES_FIXTURE,
       });

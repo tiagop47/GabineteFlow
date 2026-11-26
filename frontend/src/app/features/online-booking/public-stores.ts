@@ -63,8 +63,20 @@ export class PublicStores {
       .subscribe((stores) => {
         this.stores.set(stores);
         if (stores.length === 1) {
-          // Keep the skeleton while the single store's page takes over.
-          void this.router.navigate(['/g', stores[0].slug], { replaceUrl: true });
+          // Keep the skeleton while the single store's page takes over; a rejected or
+          // cancelled navigation must not leave the page stuck loading.
+          void this.router
+            .navigate(['/g', stores[0].slug], { replaceUrl: true })
+            .then((navigated) => {
+              if (!navigated) {
+                this.failed.set(true);
+                this.loading.set(false);
+              }
+            })
+            .catch(() => {
+              this.failed.set(true);
+              this.loading.set(false);
+            });
           return;
         }
         this.loading.set(false);
