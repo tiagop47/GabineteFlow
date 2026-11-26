@@ -105,7 +105,8 @@ public sealed record PublicProfileView(
     bool ShowContacts,
     int Version,
     bool? PagePublished = null,
-    bool HasCoverPhoto = false
+    bool HasCoverPhoto = false,
+    bool ShowPrices = false
 );
 
 public sealed record SavePublicProfile(
@@ -123,7 +124,8 @@ public sealed record SavePublicProfile(
     [property: JsonRequired] bool ShowEquipment,
     [property: JsonRequired] bool ShowContacts,
     [property: JsonRequired] int Version,
-    bool? PagePublished = null
+    bool? PagePublished = null,
+    bool ShowPrices = false
 );
 
 public sealed record PublicNewsView(
@@ -152,14 +154,15 @@ public sealed record PublicHomeContacts(
     string? OpeningHours
 );
 
-/// <summary>Published, active service. Never the price.</summary>
+/// <summary>Published, active service. Price is populated only when the clinic opts in via ShowPrices.</summary>
 public sealed record PublicHomeService(
     Guid Id,
     string Name,
     int DurationMinutes,
     string? Description,
     string? Category,
-    Guid? EquipmentId = null
+    Guid? EquipmentId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Price = null
 );
 
 public sealed record PublicHomeEquipment(
