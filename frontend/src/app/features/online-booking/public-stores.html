@@ -3,49 +3,84 @@
 } @else if (failed()) {
 <gf-public-state kind="server-error" (retry)="retry()" />
 } @else {
-<header class="sticky top-0 z-20 border-b border-line/60 bg-canvas/85 backdrop-blur-md">
-  <div class="mx-auto flex min-h-14 max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
+<a class="skip-link" href="/lojas#main" (click)="focusMain($event, main)">
+  Saltar para o conteúdo principal
+</a>
+<header class="sticky top-0 z-20 border-b border-line/60 bg-canvas/90 backdrop-blur-md">
+  <div class="mx-auto flex min-h-16 max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
     <span
-      class="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-700 text-surface"
+      class="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-700 text-surface shadow-card"
       aria-hidden="true"
     >
       <gf-icon name="building" />
     </span>
-    <p class="m-0 text-sm font-semibold tracking-tight text-ink sm:text-base">Lojas</p>
+    <p class="m-0 text-base font-semibold tracking-tight text-ink">Estabelecimentos</p>
   </div>
 </header>
 
 <main
+  #main
   id="main"
   tabindex="-1"
-  class="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 md:py-12"
+  class="mx-auto flex w-full max-w-5xl flex-1 scroll-mt-16 flex-col gap-8 px-4 py-8 sm:px-6 md:py-12"
 >
-  <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">Escolha a sua loja</h1>
+  <div class="flex flex-col gap-2">
+    <h1 class="m-0 text-public-display font-semibold text-ink">Escolha o estabelecimento</h1>
+    <p class="m-0 max-w-2xl text-base leading-relaxed text-muted">
+      Consulte a página de cada espaço ou faça diretamente a sua marcação online.
+    </p>
+  </div>
+
   @if (loading()) {
-  <p class="sr-only" role="status">A carregar lojas.</p>
-  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+  <p class="sr-only" role="status">A carregar estabelecimentos.</p>
+  <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
     @for (card of [1, 2, 3]; track card) {
-    <section gfCard class="flex flex-col gap-4 p-5">
-      <gf-skeleton width="full" />
-      <gf-skeleton width="half" />
-      <gf-skeleton width="three-quarters" />
-      <gf-skeleton width="quarter" />
+    <section
+      class="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card"
+    >
+      <div class="aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle p-4">
+        <gf-skeleton shape="block" width="full" />
+      </div>
+      <div class="flex flex-col gap-3 p-5 sm:p-6">
+        <gf-skeleton width="three-quarters" />
+        <gf-skeleton width="full" />
+        <gf-skeleton width="half" />
+        <gf-skeleton width="quarter" />
+      </div>
     </section>
     }
   </div>
   } @else if (!stores().length) {
-  <section gfCard class="p-6 sm:p-8">
+  <section class="rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-10">
     <gf-empty-state
-      title="Sem lojas disponíveis"
-      description="De momento não há lojas com página publicada. Tente novamente mais tarde."
+      title="Sem estabelecimentos disponíveis"
+      description="De momento não há páginas publicadas. Tente novamente mais tarde."
     />
   </section>
   } @else {
-  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    @for (store of stores(); track store.slug) {
-    <article gfCard class="flex flex-col overflow-hidden p-0 shadow-card">
-      <div class="aspect-video w-full overflow-hidden border-b border-line/60 bg-brand-50">
-        @if (coverFor(store); as cover) {
+  <div class="grid gap-6" [class]="storesGridClass()">
+    @for (store of stores(); track store.slug; let idx = $index) {
+    <article
+      class="motion-safe:duration-panel flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion motion-safe:hover:-translate-y-0.5"
+    >
+      <div class="relative aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle">
+        @if (store.bookingEnabled) {
+        <span
+          class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full bg-success-soft px-3.5 py-1.5 text-xs font-semibold text-success shadow-public-pill"
+          data-testid="store-status-badge"
+        >
+          <span class="size-2 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+          <span class="truncate">Marcação online</span>
+        </span>
+        } @else {
+        <span
+          class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full bg-subtle px-3.5 py-1.5 text-xs font-semibold text-ink shadow-public-pill"
+          data-testid="store-status-badge"
+        >
+          <span class="size-2 shrink-0 rounded-full bg-muted" aria-hidden="true"></span>
+          <span class="truncate">Só informações</span>
+        </span>
+        } @if (coverFor(store); as cover) {
         <img
           [src]="cover"
           alt=""
@@ -59,18 +94,63 @@
         />
         } @else {
         <div
-          class="grid size-full place-items-center text-brand-700"
+          class="public-media-placeholder size-full"
+          [class]="toneClass(idx)"
           aria-hidden="true"
           data-testid="store-cover-placeholder"
         >
-          <span class="grid size-12 place-items-center rounded-xl bg-brand-100">
-            <gf-icon name="building" class="size-6" />
-          </span>
+          <svg viewBox="0 0 640 360" class="block size-full" xmlns="http://www.w3.org/2000/svg">
+            <rect
+              x="48"
+              y="32"
+              width="544"
+              height="296"
+              rx="24"
+              fill="var(--placeholder-surface)"
+              stroke="var(--placeholder-frame)"
+              stroke-width="2"
+            />
+            <path
+              d="M140 328 L140 162 A100 100 0 0 1 340 162 L340 328 Z"
+              fill="var(--placeholder-frame)"
+              stroke="var(--placeholder-accent-soft)"
+              stroke-width="2"
+            />
+            <circle cx="278" cy="144" r="30" fill="var(--placeholder-accent-soft)" opacity="0.85" />
+            <rect
+              x="384"
+              y="214"
+              width="164"
+              height="84"
+              rx="20"
+              fill="var(--placeholder-frame)"
+              stroke="var(--placeholder-accent-soft)"
+              stroke-width="2"
+            />
+            <rect
+              x="408"
+              y="242"
+              width="92"
+              height="10"
+              rx="5"
+              fill="var(--placeholder-accent)"
+              opacity="0.32"
+            />
+            <rect
+              x="408"
+              y="264"
+              width="58"
+              height="8"
+              rx="4"
+              fill="var(--placeholder-accent-soft)"
+            />
+          </svg>
         </div>
         }
       </div>
-      <div class="flex flex-1 flex-col gap-3 p-5">
-        <h2 class="m-0 text-lg leading-snug font-semibold wrap-anywhere text-ink">
+
+      <div class="flex flex-1 flex-col gap-3 p-5 sm:p-6">
+        <h2 class="m-0 text-xl leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
           {{ store.name }}
         </h2>
         @if (addressOf(store); as address) {
@@ -80,11 +160,11 @@
         </p>
         } @if (store.phone; as phone) { @if (telHref(phone); as tel) {
         <a
-          class="m-0 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          class="m-0 inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           [href]="tel"
         >
           <gf-icon name="phone" class="shrink-0" />
-          <span class="wrap-anywhere">{{ phone }}</span>
+          <span class="wrap-anywhere tabular-nums">{{ phone }}</span>
         </a>
         } @else {
         <p class="m-0 flex items-center gap-2 text-sm text-muted">
@@ -92,15 +172,25 @@
           <span class="wrap-anywhere">{{ phone }}</span>
         </p>
         } }
-        <div class="mt-auto flex flex-wrap gap-2 pt-3">
-          <a gfButton variant="secondary" class="min-h-11" [routerLink]="['/g', store.slug]">
-            Ver loja<span class="sr-only">: {{ store.name }}</span>
-          </a>
+        <div class="mt-auto flex flex-wrap items-center gap-2.5 border-t border-line/60 pt-4">
           @if (store.bookingEnabled) {
-          <a gfButton variant="primary" class="min-h-11" [routerLink]="['/marcar', store.slug]">
+          <a
+            gfButton
+            variant="primary"
+            class="min-h-11 rounded-full! px-5"
+            [routerLink]="['/marcar', store.slug]"
+          >
             Marcar<span class="sr-only">: {{ store.name }}</span>
           </a>
           }
+          <a
+            gfButton
+            variant="secondary"
+            class="min-h-11 rounded-full! px-5"
+            [routerLink]="['/g', store.slug]"
+          >
+            Ver página<span class="sr-only">: {{ store.name }}</span>
+          </a>
         </div>
       </div>
     </article>
@@ -109,11 +199,13 @@
   }
 </main>
 
-<footer class="border-t border-line pt-6">
-  <a
-    class="inline-flex min-h-10 items-center text-sm text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-    [routerLink]="['/entrar']"
-    >Área da equipa</a
-  >
+<footer class="mt-auto border-t border-line/70">
+  <div class="mx-auto flex max-w-5xl items-center justify-between px-4 py-6 sm:px-6">
+    <a
+      class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted no-underline hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      [routerLink]="['/entrar']"
+      >Área da equipa</a
+    >
+  </div>
 </footer>
 }

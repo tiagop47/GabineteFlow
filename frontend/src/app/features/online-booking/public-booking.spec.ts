@@ -182,7 +182,7 @@ describe('Marcação online para o cliente', () => {
         'a[href="/g/sem-horarios"]',
       ),
     );
-    expect(links.some((a) => a.textContent?.includes('Ver página do gabinete'))).toBe(true);
+    expect(links.some((a) => a.textContent?.includes('Ver página inicial'))).toBe(true);
     expect(fixture.nativeElement.querySelector('input[type="date"]')).toBeNull();
     expect(api.slots).not.toHaveBeenCalled();
     expect(buttons()).toHaveLength(0);
@@ -213,7 +213,8 @@ describe('Marcação online para o cliente', () => {
     req.flush(receipt);
     await settle();
     expect(text()).toContain('ABC12345');
-    expect(text()).toContain('A consulta ainda não está confirmada');
+    expect(text()).toContain('Aguarda confirmação');
+    expect(text()).toContain('O horário fica reservado após aprovação.');
     expect(text()).toContain('Não foi enviado qualquer email ou SMS');
     expect(buttons().some((b) => b.textContent?.includes('Enviar pedido'))).toBe(false);
   });
@@ -1165,7 +1166,7 @@ describe('Marcação online para o cliente', () => {
 
     const cards = fixture.nativeElement.querySelectorAll('gf-public-availability');
     expect(cards).toHaveLength(1);
-    expect(cards[0].textContent).toContain('Disponibilidade das máquinas');
+    expect(cards[0].textContent).toContain('Disponibilidade dos equipamentos');
     expect(cards[0].textContent).toContain('Máquina de testes');
     expect(cards[0].textContent).toContain('Próxima vaga neste dia');
   });
@@ -1187,7 +1188,7 @@ describe('Marcação online para o cliente', () => {
   });
 
   it('define o título do documento com o nome do gabinete', () => {
-    expect(TestBed.inject(Title).getTitle()).toBe('Marcar consulta · Gabinete');
+    expect(TestBed.inject(Title).getTitle()).toBe('Marcar · Gabinete');
   });
 
   it('reinicia o estado em memória quando o gabinete muda na mesma rota', async () => {
@@ -1353,7 +1354,7 @@ describe('Marcação online para o cliente', () => {
 
     // The page effect already applied the clinic title before the resume completes.
     fixture.detectChanges();
-    expect(setTitle).toHaveBeenCalledWith('Marcar consulta · Gabinete');
+    expect(setTitle).toHaveBeenCalledWith('Marcar · Gabinete');
 
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
@@ -1361,7 +1362,7 @@ describe('Marcação online para o cliente', () => {
     await settle();
 
     expect(navigate).toHaveBeenCalled();
-    expect(setTitle).toHaveBeenLastCalledWith('Marcar consulta · Gabinete');
+    expect(setTitle).toHaveBeenLastCalledWith('Marcar · Gabinete');
     expect(setTitle.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(
       navigate.mock.invocationCallOrder[0],
     );

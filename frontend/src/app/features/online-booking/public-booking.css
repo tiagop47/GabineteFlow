@@ -1,0 +1,37 @@
+:host [gfField] {
+  min-height: 2.75rem;
+}
+
+.booking-service {
+  min-height: 5.25rem;
+}
+
+.booking-step[aria-current='step'],
+.booking-day[aria-pressed='true'] {
+  background: var(--color-brand-100);
+  color: var(--color-brand-900);
+}
+
+.booking-step:disabled:not([aria-current]) {
+  opacity: 1;
+  color: var(--color-muted);
+}
+
+.booking-step[aria-current='step'] .booking-step-number {
+  background: var(--color-brand-700);
+  color: var(--color-surface);
+}
+
+@media (width < 640px) {
+  .booking-main:has(.booking-next-slot) {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+
+  .booking-next-slot {
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+
+  .booking-main:has(.booking-next-slot) :is(button, input, select) {
+    scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}

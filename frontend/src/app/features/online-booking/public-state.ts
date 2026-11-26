@@ -21,10 +21,9 @@ const COPY: Record<PublicStateKind, StateCopy> = {
   },
   'booking-unavailable': {
     title: 'Marcação online indisponível',
-    description:
-      'A marcação online não está disponível neste momento. Consulte a página do gabinete para outros contactos.',
+    description: 'Consulte os contactos na página inicial.',
     action: 'clinic',
-    actionLabel: 'Ver página do gabinete',
+    actionLabel: 'Ver página inicial',
   },
   'server-error': {
     title: 'Não foi possível carregar a página',
@@ -61,7 +60,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
     >
       <section
         gfCard
-        class="mx-auto flex w-full max-w-xl flex-col items-center gap-4 p-6 text-center shadow-card sm:p-8"
+        class="mx-auto flex w-full max-w-xl flex-col items-center gap-4 rounded-2xl! p-6 text-center shadow-card sm:p-8"
         aria-labelledby="public-state-title"
       >
         <span
@@ -144,7 +143,12 @@ const COPY: Record<PublicStateKind, StateCopy> = {
         <div class="mt-2 flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row">
           @switch (copy().action) {
             @case ('home') {
-              <a gfButton variant="primary" class="min-h-11 justify-center" routerLink="/">
+              <a
+                gfButton
+                variant="primary"
+                class="min-h-11 justify-center rounded-full!"
+                routerLink="/"
+              >
                 {{ copy().actionLabel }}
               </a>
             }
@@ -153,7 +157,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
                 <a
                   gfButton
                   variant="primary"
-                  class="min-h-11 justify-center"
+                  class="min-h-11 justify-center rounded-full!"
                   [routerLink]="['/g', clinicSlug]"
                 >
                   {{ copy().actionLabel }}
@@ -165,7 +169,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
                 gfButton
                 variant="primary"
                 type="button"
-                class="min-h-11 justify-center"
+                class="min-h-11 justify-center rounded-full!"
                 (click)="retry.emit()"
               >
                 {{ copy().actionLabel }}
@@ -173,7 +177,12 @@ const COPY: Record<PublicStateKind, StateCopy> = {
             }
           }
           @if (secondaryHome() && copy().action !== 'home') {
-            <a gfButton variant="secondary" class="min-h-11 justify-center" routerLink="/">
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 justify-center rounded-full!"
+              routerLink="/"
+            >
               Voltar ao início
             </a>
           }

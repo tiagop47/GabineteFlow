@@ -658,7 +658,7 @@ describe('Área de cliente', () => {
     expect(root.querySelector('a[href="/marcar/gabinete"]')).toBeNull();
     expect(root.querySelector('input#portal-email')).not.toBeNull();
     (root.querySelector('summary') as HTMLElement).click();
-    expect(root.textContent).toContain('O aviso de privacidade do gabinete está indisponível.');
+    expect(root.textContent).toContain('O aviso de privacidade está indisponível.');
   });
 
   it('só mostra a CTA quando a marcação pública responde 200 (incluindo deep link com página oculta)', async () => {

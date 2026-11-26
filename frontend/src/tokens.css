@@ -33,12 +33,77 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 28px;
 
   --shadow-card: 0 1px 2px rgb(36 59 50 / 0.06);
+  --shadow-card-hover: 0 4px 14px rgb(36 59 50 / 0.08), 0 10px 24px rgb(40 85 72 / 0.07);
+  --shadow-bar: 0 -2px 10px rgb(36 59 50 / 0.06), 0 8px 28px rgb(36 59 50 / 0.12);
+  --shadow-public-pill: 0 1px 4px rgb(36 59 50 / 0.16);
   --shadow-overlay: 0 12px 32px rgb(36 59 50 / 0.18);
+
+  /* Public page display/headline scale (docs/UI-GUIDELINES.md §3). */
+  --text-public-display: clamp(2.125rem, 3.8vw, 3.375rem);
+  --text-public-display--line-height: 1.08;
+  --text-public-display--letter-spacing: -0.028em;
+  --text-public-headline: clamp(1.625rem, 2.4vw, 2.25rem);
+  --text-public-headline--line-height: 1.18;
+  --text-public-headline--letter-spacing: -0.02em;
 
   /* Motion: micro for hover/state changes, panel for drawers and menus. prefers-reduced-motion turns both off. */
   --duration-micro: 150ms;
   --duration-panel: 200ms;
   --ease-motion: cubic-bezier(0, 0, 0.2, 1);
+}
+
+@layer components {
+  /* Distinct tonal palettes for equipment/store covers without photos (no raw hex values). */
+  .public-media-placeholder {
+    background: linear-gradient(135deg, var(--placeholder-bg-start), var(--placeholder-bg-end));
+  }
+
+  .public-tone-0 {
+    --placeholder-bg-start: var(--color-brand-100);
+    --placeholder-bg-end: var(--color-brand-50);
+    --placeholder-frame: var(--color-surface);
+    --placeholder-surface: color-mix(in srgb, var(--color-brand-50) 70%, var(--color-surface));
+    --placeholder-accent: var(--color-brand-600);
+    --placeholder-accent-soft: var(--color-brand-200);
+  }
+
+  .public-tone-1 {
+    --placeholder-bg-start: var(--color-info-soft);
+    --placeholder-bg-end: var(--color-surface);
+    --placeholder-frame: var(--color-surface);
+    --placeholder-surface: color-mix(in srgb, var(--color-info-soft) 55%, var(--color-surface));
+    --placeholder-accent: var(--color-info);
+    --placeholder-accent-soft: color-mix(in srgb, var(--color-info) 24%, var(--color-surface));
+  }
+
+  .public-tone-2 {
+    --placeholder-bg-start: var(--color-warning-soft);
+    --placeholder-bg-end: var(--color-surface);
+    --placeholder-frame: var(--color-surface);
+    --placeholder-surface: color-mix(in srgb, var(--color-warning-soft) 55%, var(--color-surface));
+    --placeholder-accent: var(--color-warning);
+    --placeholder-accent-soft: color-mix(in srgb, var(--color-warning) 24%, var(--color-surface));
+  }
+
+  .public-tone-3 {
+    --placeholder-bg-start: var(--color-success-soft);
+    --placeholder-bg-end: var(--color-surface);
+    --placeholder-frame: var(--color-surface);
+    --placeholder-surface: color-mix(in srgb, var(--color-success-soft) 55%, var(--color-surface));
+    --placeholder-accent: var(--color-success);
+    --placeholder-accent-soft: color-mix(in srgb, var(--color-success) 24%, var(--color-surface));
+  }
+
+  .public-tone-4 {
+    --placeholder-bg-start: var(--color-danger-soft);
+    --placeholder-bg-end: var(--color-surface);
+    --placeholder-frame: var(--color-surface);
+    --placeholder-surface: color-mix(in srgb, var(--color-danger-soft) 55%, var(--color-surface));
+    --placeholder-accent: var(--color-danger);
+    --placeholder-accent-soft: color-mix(in srgb, var(--color-danger) 24%, var(--color-surface));
+  }
 }
