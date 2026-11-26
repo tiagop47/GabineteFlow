@@ -157,6 +157,7 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   templateUrl: './public-booking.html',
+  styleUrl: './public-booking.css',
 })
 export class PublicBooking implements OnInit, OnChanges {
   readonly slug = input.required<string>();
@@ -235,6 +236,7 @@ export class PublicBooking implements OnInit, OnChanges {
     return zone ? formatTimeZoneLabel(zone) : '';
   });
   protected readonly serviceSearch = signal('');
+  protected readonly showAllServices = signal(false);
   protected readonly services = computed(() => {
     const normalize = (text: string) =>
       text
@@ -277,7 +279,7 @@ export class PublicBooking implements OnInit, OnChanges {
 
   private applyTitle(): void {
     const clinicName = this.page()?.clinicName;
-    if (clinicName) this.title.setTitle(`Marcar consulta · ${clinicName}`);
+    if (clinicName) this.title.setTitle(`Marcar · ${clinicName}`);
   }
   protected readonly firstDay = computed(() => (this.page() ? today(this.page()!.timeZone) : ''));
   protected readonly lastDay = computed(() =>
@@ -304,6 +306,14 @@ export class PublicBooking implements OnInit, OnChanges {
       });
     }
     return periods.filter((period) => period.slots.length);
+  });
+  protected readonly nextSlot = computed(() => {
+    if (this.loadingSlots() || this.slotError()) return null;
+    let next: PublicSlot | null = null;
+    for (const slot of this.slots()) {
+      if (!next || Date.parse(slot.startsAt) < Date.parse(next.startsAt)) next = slot;
+    }
+    return next;
   });
 
   async ngOnInit(): Promise<void> {
@@ -367,6 +377,7 @@ export class PublicBooking implements OnInit, OnChanges {
     this.authGateError.set(null);
     this.pageState.set('loading');
     this.page.set(null);
+    this.showAllServices.set(false);
     this.serviceId.set(null);
     this.practitionerId.set(null);
     this.date.set('');
@@ -1057,8 +1068,8 @@ export class PublicBooking implements OnInit, OnChanges {
       `Profissional: ${r.practitionerName}`,
       `${this.longDate(r.startsAt)}, ${this.time(r.startsAt)}–${this.time(r.endsAt)}`,
       this.timeZoneLabel(),
-      'O gabinete irá contactá-lo por telefone para confirmar.',
-      'Este comprovativo não confirma a consulta nem constitui um recibo de pagamento.',
+      'Receberá um contacto por telefone para confirmar o pedido.',
+      'Este comprovativo regista o pedido e não serve como recibo de pagamento.',
     ].join('\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
