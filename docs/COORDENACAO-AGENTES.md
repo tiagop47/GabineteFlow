@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Seletor de loja no cabeçalho público (concluído)
+
+Worktree `seletor`, ramo `ux/seletor-loja`. `public-chrome.ts`, testes e atributos dos cabeçalhos de `/g` e `/marcar`; corpo de `public-home.html` preservado. Lista lazy, erro/repetição, Escape/clique fora e restauro de foco. Vitest filtrado 111/111; ESLint, lint:ui, Prettier e build aprovados. Edge com API sintética 390/1440: lazy, foco, rotas e ausência de overflow; capturas `.local/captures/seletor-{390,1440}.png`. Sem indicador em `/marcar`, permite descoberta inicial mesmo numa instalação com uma loja (documentado no contrato). Reserva libertada; integração/gate conjunto pelo coordenador, sem contentores executados.
+
 ### 2026-11-26 — Codex — Nome dos perfis de agenda em vários gabinetes (concluído)
 
 `fix/nome-perfil-agenda` (`gf-wt/fix-nome`). A sincronização transacional de `UpdateAsync` já abrangia os dois gabinetes e reparava divergências antigas ao guardar. O seletor recarrega os perfis ao guardar, assinala a divergência e oferece criação explícita através da API. A troca preserva a proteção do histórico. Reservas libertadas.
