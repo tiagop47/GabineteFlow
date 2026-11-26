@@ -153,9 +153,16 @@ const LOADED_CASES: LoadedScreenCase[] = [
     route: '/configuracao',
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Configuração' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
-      await expect(page.getByText('Fisioterapia Motora')).toBeVisible();
+      const tabs = page.getByRole('tablist', { name: 'Secções da configuração' });
+      await expect(tabs.getByRole('tab', { name: 'Serviços' })).toBeVisible();
+
+      await tabs.getByRole('tab', { name: 'Serviços' }).click();
+      await expect(page.getByText('Fisioterapia Motora').first()).toBeVisible();
+
+      await tabs.getByRole('tab', { name: 'Máquinas' }).click();
       await expect(page.getByText('Laser Terapêutico L1', { exact: true })).toBeVisible();
+
+      await tabs.getByRole('tab', { name: 'Tipos' }).click();
       const serviceTypes = page.getByRole('tab', { name: 'Tipos de serviço' });
       await serviceTypes.focus();
       await serviceTypes.press('ArrowRight');
@@ -169,6 +176,13 @@ const LOADED_CASES: LoadedScreenCase[] = [
       await specialties.press('ArrowLeft');
       await expect(serviceTypes).toHaveAttribute('aria-selected', 'true');
       await serviceTypes.blur();
+
+      await tabs.getByRole('tab', { name: 'Funcionários' }).click();
+      await expect(page.getByText('Contas de funcionários')).toBeVisible();
+
+      await tabs.getByRole('tab', { name: 'Gabinete' }).click();
+      await expect(page.getByRole('heading', { name: 'Identifique o gabinete' })).toBeVisible();
+      await expect(page.getByText('Clínica Tejo · Lisboa').first()).toBeVisible();
     },
   },
   {
