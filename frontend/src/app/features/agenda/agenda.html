@@ -16,7 +16,7 @@ session.user()?.roles?.includes('Reception'))) {
   />
 </section>
 } @else {
-<section gfCard class="calendar-panel overflow-hidden" aria-label="Agenda de consultas">
+<section gfCard class="calendar-panel overflow-hidden" aria-label="Agenda de marcações">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
     <div class="flex items-center gap-2">
       <button gfButton aria-label="Período anterior" (click)="move(-1)">
@@ -51,9 +51,9 @@ session.user()?.roles?.includes('Reception'))) {
       </button>
     </div>
   </div>
-  <div class="flex flex-wrap items-end gap-3 px-4 pb-4 text-sm">
-    <label [class.max-md:hidden]="!filtersOpen()"
-      ><span class="sr-only">Data da agenda</span
+  <div class="grid grid-cols-1 gap-3 px-4 pb-4 text-sm md:flex md:flex-wrap md:items-end">
+    <label class="flex flex-col gap-1 md:w-44 md:shrink-0" [class.max-md:hidden]="!filtersOpen()"
+      ><span class="text-xs font-medium text-muted">Data</span
       ><input
         gfField
         #dateInput
@@ -64,8 +64,8 @@ session.user()?.roles?.includes('Reception'))) {
         max="2100-12-31"
     /></label>
     @if (canReadBoard()) {
-    <label class="max-md:min-w-0 max-md:flex-1" [class.max-md:hidden]="!filtersOpen()"
-      ><span class="sr-only">Filtrar por profissional</span>
+    <label class="flex flex-col gap-1 md:w-56 md:shrink-0" [class.max-md:hidden]="!filtersOpen()"
+      ><span class="text-xs font-medium text-muted">Profissional</span>
       <select
         gfField
         #professional
@@ -82,28 +82,42 @@ session.user()?.roles?.includes('Reception'))) {
       </select>
     </label>
     }
-    <label class="flex min-w-40 flex-1 flex-col gap-1 max-md:order-first md:min-w-48"
-      ><span class="max-md:sr-only">Procurar cliente na agenda</span>
-      <input
-        gfField
-        type="search"
-        placeholder="Nome ou telemóvel"
-        (input)="onSearchInput($event)"
-      />
-    </label>
+    <div class="flex items-end gap-2 max-md:order-first md:min-w-48 md:flex-1">
+      <label class="flex min-w-0 flex-1 flex-col gap-1"
+        ><span class="text-xs font-medium text-muted">Pesquisa</span>
+        <input
+          gfField
+          type="search"
+          placeholder="Nome ou telemóvel"
+          (input)="onSearchInput($event)"
+        />
+      </label>
+      <button
+        gfButton
+        class="shrink-0 md:hidden"
+        [attr.aria-expanded]="filtersOpen()"
+        (click)="filtersOpen.set(!filtersOpen())"
+      >
+        Filtros@if (practitioner()) { · 1 }
+      </button>
+    </div>
+    @if (effectiveMode() === 'week') {
     <button
       gfButton
-      class="max-md:order-first md:hidden"
-      [attr.aria-expanded]="filtersOpen()"
-      (click)="filtersOpen.set(!filtersOpen())"
+      variant="quiet"
+      class="shrink-0 max-md:hidden"
+      [attr.aria-pressed]="weekAllHours()"
+      (click)="weekAllHours.set(!weekAllHours())"
     >
-      Filtros@if (practitioner()) { · 1 }
+      {{ weekAllHours() ? 'Horário habitual' : 'Ver 24 h (00:00–24:00)' }}
     </button>
+    } @else {
     <span
-      class="text-xs text-muted max-md:hidden"
+      class="pb-2.5 text-xs text-muted max-md:hidden"
       [attr.title]="'Fuso horário: ' + session.timeZone()"
       >Horário do gabinete · 00:00–24:00</span
     >
+    }
   </div>
   @if (search().trim() && !loading() && !error()) {
   <p class="m-0 px-4 pb-3 text-sm" role="status">
@@ -138,12 +152,12 @@ session.user()?.roles?.includes('Reception'))) {
     }
   </div>
   } @else { @if (!filtered().length) {<gf-empty-state
-    title="Sem consultas neste período"
+    title="Sem marcações neste período"
     description="As horas continuam disponíveis para marcação."
   />} @if (effectiveMode() === 'day' && canReadBoard() && !resourceGrid().resources.length) {
   <gf-empty-state
     title="Nenhum profissional com agenda neste gabinete"
-    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem dá consultas aqui (pode reutilizar um perfil antigo com as suas consultas).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
+    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem realiza marcações aqui (pode reutilizar um perfil antigo com as suas marcações).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
   />
   } @else if (effectiveMode() === 'day') {
   <p class="sr-only">
@@ -182,8 +196,8 @@ session.user()?.roles?.includes('Reception'))) {
           >
           @switch (resourceState(person)) { @case ('active') {
           <small class="block text-xs text-muted"
-            >{{ dayLoad().get(person.id) ?? 0 }} consulta{{ (dayLoad().get(person.id) ?? 0) === 1 ?
-            '' : 's' }}</small
+            >{{ dayLoad().get(person.id) ?? 0 }} marcaç{{ (dayLoad().get(person.id) ?? 0) === 1 ?
+            'ão' : 'ões' }}</small
           >
           } @case ('unlinked') {
           <small class="block text-xs text-warning"
@@ -317,17 +331,23 @@ session.user()?.roles?.includes('Reception'))) {
   >
     <div
       gfGrid
-      class="calendar week min-w-240"
-      [style.grid-template-columns]="'4rem repeat(7, minmax(12rem, 1fr))'"
+      class="calendar week"
+      [style.grid-template-columns]="'3.5rem repeat(7, minmax(0, 1fr))'"
     >
-      <div class="sticky top-0 left-0 z-20 border-b border-line bg-subtle p-3 text-xs">Hora</div>
+      <div
+        class="sticky top-0 left-0 z-20 border-b border-line bg-subtle px-1.5 py-2 text-xs font-semibold"
+      >
+        Hora
+      </div>
       @for (day of days(); track day) {
-      <div class="sticky top-0 z-10 border-b border-line bg-subtle p-3 text-xs font-semibold">
+      <div
+        class="sticky top-0 z-10 min-w-0 border-b border-line bg-subtle px-1.5 py-2 text-xs leading-tight font-semibold capitalize"
+      >
         {{ dateLabel(day, true) }} @for (appointment of previousDayAppointments(day); track
         appointment.id) {<button
           gfButton
           layout="stack"
-          class="mt-2 w-full overflow-hidden wrap-anywhere"
+          class="mt-2 w-full overflow-hidden px-1.5 py-1.5 text-xs wrap-anywhere"
           (click)="selectAppointment(appointment)"
         >
           {{ appointment.patientName }} · Continua até {{ timeLabel(appointment.endsAt,
@@ -336,17 +356,17 @@ session.user()?.roles?.includes('Reception'))) {
       </div>
       } @for (row of rows(); track row.hour) {
       <div
-        class="sticky left-0 z-10 border-b border-line bg-surface p-2 text-xs text-muted tabular-nums"
+        class="sticky left-0 z-10 border-b border-line bg-surface px-1.5 py-2 text-xs text-muted tabular-nums"
       >
         {{ row.label }}
       </div>
       @for (cell of row.cells; track cell.day) {
-      <div class="week-cell min-h-16 min-w-0 border-r border-b border-line p-1">
+      <div class="week-cell min-h-14 min-w-0 border-r border-b border-line p-1">
         @for (appointment of cell.appointments; track appointment.id) {
         <button
           gfButton
           layout="stack"
-          class="appointment status-card mb-1 w-full overflow-hidden border-l-4"
+          class="appointment status-card mb-1 w-full overflow-hidden border-l-4 px-1.5 py-1.5 text-xs"
           [class]="statusEdge(appointment.status)"
           [attr.data-status]="appointment.status"
           (click)="selectAppointment(appointment)"
@@ -365,7 +385,7 @@ session.user()?.roles?.includes('Reception'))) {
         } @if (session.can('Appointments.Manage')) {<button
           gfButton
           variant="quiet"
-          class="slot-button w-full"
+          class="slot-button w-full px-1"
           [attr.tabindex]="activeWeekSlot().day === cell.day && activeWeekSlot().hour === row.hour ? 0 : -1"
           [attr.data-week-slot]="cell.day + ':' + row.hour"
           [attr.aria-label]="'Marcar para ' + cell.label + ' às ' + row.label"
@@ -387,15 +407,16 @@ session.user()?.roles?.includes('Reception'))) {
     <h2 class="m-0 text-base font-semibold">
       Receção · {{ effectiveMode() === 'day' ? 'Dia' : 'Semana' }}
     </h2>
-    <!-- On a phone the list repeats the board and can grow very long: it opens on request. -->
+    <!-- Collapsed by default on every viewport; remembers the choice per user in localStorage. -->
     <button
       gfButton
-      class="md:hidden"
+      variant="secondary"
       [attr.aria-expanded]="receptionOpen()"
       aria-controls="reception-list"
-      (click)="receptionOpen.set(!receptionOpen())"
+      (click)="toggleReceptionOpen()"
     >
-      {{ receptionOpen() ? 'Ocultar lista' : 'Ver lista (' + receptionPages.total() + ')' }}
+      {{ receptionOpen() ? 'Ocultar lista' : (effectiveMode() === 'day' ? 'Lista do dia' : 'Lista da
+      semana') + ' (' + receptionPages.total() + ')' }}
     </button>
   </div>
   <div id="reception-list" class="reception-list overflow-x-auto" [class.open]="receptionOpen()">
@@ -444,7 +465,7 @@ session.user()?.roles?.includes('Reception'))) {
 </section>
 }
 <div gfGrid class="stats mt-4 grid-cols-2 gap-3 lg:grid-cols-4">
-  @for (stat of [{label: effectiveMode() === 'day' ? 'Consultas do dia' : 'Consultas da semana',
+  @for (stat of [{label: effectiveMode() === 'day' ? 'Marcações do dia' : 'Marcações da semana',
   value: counts().total}, {label: 'Concluídas', value: counts().completed}, {label: 'Cancelamentos',
   value: counts().cancelled}, {label: 'Faltas', value: counts().noShow}]; track stat.label) {
   <div gfCard class="p-4">

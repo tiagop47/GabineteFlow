@@ -472,4 +472,25 @@ describe('Online requests', () => {
     expect(whatsappLink(fixture.nativeElement)!.getAttribute('aria-disabled')).toBeNull();
     expect(whatsappLink(fixture.nativeElement)!.getAttribute('href')).toContain('https://wa.me/');
   });
+
+  it('recolhe o painel quando não há pedidos novos e abre ao clicar', async () => {
+    api.pending.mockReturnValue(of([]));
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const body = html.querySelector<HTMLElement>('#online-requests-body')!;
+    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="online-requests-body"]')!;
+    expect(body.hidden).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(html.querySelector('gf-badge')?.textContent?.trim()).toBe('0');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(body.hidden).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
 });
