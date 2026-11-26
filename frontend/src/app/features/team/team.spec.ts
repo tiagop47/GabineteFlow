@@ -12,6 +12,35 @@ import { ClinicApi } from '../../core/clinic-api';
 import { provideRouter, ActivatedRoute } from '@angular/router';
 
 describe('Equipa e Gabinetes da organização', () => {
+  const originalShowModal = Object.getOwnPropertyDescriptor(
+    HTMLDialogElement.prototype,
+    'showModal',
+  );
+  const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+
+  beforeAll(() => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      },
+    });
+  });
+
+  afterAll(() => {
+    if (originalShowModal)
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  });
+
   let toast: ToastService;
   const toastMessages = () =>
     toast
@@ -30,6 +59,8 @@ describe('Equipa e Gabinetes da organização', () => {
     updateEstablishment: vi.fn(),
     delete: vi.fn(),
     resetPassword: vi.fn(),
+    setPin: vi.fn(),
+    removePin: vi.fn(),
     agendaProfiles: vi.fn(),
     setPermissions: vi.fn(),
   };
@@ -1335,5 +1366,59 @@ describe('Equipa e Gabinetes da organização', () => {
     );
     expect(form).not.toBeNull();
     expect(document.activeElement).toBe(form?.querySelector('input'));
+  });
+
+  it('mostra a secção de PIN do tablet na ficha do funcionário apenas para quem gere a equipa', async () => {
+    const member: TeamMember = {
+      id: 'member-pin-1',
+      userId: 'usr-pin-1',
+      username: 'rita',
+      name: 'Rita Mendes',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    };
+    mockTeamApi.list.mockReturnValue(
+      of({ items: [member], page: 1, pageSize: 20, totalCount: 1, totalPages: 1 }),
+    );
+    mockTeamApi.setPin.mockReturnValue(of(undefined));
+
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance['select'](member);
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('PIN do tablet de assinatura');
+
+    const setButton = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Definir / alterar PIN'),
+    )!;
+    setButton.click();
+    fixture.detectChanges();
+
+    const [pinInput, confirmInput] = Array.from(
+      host.querySelectorAll<HTMLInputElement>('dialog input'),
+    );
+    pinInput.value = '9876';
+    pinInput.dispatchEvent(new Event('input'));
+    confirmInput.value = '9876';
+    confirmInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    host.querySelector<HTMLButtonElement>('dialog button[type="submit"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(mockTeamApi.setPin).toHaveBeenCalledWith('member-pin-1', '9876');
+    expect(host.textContent).toContain('PIN de Rita Mendes guardado.');
+
+    // Without Team.Manage capability, the section is not shown.
+    const previousUser = mockSession.user();
+    mockSession.user.set({ ...previousUser, capabilities: [] });
+    fixture.detectChanges();
+    expect(host.textContent).not.toContain('PIN do tablet de assinatura');
+    mockSession.user.set(previousUser);
   });
 });
