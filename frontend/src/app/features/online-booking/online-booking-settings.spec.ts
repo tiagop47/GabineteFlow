@@ -42,6 +42,8 @@ describe('Preparar a marcação online', () => {
   const coverPhoto = vi.fn();
   const saveCoverPhoto = vi.fn();
   const deleteCoverPhoto = vi.fn();
+  const photo = vi.fn();
+  const equipmentPhoto = vi.fn();
   const defaultProfile: PublicProfile = {
     tagline: null,
     about: null,
@@ -63,11 +65,19 @@ describe('Preparar a marcação online', () => {
     profile.mockReturnValue(of(defaultProfile));
     news.mockReturnValue(of([]));
     coverPhoto.mockReturnValue(of({ pngBase64: null, version: 0 }));
+    photo.mockReturnValue(
+      of({ practitionerId: 'ana', pngBase64: null, published: false, version: 0 }),
+    );
+    equipmentPhoto.mockReturnValue(
+      of({ equipmentId: 'eq-1', pngBase64: null, published: false, version: 0 }),
+    );
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn();
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
         provideRouter([]),
-        { provide: ClinicApi, useValue: { services: () => of([]) } },
+        { provide: ClinicApi, useValue: { services: () => of([]), equipment: () => of([]) } },
         {
           provide: OnlineBookingApi,
           useValue: {
@@ -79,6 +89,8 @@ describe('Preparar a marcação online', () => {
             coverPhoto,
             saveCoverPhoto,
             deleteCoverPhoto,
+            photo,
+            equipmentPhoto,
             settings: () =>
               of({
                 enabled: true,
@@ -125,14 +137,14 @@ describe('Preparar a marcação online', () => {
     const button = (label: string) =>
       Array.from(editor.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
     const preview = () => editor.querySelector('img')?.getAttribute('src');
-    const chooseImage = async () => {
+    const chooseImage = async (width = 1600, height = 900) => {
       const input = editor.querySelector<HTMLInputElement>('input[type="file"]')!;
       Object.defineProperty(input, 'files', {
         value: [new File(['synthetic'], 'cover.png', { type: 'image/png' })],
       });
       vi.stubGlobal(
         'createImageBitmap',
-        vi.fn().mockResolvedValue({ width: 1600, height: 900, close: vi.fn() }),
+        vi.fn().mockResolvedValue({ width, height, close: vi.fn() }),
       );
       const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
         drawImage: vi.fn(),
@@ -156,7 +168,7 @@ describe('Preparar a marcação online', () => {
     coverPhoto.mockReturnValue(of({ pngBase64: 'AA==', version: 3 }));
     const { editor, button, preview } = await openCoverEditor();
     expect(editor.closest('form')).toBeNull();
-    expect(coverPhoto).toHaveBeenCalledOnce();
+    expect(coverPhoto).toHaveBeenCalled();
     expect(preview()).toBe('data:image/png;base64,AA==');
     expect(button('Guardar imagem de capa').disabled).toBe(true);
   });
@@ -207,7 +219,9 @@ describe('Preparar a marcação online', () => {
   });
 
   it('mantém a imagem escolhida após um 412 e grava só depois de atualizar a versão', async () => {
+    // The checklist and the editor both read the cover on init; only the reload needs v4.
     coverPhoto
+      .mockReturnValueOnce(of({ pngBase64: 'AA==', version: 3 }))
       .mockReturnValueOnce(of({ pngBase64: 'AA==', version: 3 }))
       .mockReturnValueOnce(of({ pngBase64: 'Ag==', version: 4 }));
     saveCoverPhoto
@@ -830,7 +844,12 @@ describe('Preparar a marcação online', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     // Bookings disabled + legacy null pagePublished -> no public home link.
-    expect(root.querySelector('a[href="/g/teste"]')).toBeNull();
+    // (The quality card keeps its own «Pré-visualizar página» link to /g/teste.)
+    const statusHomeLink = () =>
+      Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href="/g/teste"]')).find((a) =>
+        a.textContent?.includes('Ver página pública'),
+      );
+    expect(statusHomeLink()).toBeUndefined();
 
     // Save without changing publication mode -> omits pagePublished and preserves highlights.
     const profileForm = root.querySelectorAll('form')[1];
@@ -842,7 +861,7 @@ describe('Preparar a marcação online', () => {
     expect('pagePublished' in firstPayload).toBe(false);
     expect(firstPayload['highlights']).toEqual(['Estacionamento']);
 
-    // Explicitly publish page even while bookings are paused.
+    // Explicitly publish page even while bookings are paused: quality confirmation first.
     const publishedRadio = root.querySelector<HTMLInputElement>(
       'input[formcontrolname="pagePublishedMode"][value="published"]',
     )!;
@@ -852,10 +871,19 @@ describe('Preparar a marcação online', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
 
+    expect(saveProfile).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain('A página vai ficar visível com estes pontos em falta');
+    const publishAnyway = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Publicar mesmo assim'),
+    )!;
+    publishAnyway.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
     expect(saveProfile).toHaveBeenLastCalledWith(
       expect.objectContaining({ pagePublished: true, highlights: ['Estacionamento'], version: 3 }),
     );
-    expect(root.querySelector('a[href="/g/teste"]')).not.toBeNull();
+    expect(statusHomeLink()).toBeDefined();
 
     // Explicitly hide page.
     const hiddenRadio = root.querySelector<HTMLInputElement>(
@@ -870,7 +898,7 @@ describe('Preparar a marcação online', () => {
     expect(saveProfile).toHaveBeenLastCalledWith(
       expect.objectContaining({ pagePublished: false, version: 4 }),
     );
-    expect(root.querySelector('a[href="/g/teste"]')).toBeNull();
+    expect(statusHomeLink()).toBeUndefined();
     fixture.destroy();
   });
 
@@ -897,5 +925,189 @@ describe('Preparar a marcação online', () => {
     expect(qr!.textContent).toContain('/marcar/teste');
     expect(qr!.textContent).toContain('/marcar/teste/conta');
     fixture.destroy();
+  });
+
+  it('mostra o cartão de qualidade com a contagem de pontos essenciais e a pré-visualização', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const card = root.querySelector<HTMLElement>('gf-online-booking-quality-card')!;
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain('Qualidade da página pública');
+    // Sem equipamentos publicados o item não se aplica: 7 pontos essenciais, nenhum OK.
+    expect(card.textContent).toContain('0 de 7 pontos essenciais');
+    expect(card.textContent).toContain('Em falta');
+    expect(card.textContent).toContain('Imagem de capa');
+    expect(card.textContent).toContain('Frase de apresentação');
+    expect(card.textContent).toContain('Aviso de privacidade');
+    const preview = card.querySelector<HTMLAnchorElement>('a[href="/g/teste"]');
+    expect(preview?.textContent).toContain('Pré-visualizar página');
+    expect(preview?.getAttribute('target')).toBe('_blank');
+    fixture.destroy();
+  });
+
+  it('mostra «Pronta a publicar» quando todos os pontos essenciais estão OK', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi.fn().mockReturnValue(
+      of({
+        enabled: true,
+        slug: 'teste',
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        serviceIds: ['s1'],
+        intro: null,
+        privacyNotice: 'Aviso de privacidade do gabinete.',
+        version: 1,
+      }),
+    );
+    const clinic = TestBed.inject(ClinicApi) as unknown as {
+      services: ReturnType<typeof vi.fn>;
+      equipment: ReturnType<typeof vi.fn>;
+    };
+    clinic.services = vi.fn().mockReturnValue(
+      of([
+        {
+          id: 's1',
+          name: 'Consulta',
+          durationMinutes: 30,
+          price: 0,
+          active: true,
+          description: 'Avaliação inicial da condição.',
+        },
+      ]),
+    );
+    clinic.equipment = vi.fn().mockReturnValue(of([]));
+    coverPhoto.mockReturnValue(of({ pngBase64: 'AA==', version: 1 }));
+    profile.mockReturnValue(
+      of({
+        ...defaultProfile,
+        tagline: 'Fisioterapia e reabilitação no centro de Lisboa',
+        addressLine: 'Avenida da Liberdade, 120',
+        postalCode: '1250-146',
+        city: 'Lisboa',
+        phone: '+351 210 000 000',
+        openingHours: 'Segunda a sexta: 09:00–19:00',
+        highlights: ['Estacionamento'],
+        version: 1,
+      }),
+    );
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const card = (fixture.nativeElement as HTMLElement).querySelector(
+      'gf-online-booking-quality-card',
+    )!;
+    expect(card.textContent).toContain('7 de 7 pontos essenciais');
+    expect(card.textContent).toContain('Pronta a publicar');
+    fixture.destroy();
+  });
+
+  it('pede confirmação ao ativar a marcação com pontos essenciais em falta', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi.fn().mockReturnValue(
+      of({
+        enabled: false,
+        slug: 'teste',
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        serviceIds: [],
+        intro: null,
+        version: 1,
+      }),
+    );
+    saveSettings.mockReturnValue(of({ slug: 'teste', enabled: true, version: 2 }));
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const render = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+    };
+
+    const root = fixture.nativeElement as HTMLElement;
+    const enabledBox = root.querySelector<HTMLInputElement>('input[formcontrolname="enabled"]')!;
+    enabledBox.click();
+    fixture.detectChanges();
+    root.querySelectorAll('form')[0].dispatchEvent(new Event('submit', { cancelable: true }));
+    await render();
+
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(root.textContent).toContain('A página vai ficar visível com estes pontos em falta');
+    expect(root.textContent).toContain('Frase de apresentação');
+
+    // «Voltar» cancela sem gravar.
+    const back = Array.from(root.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Voltar',
+    )!;
+    back.click();
+    await render();
+    expect(saveSettings).not.toHaveBeenCalled();
+
+    // Nova submissão e confirmação explícita gravam.
+    root.querySelectorAll('form')[0].dispatchEvent(new Event('submit', { cancelable: true }));
+    await render();
+    const publishAnyway = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Publicar mesmo assim'),
+    )!;
+    publishAnyway.click();
+    await render();
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, version: 1 }),
+    );
+    fixture.destroy();
+  });
+
+  it('o «Corrigir» da frase de apresentação muda para o separador da página pública', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const render = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+    };
+
+    const root = fixture.nativeElement as HTMLElement;
+    const card = root.querySelector<HTMLElement>('gf-online-booking-quality-card')!;
+    const row = Array.from(card.querySelectorAll('li')).find((li) =>
+      li.textContent?.includes('Frase de apresentação'),
+    )!;
+    row.querySelector('button')!.click();
+    await render();
+
+    expect(
+      root.querySelector('#online-booking-tab-pagina-publica')?.getAttribute('aria-selected'),
+    ).toBe('true');
+    fixture.destroy();
+  });
+
+  it('avisa quando a imagem de capa tem menos de 1600×900 px', async () => {
+    const { editor, chooseImage } = await openCoverEditor();
+    await chooseImage(800, 450);
+    expect(editor.textContent).toContain('mínimo de 1600×900 px');
   });
 });
