@@ -73,9 +73,10 @@ describe('Configuração de contas da organização', () => {
       'Ainda não existem serviços',
     );
     expect(page.querySelectorAll('.primary').length).toBe(0);
+    const servicesPanel = page.querySelector<HTMLElement>('#workspace-services')!;
     const primaries = () =>
-      Array.from(page.querySelectorAll<HTMLButtonElement>('button[gfButton]')).filter((b) =>
-        b.classList.contains('bg-brand-700'),
+      Array.from(servicesPanel.querySelectorAll<HTMLButtonElement>('button[gfButton]')).filter(
+        (b) => b.classList.contains('bg-brand-700'),
       );
     expect(primaries().map((b) => b.textContent?.trim())).toEqual(['Novo serviço']);
     primaries()[0].click();
@@ -155,7 +156,16 @@ describe('Máquinas na configuração', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    return { fixture, el: fixture.nativeElement as HTMLElement };
+    const el = fixture.nativeElement as HTMLElement;
+    const eqPanel = el.querySelector<HTMLElement>('#settings-panel-maquinas')!;
+    const eqButton = (text: string): HTMLButtonElement => {
+      const found = Array.from(eqPanel.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === text,
+      );
+      if (!found) throw new Error(`Sem botão «${text}» no painel de máquinas`);
+      return found as HTMLButtonElement;
+    };
+    return { fixture, el, eqPanel, eqButton };
   }
   function button(el: HTMLElement, text: string): HTMLButtonElement {
     const found = Array.from(el.querySelectorAll('button')).find(
@@ -218,8 +228,12 @@ describe('Máquinas na configuração', () => {
   });
 
   it('guarda a publicação e a descrição quando adiciona uma máquina', async () => {
-    const { fixture, el } = await render();
-    const form = el.querySelector<HTMLInputElement>('input[formcontrolname="published"]')!.form!;
+    const { fixture, eqPanel, eqButton } = await render();
+    eqButton('Nova máquina').click();
+    fixture.detectChanges();
+    const form = eqPanel.querySelector<HTMLInputElement>(
+      'input[formcontrolname="published"]',
+    )!.form!;
     const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
     name.value = 'Laser novo';
     name.dispatchEvent(new Event('input'));
@@ -243,8 +257,8 @@ describe('Máquinas na configuração', () => {
   });
 
   it('desativa e reativa sem confirmação, preservando nome, publicação e descrição', async () => {
-    const { fixture, el } = await render();
-    button(el, 'Desativar').click();
+    const { fixture, eqButton } = await render();
+    eqButton('Desativar').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenCalledWith(
       {
@@ -256,7 +270,7 @@ describe('Máquinas na configuração', () => {
       },
       laser,
     );
-    button(el, 'Reativar').click();
+    eqButton('Reativar').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenLastCalledWith(
       {
@@ -290,30 +304,30 @@ describe('Máquinas na configuração', () => {
     api['equipment'].mockReturnValue(of([publishedActive, publishedInactive]));
     api['saveEquipment'].mockReturnValueOnce(of({ ...publishedActive, active: false, version: 2 }));
 
-    const { fixture, el } = await render();
+    const { fixture, el, eqPanel, eqButton } = await render();
     const badges = Array.from(
       el.querySelectorAll('section[aria-labelledby="equipment-heading"] gf-badge'),
     ).map((b) => b.textContent?.trim());
     expect(badges).toEqual(['Pública']);
 
     // Edit active machine, then toggle it: editingEquipment version must refresh to 2 so next save avoids 412.
-    const editButtons = Array.from(el.querySelectorAll('button')).filter(
+    const editButtons = Array.from(eqPanel.querySelectorAll('button')).filter(
       (b) => b.textContent?.trim() === 'Editar máquina',
     );
     (editButtons[0] as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    button(el, 'Desativar').click();
+    eqButton('Desativar').click();
     await fixture.whenStable();
     fixture.detectChanges();
 
     // Test per-field description validation error (valid name, >300 chars description).
-    const desc = el.querySelector<HTMLTextAreaElement>(
+    const desc = eqPanel.querySelector<HTMLTextAreaElement>(
       'textarea[formcontrolname="publicDescription"]',
     )!;
     desc.value = 'x'.repeat(301);
     desc.dispatchEvent(new Event('input'));
-    button(el, 'Guardar máquina').click();
+    eqButton('Guardar máquina').click();
     fixture.detectChanges();
     expect(el.querySelector('#equipment-name-error')).toBeNull();
     expect(el.querySelector('#equipment-description-error')?.textContent).toContain('300');
@@ -322,7 +336,7 @@ describe('Máquinas na configuração', () => {
     desc.value = 'Descrição válida';
     desc.dispatchEvent(new Event('input'));
     api['saveEquipment'].mockReturnValueOnce(of({ ...publishedActive, active: false, version: 3 }));
-    button(el, 'Guardar máquina').click();
+    eqButton('Guardar máquina').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenLastCalledWith(
       expect.objectContaining({ publicDescription: 'Descrição válida' }),
@@ -340,11 +354,13 @@ describe('Máquinas na configuração', () => {
           }),
       ),
     );
-    const { fixture, el } = await render();
-    const input = el.querySelector<HTMLInputElement>('input[placeholder="Ex.: Laser 1"]')!;
+    const { fixture, el, eqPanel, eqButton } = await render();
+    eqButton('Nova máquina').click();
+    fixture.detectChanges();
+    const input = eqPanel.querySelector<HTMLInputElement>('input[placeholder="Ex.: Laser 1"]')!;
     input.value = 'Laser 1';
     input.dispatchEvent(new Event('input'));
-    button(el, 'Adicionar máquina').click();
+    eqButton('Adicionar máquina').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(input.value).toBe('Laser 1');
@@ -359,17 +375,19 @@ describe('Máquinas na configuração', () => {
   });
 
   it('edita visibilidade pública e descrição pública da máquina', async () => {
-    const { fixture, el } = await render();
-    button(el, 'Editar máquina').click();
+    const { fixture, eqPanel, eqButton } = await render();
+    eqButton('Editar máquina').click();
     fixture.detectChanges();
-    const published = el.querySelector<HTMLInputElement>('input[formcontrolname="published"]')!;
+    const published = eqPanel.querySelector<HTMLInputElement>(
+      'input[formcontrolname="published"]',
+    )!;
     published.click();
-    const desc = el.querySelector<HTMLTextAreaElement>(
+    const desc = eqPanel.querySelector<HTMLTextAreaElement>(
       'textarea[formcontrolname="publicDescription"]',
     )!;
     desc.value = 'Laser de díodo clínico.';
     desc.dispatchEvent(new Event('input'));
-    button(el, 'Guardar máquina').click();
+    eqButton('Guardar máquina').click();
     await fixture.whenStable();
     expect(api['saveEquipment']).toHaveBeenCalledWith(
       {
@@ -439,25 +457,41 @@ describe('Separadores de tipos de catálogo', () => {
     const services = tab('service-types-tab');
     const specialties = tab('practitioner-types-tab');
     const panel = root.querySelector<HTMLElement>('#catalog-types-panel')!;
-    const input = panel.querySelector<HTMLInputElement>('input[formControlName="name"]')!;
+    const input = () => panel.querySelector<HTMLInputElement>('input[formControlName="name"]');
     const button = (name: string) =>
       Array.from(panel.querySelectorAll('button')).find(
         (item) => item.textContent?.trim() === name,
       )!;
+    const rootButton = (name: string) =>
+      Array.from(root.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === name,
+      )!;
+
+    async function openForm() {
+      if (!panel.querySelector('#catalog-types-form form')) {
+        rootButton('Novo tipo').click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+        fixture.detectChanges();
+      }
+    }
 
     function setName(name: string) {
-      input.value = name;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const field = input();
+      if (!field) throw new Error('Formulário de tipo fechado');
+      field.value = name;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
     async function submit(name: string) {
+      await openForm();
       setName(name);
       panel.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
       await fixture.whenStable();
       fixture.detectChanges();
     }
 
-    return { fixture, services, specialties, panel, input, button, submit };
+    return { fixture, services, specialties, panel, input, button, openForm, submit };
   }
 
   it('filtra os tipos e muda a seleção e o foco com as setas', async () => {
@@ -503,13 +537,13 @@ describe('Separadores de tipos de catálogo', () => {
   });
 
   it('mantém o tipo ao editar e ao criar depois de guardar ou cancelar', async () => {
-    const { fixture, specialties, panel, button, submit, input } = await render();
+    const { fixture, specialties, panel, button, submit, input, openForm } = await render();
     specialties.click();
     fixture.detectChanges();
     button('Editar tipo').click();
     fixture.detectChanges();
     expect(panel.querySelector('fieldset')?.textContent).toContain('Especialidade');
-    expect(input.value).toBe('Osteopatia');
+    expect(input()?.value).toBe('Osteopatia');
 
     await submit('Osteopatia clínica');
     expect(api.saveCatalogType).toHaveBeenNthCalledWith(
@@ -522,7 +556,8 @@ describe('Separadores de tipos de catálogo', () => {
     fixture.detectChanges();
     button('Cancelar').click();
     fixture.detectChanges();
-    expect(input.value).toBe('');
+    await openForm();
+    expect(input()?.value).toBe('');
     await submit('Nutrição');
     expect(api.saveCatalogType).toHaveBeenNthCalledWith(
       2,
@@ -532,17 +567,17 @@ describe('Separadores de tipos de catálogo', () => {
   });
 
   it('termina a edição ao mudar de separador e deixa criar no novo tipo', async () => {
-    const { fixture, services, specialties, button, submit, input } = await render();
+    const { fixture, services, specialties, button, submit, input, openForm } = await render();
     button('Editar tipo').click();
     fixture.detectChanges();
-    expect(input.value).toBe('Consulta');
+    expect(input()?.value).toBe('Consulta');
 
     services.click();
     fixture.detectChanges();
-    expect(input.value).toBe('Consulta');
     specialties.click();
     fixture.detectChanges();
-    expect(input.value).toBe('');
+    await openForm();
+    expect(input()?.value).toBe('');
 
     await submit('Dermatologia');
     expect(api.saveCatalogType).toHaveBeenCalledExactlyOnceWith(
