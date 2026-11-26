@@ -413,6 +413,8 @@ export class PatientSessionPacks {
         return 'Compra';
       case 'Consume':
         return 'Consumo';
+      case 'Restore':
+        return 'Sessão devolvida';
       case 'Adjust':
         return 'Ajuste';
       case 'Void':
