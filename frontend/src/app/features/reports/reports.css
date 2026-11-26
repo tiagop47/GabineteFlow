@@ -350,6 +350,16 @@
     border-top: 2px solid var(--color-ink) !important;
   }
 
+  .daily-donut-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .daily-summary-table tfoot {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .signature-row {
     display: flex !important;
     justify-content: space-between;
@@ -481,6 +491,7 @@
 
 @media screen and (max-width: 720px) {
   .tab-nav {
+    flex-wrap: wrap;
     gap: 0;
     margin-bottom: 1rem;
   }

@@ -60,6 +60,7 @@
 @media screen and (max-width: 767px) {
   .table-cards,
   .table-cards tbody,
+  .table-cards tfoot,
   .table-cards tr {
     display: block !important;
   }

@@ -519,6 +519,39 @@ export interface ActivityReport {
   byService: ServiceActivity[];
 }
 
+export interface DailySummaryRevenue {
+  articles: number;
+  sessions: number;
+  other: number;
+  total: number;
+}
+
+export interface DailySummarySessions {
+  individual: number;
+  pack: number;
+  total: number;
+}
+
+export interface DailySummaryLine {
+  description: string;
+  quantity: number;
+  amount: number;
+}
+
+export interface DailySummaryClient {
+  patientId: string | null;
+  patientName: string;
+  lines: DailySummaryLine[];
+  total: number;
+}
+
+export interface DailySummaryReport {
+  date: string;
+  revenue: DailySummaryRevenue;
+  sessions: DailySummarySessions;
+  byClient: DailySummaryClient[];
+}
+
 export type ClinicalRecordType = 'Consultation' | 'Evolution' | 'Anamnesis' | 'TreatmentPlan';
 
 export const CLINICAL_RECORD_TYPE_LABELS: Record<ClinicalRecordType, string> = {
