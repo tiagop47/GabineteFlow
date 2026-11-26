@@ -39,6 +39,11 @@ Equipa: política `Clinic` com papéis `Admin,Reception` (profissional → 403).
 | `POST /api/documents/{id}/revocations` | Só líder. `{scope}` → 201 novo evento e preferências atualizadas na mesma transação; repetição do mesmo âmbito → 200. |
 | `PUT` · `DELETE /api/team/members/{id}/pin` | `{pin}` → 204. Líder para qualquer colaborador da empresa; os restantes só para si (outro → 403). |
 
+Onde definir ou remover o PIN na interface:
+- **Equipa → Funcionários** (`/funcionarios`, ficha do funcionário, só para quem gere a equipa): secção «PIN do tablet de assinatura» com «Definir / alterar PIN» e «Remover PIN».
+- **A minha conta** (`/conta`, para qualquer utilizador autenticado com `staffMemberId` em `/api/auth/me` fora da mudança forçada de palavra-passe): a mesma secção para o próprio PIN.
+- Não existe leitura do estado de existência do PIN na API; a interface mostra texto neutro sem presumir se já existe PIN definido.
+
 Tablet (`[Authorize(AuthenticationSchemes = SigningSession)]`, CSRF do token devolvido pela própria sessão):
 
 | Método e rota | Acesso e resposta |
