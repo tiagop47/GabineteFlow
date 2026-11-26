@@ -14,12 +14,29 @@ public sealed class OnlineBookingConfigurationService(
     {
         var bookable = await booking.ListBookablePractitionersAsync(clinic, ct);
         var ids = bookable.Select(person => person.Id).ToHashSet();
-        var people = await store.ListPractitionersAsync(clinic, ct);
+        var unavailable = (await store.ListPractitionersAsync(clinic, ct))
+            .Where(person => person.Active && !ids.Contains(person.Id))
+            .ToArray();
+        var subjectIds = bookable.Select(p => p.Id).Concat(unavailable.Select(p => p.Id)).ToArray();
+        var withPhoto =
+            subjectIds.Length > 0
+                ? await booking.ListPublishedPhotoSubjectIdsAsync(clinic, subjectIds, ct)
+                : (IReadOnlySet<Guid>)new HashSet<Guid>();
         return new(
-            bookable,
-            people
-                .Where(person => person.Active && !ids.Contains(person.Id))
-                .Select(person => new PublicPractitioner(person.Id, person.Name))
+            bookable
+                .Select(person => new ReadinessPractitioner(
+                    person.Id,
+                    person.Name,
+                    person.ImageUrl,
+                    withPhoto.Contains(person.Id)
+                ))
+                .ToArray(),
+            unavailable
+                .Select(person => new ReadinessPractitioner(
+                    person.Id,
+                    person.Name,
+                    HasPublishedPhoto: withPhoto.Contains(person.Id)
+                ))
                 .ToArray()
         );
     }
@@ -81,7 +98,10 @@ public sealed class OnlineBookingConfigurationService(
     }
 
     public async Task<PublicProfileView> GetProfileAsync(Guid clinic, CancellationToken ct) =>
-        ProfileView(await booking.GetProfileAsync(clinic, ct) ?? new PublicProfile(clinic));
+        ProfileView(
+            await booking.GetProfileAsync(clinic, ct) ?? new PublicProfile(clinic),
+            await booking.HasCoverPhotoAsync(clinic, ct)
+        );
 
     public async Task<PublicProfileView> SaveProfileAsync(
         ClinicContext context,
@@ -111,10 +131,10 @@ public sealed class OnlineBookingConfigurationService(
             request.PagePublished
         );
         await booking.SaveProfileAsync(profile, isNew, context, ct);
-        return ProfileView(profile);
+        return ProfileView(profile, await booking.HasCoverPhotoAsync(context.ClinicId, ct));
     }
 
-    private static PublicProfileView ProfileView(PublicProfile p) =>
+    private static PublicProfileView ProfileView(PublicProfile p, bool hasCoverPhoto) =>
         new(
             p.Tagline,
             p.About,
@@ -130,6 +150,7 @@ public sealed class OnlineBookingConfigurationService(
             p.ShowEquipment,
             p.ShowContacts,
             p.Version,
-            p.PagePublished
+            p.PagePublished,
+            hasCoverPhoto
         );
 }
