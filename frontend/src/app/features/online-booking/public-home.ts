@@ -46,6 +46,7 @@ import {
 } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
+import { PublicEquipmentCard } from './public-equipment-card';
 import { PublicState } from './public-state';
 
 interface ServiceGroup {
@@ -81,6 +82,7 @@ const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
     Icon,
     BookingPrivacy,
     PublicAvatar,
+    PublicEquipmentCard,
     PublicHeader,
     PublicState,
     ...UI_PRIMITIVES,
@@ -116,7 +118,6 @@ export class PublicHome {
   protected readonly serverError = signal(false);
   protected readonly home = signal<PublicHomePage | null>(null);
   protected readonly coverFailed = signal(false);
-  protected readonly failedEquipmentImages = signal<ReadonlySet<string>>(new Set());
   /** Last successful estimate per machine; a failed refresh keeps it. */
   protected readonly equipmentAvailability = signal<
     ReadonlyMap<string, PublicEquipmentAvailability>
@@ -330,29 +331,8 @@ export class PublicHome {
   protected readonly equipmentGridClass = computed(() => {
     const count = this.home()?.equipment.length ?? 0;
     if (count <= 1) return 'max-w-xl grid-cols-1';
-    if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
-    return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+    return 'grid-cols-1 md:grid-cols-2';
   });
-
-  protected equipmentEstimate(id: string): { label: string; serviceId: string | null } | null {
-    const item = this.equipmentAvailability().get(id);
-    const home = this.home();
-    if (!item || !home) return null;
-    if (item.inMaintenance)
-      // The card already shows the maintenance badge from the homepage reading.
-      return home.equipment.some((machine) => machine.id === id && machine.inMaintenance)
-        ? null
-        : { label: 'Em manutenção', serviceId: null };
-    if (!item.nextFreeStartsAtUtc) return { label: 'Sem vagas hoje', serviceId: null };
-    return {
-      label: `Próxima vaga estimada: ${timeLabel(item.nextFreeStartsAtUtc, home.timeZone)}`,
-      serviceId: item.serviceId,
-    };
-  }
-
-  protected markEquipmentImageFailed(id: string): void {
-    this.failedEquipmentImages.update((failed) => new Set([...failed, id]));
-  }
 
   /** 1 stays full-width; 2/4 use two columns; 3+ use three on desktop to limit orphans. */
   protected serviceGridClass(count: number): string {
@@ -444,7 +424,6 @@ export class PublicHome {
               this.serverError.set(false);
               this.home.set(null);
               this.coverFailed.set(false);
-              this.failedEquipmentImages.set(new Set());
               this.portalRequests.set(null);
               this.privacyNotice.set(undefined);
               this.privacyFailed.set(false);
@@ -471,7 +450,6 @@ export class PublicHome {
       .subscribe(({ slug, data }) => {
         if (slug !== this.slug()) return;
         this.coverFailed.set(false);
-        this.failedEquipmentImages.set(new Set());
         this.home.set(data);
         this.loading.set(false);
         this.applySeo(data);
