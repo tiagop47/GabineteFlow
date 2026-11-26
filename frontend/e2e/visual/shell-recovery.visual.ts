@@ -24,7 +24,7 @@ test('shell final · a falha global sobrepõe-se à ficha sem destruir o rascunh
   const api = await installMockApi(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/pacientes');
-  await page.getByRole('button', { name: 'Novo paciente' }).click();
+  await page.getByRole('button', { name: 'Novo cliente' }).click();
   const draft = page.locator('gf-patient-editor input[formcontrolname="name"]');
   await draft.fill('Rascunho fictício');
   await page.keyboard.press('Escape');
@@ -239,8 +239,8 @@ test.describe('shell final · toque', () => {
   }) => {
     const api = await installMockApi(page);
     await page.goto('/pacientes');
-    await page.getByRole('button', { name: 'Novo paciente' }).tap();
-    const dialog = page.getByRole('dialog', { name: 'Novo paciente' });
+    await page.getByRole('button', { name: 'Novo cliente' }).tap();
+    const dialog = page.getByRole('dialog', { name: 'Novo cliente' });
     const box = (await dialog.boundingBox())!;
     const inside = { x: box.x + box.width / 2, y: box.y + 15 };
     const outside = { x: 2, y: 2 };
