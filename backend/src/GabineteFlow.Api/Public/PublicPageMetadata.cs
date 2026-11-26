@@ -261,8 +261,7 @@ public sealed class PublicPageMetadata(
     private string StoresHtml(string origin)
     {
         const string title = "Escolha a sua loja · GabineteFlow";
-        const string description =
-            "Escolha a loja e consulte os serviços, a equipa, os contactos e a marcação online.";
+        const string description = "Escolha a loja e marque a sua consulta online.";
         var pageUrl = $"{origin}/lojas";
         var tags = new StringBuilder()
             .Append("<title>")

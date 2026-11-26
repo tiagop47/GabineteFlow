@@ -83,7 +83,7 @@ describe('Escolha de loja (/lojas)', () => {
     );
     expect(root().querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
 
-    http.expectOne('/api/public/booking/stores').flush({ stores });
+    http.expectOne('/api/public/stores').flush({ stores });
     fixture.detectChanges();
 
     expect(title.getTitle()).toBe('Escolha a sua loja · GabineteFlow');
@@ -126,15 +126,25 @@ describe('Escolha de loja (/lojas)', () => {
 
   it('redireciona para a página da loja quando só existe uma publicada', async () => {
     fixture.detectChanges();
-    http.expectOne('/api/public/booking/stores').flush({ stores: [stores[0]] });
+    http.expectOne('/api/public/stores').flush({ stores: [stores[0]] });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(TestBed.inject(Router).url).toBe('/g/loja-lousada');
   });
 
+  it('mostra erro quando o redirecionamento de loja única falha', async () => {
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+    fixture.detectChanges();
+    http.expectOne('/api/public/stores').flush({ stores: [stores[0]] });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root().textContent).toContain('Não foi possível carregar a página');
+    expect(root().querySelector('.sr-only[role="status"]')).toBeNull();
+  });
+
   it('mostra estado vazio quando não há lojas publicadas', () => {
     fixture.detectChanges();
-    http.expectOne('/api/public/booking/stores').flush({ stores: [] });
+    http.expectOne('/api/public/stores').flush({ stores: [] });
     fixture.detectChanges();
     expect(root().textContent).toContain('Sem lojas disponíveis');
     expect(root().querySelectorAll('article')).toHaveLength(0);
@@ -142,7 +152,7 @@ describe('Escolha de loja (/lojas)', () => {
 
   it('mostra erro com repetição quando a leitura falha', () => {
     fixture.detectChanges();
-    http.expectOne('/api/public/booking/stores').flush('erro', { status: 500, statusText: 'Erro' });
+    http.expectOne('/api/public/stores').flush('erro', { status: 500, statusText: 'Erro' });
     fixture.detectChanges();
     expect(root().textContent).toContain('Não foi possível carregar a página');
 
@@ -150,7 +160,7 @@ describe('Escolha de loja (/lojas)', () => {
     expect(retry?.textContent?.trim()).toBe('Tentar novamente');
     retry?.click();
     fixture.detectChanges();
-    http.expectOne('/api/public/booking/stores').flush({ stores });
+    http.expectOne('/api/public/stores').flush({ stores });
     fixture.detectChanges();
     expect(root().querySelectorAll('article')).toHaveLength(3);
   });

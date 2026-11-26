@@ -11,7 +11,7 @@ using Moq;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
-/// <summary>HTTP boundary of GET /api/public/booking/stores: anonymous, rate-limited like the other
+/// <summary>HTTP boundary of GET /api/public/stores: anonymous, rate-limited like the other
 /// public booking routes, and limited to the fields already public on /g/:slug.</summary>
 public sealed class PublicStoresHttpTests
 {
@@ -71,7 +71,7 @@ public sealed class PublicStoresHttpTests
             new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
         );
 
-        using var response = await client.GetAsync("/api/public/booking/stores");
+        using var response = await client.GetAsync("/api/public/stores");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);
         var raw = await response.Content.ReadAsStringAsync();
@@ -121,7 +121,7 @@ public sealed class PublicStoresHttpTests
         using (var factory = Public(root, booking, scope, modules))
         {
             using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
-            using var response = await client.GetAsync("/api/public/booking/stores");
+            using var response = await client.GetAsync("/api/public/stores");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(
                 0,
@@ -138,7 +138,7 @@ public sealed class PublicStoresHttpTests
         using (var factory = Public(root, booking, scope, modules))
         {
             using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
-            using var response = await client.GetAsync("/api/public/booking/stores");
+            using var response = await client.GetAsync("/api/public/stores");
             Assert.Equal(
                 0,
                 (await response.Content.ReadFromJsonAsync<JsonElement>())
@@ -160,7 +160,7 @@ public sealed class PublicStoresHttpTests
         using (var factory = Public(root, booking, scope, modules))
         {
             using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
-            using var response = await client.GetAsync("/api/public/booking/stores");
+            using var response = await client.GetAsync("/api/public/stores");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(
                 0,
@@ -179,6 +179,73 @@ public sealed class PublicStoresHttpTests
             Times.Never
         );
         scope.Verify(x => x.GetScopeAsync(It.IsAny<CancellationToken>()), Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task Stores_route_does_not_shadow_a_clinic_named_stores()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        const string slug = "stores";
+        var clinic = Guid.NewGuid();
+        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        booking
+            .Setup(x => x.FindPublicPageBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicBookingTarget(clinic, Organization));
+        booking
+            .Setup(x => x.GetEnabledHomeAsync(clinic, slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicHomeContent("Gabinete", "Europe/Lisbon", null, null, [], [], []));
+        var scope = new Mock<IPublicStoreDirectory>(MockBehavior.Strict);
+        scope
+            .Setup(x => x.GetScopeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync((PublicStoreScope?)null);
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(Organization, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        using var factory = Public(root, booking, scope, modules);
+        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+
+        using var home = await client.GetAsync($"/api/public/booking/{slug}/home");
+        Assert.Equal(HttpStatusCode.OK, home.StatusCode);
+        Assert.Equal(
+            slug,
+            (await home.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("slug").GetString()
+        );
+    }
+
+    [Fact]
+    public async Task Home_still_answers_when_the_store_directory_fails()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        const string slug = "loja";
+        var clinic = Guid.NewGuid();
+        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        booking
+            .Setup(x => x.FindPublicPageBySlugAsync(slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicBookingTarget(clinic, Organization));
+        booking
+            .Setup(x => x.GetEnabledHomeAsync(clinic, slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicHomeContent("Gabinete", "Europe/Lisbon", null, null, [], [], []));
+        var scope = new Mock<IPublicStoreDirectory>(MockBehavior.Strict);
+        scope
+            .Setup(x => x.GetScopeAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("directory unavailable"));
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(Organization, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        using var factory = Public(root, booking, scope, modules);
+        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+
+        using var home = await client.GetAsync($"/api/public/booking/{slug}/home");
+        Assert.Equal(HttpStatusCode.OK, home.StatusCode);
+        var body = await home.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(slug, body.GetProperty("slug").GetString());
+        Assert.False(body.GetProperty("hasOtherStores").GetBoolean());
     }
 
     private static WebApplicationFactory<Program> Public(
