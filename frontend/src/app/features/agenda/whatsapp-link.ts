@@ -101,9 +101,9 @@ export function buildWhatsAppConfirmationUrl(input: WhatsAppConfirmationInput): 
 
   let message: string;
   if (input.kind === 'appointment') {
-    message = `${greeting} confirmamos a sua consulta para ${dateText} às ${timeText} ${where}. Até breve!`;
+    message = `${greeting} confirmamos a sua marcação para ${dateText} às ${timeText} ${where}. Até breve!`;
   } else if (input.kind === 'proposal') {
-    message = `${greeting} propusemos um novo horário para a sua consulta para ${dateText} às ${timeText} ${where}. Pode confirmar na sua Área de Cliente?`;
+    message = `${greeting} propusemos um novo horário para a sua marcação para ${dateText} às ${timeText} ${where}. Pode confirmar na sua Área de Cliente?`;
   } else {
     message = `${greeting} recebemos o seu pedido de marcação para ${dateText} às ${timeText} ${where}. Pode confirmar se mantém a disponibilidade?`;
   }

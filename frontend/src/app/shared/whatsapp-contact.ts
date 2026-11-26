@@ -14,7 +14,7 @@ import { UiButton } from './ui/primitives';
         [href]="contactUrl"
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Abrir conversa com o paciente no WhatsApp"
+        aria-label="Abrir conversa com o cliente no WhatsApp"
         >Abrir WhatsApp</a
       >
     } @else {

@@ -560,7 +560,7 @@ public sealed class TeamAdministrationService(
             .ToListAsync(ct);
         if (!request.Active && bookings.Count > 0)
             throw new ConflictException(
-                "Existem consultas futuras deste colaborador. Resolva-as antes de desativar; pode revogar os acessos de imediato."
+                "Existem marcações futuras deste colaborador. Resolva-as antes de desativar; pode revogar os acessos de imediato."
             );
         for (var index = 1; index < bookings.Count; index++)
             if (
@@ -856,7 +856,7 @@ public sealed class TeamAdministrationService(
         );
         if (hasFutureBookings)
             throw new ConflictException(
-                "Existem consultas futuras deste colaborador. Cancele ou transfira as marcações antes de remover o funcionário."
+                "Existem marcações futuras deste colaborador. Cancele ou transfira as marcações antes de remover o funcionário."
             );
 
         member.Change(member.Name, false, member.TransferBufferMinutes);

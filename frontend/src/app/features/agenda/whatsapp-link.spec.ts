@@ -73,7 +73,7 @@ describe('buildWhatsAppConfirmationUrl', () => {
     expect(message).not.toContain('no no nosso gabinete');
   });
 
-  it('constrói URL para consulta agendada com clínica', () => {
+  it('constrói URL para marcação agendada com clínica', () => {
     const url = buildWhatsAppConfirmationUrl({
       phone: '+351912345678',
       patientName: 'Dr. Ana Costa',
@@ -85,7 +85,7 @@ describe('buildWhatsAppConfirmationUrl', () => {
     expect(url).toContain('https://wa.me/351912345678?text=');
     const message = messageOf(url);
     expect(message).toContain('Olá Ana,');
-    expect(message).toContain('confirmamos a sua consulta');
+    expect(message).toContain('confirmamos a sua marcação');
     expect(message).toContain('em Clínica Saúde');
     expect(message).not.toContain('no Clínica');
   });

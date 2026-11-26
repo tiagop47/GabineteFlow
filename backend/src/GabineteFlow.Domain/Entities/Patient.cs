@@ -53,7 +53,7 @@ public sealed class Patient
     public void Update(string name, string? email, string? phone, string? taxNumber)
     {
         if (IsAnonymized)
-            throw new DomainException("Não é possível voltar a identificar um paciente anonimizado.");
+            throw new DomainException("Não é possível voltar a identificar um cliente anonimizado.");
         Name = Rules.Text(name, 100, "Nome");
         Email = Rules.Email(email);
         Phone = Rules.Optional(phone, 30, "Telefone");
@@ -64,7 +64,7 @@ public sealed class Patient
     public void ApplyXdContact(XdContactField field, string value)
     {
         if (IsAnonymized)
-            throw new DomainException("Não é possível voltar a identificar um paciente anonimizado.");
+            throw new DomainException("Não é possível voltar a identificar um cliente anonimizado.");
         if (field == XdContactField.Phone)
             Phone = Rules.Optional(value, 30, "Telefone");
         else
@@ -83,7 +83,7 @@ public sealed class Patient
     public bool Archive(DateTimeOffset archivedAt)
     {
         if (IsAnonymized)
-            throw new ConflictException("Não é possível arquivar um paciente anonimizado.");
+            throw new ConflictException("Não é possível arquivar um cliente anonimizado.");
         if (!Active)
         {
             if (ArchivedUtc.HasValue)
@@ -99,7 +99,7 @@ public sealed class Patient
     public bool Reactivate()
     {
         if (IsAnonymized)
-            throw new ConflictException("Não é possível reativar um paciente anonimizado.");
+            throw new ConflictException("Não é possível reativar um cliente anonimizado.");
         if (Active)
             return false;
         if (!ArchivedUtc.HasValue)
@@ -113,7 +113,7 @@ public sealed class Patient
     public void ChangeBirthDate(DateOnly? birthDate, DateOnly today)
     {
         if (IsAnonymized)
-            throw new DomainException("Não é possível voltar a identificar um paciente anonimizado.");
+            throw new DomainException("Não é possível voltar a identificar um cliente anonimizado.");
         BirthDate = ValidBirthDate(birthDate, today);
         Version++;
     }

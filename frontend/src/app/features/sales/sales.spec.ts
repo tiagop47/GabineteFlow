@@ -426,7 +426,7 @@ describe('Sales', () => {
     page.add(page.tiles().articles[0]);
     fixture.detectChanges();
     const basket = fixture.nativeElement.querySelector('.sales-basket') as HTMLElement;
-    expect(basket.textContent).toContain('Selecione um paciente para vender um pack de sessões.');
+    expect(basket.textContent).toContain('Selecione um cliente para vender um pack de sessões.');
 
     await page.finish();
     expect(api.sell).not.toHaveBeenCalled();

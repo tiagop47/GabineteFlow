@@ -23,7 +23,7 @@ public sealed class AppointmentPreIntake : ClinicEntity
     {
         OrganizationId = Rules.Identifier(organizationId, "Organização");
         AppointmentId = Rules.Identifier(appointmentId, "Marcação");
-        PatientId = Rules.Identifier(patientId, "Paciente");
+        PatientId = Rules.Identifier(patientId, "Cliente");
         PortalRequestOwnerId = Rules.PlainText(portalRequestOwnerId, 450, "Titular do pedido");
     }
 

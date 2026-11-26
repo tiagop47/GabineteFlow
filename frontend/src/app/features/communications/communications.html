@@ -2,7 +2,7 @@
 <div class="mx-auto max-w-3xl space-y-4">
   <gf-page-header
     title="Comunicações"
-    description="Módulo adicional: modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email."
+    description="Módulo adicional: modelos de mensagem, lembretes de marcação e histórico de envios por SMS e email."
   />
   <gf-alert tone="info"
     >Este módulo é ativado ao nível da organização, na gestão administrativa central.</gf-alert
@@ -12,7 +12,7 @@
 <div class="mx-auto max-w-6xl space-y-6">
   <gf-page-header
     title="Comunicações"
-    description="Modelos de mensagem, lembretes de consulta e histórico de envios por SMS e email."
+    description="Modelos de mensagem, lembretes de marcação e histórico de envios por SMS e email."
   />
 
   @let summaryState = summaryRead(); @let templatesState = templatesRead(); @let settingsState =
@@ -78,8 +78,8 @@
         </div>
         <p class="m-0 mt-2 text-sm text-muted">
           {{ channel.ready ? (s.mode === 'Sandbox' ? 'Disponível apenas para destinatários de teste
-          autorizados.' : 'Disponível para enviar mensagens aos seus pacientes.') : 'A ativação
-          deste canal é feita pela equipa da plataforma.' }}
+          autorizados.' : 'Disponível para enviar mensagens aos seus clientes.') : 'A ativação deste
+          canal é feita pela equipa da plataforma.' }}
         </p>
       </li>
       }
@@ -92,14 +92,14 @@
   </section>
   <dl class="m-0 grid grid-cols-2 gap-3 md:grid-cols-5">
     <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Pacientes com telemóvel</dt>
+      <dt class="text-xs text-muted">Clientes com telemóvel</dt>
       <dd class="m-0 mt-1 text-xl font-semibold">
         {{ s.patientsWithPhone }}
         <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span>
       </dd>
     </div>
     <div gfCard class="p-4">
-      <dt class="text-xs text-muted">Pacientes com email</dt>
+      <dt class="text-xs text-muted">Clientes com email</dt>
       <dd class="m-0 mt-1 text-xl font-semibold">
         {{ s.patientsWithEmail }}
         <span class="text-sm font-normal text-muted">de {{ s.totalPatients }}</span>
@@ -375,7 +375,7 @@
         <p class="m-0 text-sm wrap-anywhere whitespace-pre-wrap">{{ preview() || '—' }}</p>
         <p class="m-0 mt-2 text-xs text-muted">
           As variáveis sem dados reais ficam visíveis; a data e a hora são preenchidas no envio de
-          cada consulta.
+          cada marcação.
         </p>
       </section>
 
@@ -469,9 +469,9 @@
         Automação de aniversário ativa
       </label>
       <p class="m-0 text-sm text-muted">
-        Às 12:00 no fuso do gabinete, para pacientes com data de nascimento válida na ficha e
-        telemóvel, exceto quem recusou. Com ligação XD, prevalece a data do XD. Um SMS por paciente
-        e por ano, mesmo com vários gabinetes. Em anos comuns, 29/02 é celebrado a 28/02.
+        Às 12:00 no fuso do gabinete, para clientes com data de nascimento válida na ficha e
+        telemóvel, exceto quem recusou. Com ligação XD, prevalece a data do XD. Um SMS por cliente e
+        por ano, mesmo com vários gabinetes. Em anos comuns, 29/02 é celebrado a 28/02.
       </p>
       <p class="m-0 mt-2 text-sm text-muted">
         Texto: «Parabens, [primeiro nome]! A equipa de [gabinete] deseja-lhe um feliz aniversario.»,
@@ -491,7 +491,7 @@
       }
     </section>
     <p class="m-0 text-sm text-muted">
-      Mensagens que a agenda envia sozinha ao paciente. Seguem para todos os pacientes com telemóvel
+      Mensagens que a agenda envia sozinha ao cliente. Seguem para todos os clientes com telemóvel
       (9xxxxxxxx ou +351…), exceto quem recusou na ficha (Preferências de comunicação). Cada SMS
       gasta créditos da organização.
     </p>
@@ -740,8 +740,8 @@
       }
     </ul>
     <p class="m-0 mt-3">
-      Se continuar, os pacientes deixam de receber essas mensagens até reativar a opção. Pode rever
-      a decisão mais tarde em «Envios automáticos».
+      Se continuar, os clientes deixam de receber essas mensagens até reativar a opção. Pode rever a
+      decisão mais tarde em «Envios automáticos».
     </p>
     <div class="mt-6 flex flex-wrap justify-end gap-2">
       <button gfButton variant="secondary" type="button" (click)="cancelDisableWarning()">

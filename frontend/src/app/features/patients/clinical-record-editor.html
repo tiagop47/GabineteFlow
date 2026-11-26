@@ -76,7 +76,7 @@
         <input
           [id]="domId('title')"
           formControlName="title"
-          placeholder="Ex.: Consulta de rotina, Avaliação postural, Sessão #3"
+          placeholder="Ex.: Marcação de rotina, Avaliação postural, Sessão #3"
           maxlength="150"
           required
           [attr.aria-invalid]="titleInvalid || null"
@@ -93,7 +93,7 @@
           formControlName="notes"
           maxlength="4000"
           rows="5"
-          placeholder="Descreva a evolução do paciente, queixas, testes realizados, intervenção efetuada..."
+          placeholder="Descreva a evolução do cliente, queixas, testes realizados, intervenção efetuada..."
           required
           [attr.aria-invalid]="notesInvalid || null"
           [attr.aria-describedby]="notesInvalid ? domId('notes-error') : null"

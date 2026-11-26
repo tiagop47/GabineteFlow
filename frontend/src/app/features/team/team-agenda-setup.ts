@@ -50,7 +50,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
           <p class="text-sm text-muted" role="status">A verificar a ligação à agenda…</p>
         } @else if (ownLeader()) {
           <p class="text-sm text-muted">
-            Se também realiza consultas, ative a sua agenda neste gabinete. Mantém a liderança da
+            Se também atende clientes, ative a sua agenda neste gabinete. Mantém a liderança da
             organização.
           </p>
           <button gfButton [disabled]="busy()" (click)="activateLeader()">

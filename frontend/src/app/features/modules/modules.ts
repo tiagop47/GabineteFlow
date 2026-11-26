@@ -22,12 +22,12 @@ interface Module {
 }
 
 const MODULE_DESCRIPTIONS: Record<string, string> = {
-  Core: 'Consultas, pacientes, ficha clínica, agenda diária e catálogo de serviços. Incluído na subscrição base.',
+  Core: 'Marcações, clientes, ficha clínica, agenda diária e catálogo de serviços. Incluído na subscrição base.',
   Communications:
-    'Modelos de mensagem, confirmações e lembretes de consulta por SMS e email. Os envios por SMS dependem de saldo disponível.',
+    'Modelos de mensagem, confirmações e lembretes de marcação por SMS e email. Os envios por SMS dependem de saldo disponível.',
   OnlineBooking:
     'Página pública de agendamento e área de cliente para pedidos e consulta de marcações.',
-  SmartScheduling: 'Lista de espera e sugestões para preencher vagas de consultas canceladas.',
+  SmartScheduling: 'Lista de espera e sugestões para preencher vagas de marcações canceladas.',
   Reports:
     'Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por profissional.',
   XdSync: 'Sincronização de clientes com faturação no software XD e conferência de fecho.',

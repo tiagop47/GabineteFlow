@@ -18,7 +18,7 @@ describe('Agenda partilhada por funcionário', () => {
     patientName: 'João Santos',
     patientPhone: '+351 912 345 678',
     serviceId: 'service',
-    serviceName: 'Consulta',
+    serviceName: 'Marcação',
     practitionerId: 'ana',
     practitionerName: 'Ana',
     startsAt: '2030-01-07T10:00:00Z',
@@ -372,7 +372,7 @@ describe('Agenda partilhada por funcionário', () => {
   });
 
   it.each([true, false])(
-    'permite marcar a qualquer hora na própria agenda sem acesso à equipa, com consultas existentes: %s',
+    'permite marcar a qualquer hora na própria agenda sem acesso à equipa, com marcações existentes: %s',
     async (hasAppointments) => {
       TestBed.inject(Session).user.update((user) => ({
         ...user!,
@@ -508,7 +508,7 @@ describe('Agenda partilhada por funcionário', () => {
     }
   });
 
-  it('percorre dias e horas da semana com um único Tab nas horas e acesso direto às consultas', async () => {
+  it('percorre dias e horas da semana com um único Tab nas horas e acesso direto às marcações', async () => {
     const fixture = await mount();
     fixture.componentInstance['mode'].set('week');
     fixture.detectChanges();
@@ -582,7 +582,7 @@ describe('Agenda partilhada por funcionário', () => {
     }
   });
 
-  it('distingue perfil antigo sem funcionário de inativo, conta consultas e pinta o estado', async () => {
+  it('distingue perfil antigo sem funcionário de inativo, conta marcações e pinta o estado', async () => {
     api.teamAgenda.mockReturnValue(
       of({
         resources: [

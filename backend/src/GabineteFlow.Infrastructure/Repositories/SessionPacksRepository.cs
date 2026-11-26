@@ -12,7 +12,7 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider clock)
     : ISessionPacksRepository
 {
-    private const string SettledConflict = "A consulta já está liquidada ou não pode ser liquidada com pack.";
+    private const string SettledConflict = "A marcação já está liquidada ou não pode ser liquidada com pack.";
 
     public async Task<IReadOnlyList<SessionPackTemplateView>> ListTemplatesAsync(
         Guid clinic,
@@ -183,7 +183,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (patient.IsAnonymized || !patient.Active)
-            throw new ConflictException("O paciente tem de estar ativo para ajustar um pack de sessões.");
+            throw new ConflictException("O cliente tem de estar ativo para ajustar um pack de sessões.");
         var pack =
             await db.PatientSessionPacks.SingleOrDefaultAsync(
                 x => x.ClinicId == context.ClinicId && x.Id == packId,
@@ -370,7 +370,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                     ct
                 );
             }
-            throw new ConflictException("Esta consulta já foi liquidada com pack.");
+            throw new ConflictException("Esta marcação já foi liquidada com pack.");
         }
         return new SettleWithPackResponse(
             appointmentId,
@@ -401,7 +401,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             if (candidate.PatientId != patientId)
                 throw new NotFoundException();
             if (!Eligible(candidate, serviceId, now))
-                throw new ConflictException("O pack indicado não está disponível para esta consulta.");
+                throw new ConflictException("O pack indicado não está disponível para esta marcação.");
             return candidate;
         }
         return await db
@@ -420,7 +420,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 .ThenBy(x => x.PurchasedAtUtc)
                 .ThenBy(x => x.Id)
                 .FirstOrDefaultAsync(ct)
-            ?? throw new ConflictException("O paciente não tem packs de sessões disponíveis.");
+            ?? throw new ConflictException("O cliente não tem packs de sessões disponíveis.");
     }
 
     private static bool Eligible(PatientSessionPack pack, Guid serviceId, DateTimeOffset now) =>

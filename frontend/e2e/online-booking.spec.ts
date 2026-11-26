@@ -79,7 +79,7 @@ test('cliente anónimo escolhe serviço e profissional e é direcionado para a �
       minNoticeHours: 0,
       maxDaysAhead: 30,
       serviceIds: [service.id],
-      intro: 'Cuidados perto de si. Escolha a sua próxima consulta.',
+      intro: 'Cuidados perto de si. Escolha a sua próxima marcação.',
       version,
     });
     const errors: string[] = [];

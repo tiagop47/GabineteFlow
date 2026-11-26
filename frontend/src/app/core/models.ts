@@ -596,7 +596,7 @@ export interface DailySummaryReport {
 export type ClinicalRecordType = 'Consultation' | 'Evolution' | 'Anamnesis' | 'TreatmentPlan';
 
 export const CLINICAL_RECORD_TYPE_LABELS: Record<ClinicalRecordType, string> = {
-  Consultation: 'Consulta',
+  Consultation: 'Marcação',
   Evolution: 'Evolução',
   Anamnesis: 'Anamnese',
   TreatmentPlan: 'Plano de Tratamento',

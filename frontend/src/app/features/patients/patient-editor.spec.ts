@@ -24,7 +24,7 @@ afterEach(() => {
 
 const record: Patient = {
   id: 'patient',
-  name: 'Paciente teste',
+  name: 'Cliente teste',
   phone: '+351912000701',
   email: null,
   taxNumber: null,
@@ -71,9 +71,9 @@ function buttonByText(root: ParentNode, label: string): HTMLButtonElement {
 }
 
 describe('Data de nascimento na ficha', () => {
-  it('permite criar um paciente sem XD com data opcional', async () => {
+  it('permite criar um cliente sem XD com data opcional', async () => {
     const { component, api } = await setup();
-    component['form'].patchValue({ name: 'Paciente teste', birthDate: '2000-02-29' });
+    component['form'].patchValue({ name: 'Cliente teste', birthDate: '2000-02-29' });
     await component.submit();
     expect(api.createPatient).toHaveBeenCalledWith(
       expect.objectContaining({ birthDate: '2000-02-29' }),
@@ -104,7 +104,7 @@ describe('Data de nascimento na ficha', () => {
     expect(api.updatePatient.mock.calls[0][1]).toHaveProperty('birthDate', null);
   });
 
-  it('bloqueia a submissão enquanto a consulta inicial carrega e envia a versão atualizada do servidor', async () => {
+  it('bloqueia a submissão enquanto a marcação inicial carrega e envia a versão atualizada do servidor', async () => {
     const pending = new Subject<Patient>();
     const { fixture, api, component } = await setup(record, pending);
     const host = fixture.nativeElement as HTMLElement;
@@ -188,9 +188,9 @@ describe('Data de nascimento na ficha', () => {
     const host = fixture.nativeElement as HTMLElement;
     const pending = new Subject<Patient>();
     api.createPatient.mockReturnValueOnce(pending);
-    edit(host, 'name', 'Paciente teste');
+    edit(host, 'name', 'Cliente teste');
 
-    const submit = buttonByText(host, 'Criar paciente');
+    const submit = buttonByText(host, 'Criar cliente');
     submit.click();
     submit.click();
     fixture.detectChanges();
@@ -206,7 +206,7 @@ describe('Data de nascimento na ficha', () => {
     expect(submit.disabled).toBe(false);
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(host.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe(
-      'Paciente teste',
+      'Cliente teste',
     );
   });
 
@@ -223,7 +223,7 @@ describe('Data de nascimento na ficha', () => {
     fixture.detectChanges();
 
     expect(closed).not.toHaveBeenCalled();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Descartar paciente?');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Descartar cliente?');
 
     buttonByText(fixture.nativeElement as HTMLElement, 'Continuar a editar').click();
     fixture.detectChanges();
@@ -312,7 +312,7 @@ describe('Erros de validação no editor', () => {
 
   it('rejeita data futura e associa a instrução e o erro ao campo', async () => {
     const { fixture, api, component } = await setup();
-    edit(fixture.nativeElement, 'name', 'Paciente teste');
+    edit(fixture.nativeElement, 'name', 'Cliente teste');
     edit(fixture.nativeElement, 'birthDate', '2999-11-25');
     await component.submit();
     fixture.detectChanges();

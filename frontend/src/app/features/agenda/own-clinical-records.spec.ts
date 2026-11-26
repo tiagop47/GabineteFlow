@@ -35,7 +35,7 @@ describe('Registos clínicos do profissional', () => {
     http.verify();
   });
 
-  it('cancela a leitura pendente quando muda o paciente', async () => {
+  it('cancela a leitura pendente quando muda o cliente', async () => {
     TestBed.configureTestingModule({
       imports: [OwnClinicalRecords],
       providers: [provideHttpClient(), provideHttpClientTesting()],

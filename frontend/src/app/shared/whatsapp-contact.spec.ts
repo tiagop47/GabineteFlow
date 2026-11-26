@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { WhatsappContact } from './whatsapp-contact';
 
 describe('Atalho manual WhatsApp', () => {
-  it('abre apenas o contacto internacional, sem mensagem nem dados da consulta', () => {
+  it('abre apenas o contacto internacional, sem mensagem nem dados da marcação', () => {
     const fixture = TestBed.createComponent(WhatsappContact);
     fixture.componentRef.setInput('phone', '+351 (912) 345-678');
     fixture.detectChanges();

@@ -58,7 +58,7 @@ const samplePack = {
   ],
 };
 
-describe('Packs de sessões do paciente', () => {
+describe('Packs de sessões do cliente', () => {
   it('mostra progresso, marcador de abertura no histórico e badge "A renovar em breve"', async () => {
     const { fixture } = setup(['Reception']);
     const http = TestBed.inject(HttpTestingController);

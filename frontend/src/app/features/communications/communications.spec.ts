@@ -17,7 +17,7 @@ const template: MessageTemplate = {
   active: true,
   version: 2,
   updatedAt: '2026-10-18T10:00:00Z',
-  body: 'Olá {{nome_paciente}}, consulta de {{servico}} às {{hora_consulta}}.',
+  body: 'Olá {{nome_paciente}}, marcação de {{servico}} às {{hora_consulta}}.',
 };
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -730,7 +730,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     fixture.detectChanges();
 
     const page = fixture.nativeElement as HTMLElement;
-    expect(page.textContent).toContain('«Lembrete antes da consulta» fica sem modelo');
+    expect(page.textContent).toContain('«Lembrete antes da marcação» fica sem modelo');
     http.expectNone('/api/communications/settings');
     http.verify();
   });
@@ -751,7 +751,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     const select = Array.from(page.querySelectorAll('select')).find((field) =>
-      field.closest('label')?.textContent?.includes('Lembrete antes da consulta'),
+      field.closest('label')?.textContent?.includes('Lembrete antes da marcação'),
     )!;
     select.value = email.id;
     select.dispatchEvent(new Event('change'));
@@ -778,7 +778,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     void component['save']();
     fixture.detectChanges();
 
-    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da consulta»');
+    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da marcação»');
     http.expectNone('/api/communications/templates/t1');
 
     button(page.querySelector('dialog') as HTMLElement, 'Guardar mesmo assim').click();
@@ -797,7 +797,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     fixture.detectChanges();
 
     // «Inserir variável» is user work even though setValue() leaves the control pristine.
-    button(page, 'Nome do paciente').click();
+    button(page, 'Nome do cliente').click();
     fixture.detectChanges();
     expect(component['form'].dirty).toBe(true);
     expect(button(page, 'Cancelar').hasAttribute('disabled')).toBe(false);
@@ -824,7 +824,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
-    button(page, 'Nome do paciente').click();
+    button(page, 'Nome do cliente').click();
     fixture.detectChanges();
     button(page, 'Confirmação').click();
     fixture.detectChanges();
@@ -892,7 +892,7 @@ describe('Comunicações: entrega de modelos ativos', () => {
     await tick();
     fixture.detectChanges();
 
-    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da consulta»');
+    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da marcação»');
     button(page.querySelector('dialog') as HTMLElement, 'Guardar mesmo assim').click();
     const request = http.expectOne('/api/communications/templates/t1');
     expect(request.request.body.active).toBe(false);
@@ -939,7 +939,7 @@ describe('Comunicações: entrega de modelos ativos', () => {
     await tick();
     fixture.detectChanges();
 
-    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da consulta»');
+    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da marcação»');
     http.verify();
   });
 
@@ -1259,7 +1259,7 @@ describe('Comunções: espera das definições sem estados intermédios', () => 
     fixture.detectChanges();
 
     expect(page.textContent).not.toContain('Não foi possível confirmar os envios automáticos');
-    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da consulta»');
+    expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da marcação»');
     http.verify();
   });
 });

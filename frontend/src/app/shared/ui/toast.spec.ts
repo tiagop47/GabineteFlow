@@ -50,7 +50,7 @@ describe('Avisos temporários', () => {
     vi.useFakeTimers();
     const service = TestBed.inject(ToastService);
     const fixture = TestBed.createComponent(ToastOutlet);
-    service.show('Paciente arquivado.', { duration: 5000 });
+    service.show('Cliente arquivado.', { duration: 5000 });
     fixture.detectChanges();
     expect(service.toasts()).toHaveLength(1);
 
