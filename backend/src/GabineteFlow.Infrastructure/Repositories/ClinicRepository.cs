@@ -1153,7 +1153,8 @@ public sealed class ClinicRepository(
                 throw new ConflictException("O prazo desta proposta terminou.");
         }
         update(appointment);
-        if (action == "Appointment.Rescheduled")
+        // Approval and rescheduling both take the machine's current cleanup, not the one at request time.
+        if (action is "Appointment.Rescheduled" or "Appointment.OnlineApproved")
             appointment.SetEquipmentCleanup(cleanupMinutes);
         if (action == "Appointment.OnlineApproved" && CanAuthorizeClinicalAccess)
         {
@@ -1279,8 +1280,14 @@ public sealed class ClinicRepository(
             )
         )
             throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
-        await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct);
+        var cleanupMinutes = await EquipmentBooking.GetCleanupMinutesAsync(
+            db,
+            context.ClinicId,
+            appointment.EquipmentId,
+            ct
+        );
         appointment.ApproveOnlineRequest();
+        appointment.SetEquipmentCleanup(cleanupMinutes);
         if (CanAuthorizeClinicalAccess)
         {
             appointment.AuthorizeClinicalAccess(initial: true);

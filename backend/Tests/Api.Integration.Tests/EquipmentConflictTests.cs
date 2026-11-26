@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Scheduling.Availability;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -132,6 +134,114 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         Assert.Contains(opening.AddMinutes(45), slots);
         Assert.Contains(opening.AddMinutes(60), slots);
         Assert.All(slots, slot => Assert.InRange(slot, opening, opening.AddHours(3).AddMinutes(-20)));
+    }
+
+    [PostgresFact]
+    public async Task Online_approval_applies_the_machine_cleanup_configured_after_the_request()
+    {
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(8));
+        var s = await Seed(day.ToString("yyyy-MM-dd"), patients: 1, cleanupMinutes: 0, machineOnly: true);
+        var practitioner = s.Practitioners[0];
+        var hours = await Send(
+            s.Client,
+            HttpMethod.Put,
+            $"/api/practitioners/{practitioner}/availability",
+            new AvailabilityDefinition(true, [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)], [], 0)
+        );
+        Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        const string slug = "solarios-aprovacao";
+        var current = await s.Client.GetAsync("/api/online-booking/settings");
+        var body = await current.Content.ReadAsStringAsync();
+        var version =
+            current.StatusCode == HttpStatusCode.OK && body.Trim() is { Length: > 0 } text && text != "null"
+                ? JsonSerializer.Deserialize<JsonElement>(text).GetProperty("version").GetInt32()
+                : 0;
+        var settings = await Send(
+            s.Client,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(true, slug, 0, 30, [s.MachineService], null, version)
+        );
+        Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+        var visitor = fixture.Client();
+        var opening = (
+            await visitor.GetFromJsonAsync<JsonElement[]>(
+                $"/api/public/booking/{slug}/slots?serviceId={s.MachineService}&date={s.Day}&practitionerId={practitioner}"
+            )
+        )!
+            .Select(slot => slot.GetProperty("startsAt").GetDateTimeOffset())
+            .Min();
+        var phone = "93" + Random.Shared.Next(1000000, 9999999);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var booking = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+            var target = await booking.ResolveAsync(slug, default);
+            await booking.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.MachineService,
+                    practitioner,
+                    opening.ToString("O"),
+                    "Pessoa Fictícia",
+                    phone,
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                "cleanup-owner",
+                default
+            );
+        }
+
+        // The machine's cleanup changes while the request waits for reception.
+        var machine = (await s.Client.GetFromJsonAsync<JsonElement[]>("/api/equipment"))!.Single(x =>
+            x.GetProperty("id").GetGuid() == s.Machine
+        );
+        var updated = await Send(
+            s.Client,
+            HttpMethod.Put,
+            $"/api/equipment/{s.Machine}",
+            new
+            {
+                name = s.MachineName,
+                active = true,
+                version = machine.GetProperty("version").GetInt32(),
+                cleanupMinutes = 10,
+            }
+        );
+        Assert.True(updated.StatusCode == HttpStatusCode.OK, await updated.Content.ReadAsStringAsync());
+
+        var pending = (
+            await s.Client.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests")
+        )!.Single(r => r.GetProperty("patientPhone").GetString() == phone);
+        var approved = await Send(
+            s.Client,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{pending.GetProperty("id").GetGuid()}/approve",
+            null,
+            version: pending.GetProperty("version").GetInt32()
+        );
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
+
+        // 20 min session + 10 min cleanup: a session starting 25 min later overlaps the cleanup.
+        var inCleanup = await Book(
+            s,
+            s.Practitioners[1],
+            s.Patients[0],
+            s.MachineService,
+            opening.AddMinutes(25).UtcDateTime.ToString("HH:mm")
+        );
+        Assert.Equal(HttpStatusCode.Conflict, inCleanup.StatusCode);
+        Assert.Contains(Busy, await inCleanup.Content.ReadAsStringAsync());
+        await Read(
+            await Book(
+                s,
+                s.Practitioners[1],
+                s.Patients[0],
+                s.MachineService,
+                opening.AddMinutes(30).UtcDateTime.ToString("HH:mm")
+            )
+        );
     }
 
     [PostgresFact]
