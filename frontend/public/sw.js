@@ -7,7 +7,7 @@ const PRECACHE = [OFFLINE_URL, '/favicon.svg', '/icons/icon-192.png'];
 const MAX_ENTRIES = 200;
 const HASHED_ASSET = /-[A-Z0-9]{8}\.(?:js|css|woff2?)$/;
 const NETWORK_ONLY = /^\/(?:api|webhooks|health)(?:\/|$)/;
-const PUBLIC_PAGE = /^\/(?:g|marcar)(?:\/|$)/i;
+const PUBLIC_PAGE = /^\/(?:g|marcar|lojas)(?:\/|$)/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
