@@ -111,7 +111,7 @@ describe('Hoje', () => {
     const text = html.textContent ?? '';
 
     expect(api.today).toHaveBeenCalledTimes(1);
-    expect(html.querySelector('h1')?.textContent).toBe('Hoje');
+    expect(html.querySelector('h1')?.textContent?.trim()).toBe('Hoje');
     expect(text).toContain('Marcações hoje');
     expect(text).toContain('2 pedidos por aceitar');
     expect(text).toContain('Contactos por confirmar no XD');

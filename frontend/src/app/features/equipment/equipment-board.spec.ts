@@ -136,7 +136,7 @@ describe('Máquinas hoje', () => {
     const html = fixture.nativeElement as HTMLElement;
 
     expect(api.equipmentBoard).toHaveBeenCalledTimes(1);
-    expect(html.querySelector('h1')?.textContent).toBe('Máquinas hoje');
+    expect(html.querySelector('h1')?.textContent?.trim()).toBe('Máquinas hoje');
     const cleaning = card(html, 'A');
     expect(cleaning.querySelector('[data-testid="status"]')?.textContent?.trim()).toBe(
       'Em limpeza',

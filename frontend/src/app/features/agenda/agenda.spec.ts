@@ -346,7 +346,7 @@ describe('Agenda partilhada por funcionário', () => {
     expect(blocks).toHaveLength(2);
     expect(blocks[0].style.gridRow).toBe(blocks[1].style.gridRow);
     expect(blocks[0].style.gridColumn).not.toBe(blocks[1].style.gridColumn);
-    expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Agenda');
+    expect(fixture.nativeElement.querySelector('h1').textContent?.trim()).toBe('Agenda');
     expect(fixture.nativeElement.querySelectorAll('.resource-heading')).toHaveLength(2);
     expect(api.appointments).not.toHaveBeenCalled();
   });
