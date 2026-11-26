@@ -5,10 +5,12 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   HostListener,
   inject,
   input,
   signal,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Temporal } from '@js-temporal/polyfill';
@@ -100,6 +102,7 @@ export class PatientDetail {
     );
   });
   protected readonly moreOpen = signal(false);
+  private readonly moreTrigger = viewChild<ElementRef<HTMLButtonElement>>('moreTrigger');
 
   protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>(
     this.canManageClinical() ? 'clinical' : 'appointments',
@@ -314,7 +317,9 @@ export class PatientDetail {
 
   @HostListener('document:keydown.escape')
   protected onEscapeKey(): void {
+    if (!this.moreOpen()) return;
     this.moreOpen.set(false);
+    this.moreTrigger()?.nativeElement.focus();
   }
 
   protected onTabKeydown(event: KeyboardEvent): void {
