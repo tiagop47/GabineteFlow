@@ -20,6 +20,7 @@ Catálogo e POS funcionam com ou sem importação do XD.
 - Anular exige Admin e motivo, uma só vez, e devolve o dinheiro com um movimento próprio. No resumo da caixa e no fecho, esse movimento reduz o recebido nesse método.
 - O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
 - Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
+- Cancelar uma marcação liquidada com pack devolve uma sessão ao saldo e grava um movimento `Restore` no histórico da ficha, com a marcação, o autor e o motivo, na mesma transação. A falta mantém a sessão gasta. Repor uma marcação cancelada não volta a consumir automaticamente. A devolução de uma sessão não gera um movimento de caixa.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
 - RGPD: a exportação inclui vendas associadas ao paciente. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
 
@@ -45,7 +46,9 @@ Ver [tipos e JSON da API](API-TIPOS-E-CONSULTAS.md).
 
 ### Resumo do dia
 
-`GET /api/reports/daily-summary` responde `no-store` e devolve o dia de caixa pedido (`date` em `AAAA-MM-DD`, ou hoje sem o parâmetro) para o líder: `revenue` separa o dinheiro efetivamente movimentado nesse dia em `articles` (linhas de venda que não são packs), `sessions` (pagamentos de consultas e linhas de venda de packs) e `other` (movimentos avulsos), com `total` sempre igual ao `totalIncome` do resumo de caixa do mesmo dia; `sessions` conta consultas pagas avulso (`individual`) e sessões consumidas de pack (`pack`, do livro de movimentos, com `Void` a abater); `byClient` agrupa os mesmos movimentos por cliente, com um último grupo «Sem cliente» para vendas anónimas. Anulações de venda aparecem como linhas negativas coerentes com o resumo de caixa.
+`GET /api/reports/daily-summary` responde `no-store` e devolve o dia de caixa pedido (`date` em `AAAA-MM-DD`, ou hoje sem o parâmetro) para o líder: `revenue` separa o dinheiro efetivamente movimentado nesse dia em `articles` (linhas de venda que não são packs), `sessions` (pagamentos de consultas e linhas de venda de packs) e `other` (movimentos avulsos), com `total` sempre igual ao `totalIncome` do resumo de caixa do mesmo dia; `sessions` conta consultas pagas avulso (`individual`) e o saldo diário de sessões de pack (`pack`); `byClient` agrupa os mesmos movimentos por cliente, com um último grupo «Sem cliente» para vendas anónimas. Anulações de venda aparecem como linhas negativas coerentes com o resumo de caixa.
+
+O resumo soma uma sessão por `Consume` e subtrai uma por `Restore` na data de cada movimento, no fuso do gabinete. Um cancelamento no mesmo dia resulta em zero. Se a devolução ocorrer noutro dia, o dia do consumo conserva a sessão e o dia da devolução desconta uma, pelo que a contagem de sessões pode ser negativa. O consumo registado para cancelamentos anteriores à atualização continua a constar no dia original. O valor monetário continua a coincidir com a caixa.
 
 O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `POST /api/sales` devolve 201 na criação, 200 com `Idempotency-Replayed` para repetição da mesma intenção e 409 se a chave for reutilizada com outro cesto.
 

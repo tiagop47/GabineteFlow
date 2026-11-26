@@ -16,13 +16,11 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
     private static readonly DateTimeOffset Day0 = new(2032, 6, 15, 12, 0, 0, TimeSpan.Zero);
     private const string Day = "2032-06-15";
 
-    // The pack-consume test uses its own day: tests share the fixture clinic, so the same
-    // day would leak its sale and ledger entries into the revenue-split assertions.
-    private const string PackDay = "2032-06-16";
-
     private sealed class Clock(DateTimeOffset instant) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => instant;
+        public DateTimeOffset Instant { get; set; } = instant;
+
+        public override DateTimeOffset GetUtcNow() => Instant;
     }
 
     [PostgresFact]
@@ -246,10 +244,19 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         Assert.Equal(10m, anonymous.GetProperty("total").GetDecimal());
     }
 
-    [PostgresFact]
-    public async Task Daily_summary_ignores_pack_sessions_of_cancelled_or_no_show_appointments()
+    [PostgresTheory]
+    [InlineData("cancel", 1, false, 0)]
+    [InlineData("no-show", 3, false, 1)]
+    [InlineData("cancel", 5, true, 1)]
+    public async Task Daily_summary_counts_pack_movements_on_their_own_day(
+        string transition,
+        int dayOffset,
+        bool nextDay,
+        int originalDaySessions
+    )
     {
-        var clock = new Clock(Day0.AddDays(1));
+        var consumedAt = Day0.AddDays(dayOffset).AddHours(nextDay ? 10 : 0);
+        var clock = new Clock(consumedAt);
         await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
@@ -327,44 +334,64 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         )
             Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
-        var cancelled = await Appointment(
-            client,
-            patient,
-            service,
-            practitioner,
-            Day0.AddDays(1).AddHours(1)
-        );
-        var kept = await Appointment(client, patient, service, practitioner, Day0.AddDays(1).AddHours(3));
-        foreach (var id in new[] { cancelled, kept })
-            using (
-                var settled = await Send(
-                    client,
-                    HttpMethod.Post,
-                    $"/api/appointments/{id}/settle-pack",
-                    new { packId = (Guid?)null },
-                    Guid.NewGuid().ToString("N")
-                )
-            )
-                Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
-
-        var details = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{cancelled}");
-        var version = details.GetProperty("appointment").GetProperty("version").GetInt32();
+        var appointment = await Appointment(client, patient, service, practitioner, consumedAt.AddHours(1));
         using (
-            var cancel = await Send(
+            var settled = await Send(
                 client,
                 HttpMethod.Post,
-                $"/api/appointments/{cancelled}/cancel",
+                $"/api/appointments/{appointment}/settle-pack",
+                new { packId = (Guid?)null },
+                Guid.NewGuid().ToString("N")
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+
+        var details = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}");
+        var version = details.GetProperty("appointment").GetProperty("version").GetInt32();
+        await AssertDailySummary(consumedAt, 1);
+        clock.Instant = consumedAt.AddHours(2);
+        using (
+            var changed = await Send(
+                client,
+                HttpMethod.Post,
+                $"/api/appointments/{appointment}/{transition}",
                 new { },
                 version: $"\"{version}\""
             )
         )
-            Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
-        using var response = await client.GetAsync($"/api/reports/daily-summary?date={PackDay}");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var report = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(1, report.GetProperty("sessions").GetProperty("pack").GetInt32());
-        Assert.Equal(1, report.GetProperty("sessions").GetProperty("total").GetInt32());
+        await AssertDailySummary(consumedAt, originalDaySessions);
+        if (nextDay)
+            await AssertDailySummary(clock.Instant, -1);
+
+        var pack = Assert.Single(
+            (await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}"))!
+        );
+        var noShow = transition == "no-show";
+        Assert.Equal(noShow ? 3 : 4, pack.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal(noShow ? 1 : 0, pack.GetProperty("consumedSessions").GetInt32());
+        Assert.Equal(
+            noShow ? 0 : 1,
+            pack.GetProperty("entries")
+                .EnumerateArray()
+                .Count(x => x.GetProperty("kind").GetString() == "Restore")
+        );
+
+        async Task AssertDailySummary(DateTimeOffset day, int sessions)
+        {
+            var date = day.ToString("yyyy-MM-dd");
+            var report = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/reports/daily-summary?date={date}"
+            );
+            var cash = await client.GetFromJsonAsync<JsonElement>($"/api/cash-register/summary?date={date}");
+            Assert.Equal(
+                cash.GetProperty("totalIncome").GetDecimal(),
+                report.GetProperty("revenue").GetProperty("total").GetDecimal()
+            );
+            Assert.Equal(sessions, report.GetProperty("sessions").GetProperty("pack").GetInt32());
+            Assert.Equal(sessions, report.GetProperty("sessions").GetProperty("total").GetInt32());
+        }
     }
 
     [PostgresFact]

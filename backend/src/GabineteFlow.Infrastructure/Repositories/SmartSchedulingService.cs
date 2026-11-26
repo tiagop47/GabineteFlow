@@ -120,6 +120,7 @@ public sealed class SmartSchedulingService(
             .Where(p => p.Active)
             .Select(p => p.Id)
             .ToArray();
+        var machineBookings = MachineBookings(clinic);
         return await (
             from vacancy in db.Appointments.AsNoTracking()
             join practitioner in db.Practitioners on vacancy.PractitionerId equals practitioner.Id
@@ -130,6 +131,14 @@ public sealed class SmartSchedulingService(
                 && vacancy.StartsAt <= now.AddDays(90)
                 && practitioner.Active
                 && activePeople.Contains(practitioner.Id)
+                && (
+                    vacancy.EquipmentId == null
+                    || !machineBookings.Any(other =>
+                        other.EquipmentId == vacancy.EquipmentId
+                        && other.StartsAt < vacancy.EndsAt
+                        && other.EquipmentBusyUntilUtc > vacancy.StartsAt
+                    )
+                )
                 && (
                     !db.Services.Any(s =>
                         s.ClinicId == clinic && s.Id == vacancy.ServiceId && s.OccupiesPractitioner
@@ -414,8 +423,31 @@ public sealed class SmartSchedulingService(
             )
         )
             throw new ConflictException("Esta vaga já foi ocupada.");
+        if (
+            a.EquipmentId != null
+            && await MachineBookings(clinic)
+                .AnyAsync(
+                    other =>
+                        other.EquipmentId == a.EquipmentId
+                        && other.StartsAt < a.EndsAt
+                        && other.EquipmentBusyUntilUtc > a.StartsAt,
+                    ct
+                )
+        )
+            throw new ConflictException("Esta vaga já foi ocupada.");
         return new(a.OrganizationId, clinic, a.ServiceId, a.PractitionerId, a.StartsAt, a.EndsAt);
     }
+
+    private IQueryable<Appointment> MachineBookings(Guid clinic) =>
+        db.Appointments.Where(a =>
+            a.ClinicId == clinic
+            && !a.PendingApproval
+            && (
+                a.Status == AppointmentStatus.Scheduled
+                || a.Status == AppointmentStatus.Confirmed
+                || a.Status == AppointmentStatus.Completed
+            )
+        );
 
     private void Audit(ClinicContext context, string action, Guid id) =>
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, id, clock.GetUtcNow()));

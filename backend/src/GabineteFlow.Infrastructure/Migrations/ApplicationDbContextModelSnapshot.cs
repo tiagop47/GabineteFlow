@@ -2343,11 +2343,6 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.HasAlternateKey("ClinicId", "Id");
 
-                    b.HasIndex("ClinicId", "AppointmentId")
-                        .IsUnique()
-                        .HasDatabaseName("IX_SessionPackLedgerEntries_ConsumeAppointment")
-                        .HasFilter("\"Kind\" = 'Consume' AND \"AppointmentId\" IS NOT NULL");
-
                     b.HasIndex("ClinicId", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("IX_SessionPackLedgerEntries_IdempotencyKey")
@@ -2359,13 +2354,21 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.HasIndex("OrganizationId", "PatientId");
 
+                    b.HasIndex(new[] { "ClinicId", "AppointmentId" }, "IX_SessionPackLedgerEntries_ConsumeAppointment")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 'Consume' AND \"AppointmentId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "ClinicId", "AppointmentId" }, "IX_SessionPackLedgerEntries_RestoreAppointment")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 'Restore' AND \"AppointmentId\" IS NOT NULL");
+
                     b.ToTable("SessionPackLedgerEntries", t =>
                         {
                             t.HasCheckConstraint("session_pack_ledger_balance", "\"BalanceAfter\" >= 0");
 
                             t.HasCheckConstraint("session_pack_ledger_delta", "\"Delta\" <> 0");
 
-                            t.HasCheckConstraint("session_pack_ledger_kind", "\"Kind\" IN ('Purchase','Consume','Void','Adjust')");
+                            t.HasCheckConstraint("session_pack_ledger_kind", "\"Kind\" IN ('Purchase','Consume','Void','Adjust','Restore')");
                         });
                 });
 

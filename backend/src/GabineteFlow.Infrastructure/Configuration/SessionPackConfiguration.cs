@@ -89,10 +89,19 @@ public sealed class SessionPackLedgerEntryConfiguration : IEntityTypeConfigurati
         builder.HasIndex(x => new { x.ClinicId, x.PackId });
         // One consume per appointment, ever; one idempotency key per clinic, ever.
         builder
-            .HasIndex(x => new { x.ClinicId, x.AppointmentId })
+            .HasIndex(
+                x => new { x.ClinicId, x.AppointmentId },
+                "IX_SessionPackLedgerEntries_ConsumeAppointment"
+            )
             .IsUnique()
-            .HasFilter("\"Kind\" = 'Consume' AND \"AppointmentId\" IS NOT NULL")
-            .HasDatabaseName("IX_SessionPackLedgerEntries_ConsumeAppointment");
+            .HasFilter("\"Kind\" = 'Consume' AND \"AppointmentId\" IS NOT NULL");
+        builder
+            .HasIndex(
+                x => new { x.ClinicId, x.AppointmentId },
+                "IX_SessionPackLedgerEntries_RestoreAppointment"
+            )
+            .IsUnique()
+            .HasFilter("\"Kind\" = 'Restore' AND \"AppointmentId\" IS NOT NULL");
         builder
             .HasIndex(x => new { x.ClinicId, x.IdempotencyKey })
             .IsUnique()
@@ -102,7 +111,7 @@ public sealed class SessionPackLedgerEntryConfiguration : IEntityTypeConfigurati
         {
             t.HasCheckConstraint(
                 "session_pack_ledger_kind",
-                "\"Kind\" IN ('Purchase','Consume','Void','Adjust')"
+                "\"Kind\" IN ('Purchase','Consume','Void','Adjust','Restore')"
             );
             t.HasCheckConstraint("session_pack_ledger_delta", "\"Delta\" <> 0");
             t.HasCheckConstraint("session_pack_ledger_balance", "\"BalanceAfter\" >= 0");
