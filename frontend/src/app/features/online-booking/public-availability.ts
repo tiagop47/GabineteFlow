@@ -3,11 +3,13 @@ import { dateLabel, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PublicPractitioner, PublicSlot } from './online-booking-api';
 import { capitalizeLabel, PublicAvatar } from './public-chrome';
+import { PublicMedia, PublicMediaStatus } from './public-media';
+import { safePublicBookingImageUrl } from './public-presentation';
 
 /** One aggregate availability response feeds every card; viewing a card never reserves a slot. */
 @Component({
   selector: 'gf-public-availability',
-  imports: [PublicAvatar, ...UI_PRIMITIVES],
+  imports: [PublicAvatar, PublicMedia, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -32,29 +34,22 @@ import { capitalizeLabel, PublicAvatar } from './public-chrome';
                 : 'Sem vagas neste dia';
           <article
             gfCard
-            class="duration-micro flex min-w-0 flex-col overflow-hidden rounded-xl! transition-shadow hover:shadow-card-hover"
+            class="duration-micro flex min-w-0 flex-col overflow-hidden transition-shadow hover:shadow-card-hover"
+            [class.rounded-2xl!]="equipment"
+            [class.shadow-card]="equipment"
+            [class.rounded-xl!]="!equipment"
           >
             @if (equipment) {
-              <div
-                class="relative h-40"
-                [class]="['bg-brand-100', 'bg-info-soft', 'bg-warning-soft'][$index % 3]"
-              >
-                <gf-public-avatar
-                  [name]="card.person.name"
-                  [imageUrl]="card.person.imageUrl"
-                  size="cover"
-                />
-                @if (showNextSlots()) {
-                  <gf-badge
-                    class="absolute top-3 left-3 rounded-sm bg-surface"
-                    [tone]="card.slot ? 'success' : 'neutral'"
-                  >
-                    {{ card.slot ? 'Com vagas' : status }}
-                  </gf-badge>
-                }
-              </div>
+              <gf-public-media
+                [imageUrl]="card.imageUrl"
+                [toneIndex]="$index"
+                [statusBadge]="showNextSlots() ? equipmentStatus(!!card.slot, status) : null"
+              />
             }
-            <div class="flex grow flex-col gap-4 p-4 sm:p-5">
+            <div
+              class="flex grow flex-col"
+              [class]="equipment ? 'gap-5 p-5 sm:p-6' : 'gap-4 p-4 sm:p-5'"
+            >
               <div class="flex items-center gap-3">
                 @if (!equipment) {
                   <gf-public-avatar
@@ -63,24 +58,40 @@ import { capitalizeLabel, PublicAvatar } from './public-chrome';
                     size="sm"
                   />
                 }
-                <h4 class="m-0 min-w-0 text-base font-semibold wrap-anywhere">
+                <h4
+                  class="m-0 min-w-0 font-semibold wrap-anywhere"
+                  [class]="equipment ? 'text-xl leading-snug tracking-tight' : 'text-base'"
+                >
                   {{ card.person.name }}
                 </h4>
               </div>
               @if (showNextSlots()) {
                 @if (card.slot; as slot) {
-                  <div>
+                  @let practitionerName =
+                    slot.practitionerName || (equipment ? '' : card.person.name);
+                  <div
+                    [class.border-t]="equipment"
+                    [class.border-line/60]="equipment"
+                    [class.pt-4]="equipment"
+                  >
                     <p class="m-0 text-sm text-muted">Próxima vaga neste dia</p>
                     <p class="m-0 text-xl font-semibold text-brand-700 tabular-nums">
                       {{ time(slot.startsAt) }}–{{ time(slot.endsAt) }}
                     </p>
+                    @if (equipment && slot.practitionerName) {
+                      <p class="m-0 text-sm wrap-anywhere text-muted">
+                        {{ slot.practitionerName }}
+                      </p>
+                    }
                   </div>
                   <button
                     gfButton
                     class="mt-auto min-h-11 w-full rounded-full!"
                     [attr.aria-label]="
-                      'Pedir este horário com ' +
-                      card.person.name +
+                      (practitionerName
+                        ? 'Pedir este horário com ' + practitionerName
+                        : 'Pedir este horário') +
+                      (equipment ? ' · ' + card.person.name : '') +
                       ', ' +
                       dayLabel() +
                       ', às ' +
@@ -134,9 +145,16 @@ export class PublicAvailability {
     }
     return this.people().map((person) => ({
       person,
+      imageUrl: safePublicBookingImageUrl(person.imageUrl, window.location.origin),
       slot: first.get(person.id),
     }));
   });
+  protected equipmentStatus(available: boolean, status: string): PublicMediaStatus {
+    return available
+      ? { label: 'Com vagas', pillClass: 'bg-success-soft text-success', dotClass: 'bg-success' }
+      : { label: status, pillClass: 'bg-subtle text-ink', dotClass: 'bg-muted' };
+  }
+
   protected time(instant: string): string {
     return timeLabel(instant, this.timeZone());
   }
