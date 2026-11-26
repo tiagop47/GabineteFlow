@@ -238,7 +238,7 @@ describe('Página pública (/g/:slug)', () => {
     const headerBooking = header.querySelector<HTMLAnchorElement>(
       'a[gfButton][href="/marcar/gabinete-exemplo"]',
     );
-    expect(headerBooking?.textContent?.trim()).toBe('Marcar consulta');
+    expect(headerBooking?.textContent?.trim()).toBe('Marcar');
     expect(headerBooking?.classList.contains('bg-brand-700')).toBe(true);
     expect(headerBooking?.classList.contains('min-h-10')).toBe(true);
 
@@ -569,7 +569,7 @@ describe('Página pública (/g/:slug)', () => {
       `/marcar/gabinete-exemplo?servico=${fullHome.services[0].id}`,
     );
     expect(root().querySelector('#equipamentos')?.textContent).toContain(
-      'Pedido sujeito a confirmação do gabinete.',
+      'Pedido sujeito a confirmação.',
     );
 
     // A failed refresh (on focus) keeps the previous estimate.
@@ -713,7 +713,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('#contactos')).toBeNull();
   });
 
-  it('mostra o link discreto «Outras lojas» quando há mais lojas publicadas na instalação', () => {
+  it('mostra o link discreto «Outros locais» quando há mais lojas publicadas na instalação', () => {
     fixture.detectChanges();
     http
       .expectOne('/api/public/booking/gabinete-exemplo/home')
@@ -722,10 +722,10 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const link = root().querySelector<HTMLAnchorElement>('a[href="/lojas"]');
-    expect(link?.textContent?.trim()).toBe('Outras lojas');
+    expect(link?.textContent?.trim()).toBe('Outros locais');
   });
 
-  it('omite «Outras lojas» quando só existe uma loja publicada', () => {
+  it('omite «Outros locais» quando só existe uma loja publicada', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
@@ -1142,9 +1142,9 @@ describe('Página pública (/g/:slug)', () => {
     flushAnonymousPortal();
     fixture.detectChanges();
 
-    const counts = root().querySelectorAll('[aria-label="Oferta publicada do gabinete"] li');
+    const counts = root().querySelectorAll('[aria-label="Oferta publicada"] li');
     expect(Array.from(counts, (count) => count.textContent?.trim())).toEqual([
-      '1 especialista',
+      '1 pessoa na equipa',
       '2 equipamentos',
     ]);
     expect(root().querySelector('.public-home-hero a[href$="/conta"]')).not.toBeNull();
