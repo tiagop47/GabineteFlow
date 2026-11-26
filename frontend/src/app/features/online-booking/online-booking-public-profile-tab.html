@@ -158,6 +158,7 @@
         Frase da página pública (opcional)
         <input
           gfField
+          id="quality-tagline"
           maxlength="120"
           formControlName="tagline"
           aria-describedby="booking-tagline-help"
@@ -208,6 +209,7 @@
           Morada (opcional)
           <input
             gfField
+            id="quality-address"
             maxlength="200"
             formControlName="addressLine"
             placeholder="Ex.: Rua das Flores, 120, 1.º Esq."
@@ -228,6 +230,7 @@
           Telefone público (opcional)
           <input
             gfField
+            id="quality-phone"
             type="tel"
             maxlength="30"
             formControlName="phone"
@@ -258,6 +261,7 @@
           Horário de funcionamento (opcional)
           <textarea
             gfField
+            id="quality-opening-hours"
             rows="3"
             maxlength="500"
             formControlName="openingHours"
@@ -269,7 +273,10 @@
     </div>
 
     <!-- Destaques do gabinete -->
-    <div class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4 md:p-5">
+    <div
+      id="quality-highlights"
+      class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4 md:p-5"
+    >
       <div class="flex items-center justify-between gap-2">
         <h3 class="m-0 text-base font-semibold text-ink">Destaques do gabinete</h3>
         <gf-badge tone="neutral" class="tabular-nums">{{ highlights().length }} / 6</gf-badge>
@@ -352,5 +359,5 @@
   </form>
   }
 </section>
-<gf-online-booking-cover-photo class="mt-6" />
+<gf-online-booking-cover-photo id="quality-cover" class="mt-6 block" />
 <gf-online-booking-qr-codes class="mt-6 block" [slug]="slug()" [clinicName]="clinicName()" />
