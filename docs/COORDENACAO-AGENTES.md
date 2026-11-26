@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Devin — Ajustes visuais ao cartão de qualidade (concluído)
+
+Mesma worktree `gf-wt/qualidade`. Coluna da etiqueta com largura fixa (`sm:w-28`, centrada; no telemóvel a etiqueta fica acima do título), «Editar» discreto nos pontos OK e «Corrigir» só em Em falta/Recomendado, ordenação Em falta → Recomendado → OK → Não se aplica (estável, em `computePageQuality`). `transition-[width]` substituído por `transition-all` (lint:ui --strict). Provas: Vitest 258/258 em `features/online-booking`, ESLint, lint:ui, format:check e `ng build` limpos; capturas Edge com API simulada a 390/1440 px em `.local/captures/` e alinhamento medido no DOM (títulos na mesma vertical). Sem push; gate integral pendente.
+
 ### 2026-11-26 — Devin — Qualidade da página pública (concluído)
 
 Worktree `gf-wt/qualidade`, branch `feat/qualidade-pagina`. Cartão «Qualidade da página pública» no topo de `/marcacao-online`, cálculo no frontend a partir dos dados já carregados (sem endpoints novos), confirmação ao ativar com pontos essenciais em falta, botão «Pré-visualizar página», dicas de conteúdo e aviso de resolução baixa nos uploads de capa e fotografia de equipamentos. Ficheiros: `frontend/src/app/features/online-booking/` (`page-quality.*`, `online-booking-quality-card.*`, `image-size.ts` novos; `online-booking-settings.*`, tabs e specs), `docs/MARCACAO-ONLINE.md`, `docs/GUIA-ARRANQUE-LOJAS.md`. Sem backend, sem push. Provas: Vitest 44/44 nos 3 specs afetados, ESLint, lint:ui, lint:contrast, Prettier e `ng build` limpos; capturas Edge com API simulada a 390/1440 px em `.local/captures/` (não commitadas). Desvio: tagline validada a 20–120 caracteres (limite real do contrato; o enunciado dizia 140). Gate integral pendente.

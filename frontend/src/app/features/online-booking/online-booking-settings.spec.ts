@@ -1013,6 +1013,10 @@ describe('Preparar a marcação online', () => {
     )!;
     expect(card.textContent).toContain('7 de 7 pontos essenciais');
     expect(card.textContent).toContain('Pronta a publicar');
+    // Pontos OK mostram «Editar» discreto; «Corrigir» fica só para falta/recomendado.
+    // A equipa sem fotografia continua «Recomendado», por isso «Corrigir» ainda aparece.
+    expect(card.textContent).toContain('Editar');
+    expect(card.textContent).toContain('Corrigir');
     fixture.destroy();
   });
 
