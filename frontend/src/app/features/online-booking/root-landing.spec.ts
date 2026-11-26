@@ -1,18 +1,13 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import {
-  ActivatedRouteSnapshot,
-  provideRouter,
-  Router,
-  RouterStateSnapshot,
-  UrlTree,
-} from '@angular/router';
-import { Session } from '../../core/auth';
-import { rootLanding } from './root-landing';
+import { provideRouter, Router } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { routes } from '../../app.routes';
+import { Auth, Session } from '../../core/auth';
+import { OnlineBookingApi } from './online-booking-api';
 
 describe('Raiz pública (/)', () => {
-  let http: HttpTestingController;
+  let router: Router;
+  let session: Session;
 
   const store = {
     slug: 'loja-lousada',
@@ -24,103 +19,69 @@ describe('Raiz pública (/)', () => {
     coverImageUrl: null,
     bookingEnabled: true,
   };
-
-  const run = () =>
-    TestBed.runInInjectionContext(() =>
-      rootLanding({} as ActivatedRouteSnapshot, { url: '/' } as RouterStateSnapshot),
-    );
-
-  const denySession = () =>
-    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
-
-  const storesRequest = () => vi.waitFor(() => http.expectOne('/api/public/stores'));
+  const stores = vi.fn<OnlineBookingApi['stores']>();
 
   beforeEach(() => {
     sessionStorage.clear();
     localStorage.clear();
+    stores.mockReset().mockReturnValue(of({ stores: [store] }));
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter(routes),
+        { provide: Auth, useValue: { restore: async () => session.user() !== null } },
+        { provide: OnlineBookingApi, useValue: { stores } },
+      ],
     });
-    http = TestBed.inject(HttpTestingController);
+    session = TestBed.inject(Session);
+    router = TestBed.inject(Router);
   });
 
-  afterEach(() => http.verify());
-
   it('envia o visitante sem sessão para /lojas quando há uma loja publicada', async () => {
-    const pending = run();
-    denySession();
-    (await storesRequest()).flush({ stores: [store] });
+    await router.navigateByUrl('/');
 
-    const result = await pending;
-    expect(result).toBeInstanceOf(UrlTree);
-    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/lojas');
+    expect(router.url).toBe('/lojas');
+    expect(stores).toHaveBeenCalledOnce();
   });
 
   it('envia o visitante sem sessão para /lojas quando há várias lojas publicadas', async () => {
-    const pending = run();
-    denySession();
-    (await storesRequest()).flush({ stores: [store, { ...store, slug: 'outra' }] });
+    stores.mockReturnValue(of({ stores: [store, { ...store, slug: 'outra' }] }));
 
-    const result = await pending;
-    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toBe('/lojas');
+    await router.navigateByUrl('/');
+
+    expect(router.url).toBe('/lojas');
   });
 
-  it('cai em /entrar quando não há lojas publicadas', async () => {
-    const pending = run();
-    denySession();
-    (await storesRequest()).flush({ stores: [] });
-    const second = await vi.waitFor(() => http.expectOne('/api/auth/me'));
-    second.flush({}, { status: 401, statusText: 'Unauthorized' });
+  it('envia o visitante para o login da equipa quando não há lojas publicadas', async () => {
+    stores.mockReturnValue(of({ stores: [] }));
 
-    const result = await pending;
-    const url = TestBed.inject(Router).serializeUrl(result as UrlTree);
-    expect(url.startsWith('/entrar')).toBe(true);
-    expect(url).toContain('returnUrl');
+    await router.navigateByUrl('/');
+
+    expect(router.url).toBe('/entrar?returnUrl=%2Fhoje');
+    expect(stores).toHaveBeenCalledOnce();
   });
 
-  it('cai em /entrar quando a leitura das lojas falha', async () => {
-    const pending = run();
-    denySession();
-    (await storesRequest()).flush('erro', { status: 500, statusText: 'Erro' });
-    const second = await vi.waitFor(() => http.expectOne('/api/auth/me'));
-    second.flush({}, { status: 401, statusText: 'Unauthorized' });
+  it('envia o visitante para o login da equipa quando a leitura das lojas falha', async () => {
+    stores.mockReturnValue(throwError(() => new Error('Erro')));
 
-    const result = await pending;
-    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toContain('/entrar');
+    await router.navigateByUrl('/');
+
+    expect(router.url).toBe('/entrar?returnUrl=%2Fhoje');
+    expect(stores).toHaveBeenCalledOnce();
   });
 
-  it('preserva o returnUrl da raiz no fluxo da equipa em vez de /lojas', async () => {
-    const pending = TestBed.runInInjectionContext(() =>
-      rootLanding(
-        {} as ActivatedRouteSnapshot,
-        { url: '/?returnUrl=%2Fagenda' } as RouterStateSnapshot,
-      ),
-    );
-    denySession();
+  it.each([
+    ['/agenda', '/entrar?returnUrl=%2Fagenda'],
+    ['/?returnUrl=/agenda', '/entrar?returnUrl=%2Fagenda'],
+    ['/rota-inexistente', '/entrar?returnUrl=%2Fhoje'],
+  ])('encaminha %s para %s sem consultar as lojas', async (url, destination) => {
+    await router.navigateByUrl(url);
 
-    const result = await pending;
-    const url = TestBed.inject(Router).serializeUrl(result as UrlTree);
-    expect(url.startsWith('/entrar')).toBe(true);
-    expect(decodeURIComponent(url)).toContain('returnUrl=/agenda');
-    http.expectNone('/api/public/stores');
+    expect(router.url).toBe(destination);
+    expect(stores).not.toHaveBeenCalled();
   });
 
-  it('não desvia rotas internas nem URLs erradas para a página pública', async () => {
-    const pending = TestBed.runInInjectionContext(() =>
-      rootLanding(
-        {} as ActivatedRouteSnapshot,
-        { url: '/rota-inexistente' } as RouterStateSnapshot,
-      ),
-    );
-    denySession();
-
-    const result = await pending;
-    expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toContain('/entrar');
-    http.expectNone('/api/public/stores');
-  });
-
-  it('mantém a sessão da equipa sem consultar as lojas públicas', async () => {
-    TestBed.inject(Session).user.set({
+  it('mantém a sessão da equipa em /hoje sem consultar as lojas públicas', async () => {
+    session.user.set({
       id: 'u',
       name: 'Ana',
       roles: ['Admin'],
@@ -129,10 +90,9 @@ describe('Raiz pública (/)', () => {
       timeZone: 'Europe/Lisbon',
     });
 
-    const result = await run();
+    await router.navigateByUrl('/');
 
-    expect(result).toBe(true);
-    http.expectNone('/api/public/stores');
-    http.expectNone('/api/auth/me');
+    expect(router.url).toBe('/hoje');
+    expect(stores).not.toHaveBeenCalled();
   });
 });
