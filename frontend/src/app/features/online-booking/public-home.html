@@ -14,7 +14,13 @@
   Saltar para o conteúdo principal
 </a>
 
-<gf-public-header [slug]="h.slug" [clinicName]="h.clinicName" [compact]="isSparse()">
+<gf-public-header
+  [allowStoreSwitch]="true"
+  [hasOtherStores]="h.hasOtherStores ?? false"
+  [slug]="h.slug"
+  [clinicName]="h.clinicName"
+  [compact]="isSparse()"
+>
   <nav class="hidden items-center gap-1 empty:hidden md:flex" aria-label="Secções da página">
     @if (equipmentBeforeServices() && h.equipment.length) {
     <a
