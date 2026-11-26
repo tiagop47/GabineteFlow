@@ -1,3 +1,5 @@
+using GabineteFlow.Domain.Enums;
+
 namespace GabineteFlow.Application.Dtos;
 
 public sealed record EquipmentView(
@@ -92,4 +94,82 @@ public sealed record EquipmentUtilizationItem(
     DateTimeOffset? NextAppointmentStartsAtUtc,
     int FutureScheduledCount,
     int CleanupMinutes = 0
+);
+
+public enum EquipmentBoardStatus
+{
+    Free,
+    InSession,
+    Cleaning,
+    Maintenance,
+    Inactive,
+}
+
+/// <summary>Staff-only session on the machine board. The patient name is withheld from employees
+/// who may not see that colleague's clients.</summary>
+public sealed record EquipmentBoardSession(
+    Guid AppointmentId,
+    DateTimeOffset StartsAtUtc,
+    DateTimeOffset EndsAtUtc,
+    DateTimeOffset BusyUntilUtc,
+    string? PatientName,
+    string ServiceName,
+    int DurationMinutes,
+    AppointmentStatus Status
+);
+
+public sealed record EquipmentBoardItem(
+    Guid Id,
+    string Name,
+    string? ImageUrl,
+    bool Active,
+    bool InMaintenance,
+    int CleanupMinutes,
+    EquipmentBoardStatus Status,
+    DateTimeOffset? CurrentEndsAtUtc,
+    DateTimeOffset? BusyUntilUtc,
+    DateTimeOffset? NextFreeStartsAtUtc,
+    Guid? NextFreeServiceId,
+    string? NextFreeServiceName,
+    int? NextFreeDurationMinutes,
+    Guid? NextFreePractitionerId,
+    IReadOnlyList<EquipmentBoardSession> Sessions
+);
+
+/// <summary>Server-computed state of the clinic's machines; clients only offset the countdowns by elapsed time.</summary>
+public sealed record EquipmentBoard(
+    DateOnly Date,
+    string TimeZone,
+    DateTimeOffset NowUtc,
+    IReadOnlyList<EquipmentBoardItem> Items
+);
+
+public sealed record EquipmentBoardMachineRow(
+    Guid Id,
+    string Name,
+    bool Active,
+    bool InMaintenance,
+    int CleanupMinutes,
+    string? ImageUrl,
+    Guid? ShortestServiceId,
+    string? ShortestServiceName,
+    int? ShortestServiceMinutes
+);
+
+public sealed record EquipmentBoardSessionRow(
+    Guid AppointmentId,
+    Guid EquipmentId,
+    Guid PractitionerId,
+    DateTimeOffset StartsAtUtc,
+    DateTimeOffset EndsAtUtc,
+    DateTimeOffset BusyUntilUtc,
+    string PatientName,
+    string ServiceName,
+    AppointmentStatus Status
+);
+
+public sealed record EquipmentBoardData(
+    IReadOnlyList<EquipmentBoardMachineRow> Machines,
+    IReadOnlyList<EquipmentBoardSessionRow> Sessions,
+    IReadOnlyList<Guid> PractitionerIds
 );
