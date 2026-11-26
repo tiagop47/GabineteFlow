@@ -195,7 +195,7 @@ describe('Equipa e Gabinetes da organização', () => {
       of([
         {
           id: 'empty',
-          name: 'José Tiago',
+          name: 'DEMO - Ana Silva',
           active: true,
           staffMemberId: 'member',
           staffMemberName: 'José Tiago',
@@ -248,14 +248,78 @@ describe('Equipa e Gabinetes da organização', () => {
       (o) => o.textContent!.trim(),
     );
     expect(options).toEqual([
-      'Manter José Tiago — sem marcações',
+      'Manter DEMO - Ana Silva — sem marcações',
+      'Criar perfil novo com o nome da pessoa',
       'Usar perfil antigo: Tiago Peixoto — 21 marcações, 2 futuras',
     ]);
     instance['assignmentForm'].controls.practitionerId.setValue('old');
     await instance['assign']();
-    expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', 'Practitioner', 'old');
+    expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', 'Practitioner', 'old', false);
     expect(toastMessages()).toContain('Perfil de agenda associado');
     expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
+  });
+
+  it('atualiza o seletor e retira o aviso ao guardar a pessoa com o mesmo nome', async () => {
+    const member: TeamMember = {
+      id: 'member',
+      userId: 'staff-user',
+      username: 'tiago',
+      name: 'Tiago Peixoto',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [
+        {
+          establishmentId: 'est-1',
+          establishmentName: 'Gabinete Principal',
+          role: 'Practitioner',
+          active: true,
+          practitionerId: 'profile',
+          version: 1,
+        },
+      ],
+    };
+    const staleProfile = {
+      id: 'profile',
+      name: 'DEMO - Ana Silva',
+      active: true,
+      staffMemberId: member.id,
+      staffMemberName: member.name,
+      appointments: 0,
+      upcomingAppointments: 0,
+    };
+    mockTeamApi.agendaProfiles.mockReturnValue(of([staleProfile]));
+    mockTeamApi.update.mockReturnValue(of({ ...member, version: 2 }));
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](member);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const profiles = page.querySelector<HTMLSelectElement>('[formControlName=practitionerId]')!;
+    const warning = 'O perfil tem um nome antigo';
+    expect(page.textContent).toContain(warning);
+    expect(profiles.selectedOptions[0]?.textContent).toContain(staleProfile.name);
+
+    mockTeamApi.agendaProfiles.mockReturnValue(of([{ ...staleProfile, name: member.name }]));
+    await instance['save']();
+    fixture.detectChanges();
+    expect(page.textContent).not.toContain(warning);
+    expect(profiles.selectedOptions[0]?.textContent).toContain(member.name);
+
+    mockTeamApi.assign.mockReturnValue(of({ ...member, version: 2 }));
+    const create = Array.from(profiles.options).find((option) =>
+      option.textContent?.includes('Criar perfil novo com o nome da pessoa'),
+    )!;
+    instance['assignmentForm'].controls.practitionerId.setValue(create.value);
+    await instance['assign']();
+    expect(mockTeamApi.assign).toHaveBeenCalledWith(
+      expect.objectContaining({ id: member.id }),
+      'est-1',
+      'Practitioner',
+      null,
+      true,
+    );
   });
 
   it.each(['Reception', 'Admin', 'Practitioner'])(
@@ -291,7 +355,7 @@ describe('Equipa e Gabinetes da organização', () => {
       );
       expect(select?.value).toBe(role);
       await instance['assign']();
-      expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', role, '');
+      expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', role, '', false);
       expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
     },
   );
@@ -332,7 +396,7 @@ describe('Equipa e Gabinetes da organização', () => {
     instance['assignmentForm'].controls.practitionerId.setValue('old-profile');
     instance['assignmentForm'].controls.establishmentId.setValue('est-2');
     await instance['assign']();
-    expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-2', 'Reception', '');
+    expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-2', 'Reception', '', false);
   });
 
   it('permite criar um novo gabinete para a organização', async () => {
