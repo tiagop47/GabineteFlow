@@ -72,13 +72,15 @@ export interface Equipment {
 }
 export type EquipmentBoardStatus = 'Free' | 'InSession' | 'Cleaning' | 'Maintenance' | 'Inactive';
 export interface EquipmentBoardSession {
-  appointmentId: string;
+  /** Null for colleagues' sessions an employee only sees as occupation. */
+  appointmentId: string | null;
   startsAtUtc: string;
   endsAtUtc: string;
   busyUntilUtc: string;
   /** Null when the employee may not see this colleague's client. */
   patientName: string | null;
-  serviceName: string;
+  /** Null together with appointmentId when the session is occupation only. */
+  serviceName: string | null;
   durationMinutes: number;
   status: 'Scheduled' | 'Confirmed' | 'Completed' | 'Cancelled' | 'NoShow';
 }

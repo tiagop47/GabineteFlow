@@ -1692,6 +1692,130 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.DoesNotContain("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
     }
 
+    [PostgresFact]
+    public async Task Billed_team_equipment_board_keeps_colleague_sessions_as_occupation_only()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var viewer = await Employee(world, leader);
+        var colleague = await Employee(world, leader);
+
+        async Task<(Guid Machine, Guid Service)> MachineService(string label)
+        {
+            using var machineResponse = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/equipment",
+                new { name = $"Solário {label} " + Guid.NewGuid().ToString("N")[..6], cleanupMinutes = 0 }
+            );
+            Assert.True(
+                machineResponse.StatusCode == HttpStatusCode.Created,
+                await machineResponse.Content.ReadAsStringAsync()
+            );
+            var machine = (await machineResponse.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("id")
+                .GetGuid();
+            using var serviceResponse = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/services",
+                new
+                {
+                    name = $"Sessão de máquina {label}",
+                    durationMinutes = 20,
+                    price = 15,
+                    equipmentId = machine,
+                    occupiesPractitioner = false,
+                }
+            );
+            Assert.True(
+                serviceResponse.StatusCode == HttpStatusCode.Created,
+                await serviceResponse.Content.ReadAsStringAsync()
+            );
+            var service = (await serviceResponse.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("id")
+                .GetGuid();
+            return (machine, service);
+        }
+
+        async Task<Guid> BookMachine(Guid patient, Guid service, Guid practitioner, string startsAt)
+        {
+            using var response = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/appointments",
+                new
+                {
+                    patientId = patient,
+                    serviceId = service,
+                    practitionerId = practitioner,
+                    startsAt,
+                },
+                Guid.NewGuid().ToString()
+            );
+            Assert.True(
+                response.StatusCode == HttpStatusCode.Created,
+                await response.Content.ReadAsStringAsync()
+            );
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+
+        var (colleagueMachine, colleagueService) = await MachineService("colega");
+        var (ownMachine, ownService) = await MachineService("proprio");
+        var own = await Resources(world.Clinic);
+        var theirs = await Resources(world.Clinic);
+        var colleagueAppointment = await BookMachine(
+            theirs.Patient,
+            colleagueService,
+            colleague.Practitioner,
+            "2030-01-07T10:00:00Z"
+        );
+        var ownAppointment = await BookMachine(
+            own.Patient,
+            ownService,
+            viewer.Practitioner,
+            "2030-01-07T11:00:00Z"
+        );
+
+        await SetPermissions(leader, viewer.Member.Id, StaffPermissions.TeamAgendaBilled);
+        using var employee = await Login(world, viewer.Username);
+        Assert.Contains("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
+        var board = await employee.GetFromJsonAsync<JsonElement>("/api/equipment/board?date=2030-01-07");
+
+        JsonElement MachineItem(Guid id) =>
+            board.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == id);
+        var colleagueSession = Assert.Single(
+            MachineItem(colleagueMachine).GetProperty("sessions").EnumerateArray()
+        );
+        Assert.Equal(JsonValueKind.Null, colleagueSession.GetProperty("appointmentId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, colleagueSession.GetProperty("patientName").ValueKind);
+        Assert.Equal(JsonValueKind.Null, colleagueSession.GetProperty("serviceName").ValueKind);
+        Assert.Equal("2030-01-07T10:00:00+00:00", colleagueSession.GetProperty("startsAtUtc").GetString());
+        Assert.Equal("2030-01-07T10:20:00+00:00", colleagueSession.GetProperty("endsAtUtc").GetString());
+        Assert.Equal(20, colleagueSession.GetProperty("durationMinutes").GetInt32());
+        Assert.Equal("Scheduled", colleagueSession.GetProperty("status").GetString());
+        Assert.DoesNotContain(colleagueAppointment.ToString(), board.GetRawText());
+        Assert.DoesNotContain(theirs.Patient.ToString(), board.GetRawText());
+
+        // The employee's own session stays fully identified.
+        var ownSession = Assert.Single(MachineItem(ownMachine).GetProperty("sessions").EnumerateArray());
+        Assert.Equal(ownAppointment, ownSession.GetProperty("appointmentId").GetGuid());
+        Assert.Equal("Appointment patient", ownSession.GetProperty("patientName").GetString());
+        Assert.Equal("Sessão de máquina proprio", ownSession.GetProperty("serviceName").GetString());
+
+        // The full team agenda still receives the colleague's identified session.
+        var full = await leader.GetFromJsonAsync<JsonElement>("/api/equipment/board?date=2030-01-07");
+        var visible = full.GetProperty("items")
+            .EnumerateArray()
+            .Single(x => x.GetProperty("id").GetGuid() == colleagueMachine)
+            .GetProperty("sessions")
+            .EnumerateArray()
+            .Single();
+        Assert.Equal(colleagueAppointment, visible.GetProperty("appointmentId").GetGuid());
+        Assert.Equal("Sessão de máquina colega", visible.GetProperty("serviceName").GetString());
+        Assert.Equal("Appointment patient", visible.GetProperty("patientName").GetString());
+    }
+
     private static async Task<string[]> Capabilities(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/auth/me"))
             .GetProperty("capabilities")

@@ -189,6 +189,39 @@ describe('Máquinas hoje', () => {
     expect(startsAt?.value).toBe('2026-11-07T10:25');
   });
 
+  it('uma sessão sem identificação mostra «Ocupada» em vez do serviço', async () => {
+    api.equipmentBoard.mockReturnValue(
+      of({
+        ...board,
+        items: [
+          machine('D', {
+            sessions: [
+              {
+                appointmentId: null,
+                startsAtUtc: '2026-11-07T09:00:00Z',
+                endsAtUtc: '2026-11-07T09:20:00Z',
+                busyUntilUtc: '2026-11-07T09:25:00Z',
+                patientName: null,
+                serviceName: null,
+                durationMinutes: 20,
+                status: 'Scheduled',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    const fixture = await start();
+    const html = fixture.nativeElement as HTMLElement;
+    card(html, 'D').click();
+    fixture.detectChanges();
+
+    const sessions = html.querySelector('[data-testid="machine-sessions"]')?.textContent ?? '';
+    expect(sessions).toContain(
+      '09:00–09:20 · Cliente de outro profissional · Ocupada · +5 min limpeza',
+    );
+  });
+
   it('acrescenta a duração entre parênteses quando o nome do serviço ainda não a inclui', async () => {
     api.equipmentBoard.mockReturnValue(
       of({
