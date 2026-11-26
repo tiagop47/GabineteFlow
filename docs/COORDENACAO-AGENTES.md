@@ -13,9 +13,9 @@
 
 ## Reservas e pedidos
 
-### 2026-11-26 — Codex — Integração do redesenho público (em curso)
+### 2026-11-26 — Codex — Integração do redesenho público (concluído)
 
-Worktree `integ/redesign`, passagem explícita dos quatro lotes. Âmbito: frontoffice público, tokens, documentação e provas Angular/Playwright com API simulada. Sem operações em dados de desenvolvimento, contentores ou push.
+Worktree `integ/redesign`. Quatro lotes fundidos pela ordem prevista. Homepage, /lojas e /marcar partilham tokens, escala tipográfica e textos neutros. Angular 1276/1276, HTTP de metadados 22/22, CSharpier nos dois ficheiros, ESLint, UI, contraste, Prettier e build aprovados. Edge com API simulada 26/26 na atualização e 26/26 na comparação. Capturas em `.local/captures/integ/` a 390/1024/1440 px. O teste adicional da Área de cliente encontrou duas ligações com o seletor que espera uma. Gate integral e aceitação na instalação pendentes. Reserva libertada.
 
 ### 2026-11-26 — Codex — Redesenho da marcação pública (concluído)
 
