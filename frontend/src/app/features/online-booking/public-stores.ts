@@ -1,5 +1,12 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
@@ -10,13 +17,16 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, PublicStoreItem } from './online-booking-api';
 import { PublicState } from './public-state';
 
-/** Public store chooser (/lojas): anonymous, lists only the published pages of the installation. */
+const TONE_COUNT = 5;
+
+/** Public establishment chooser (/lojas): anonymous, lists only the published pages of the installation. */
 @Component({
   selector: 'gf-public-stores',
   imports: [RouterLink, Icon, PublicState, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-h-dvh bg-canvas text-ink' },
+  host: { class: 'flex min-h-dvh flex-col bg-canvas text-ink' },
   templateUrl: './public-stores.html',
+  styleUrl: './tokens-public.css',
 })
 export class PublicStores {
   private readonly api = inject(OnlineBookingApi);
@@ -34,12 +44,18 @@ export class PublicStores {
   protected readonly failed = signal(false);
   protected readonly stores = signal<PublicStoreItem[]>([]);
 
+  protected readonly storesGridClass = computed(() =>
+    this.stores().length === 2
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
+  );
+
   constructor() {
     this.crash.reset();
-    this.title.setTitle('Escolha a sua loja · GabineteFlow');
+    this.title.setTitle('Estabelecimentos · GabineteFlow');
     this.meta.updateTag({
       name: 'description',
-      content: 'Escolha a loja e marque a sua consulta online.',
+      content: 'Escolha o estabelecimento e faça a sua marcação online.',
     });
 
     this.retry$
@@ -63,7 +79,7 @@ export class PublicStores {
       .subscribe((stores) => {
         this.stores.set(stores);
         if (stores.length === 1) {
-          // Keep the skeleton while the single store's page takes over; a rejected or
+          // Keep the skeleton while the single establishment's page takes over; a rejected or
           // cancelled navigation must not leave the page stuck loading.
           void this.router
             .navigate(['/g', stores[0].slug], { replaceUrl: true })
@@ -94,6 +110,10 @@ export class PublicStores {
 
   protected markCoverFailed(slug: string): void {
     this.failedCovers.update((failed) => new Set([...failed, slug]));
+  }
+
+  protected toneClass(index: number): string {
+    return `public-tone-${Math.abs(index) % TONE_COUNT}`;
   }
 
   protected coverFor(store: PublicStoreItem): string | null {
