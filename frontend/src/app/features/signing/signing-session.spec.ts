@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Auth } from '../../core/auth';
+import { Auth, Session } from '../../core/auth';
 import { SigningHandoff } from './signing-handoff';
 import { SigningSession } from './signing-session';
 
@@ -286,6 +286,114 @@ describe('SigningSession', () => {
     await Promise.resolve();
     expect(restoreSpy).toHaveBeenCalled();
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    fixture.destroy();
+  });
+
+  it('lets the operator pick who unlocks: the logged collaborator or the request witness', async () => {
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'user-1',
+      name: 'Ana Receção',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-9',
+    });
+    const restoreSpy = vi.spyOn(auth, 'restore').mockResolvedValue(false);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Quem sai?');
+    const radios = Array.from(
+      el.querySelectorAll('input[name="unlock-actor"]') as NodeListOf<HTMLInputElement>,
+    );
+    expect(radios.length).toBe(2);
+    expect(el.textContent).toContain('Eu — Ana Receção');
+    expect(el.textContent).toContain('Testemunha do pedido');
+    // The logged collaborator is the default.
+    expect(radios[0].checked).toBe(true);
+
+    const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
+    pinInput.value = '1234';
+    pinInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
+    const selfReq = http.expectOne('/api/signing/session/unlock');
+    expect(selfReq.request.body).toEqual({ staffMemberId: 'staff-9', pin: '1234' });
+    selfReq.flush(null);
+
+    await fixture.whenStable();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(restoreSpy).toHaveBeenCalled();
+    expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    fixture.destroy();
+    restoreSpy.mockRestore();
+    navSpy.mockRestore();
+  });
+
+  it('sends no staffMemberId for the witness and explains PIN failures', async () => {
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'user-1',
+      name: 'Ana Receção',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-9',
+    });
+    vi.spyOn(auth, 'restore').mockResolvedValue(false);
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const radios = Array.from(
+      el.querySelectorAll('input[name="unlock-actor"]') as NodeListOf<HTMLInputElement>,
+    );
+    radios[1].click();
+    fixture.detectChanges();
+
+    const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
+    pinInput.value = '9999';
+    pinInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
+    const witnessReq = http.expectOne('/api/signing/session/unlock');
+    expect(witnessReq.request.body).toEqual({ staffMemberId: null, pin: '9999' });
+    witnessReq.flush({ code: 'PinRefused' }, { status: 403, statusText: 'Forbidden' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('PIN inválido ou colaborador sem PIN definido.');
     fixture.destroy();
   });
 

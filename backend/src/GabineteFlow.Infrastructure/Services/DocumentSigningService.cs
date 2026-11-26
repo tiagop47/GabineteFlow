@@ -595,6 +595,11 @@ public sealed class DocumentSigningService(
     {
         var row = await SessionRequestAsync(session, ct);
         var now = clock.GetUtcNow();
+        if (row.Status == SigningRequestStatus.Cancelled)
+            throw new ConflictException("O pedido de assinatura foi cancelado.", "SigningRequestClosed");
+        if (row.IsExpired(now))
+            throw Session410();
+        await EnsurePatientAndModuleAsync(row, ct);
         var template = await TemplateAsync(row, ct);
         var clinicName = await ClinicNameAsync(row.ClinicId, ct);
         var options = SigningDocumentRenderer.ParseTemplateOptions(template.OptionsJson);
@@ -619,10 +624,6 @@ public sealed class DocumentSigningService(
                 signedAt
             );
         }
-        if (row.Status == SigningRequestStatus.Cancelled)
-            throw new ConflictException("O pedido de assinatura foi cancelado.", "SigningRequestClosed");
-        if (row.IsExpired(now))
-            throw Session410();
         var patientName = await PatientNameAsync(row, ct);
         var rendered = SigningDocumentRenderer.Render(
             clinicName,
@@ -661,6 +662,7 @@ public sealed class DocumentSigningService(
             throw new ConflictException("O documento já não pode ser alterado.", "SigningRequestClosed");
         if (row.IsExpired(clock.GetUtcNow()))
             throw Session410();
+        await EnsurePatientAndModuleAsync(row, ct);
         var (text, hash, version) = await RenderAsync(row, choices, ct);
         return new(text, hash, version);
     }
@@ -772,6 +774,7 @@ public sealed class DocumentSigningService(
         var row = await SessionRequestAsync(session, ct, tracked: false);
         if (row.Status != SigningRequestStatus.Signed)
             throw new ConflictException("O documento ainda não foi assinado.", "SigningRequestNotSigned");
+        await EnsurePatientAndModuleAsync(row, ct);
         var document = await db
             .SignedDocuments.AsNoTracking()
             .Where(x => x.ClinicId == row.ClinicId && x.Id == row.SignedDocumentId)
