@@ -69,6 +69,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
           <a
             [routerLink]="['/g', slug()]"
             class="flex min-h-10 min-w-0 items-center gap-2 text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:gap-3"
+            [class.min-h-11]="bookingLayout()"
           >
             <span
               class="grid size-7 shrink-0 place-items-center rounded-md bg-brand-700 text-xs font-semibold text-surface"
@@ -88,6 +89,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
           gfButton
           variant="quiet"
           class="ml-auto shrink-0 whitespace-nowrap"
+          [class]="bookingLayout() ? 'min-h-11 rounded-full!' : ''"
           [routerLink]="['/g', slug()]"
         >
           <span aria-hidden="true">←</span> Página inicial
@@ -101,6 +103,7 @@ export class PublicHeader {
   readonly clinicName = input<string | null>(null);
   readonly backToHome = input(false);
   readonly compact = input(false);
+  readonly bookingLayout = input(false);
   protected readonly monogram = computed(() => initials(this.clinicName() ?? ''));
 }
 
@@ -113,16 +116,31 @@ export class PublicHeader {
       <img
         [src]="url"
         alt=""
-        [attr.width]="size() === 'sm' ? 40 : 64"
-        [attr.height]="size() === 'sm' ? 40 : 64"
+        [attr.width]="size() === 'cover' ? null : size() === 'sm' ? 40 : 64"
+        [attr.height]="size() === 'cover' ? null : size() === 'sm' ? 40 : 64"
         loading="lazy"
         decoding="async"
         referrerpolicy="no-referrer"
-        class="rounded-full border border-line object-cover"
+        class="object-cover"
+        [class.rounded-full]="size() !== 'cover'"
+        [class.border]="size() !== 'cover'"
+        [class.border-line]="size() !== 'cover'"
         [class.size-10]="size() === 'sm'"
-        [class.size-16]="size() !== 'sm'"
+        [class.size-16]="size() === 'md'"
+        [class.absolute]="size() === 'cover'"
+        [class.inset-0]="size() === 'cover'"
+        [class.size-full]="size() === 'cover'"
         (error)="failedImage.set(url)"
       />
+    } @else if (size() === 'cover') {
+      <div class="absolute inset-0 grid place-items-center overflow-hidden">
+        <div
+          class="relative grid h-28 w-36 max-w-full place-items-center rounded-t-full rounded-b-public-card bg-surface/60"
+        >
+          <span class="size-12 rounded-full border-4 border-surface/90 bg-surface/50"></span>
+          <span class="absolute -bottom-2 h-5 w-28 rounded-full bg-surface/90 shadow-card"></span>
+        </div>
+      </div>
     } @else {
       <span
         class="grid place-items-center rounded-full bg-brand-100 font-semibold text-brand-800"
@@ -139,7 +157,7 @@ export class PublicHeader {
 export class PublicAvatar {
   readonly name = input.required<string>();
   readonly imageUrl = input<string | null>();
-  readonly size = input<'md' | 'sm'>('md');
+  readonly size = input<'md' | 'sm' | 'cover'>('md');
   protected readonly failedImage = signal<string | null>(null);
   protected readonly monogram = computed(() => initials(this.name()));
   protected readonly image = computed(() => {

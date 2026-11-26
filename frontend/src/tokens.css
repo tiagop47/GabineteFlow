@@ -33,8 +33,11 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
+  --radius-public-card: 20px;
+  --radius-public-panel: 28px;
 
   --shadow-card: 0 1px 2px rgb(36 59 50 / 0.06);
+  --shadow-public-card-hover: 0 4px 14px rgb(36 59 50 / 0.08);
   --shadow-overlay: 0 12px 32px rgb(36 59 50 / 0.18);
 
   /* Motion: micro for hover/state changes, panel for drawers and menus. prefers-reduced-motion turns both off. */

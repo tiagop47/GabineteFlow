@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Redesenho da marcação pública (concluído)
+
+Worktree `gf-wt/rd4`, branch `ux/redesign-4`. Visual e textos de `/marcar/:slug`, textos fixos de `/g/:slug` e documentação. Vitest 152/152, ESLint, lint:ui, lint:contrast, Prettier e build aprovados. Edge com API simulada: 12/12 na marcação e 30 capturas antes/depois a 390/1024/1440 px em `.local/captures/lote-4/`. Cinco falhas da homepage também reproduzidas com os ficheiros de base por falta de mocks de `equipment-availability`. Reserva libertada. Gate integral a cargo da integração.
+
 ### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 
 Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, commit `15b0b0c`, a partir de `main`. Endpoint anónimo `GET /api/public/booking/stores` (limite `public-booking`, `no-store`), página `/lojas` com redirect com uma loja, link «Outras lojas» via `hasOtherStores`, metadados estáticos e contrato em `docs/MARCACAO-ONLINE.md`. Provas: `dotnet test` filtro `~Public` 88/88 com PostgreSQL (só publicados, campos exatos, inativo ausente); Vitest `public-stores`+`public-home` 45/45; ESLint, lint:ui, Prettier, `ng build` e `dotnet build` limpos; CSharpier nos 12 ficheiros. E2E: casos `/lojas` adicionados ao `responsive.spec.ts` e fixture/handler em `mock-api.ts`, sem correr (sem contentores/autorização). Sem push; gate integral a cargo do coordenador.
