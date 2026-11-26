@@ -933,7 +933,7 @@ describe('Estados de leitura dos relatórios', () => {
       expect(page.querySelector('gf-skeleton')).toBeNull();
       const status = page.querySelector('[role="status"]')!;
       expect(status.textContent).toContain('Última atualização');
-      expect(status.textContent).toContain('Dados da última marcação');
+      expect(status.textContent).toContain('Dados da última consulta');
       expect(status.closest('[aria-busy]')).toBeNull();
       expect(button(page, 'A calcular').disabled).toBe(true);
       expect(printButton.disabled).toBe(true);

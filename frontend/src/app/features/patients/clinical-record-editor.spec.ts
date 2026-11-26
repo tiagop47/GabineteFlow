@@ -118,6 +118,10 @@ describe('ClinicalRecordEditor', () => {
     mount();
     await settle();
 
+    expect(input('type').querySelector('option[value="Consultation"]')?.textContent?.trim()).toBe(
+      'Consulta',
+    );
+    expect(input('title').getAttribute('placeholder')).toContain('Consulta de rotina');
     const savedSpy = vi.spyOn(component.saved, 'emit');
 
     fill('title', 'Primeira Avaliação');
