@@ -115,7 +115,7 @@ public sealed class SigningTests : IAsyncLifetime
         )
         {
             using var response = await tablet.GetAsync(path);
-            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal(HttpStatusCode.Locked, response.StatusCode);
         }
     }
 
@@ -360,6 +360,20 @@ public sealed class SigningTests : IAsyncLifetime
         using (var expired = await Open(Anonymous(world), expiredId, expiredSecret))
             Assert.Equal(HttpStatusCode.Gone, expired.StatusCode);
 
+        // Opening a cancelled request before redemption answers 409.
+        var (cancelledId, cancelledSecret) = await CreateRequest(leader, patient);
+        using (
+            var cancelBeforeOpen = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/documents/signing-requests/{cancelledId}/cancel"
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, cancelBeforeOpen.StatusCode);
+        using (var openCancelled = await Open(Anonymous(world), cancelledId, cancelledSecret))
+            Assert.Equal(HttpStatusCode.Conflict, openCancelled.StatusCode);
+
+        // Cancelling an already-opened session ends it (401 on session endpoints; 409 on repeated cancel).
         var (id, secret) = await CreateRequest(leader, patient);
         using var tablet = await OpenedTablet(world, id, secret);
         var hash = (await Preview(tablet, false, false)).GetProperty("renderedSha256").GetString()!;
@@ -374,9 +388,9 @@ public sealed class SigningTests : IAsyncLifetime
         using (
             var sign = await SendSigning(tablet, "/api/signing/session/sign", SignBody(false, false, hash))
         )
-            Assert.Equal(HttpStatusCode.Conflict, sign.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, sign.StatusCode);
         using (var session = await tablet.GetAsync("/api/signing/session"))
-            Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
 
         // A session whose request then expires answers 410.
         var (lateId, lateSecret) = await CreateRequest(leader, patient);
@@ -583,12 +597,24 @@ public sealed class SigningTests : IAsyncLifetime
         using (var still = await leader.GetAsync($"/api/patients/{patient}"))
             Assert.Equal(HttpStatusCode.Locked, still.StatusCode);
 
-        using (var unlocked = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "135790" }))
+        using (
+            var unlocked = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "135790" })
+        )
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
         using (var back = await leader.GetAsync($"/api/patients/{patient}"))
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
         using (var ended = await leader.GetAsync("/api/signing/session"))
             Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+
+        // An invalid/expired signing cookie is removed by the middleware and does not lock the team API.
+        using var stale = new HttpRequestMessage(HttpMethod.Get, $"/api/patients/{patient}");
+        stale.Headers.Add("Cookie", "__Host-GabineteFlow-Signing=tampered-or-expired-value");
+        using var recovered = await leader.SendAsync(stale);
+        Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+        Assert.Contains(
+            recovered.Headers.GetValues("Set-Cookie"),
+            c => c.StartsWith("__Host-GabineteFlow-Signing=;", StringComparison.Ordinal)
+        );
     }
 
     [PostgresFact]
@@ -621,7 +647,9 @@ public sealed class SigningTests : IAsyncLifetime
         using (var locked = await tablet.GetAsync($"/api/patients/{patient}"))
             Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
 
-        using (var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" }))
+        using (
+            var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
+        )
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
         using (var back = await tablet.GetAsync($"/api/patients/{patient}"))
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
@@ -709,7 +737,7 @@ public sealed class SigningTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.NoContent, anonymized.StatusCode);
 
         using (var session = await tablet.GetAsync("/api/signing/session"))
-            Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
         var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
         Assert.Equal("Cancelled", request.GetProperty("status").GetString());
         Assert.Equal("Anonymized", request.GetProperty("statusReason").GetString());
@@ -967,6 +995,7 @@ public sealed class SigningTests : IAsyncLifetime
             new ClinicOrganization(clinic, org.Id),
             new ClinicOrganization(secondClinic, org.Id)
         );
+        db.StaffMembers.Add(new StaffMember(org.Id, adminId, "Líder fictício"));
         await db.SaveChangesAsync();
         await using var admin = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options

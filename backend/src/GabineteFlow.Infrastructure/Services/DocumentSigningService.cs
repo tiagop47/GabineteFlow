@@ -863,7 +863,10 @@ public sealed class DocumentSigningService(
 
     public Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct) =>
         db.SigningRequests.AnyAsync(
-            x => x.ClinicId == session.ClinicId && x.Id == session.RequestId && x.SessionId == session.SessionId,
+            x =>
+                x.ClinicId == session.ClinicId
+                && x.Id == session.RequestId
+                && x.SessionId == session.SessionId,
             ct
         );
 
