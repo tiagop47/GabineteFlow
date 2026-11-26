@@ -349,6 +349,9 @@ public sealed class PublicNewsAndPausedPageHttpTests
             )
             .Callback<PublicProfile, bool, ClinicContext, CancellationToken>((p, _, _, _) => stored = p)
             .Returns(Task.CompletedTask);
+        booking
+            .Setup(x => x.HasCoverPhotoAsync(root.ClinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
 
         using var factory = Staff(root, booking: booking);
         using var client = Client(factory);
