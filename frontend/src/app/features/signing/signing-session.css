@@ -1,0 +1,10 @@
+.signing-document-box {
+  overscroll-behavior: contain;
+}
+
+@media print {
+  .signing-page {
+    background: var(--color-surface);
+    padding: 0;
+  }
+}

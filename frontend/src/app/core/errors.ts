@@ -55,6 +55,7 @@ const messagesByCode = new Map([
     'RequestTimeout',
     'O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.',
   ],
+  ['SigningModeActive', 'O dispositivo está em modo assinatura. Saia com o PIN de um colaborador.'],
 ]);
 
 const messagesByStatus = new Map([
@@ -67,6 +68,7 @@ const messagesByStatus = new Map([
   [409, 'A operação entrou em conflito com os dados atuais. Reveja os dados e tente novamente.'],
   [412, 'Este registo foi alterado por outra pessoa. Atualize os dados antes de continuar.'],
   [413, 'O pedido excede o tamanho máximo permitido.'],
+  [423, 'O dispositivo está em modo assinatura. Saia com o PIN de um colaborador.'],
   [428, 'Atualize os dados antes de confirmar esta operação.'],
   [429, 'Demasiadas tentativas. Aguarde um minuto e tente novamente.'],
 ]);

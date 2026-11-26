@@ -34,6 +34,7 @@ import { AppointmentDetail } from '../agenda/appointment-detail';
 import { PatientEditor } from './patient-editor';
 import { ClinicalRecordEditor } from './clinical-record-editor';
 import { PatientSessionPacks } from './patient-session-packs';
+import { PatientSignatures } from './patient-signatures';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 
@@ -51,6 +52,7 @@ import { ToastService } from '../../shared/ui/toast';
     ClinicalRecordEditor,
     PatientEditor,
     PatientSessionPacks,
+    PatientSignatures,
     Dialog,
     ...UI_PRIMITIVES,
   ],

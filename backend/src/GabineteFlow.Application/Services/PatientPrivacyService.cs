@@ -14,7 +14,8 @@ public sealed class PatientPrivacyService(
     TimeProvider clock,
     AgendaAccessContext access,
     ISalesRepository sales,
-    ISessionPacksRepository packs
+    ISessionPacksRepository packs,
+    IDocumentSigningService? signatures = null
 )
 {
     public const string AnonymizedName = "Paciente anonimizado";
@@ -183,7 +184,10 @@ public sealed class PatientPrivacyService(
             purchases,
             xdContacts,
             preIntakes,
-            sessionPacks
+            sessionPacks,
+            signatures is null
+                ? []
+                : await signatures.ExportPatientAsync(patient.OrganizationId, patientId, ct)
         );
     }
 

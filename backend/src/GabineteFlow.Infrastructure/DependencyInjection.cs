@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
         services.AddScoped<ITeamAdministrationService, Services.TeamAdministrationService>();
+        services.AddScoped<IDocumentSigningService, Services.DocumentSigningService>();
         services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
         services.AddScoped<IClinicRepository, ClinicRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
