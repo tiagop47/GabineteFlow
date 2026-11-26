@@ -75,6 +75,10 @@ case "$action" in
         [[ ${@: -1} == migrate ]] || exit 91
         echo migrate >> "$TEST_LOG"
         printf 'new-schema\n' > "$TEST_DIRECTORY/schema"
+        if [[ ${SLOW_MIGRATION:-0} == 1 ]]; then
+            touch "$TEST_DIRECTORY/migrate-ready"
+            exec /bin/sleep 30
+        fi
         [[ ${FAIL_MIGRATION:-0} != 1 ]]
         ;;
     stop)
@@ -139,6 +143,10 @@ set -Eeuo pipefail
 echo backup >> "$TEST_LOG"
 [[ ${FAIL_BACKUP:-0} != 1 ]]
 if [[ ${FAIL_FINAL_BACKUP:-0} == 1 ]] && grep -q '^stop-app$' "$TEST_LOG"; then exit 1; fi
+if [[ ${SLOW_FINAL_BACKUP:-0} == 1 ]] && grep -q '^stop-app$' "$TEST_LOG"; then
+    touch "$TEST_DIRECTORY/paused-ready"
+    exec /bin/sleep 30
+fi
 BACKUP
     printf '#!/usr/bin/env bash\necho permissions >> "$TEST_LOG"\n' > "$TEST_DIRECTORY/deploy/vps/permissoes-runtime.sh"
     : > "$TEST_LOG"
@@ -219,4 +227,50 @@ run_case local-images success LOCAL_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
 run_case unlabeled-images success UNLABELED_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
-echo 'Atualizador: 17 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+
+run_signal_case() {
+    local name=$1 ready_file=$2
+    shift 2
+    export TEST_DIRECTORY="/tmp/update-tests/$name"
+    export TEST_LOG="$TEST_DIRECTORY/events"
+    mkdir -p "$TEST_DIRECTORY/deploy/vps/secrets" "$TEST_DIRECTORY/deploy/vps/.local"
+    cp /source/deploy/vps/atualizar.sh "$TEST_DIRECTORY/deploy/vps/"
+    cp /source/deploy/vps/compose.yaml "$TEST_DIRECTORY/deploy/vps/"
+    printf 'DOMAIN=review.invalid\n' > "$TEST_DIRECTORY/deploy/vps/.env"
+    printf certificate > "$TEST_DIRECTORY/deploy/vps/secrets/data-protection.pfx"
+    printf certificate > "$TEST_DIRECTORY/deploy/vps/secrets/admin-tls.pfx"
+    cat > "$TEST_DIRECTORY/deploy/vps/backup.sh" <<'BACKUP'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+echo backup >> "$TEST_LOG"
+if [[ ${SLOW_FINAL_BACKUP:-0} == 1 ]] && grep -q '^stop-app$' "$TEST_LOG"; then
+    touch "$TEST_DIRECTORY/paused-ready"
+    exec /bin/sleep 30
+fi
+BACKUP
+    printf '#!/usr/bin/env bash\necho permissions >> "$TEST_LOG"\n' > "$TEST_DIRECTORY/deploy/vps/permissoes-runtime.sh"
+    : > "$TEST_LOG"
+    env DEPLOY_REVISION=0000000000000000000000000000000000000002 "$@" \
+        bash "$TEST_DIRECTORY/deploy/vps/atualizar.sh" > "$TEST_DIRECTORY/output" 2>&1 &
+    local pid=$!
+    for _ in {1..100}; do [[ -f $TEST_DIRECTORY/$ready_file ]] && break; /bin/sleep 0.05; done
+    [[ -f $TEST_DIRECTORY/$ready_file ]] || { kill -TERM "$pid" 2>/dev/null || true; echo "Timeout waiting for $name" >&2; exit 1; }
+    kill -TERM "$pid"
+    local status=0
+    wait "$pid" || status=$?
+    (( status != 0 )) || { echo "Expected non-zero status for $name" >&2; exit 1; }
+}
+
+run_signal_case sigterm-before-migration paused-ready SCHEMA_STATUS=2 SLOW_FINAL_BACKUP=1
+grep -q '^stop-app$' "$TEST_LOG"
+grep -q '^start-existing$' "$TEST_LOG"
+! grep -q '^migrate$' "$TEST_LOG"
+grep -q '^stage=resumed$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+grep -q 'interrompida antes das migrations' "$TEST_DIRECTORY/output"
+
+run_signal_case sigterm-during-migration migrate-ready SCHEMA_STATUS=2 SLOW_MIGRATION=1
+grep -q '^migrate$' "$TEST_LOG"
+! grep -Eq '^(start-existing|rollback|up-app)$' "$TEST_LOG"
+grep -q '^stage=failed$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+
+echo 'Atualizador: 19 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
