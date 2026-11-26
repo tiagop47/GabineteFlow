@@ -165,6 +165,48 @@ public sealed class PublicPageMetaHttpTests
     }
 
     [Fact]
+    public async Task Root_keeps_its_tags_when_the_published_index_html_and_assets_exist()
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        var template = new FixedTemplate();
+        var webRoot = Directory.CreateTempSubdirectory("gabineteflow-wwwroot-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(webRoot.FullName, "index.html"), template.Read());
+            await File.WriteAllTextAsync(Path.Combine(webRoot.FullName, "main.js"), "console.log('spa');");
+            using var factory = Public(root, booking, template: template, webRoot: webRoot.FullName);
+            using var client = Client(factory);
+
+            // With a real wwwroot the static file must not swallow "/" before the endpoint runs.
+            var rootHtml = await client.GetStringAsync("/");
+            Assert.Contains("<title>Escolha a sua loja &#183; GabineteFlow</title>", rootHtml);
+            Assert.Contains("<link rel=\"canonical\"", rootHtml);
+            Assert.Contains("<gf-root></gf-root>", rootHtml);
+
+            using var headRequest = new HttpRequestMessage(HttpMethod.Head, "/");
+            using var head = await client.SendAsync(headRequest);
+            Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+            Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+
+            // The published file and SPA assets stay served directly, and internal routes still
+            // receive the raw index.html through the fallback.
+            var indexHtml = await client.GetStringAsync("/index.html");
+            Assert.Contains("<title>GabineteFlow</title>", indexHtml);
+            Assert.DoesNotContain("og:title", indexHtml);
+            Assert.Equal("console.log('spa');", await client.GetStringAsync("/main.js"));
+
+            var spaHtml = await client.GetStringAsync("/entrar");
+            Assert.Contains("<title>GabineteFlow</title>", spaHtml);
+            Assert.DoesNotContain("og:title", spaHtml);
+        }
+        finally
+        {
+            Directory.Delete(webRoot.FullName, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Public_head_preserves_the_get_status_and_staff_keeps_the_manifest()
     {
         using var root = new ControllerTests.ControllerFactory();
