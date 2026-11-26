@@ -48,6 +48,11 @@ import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { PublicEquipmentCard } from './public-equipment-card';
 import { PublicMapCard } from './public-map-card';
+import {
+  formatPublicAddress,
+  safePublicBookingImageUrl,
+  sanitizeTelHref,
+} from './public-presentation';
 import { PublicState } from './public-state';
 
 interface ServiceGroup {
@@ -256,13 +261,15 @@ export class PublicHome {
     return groups;
   });
 
-  protected readonly formattedAddress = computed(() => {
-    const c = this.home()?.contacts;
-    if (!c) return '';
-    return [c.addressLine?.trim(), [c.postalCode?.trim(), c.city?.trim()].filter(Boolean).join(' ')]
-      .filter(Boolean)
-      .join(', ');
-  });
+  protected readonly formattedAddress = computed(() => formatPublicAddress(this.home()?.contacts));
+
+  protected readonly coverUrl = computed(() =>
+    this.coverFailed()
+      ? null
+      : safePublicBookingImageUrl(this.home()?.coverImageUrl, window.location.origin),
+  );
+
+  protected readonly sanitizeTelHref = sanitizeTelHref;
 
   protected readonly mapUrl = computed(() => {
     const address = this.formattedAddress();
@@ -320,7 +327,7 @@ export class PublicHome {
     const h = this.home();
     if (!h) return false;
     return (
-      !(h.coverImageUrl && !this.coverFailed()) &&
+      !this.coverUrl() &&
       !this.hasHeroQuickInfo() &&
       !this.hasAboutSection() &&
       !this.newsItems().length &&
@@ -607,12 +614,6 @@ export class PublicHome {
     } catch {
       return instant;
     }
-  }
-
-  protected sanitizeTel(phone: string | null | undefined): string | null {
-    if (!phone) return null;
-    const cleaned = phone.replace(/[^\d+]/g, '');
-    return /\d/.test(cleaned) ? cleaned : null;
   }
 
   protected sanitizeMailto(email: string | null | undefined): string | null {

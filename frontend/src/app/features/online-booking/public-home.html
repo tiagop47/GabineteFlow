@@ -93,8 +93,6 @@
   class="mx-auto flex flex-col gap-12 px-4 py-6 sm:px-6 md:gap-16 md:py-12"
   [class.max-w-3xl]="isSparse()"
   [class.max-w-5xl]="!isSparse()"
-  [class.pb-24]="home()?.bookingAvailable"
-  [class.sm:pb-12]="home()?.bookingAvailable"
 >
   @if (loading()) {
   <p class="sr-only" role="status">A carregar página.</p>
@@ -131,17 +129,16 @@
       </section>
     </div>
   </div>
-  } @else if (home(); as h) { @let showCover = h.coverImageUrl && !coverFailed(); @let showHeroMedia
-  = showCover || !isSparse();
+  } @else if (home(); as h) { @let cover = coverUrl(); @let showHeroMedia = cover || !isSparse();
   <!-- Hero -->
   <section class="public-home-hero" aria-labelledby="home-hero-title">
     <div class="grid items-center gap-8 lg:gap-12" [class.lg:grid-cols-12]="showHeroMedia">
-      @if (showCover) {
+      @if (cover) {
       <div
         class="overflow-hidden rounded-2xl border border-line bg-surface shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1"
       >
         <img
-          [src]="h.coverImageUrl"
+          [src]="cover"
           alt=""
           width="1200"
           height="675"
@@ -512,67 +509,72 @@
       }
     </div>
 
-    @for (group of serviceGroups(); track group.category ?? 'default') {
-    <div
-      class="flex flex-col gap-4"
-      [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex >= 3"
-    >
-      @if (group.category) {
-      <h3 class="m-0 border-b border-line pb-2 text-base font-semibold tracking-tight text-ink">
-        {{ group.category }}
-      </h3>
-      }
-      <div class="grid gap-5" [class]="serviceGridClass(group.items.length)">
-        @for (service of group.items; track service.id; let i = $index) {
-        <article
-          class="public-home-card flex min-w-0 flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 shadow-card"
-          [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex + i >= 3"
-        >
-          <div class="flex flex-col items-start gap-3">
-            <span
-              class="inline-flex items-center rounded-full bg-subtle px-3 py-1 text-xs font-semibold text-muted tabular-nums"
-            >
-              {{ service.durationMinutes }} min
-            </span>
-            @if (group.category) {
-            <h4 class="m-0 text-lg font-semibold tracking-tight wrap-anywhere text-ink">
-              {{ service.name }}
-            </h4>
-            } @else {
-            <h3 class="m-0 text-lg font-semibold tracking-tight wrap-anywhere text-ink">
-              {{ service.name }}
-            </h3>
-            } @if (service.description) {
-            <p
-              class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
-              [textContent]="service.description"
-            ></p>
-            }
-          </div>
-          @if (h.bookingAvailable) {
-          <div class="border-t border-line/60 pt-4">
-            <a
-              class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
-              [routerLink]="['/marcar', h.slug]"
-              [queryParams]="{ servico: service.id }"
-            >
-              Marcar<span class="sr-only">: {{ service.name }}</span>
-            </a>
-          </div>
-          }
-        </article>
+    <div id="home-services-list" class="flex flex-col gap-6">
+      @for (group of serviceGroups(); track group.category ?? 'default') {
+      <div
+        class="flex flex-col gap-4"
+        [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex >= 3"
+      >
+        @if (group.category) {
+        <h3 class="m-0 border-b border-line pb-2 text-base font-semibold tracking-tight text-ink">
+          {{ group.category }}
+        </h3>
         }
+        <div class="grid gap-5" [class]="serviceGridClass(group.items.length)">
+          @for (service of group.items; track service.id; let i = $index) {
+          <article
+            class="public-home-card flex min-w-0 flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 shadow-card"
+            [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex + i >= 3"
+          >
+            <div class="flex flex-col items-start gap-3">
+              <span
+                class="inline-flex items-center rounded-full bg-subtle px-3 py-1 text-xs font-semibold text-muted tabular-nums"
+              >
+                {{ service.durationMinutes }} min
+              </span>
+              @if (group.category) {
+              <h4 class="m-0 text-lg font-semibold tracking-tight wrap-anywhere text-ink">
+                {{ service.name }}
+              </h4>
+              } @else {
+              <h3 class="m-0 text-lg font-semibold tracking-tight wrap-anywhere text-ink">
+                {{ service.name }}
+              </h3>
+              } @if (service.description) {
+              <p
+                class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+                [textContent]="service.description"
+              ></p>
+              }
+            </div>
+            @if (h.bookingAvailable) {
+            <div class="border-t border-line/60 pt-4">
+              <a
+                class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
+                [routerLink]="['/marcar', h.slug]"
+                [queryParams]="{ servico: service.id }"
+              >
+                Marcar<span class="sr-only">: {{ service.name }}</span>
+              </a>
+            </div>
+            }
+          </article>
+          }
+        </div>
       </div>
+      }
     </div>
-    } @if (h.services.length > 3 && !showAllMobileServices()) {
+    @if (h.services.length > 3) {
     <button
       type="button"
       gfButton
       variant="secondary"
       class="min-h-11 w-full rounded-full! sm:hidden"
-      (click)="showAllMobileServices.set(true)"
+      aria-controls="home-services-list"
+      [attr.aria-expanded]="showAllMobileServices()"
+      (click)="showAllMobileServices.set(!showAllMobileServices())"
     >
-      Ver todos ({{ h.services.length }})
+      {{ showAllMobileServices() ? 'Ver menos' : 'Ver todos (' + h.services.length + ')' }}
     </button>
     } @if (h.bookingAvailable) {
     <p class="m-0 text-sm text-muted">Pedido sujeito a confirmação.</p>
@@ -764,36 +766,38 @@
         @if (hasContactDetails()) {
         <dl class="m-0 flex min-w-0 flex-col gap-5">
           @if (formattedAddress(); as address) {
-          <div class="relative min-h-11 pl-15">
-            <dt class="text-xs font-semibold text-muted">
+          <div class="public-contact-row grid min-w-0 items-start gap-x-4">
+            <dt class="contents">
               <span
-                class="absolute top-0 left-0 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
+                class="row-span-2 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
                 aria-hidden="true"
               >
                 <gf-icon name="mapPin" />
               </span>
-              Morada
+              <span class="col-start-2 text-xs font-semibold text-muted">Morada</span>
             </dt>
-            <dd class="m-0 mt-0.5 text-base leading-relaxed font-medium wrap-anywhere text-ink">
+            <dd
+              class="col-start-2 m-0 mt-0.5 text-base leading-relaxed font-medium wrap-anywhere text-ink"
+            >
               {{ address }}
             </dd>
           </div>
           } @if (c.phone; as phone) {
-          <div class="relative min-h-11 pl-15">
-            <dt class="text-xs font-semibold text-muted">
+          <div class="public-contact-row grid min-w-0 items-start gap-x-4">
+            <dt class="contents">
               <span
-                class="absolute top-0 left-0 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
+                class="row-span-2 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
                 aria-hidden="true"
               >
                 <gf-icon name="phone" />
               </span>
-              Telefone
+              <span class="col-start-2 text-xs font-semibold text-muted">Telefone</span>
             </dt>
-            <dd class="m-0">
-              @if (sanitizeTel(phone); as tel) {
+            <dd class="col-start-2 m-0">
+              @if (sanitizeTelHref(phone); as tel) {
               <a
                 class="-my-1.5 inline-flex min-h-11 items-center rounded-sm text-base font-semibold text-brand-700 tabular-nums no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-                [href]="'tel:' + tel"
+                [href]="tel"
               >
                 {{ phone }}
               </a>
@@ -805,17 +809,17 @@
             </dd>
           </div>
           } @if (c.email; as email) {
-          <div class="relative min-h-11 pl-15">
-            <dt class="text-xs font-semibold text-muted">
+          <div class="public-contact-row grid min-w-0 items-start gap-x-4">
+            <dt class="contents">
               <span
-                class="absolute top-0 left-0 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
+                class="row-span-2 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
                 aria-hidden="true"
               >
                 <gf-icon name="mail" />
               </span>
-              Email
+              <span class="col-start-2 text-xs font-semibold text-muted">Email</span>
             </dt>
-            <dd class="m-0">
+            <dd class="col-start-2 m-0">
               @if (sanitizeMailto(email); as mailHref) {
               <a
                 class="-my-1.5 inline-flex min-h-11 items-center rounded-sm text-base font-semibold wrap-anywhere text-brand-700 no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
@@ -877,8 +881,7 @@
 <!-- Rodapé -->
 <footer
   class="mt-10 border-t border-line bg-subtle/70"
-  [class.pb-20]="h.bookingAvailable"
-  [class.sm:pb-0]="h.bookingAvailable"
+  [class.public-footer-with-sticky-cta]="h.bookingAvailable"
 >
   <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

@@ -1,19 +1,9 @@
-:host [gfButton],
 :host [gfField] {
   min-height: 2.75rem;
 }
 
-:host [gfButton] {
-  border-radius: calc(infinity * 1px);
-}
-
-:host .booking-service {
+.booking-service {
   min-height: 5.25rem;
-  border-radius: var(--radius-xl);
-}
-
-:host .booking-slot-with-name {
-  border-radius: var(--radius-xl);
 }
 
 .booking-step[aria-current='step'],

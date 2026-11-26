@@ -161,6 +161,19 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('.public-home-hero img')?.getAttribute('src')).toBe(nextCover);
   });
 
+  it('usa a ilustração quando a capa aponta para outra origem', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      coverImageUrl: 'https://externo.invalid/api/public/booking/gabinete-exemplo/cover',
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    expect(root().querySelector('.public-home-hero img')).toBeNull();
+    expect(root().querySelector('.public-home-hero svg')).not.toBeNull();
+  });
+
   it('divide o hero em grelha editorial com a capa, usa ilustração neutra em falha e mantém ordem das secções', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
@@ -449,7 +462,12 @@ describe('Página pública (/g/:slug)', () => {
   it('mostra a fotografia e recupera com ilustração neutra após uma falha isolada de carregamento', () => {
     const equipment = [
       { ...fullHome.equipment[0], imageUrl: '/api/public/booking/gabinete-exemplo/equipment/eq-1' },
-      { id: 'eq-2', name: 'Laser', description: null, imageUrl: '/equipment/eq-2' },
+      {
+        id: 'eq-2',
+        name: 'Laser',
+        description: null,
+        imageUrl: '/api/public/booking/gabinete-exemplo/equipment/eq-2',
+      },
     ];
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({ ...fullHome, equipment });
@@ -1098,15 +1116,20 @@ describe('Página pública (/g/:slug)', () => {
 
     const showAllBtn = root().querySelector<HTMLButtonElement>('#servicos button')!;
     expect(showAllBtn.textContent?.trim()).toBe('Ver todos (5)');
+    expect(showAllBtn.getAttribute('aria-expanded')).toBe('false');
+    const controlled = root().querySelector('#' + showAllBtn.getAttribute('aria-controls'));
+    expect(controlled?.querySelectorAll('article')).toHaveLength(5);
     showAllBtn.click();
     fixture.detectChanges();
 
-    expect(root().querySelector('#servicos button')).toBeNull();
-    expect(
-      Array.from(root().querySelectorAll('#servicos article')).every(
-        (c) => !c.classList.contains('max-sm:hidden'),
-      ),
-    ).toBe(true);
+    expect(showAllBtn.textContent?.trim()).toBe('Ver menos');
+    expect(showAllBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(cards.every((c) => !c.classList.contains('max-sm:hidden'))).toBe(true);
+
+    showAllBtn.click();
+    fixture.detectChanges();
+    expect(showAllBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(cards.slice(3).every((c) => c.classList.contains('max-sm:hidden'))).toBe(true);
   });
 
   it('coloca Equipamentos antes de Serviços quando há equipamentos publicados e até 2 serviços', () => {

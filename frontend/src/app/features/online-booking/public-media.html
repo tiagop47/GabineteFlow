@@ -1,0 +1,189 @@
+<div class="relative aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle">
+  @if (statusBadge(); as badge) {
+  <span
+    class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold tabular-nums shadow-public-pill"
+    [class]="badge.pillClass"
+    data-testid="equipment-status-badge"
+  >
+    <span class="size-2 shrink-0 rounded-full" [class]="badge.dotClass" aria-hidden="true"></span>
+    <span class="truncate">{{ badge.label }}</span>
+  </span>
+  } @if (image(); as url) {
+  <img
+    [src]="url"
+    alt=""
+    loading="lazy"
+    decoding="async"
+    referrerpolicy="no-referrer"
+    (error)="imageFailed.set(true)"
+    class="block size-full object-cover"
+  />
+  } @else {
+  <div
+    class="public-media-placeholder size-full"
+    [class]="toneClass()"
+    aria-hidden="true"
+    data-testid="equipment-placeholder"
+  >
+    @switch (illustrationVariant()) { @case (0) {
+    <svg viewBox="0 0 560 315" class="block size-full" xmlns="http://www.w3.org/2000/svg">
+      <rect
+        x="44"
+        y="28"
+        width="472"
+        height="259"
+        rx="22"
+        fill="var(--placeholder-surface)"
+        stroke="var(--placeholder-frame)"
+        stroke-width="2"
+      />
+      <rect x="200" y="24" width="160" height="12" rx="6" fill="var(--placeholder-accent-soft)" />
+      <circle
+        cx="280"
+        cy="132"
+        r="46"
+        fill="var(--placeholder-frame)"
+        stroke="var(--placeholder-accent-soft)"
+        stroke-width="4"
+      />
+      <circle cx="280" cy="132" r="28" fill="var(--placeholder-surface)" />
+      <rect
+        x="148"
+        y="204"
+        width="264"
+        height="52"
+        rx="18"
+        fill="var(--placeholder-frame)"
+        stroke="var(--placeholder-accent-soft)"
+        stroke-width="2"
+      />
+      <rect
+        x="182"
+        y="225"
+        width="104"
+        height="10"
+        rx="5"
+        fill="var(--placeholder-accent)"
+        opacity="0.35"
+      />
+      <rect x="360" y="221" width="28" height="18" rx="9" fill="var(--placeholder-accent-soft)" />
+    </svg>
+    } @case (1) {
+    <svg viewBox="0 0 560 315" class="block size-full" xmlns="http://www.w3.org/2000/svg">
+      <rect
+        x="44"
+        y="28"
+        width="472"
+        height="259"
+        rx="22"
+        fill="var(--placeholder-surface)"
+        stroke="var(--placeholder-frame)"
+        stroke-width="2"
+      />
+      <rect
+        x="82"
+        y="56"
+        width="192"
+        height="184"
+        rx="16"
+        fill="var(--placeholder-accent-soft)"
+        opacity="0.55"
+      />
+      <circle cx="154" cy="148" r="40" fill="var(--placeholder-accent)" opacity="0.22" />
+      <circle cx="206" cy="126" r="32" fill="var(--placeholder-accent)" opacity="0.3" />
+      <circle cx="396" cy="108" r="38" fill="var(--placeholder-accent-soft)" opacity="0.85" />
+      <circle cx="396" cy="108" r="16" fill="var(--placeholder-frame)" />
+      <rect
+        x="308"
+        y="182"
+        width="174"
+        height="74"
+        rx="20"
+        fill="var(--placeholder-frame)"
+        stroke="var(--placeholder-accent-soft)"
+        stroke-width="2"
+      />
+      <rect
+        x="332"
+        y="208"
+        width="92"
+        height="10"
+        rx="5"
+        fill="var(--placeholder-accent)"
+        opacity="0.35"
+      />
+    </svg>
+    } @case (2) {
+    <svg viewBox="0 0 560 315" class="block size-full" xmlns="http://www.w3.org/2000/svg">
+      <rect
+        x="44"
+        y="28"
+        width="472"
+        height="259"
+        rx="22"
+        fill="var(--placeholder-surface)"
+        stroke="var(--placeholder-frame)"
+        stroke-width="2"
+      />
+      <g fill="var(--placeholder-accent-soft)">
+        <rect x="74" y="50" width="12" height="214" rx="4" />
+        <rect x="96" y="50" width="12" height="214" rx="4" />
+        <rect x="118" y="50" width="12" height="214" rx="4" />
+        <rect x="140" y="50" width="12" height="214" rx="4" />
+      </g>
+      <rect
+        x="220"
+        y="78"
+        width="240"
+        height="12"
+        rx="6"
+        fill="var(--placeholder-frame)"
+        stroke="var(--placeholder-accent-soft)"
+        stroke-width="2"
+      />
+      <rect
+        x="208"
+        y="176"
+        width="276"
+        height="84"
+        rx="22"
+        fill="var(--placeholder-frame)"
+        stroke="var(--placeholder-accent-soft)"
+        stroke-width="2"
+      />
+      <rect x="236" y="206" width="116" height="12" rx="6" fill="var(--placeholder-accent-soft)" />
+      <circle cx="436" cy="214" r="18" fill="var(--placeholder-accent)" opacity="0.24" />
+    </svg>
+    } @default {
+    <svg viewBox="0 0 560 315" class="block size-full" xmlns="http://www.w3.org/2000/svg">
+      <rect
+        x="44"
+        y="28"
+        width="472"
+        height="259"
+        rx="22"
+        fill="var(--placeholder-surface)"
+        stroke="var(--placeholder-frame)"
+        stroke-width="2"
+      />
+      <path
+        d="M180 287 L180 128 A100 100 0 0 1 380 128 L380 287 Z"
+        fill="var(--placeholder-frame)"
+        stroke="var(--placeholder-accent-soft)"
+        stroke-width="2"
+      />
+      <circle cx="280" cy="144" r="34" fill="var(--placeholder-accent-soft)" opacity="0.8" />
+      <rect
+        x="220"
+        y="206"
+        width="120"
+        height="12"
+        rx="6"
+        fill="var(--placeholder-accent)"
+        opacity="0.3"
+      />
+    </svg>
+    } }
+  </div>
+  }
+</div>

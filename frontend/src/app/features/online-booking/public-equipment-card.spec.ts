@@ -74,6 +74,13 @@ describe('PublicEquipmentCard', () => {
     expect(cta?.getAttribute('aria-label')).toBe('Marcar Cabine 01');
   });
 
+  it('usa a ilustração quando a fotografia não pertence à API pública', () => {
+    fixture.componentRef.setInput('equipment', { ...baseEquipment, imageUrl: '/equipment/eq-1' });
+    fixture.detectChanges();
+    expect(root().querySelector('img')).toBeNull();
+    expect(root().querySelector('[data-testid="equipment-placeholder"]')).not.toBeNull();
+  });
+
   it('recua para ilustração neutra tonal quando a foto falha ou não existe', () => {
     fixture.detectChanges();
     const img = root().querySelector('img')!;
