@@ -106,8 +106,7 @@
       >
         Reativar cliente
       </button>
-      }
-      @if (canOpenCommunications()) {
+      } @if (canOpenCommunications()) {
       <a
         role="menuitem"
         gfButton
@@ -526,9 +525,9 @@
   @if (mode === 'archive') {
   <p class="m-0 text-sm text-ink">
     Arquivar <strong>{{ p.name }}</strong>? A ficha deixa de aparecer na lista habitual e nas
-    pesquisas de novas marcações. O histórico e as marcações existentes mantêm-se. Até à
-    reativação, ficam suspensos os avisos automáticos e a criação de novas marcações e de novos
-    registos clínicos.
+    pesquisas de novas marcações. O histórico e as marcações existentes mantêm-se. Até à reativação,
+    ficam suspensos os avisos automáticos e a criação de novas marcações e de novos registos
+    clínicos.
   </p>
   } @else {
   <p class="m-0 text-sm text-ink">
