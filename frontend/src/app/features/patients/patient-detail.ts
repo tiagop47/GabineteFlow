@@ -319,7 +319,7 @@ export class PatientDetail {
       () => {
         if (this.moreOpen())
           this.moreActions()
-            ?.nativeElement.querySelector<HTMLButtonElement>('button:enabled')
+            ?.nativeElement.querySelector<HTMLElement>('button:enabled, a[href]')
             ?.focus();
       },
       { injector: this.injector },
