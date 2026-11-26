@@ -206,7 +206,7 @@ export class EquipmentBoardPage {
     return [
       `${this.time(session.startsAtUtc)}–${this.time(session.endsAtUtc)}`,
       session.patientName ?? 'Cliente de outro profissional',
-      session.serviceName,
+      session.serviceName ?? 'Ocupada',
       ...(cleanup > 0 ? [`+${cleanup} min limpeza`] : []),
     ].join(' · ');
   }
