@@ -17,7 +17,7 @@ const OPTION_LABELS: Record<string, string> = {
     <article class="signed-copy flex flex-col gap-5" aria-label="Cópia do documento assinado">
       <div class="no-print flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 class="m-0 text-lg font-semibold text-ink">Cópia do documento assinado</h3>
+          <h2 class="m-0 text-lg font-semibold text-ink">Cópia do documento assinado</h2>
           <p class="mt-1 mb-0 text-sm text-muted">
             Pode consultar a cópia em texto abaixo ou guardar/imprimir em formato PDF (A4).
           </p>
@@ -37,9 +37,9 @@ const OPTION_LABELS: Record<string, string> = {
               {{ copy().clinicName }}
             </p>
           }
-          <h2 class="mt-1 mb-0 text-xl font-semibold text-ink">
+          <h3 class="mt-1 mb-0 text-xl font-semibold text-ink">
             {{ copy().title }}
-          </h2>
+          </h3>
           <p class="mt-1 mb-0 text-sm text-muted">
             Assinado em
             <span class="font-medium text-ink tabular-nums">{{ formattedSignedAt() }}</span>
@@ -55,7 +55,7 @@ const OPTION_LABELS: Record<string, string> = {
             class="rounded-md border border-line bg-subtle p-4"
             aria-label="Opções escolhidas"
           >
-            <h3 class="m-0 text-sm font-semibold text-ink">Opções de consentimento escolhidas</h3>
+            <h4 class="m-0 text-sm font-semibold text-ink">Opções de consentimento escolhidas</h4>
             <dl class="mt-3 mb-0 grid gap-2 text-sm">
               @for (item of optionEntries(); track item.key) {
                 <div
