@@ -11,129 +11,135 @@
     (click)="closeNav()"
   ></button>
   }
-  <aside
-    #sidebar
-    id="main-navigation"
-    class="sidebar"
-    [class.open]="navOpen()"
-    [attr.role]="modalNavOpen() ? 'dialog' : null"
-    [attr.aria-modal]="modalNavOpen() ? 'true' : null"
-    [attr.aria-label]="modalNavOpen() ? 'Navegação principal' : null"
-  >
-    <div class="brand-row">
-      <a class="brand" routerLink="/hoje"
-        ><span class="brand-mark">+</span
-        ><span
-          >@if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span
-            class="brand-light"
-            >flow</span
-          >
-          }<small>Mais tempo para cuidar</small></span
-        ></a
-      >
-      <button
-        type="button"
-        class="icon-button menu-button"
-        aria-label="Fechar menu"
-        (click)="closeNav()"
-      >
-        <gf-icon name="close" />
-      </button>
-    </div>
-    <nav #navigation aria-label="Navegação principal" class="main-nav">
-      @for (item of topNavItems(); track item.path) {
-      <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon [name]="item.icon" />{{ item.label }}
-      </a>
-      } @for (group of navGroups(); track group.id) { @let visible = visibleItems(group); @if
-      (visible.length === 1) {
-      <a routerLink="{{ visible[0].path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <gf-icon [name]="visible[0].icon" /><span>{{ visible[0].label }}</span>
-        @if (visible[0].moduleBadge) {
-        <span class="nav-module-badge" title="Módulo opcional não subscrito"
-          >{{ visible[0].moduleBadge }}</span
-        >
-        }
-      </a>
-      } @else if (visible.length > 1) {
-      <div class="nav-group" [class.expanded]="isGroupExpanded(group)">
-        <button
-          type="button"
-          class="nav-group-toggle"
-          [attr.aria-expanded]="isGroupExpanded(group)"
-          [attr.aria-controls]="'nav-group-' + group.id"
-          (click)="toggleGroup(group)"
-        >
-          <span class="nav-group-label">{{ group.label }}</span>
-          <gf-icon name="chevronDown" class="nav-group-chevron" />
-        </button>
-        <div
-          class="nav-group-items"
-          [id]="'nav-group-' + group.id"
-          [hidden]="!isGroupExpanded(group)"
-        >
-          @for (item of visible; track item.path) {
-          <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
-            <gf-icon [name]="item.icon" /><span>{{ item.label }}</span>
-            @if (item.moduleBadge) {
-            <span class="nav-module-badge" title="Módulo opcional não subscrito"
-              >{{ item.moduleBadge }}</span
+  <div class="sidebar-rail">
+    <aside
+      #sidebar
+      id="main-navigation"
+      class="sidebar"
+      [class.open]="navOpen()"
+      [attr.role]="modalNavOpen() ? 'dialog' : null"
+      [attr.aria-modal]="modalNavOpen() ? 'true' : null"
+      [attr.aria-label]="modalNavOpen() ? 'Navegação principal' : null"
+    >
+      <div class="brand-row">
+        <a class="brand" routerLink="/hoje"
+          ><span class="brand-mark">+</span
+          ><span
+            >@if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span
+              class="brand-light"
+              >flow</span
             >
-            }
-          </a>
-          }
-        </div>
+            }<small>Mais tempo para cuidar</small></span
+          ></a
+        >
+        <button
+          type="button"
+          class="icon-button menu-button"
+          aria-label="Fechar menu"
+          (click)="closeNav()"
+        >
+          <gf-icon name="close" />
+        </button>
       </div>
-      } }
-    </nav>
-    <div class="sidebar-bottom">
-      <gf-install-app />
-      <div class="user-block">
-        <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
-          <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
-          <span class="user-identity-text"
-            ><strong [title]="session.user()?.name ?? ''">{{ session.user()?.name }}</strong
-            ><small>{{ roleLabel() }}</small></span
-          >
+      <nav #navigation aria-label="Navegação principal" class="main-nav">
+        @for (item of topNavItems(); track item.path) {
+        <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <gf-icon [name]="item.icon" />{{ item.label }}
         </a>
-        <button
-          type="button"
-          class="icon-button"
-          [class.is-busy]="busyAction() === 'lock'"
-          [attr.aria-label]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
-          [title]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
-          [attr.aria-busy]="busyAction() === 'lock' ? 'true' : null"
-          [disabled]="busy()"
-          (click)="lockScreen()"
+        } @for (group of navGroups(); track group.id) { @let visible = visibleItems(group); @if
+        (visible.length === 1) {
+        <a
+          routerLink="{{ visible[0].path }}"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
         >
-          @if (busyAction() === 'lock') {
-          <span class="action-busy-label">A bloquear…</span>
-          } @else {
-          <gf-icon name="lock" />
+          <gf-icon [name]="visible[0].icon" /><span>{{ visible[0].label }}</span>
+          @if (visible[0].moduleBadge) {
+          <span class="nav-module-badge" title="Módulo opcional não subscrito"
+            >{{ visible[0].moduleBadge }}</span
+          >
           }
-        </button>
-        <button
-          type="button"
-          class="icon-button"
-          [class.is-busy]="busyAction() === 'logout'"
-          [attr.aria-label]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
-          [title]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
-          [attr.aria-busy]="busyAction() === 'logout' ? 'true' : null"
-          [disabled]="busy()"
-          (click)="logout()"
-        >
-          @if (busyAction() === 'logout') {
-          <span class="action-busy-label">A terminar…</span>
-          } @else {
-          <gf-icon name="logout" />
-          }
-        </button>
+        </a>
+        } @else if (visible.length > 1) {
+        <div class="nav-group" [class.expanded]="isGroupExpanded(group)">
+          <button
+            type="button"
+            class="nav-group-toggle"
+            [attr.aria-expanded]="isGroupExpanded(group)"
+            [attr.aria-controls]="'nav-group-' + group.id"
+            (click)="toggleGroup(group)"
+          >
+            <span class="nav-group-label">{{ group.label }}</span>
+            <gf-icon name="chevronDown" class="nav-group-chevron" />
+          </button>
+          <div
+            class="nav-group-items"
+            [id]="'nav-group-' + group.id"
+            [hidden]="!isGroupExpanded(group)"
+          >
+            @for (item of visible; track item.path) {
+            <a routerLink="{{ item.path }}" routerLinkActive="active" ariaCurrentWhenActive="page">
+              <gf-icon [name]="item.icon" /><span>{{ item.label }}</span>
+              @if (item.moduleBadge) {
+              <span class="nav-module-badge" title="Módulo opcional não subscrito"
+                >{{ item.moduleBadge }}</span
+              >
+              }
+            </a>
+            }
+          </div>
+        </div>
+        } }
+      </nav>
+      <div class="sidebar-bottom">
+        <gf-install-app />
+        <div class="user-block">
+          <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
+            <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
+            <span class="user-identity-text"
+              ><strong [title]="session.user()?.name ?? ''">{{ session.user()?.name }}</strong
+              ><small>{{ roleLabel() }}</small></span
+            >
+          </a>
+          <button
+            type="button"
+            class="icon-button"
+            [class.is-busy]="busyAction() === 'lock'"
+            [attr.aria-label]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
+            [title]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
+            [attr.aria-busy]="busyAction() === 'lock' ? 'true' : null"
+            [disabled]="busy()"
+            (click)="lockScreen()"
+          >
+            @if (busyAction() === 'lock') {
+            <span class="action-busy-label">A bloquear…</span>
+            } @else {
+            <gf-icon name="lock" />
+            }
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            [class.is-busy]="busyAction() === 'logout'"
+            [attr.aria-label]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
+            [title]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
+            [attr.aria-busy]="busyAction() === 'logout' ? 'true' : null"
+            [disabled]="busy()"
+            (click)="logout()"
+          >
+            @if (busyAction() === 'logout') {
+            <span class="action-busy-label">A terminar…</span>
+            } @else {
+            <gf-icon name="logout" />
+            }
+          </button>
+        </div>
+        @if (accountActionError()) {
+        <gf-alert tone="danger" class="mt-2 block">{{ accountActionError() }}</gf-alert>
+        }
       </div>
-      @if (accountActionError()) {
-      <gf-alert tone="danger" class="mt-2 block">{{ accountActionError() }}</gf-alert>
-      }
-    </div>
-  </aside>
+    </aside>
+  </div>
   <div class="workspace" [attr.inert]="modalNavOpen() ? '' : null">
     <header class="topbar">
       <div class="topbar-start">
