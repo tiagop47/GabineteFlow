@@ -516,7 +516,8 @@ describe('Agenda partilhada por funcionário', () => {
     try {
       const week = html.querySelector<HTMLElement>('[aria-label="Agenda semanal"]')!;
       const slots = Array.from(week.querySelectorAll<HTMLButtonElement>('.slot-button'));
-      expect(slots).toHaveLength(168);
+      // Default week window covers 08:00–20:00 (13 hours × 7 days = 91 slots).
+      expect(slots).toHaveLength(91);
       expect(slots.filter((slot) => slot.tabIndex === 0)).toHaveLength(1);
       expect(week.tabIndex).toBe(-1);
       const appointment = week.querySelector<HTMLButtonElement>('.appointment')!;
@@ -543,12 +544,26 @@ describe('Agenda partilhada por funcionário', () => {
       expect(slots.filter((slot) => slot.tabIndex === 0)).toEqual([active()]);
       press('Home');
       press('ArrowUp');
-      expect(active().getAttribute('aria-label')).toContain('00:00');
+      expect(active().getAttribute('aria-label')).toContain('08:00');
       press('End');
       press('ArrowDown');
-      expect(active().getAttribute('aria-label')).toContain('23:00');
+      expect(active().getAttribute('aria-label')).toContain('20:00');
       for (let day = 0; day < 6; day++) press('ArrowRight');
       expect(active().getAttribute('aria-label')).toContain('domingo');
+
+      // Expanding to 24 h reveals off-hours (00:00–23:00 = 168 slots).
+      const toggle24h = Array.from(html.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+        b.textContent?.includes('Ver 24 h'),
+      )!;
+      toggle24h.click();
+      fixture.detectChanges();
+      const allSlots = Array.from(week.querySelectorAll<HTMLButtonElement>('.slot-button'));
+      expect(allSlots).toHaveLength(168);
+      allSlots.find((slot) => slot.tabIndex === 0)!.focus();
+      press('Home');
+      expect(active().getAttribute('aria-label')).toContain('00:00');
+      press('End');
+      expect(active().getAttribute('aria-label')).toContain('23:00');
 
       // jsdom does not synthesize the click from Enter/Space on a native button.
       for (const key of ['Enter', ' ']) {
@@ -582,7 +597,7 @@ describe('Agenda partilhada por funcionário', () => {
       fixture.nativeElement.querySelectorAll('.resource-heading') as NodeListOf<HTMLElement>,
     );
     expect(headings.map((h) => h.dataset['state'])).toEqual(['active', 'unlinked']);
-    expect(headings[0].textContent).toContain('1 consulta');
+    expect(headings[0].textContent).toContain('1 marcação');
     expect(headings[0].querySelector('.resource-avatar')!.textContent).toBe('AS');
     expect(headings[1].textContent).toContain('Sem funcionário associado');
     expect(headings[1].textContent).not.toContain('Inativo');
@@ -602,5 +617,29 @@ describe('Agenda partilhada por funcionário', () => {
     expect(fixture.nativeElement.querySelector('gf-dialog').textContent).toContain('Bruno');
     expect(fixture.nativeElement.querySelector('gf-appointment-detail')).toBeNull();
     expect(api.appointment).not.toHaveBeenCalled();
+  });
+
+  it('recolhe a lista de receção por omissão e guarda a preferência por utilizador em localStorage', async () => {
+    localStorage.clear();
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="reception-list"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('Lista do dia');
+    expect(html.querySelector('#reception-list')?.classList).not.toContain('open');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(html.querySelector('#reception-list')?.classList).toContain('open');
+    expect(localStorage.getItem('gf.agenda.receptionListOpen.employee')).toBe('1');
+
+    // A second mount for the same user restores the stored choice.
+    const secondFixture = await mount();
+    const secondToggle = (
+      secondFixture.nativeElement as HTMLElement
+    ).querySelector<HTMLButtonElement>('[aria-controls="reception-list"]')!;
+    expect(secondToggle.getAttribute('aria-expanded')).toBe('true');
+    localStorage.clear();
   });
 });
