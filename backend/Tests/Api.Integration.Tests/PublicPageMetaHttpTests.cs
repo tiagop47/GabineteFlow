@@ -302,6 +302,8 @@ public sealed class PublicPageMetaHttpTests
         Assert.Contains(">Voltar ao início</a>", html);
         Assert.Contains("href=\"/\"", html);
         Assert.Contains("<svg", html);
+        Assert.Contains("border-radius: 28px;", html);
+        Assert.Contains("border-radius: 999px;", html);
         Assert.Contains("lang=\"pt-PT\"", html);
         Assert.DoesNotContain(ClinicName, html);
         Assert.DoesNotContain(Slug, html);
