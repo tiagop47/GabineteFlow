@@ -7,6 +7,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
+import { ToastService } from '../../shared/ui/toast';
 import { Agenda } from './agenda';
 import { BookingEditor } from './booking-editor';
 
@@ -164,6 +165,57 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(1);
     expect(html.textContent).not.toContain('Não foi possível atualizar a agenda');
+  });
+
+  it('mostra feedback e bloqueia novas tentativas enquanto atualiza o quadro obsoleto', async () => {
+    const fixture = await mount();
+    api.teamAgenda.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    fixture.componentInstance['reload']();
+    fixture.detectChanges();
+    const pending = new Subject<{ resources: typeof resources; appointments: Appointment[] }>();
+    api.teamAgenda.mockReturnValue(pending);
+    const html = fixture.nativeElement as HTMLElement;
+    const retry = Array.from(html.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Tentar novamente'),
+    )!;
+    const calls = api.teamAgenda.mock.calls.length;
+    retry.click();
+    fixture.detectChanges();
+    expect(retry.disabled).toBe(true);
+    expect(retry.textContent).toContain('A atualizar…');
+    retry.click();
+    fixture.detectChanges();
+    expect(api.teamAgenda).toHaveBeenCalledTimes(calls + 1);
+    expect(html.querySelectorAll('.resource-appointment')).toHaveLength(2);
+    expect(html.querySelector('[data-agenda-skeleton]')).toBeNull();
+    pending.next({ resources, appointments: [first] });
+    fixture.detectChanges();
+    expect(html.textContent).not.toContain('A atualizar…');
+    expect(html.querySelectorAll('.resource-appointment')).toHaveLength(1);
+  });
+
+  it('confirma a marcação com um aviso temporário sem inserir conteúdo acima do calendário', async () => {
+    const fixture = await mount();
+    fixture.componentInstance['saved']();
+    fixture.detectChanges();
+    expect(TestBed.inject(ToastService).toasts()).toMatchObject([
+      { message: 'Marcação guardada.', tone: 'success', duration: 8000 },
+    ]);
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Marcação guardada');
+  });
+
+  it('expõe o nome e o serviço completos no cartão compacto do dia', async () => {
+    api.teamAgenda.mockReturnValue(
+      of({
+        resources,
+        appointments: [{ ...first, endsAt: '2030-01-07T10:30:00Z' }],
+      }),
+    );
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const card = html.querySelector('.resource-appointment span.truncate')!;
+    expect(card.getAttribute('title')).toContain(first.patientName);
+    expect(card.getAttribute('title')).toContain(first.serviceName);
   });
 
   it.each([401, 403, 404])(
@@ -452,6 +504,65 @@ describe('Agenda partilhada por funcionário', () => {
       expect(editor.local()).toBe('2030-01-07T08:15');
     } finally {
       fixture.nativeElement.remove();
+      fixture.destroy();
+    }
+  });
+
+  it('percorre dias e horas da semana com um único Tab nas horas e acesso direto às consultas', async () => {
+    const fixture = await mount();
+    fixture.componentInstance['mode'].set('week');
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    try {
+      const week = html.querySelector<HTMLElement>('[aria-label="Agenda semanal"]')!;
+      const slots = Array.from(week.querySelectorAll<HTMLButtonElement>('.slot-button'));
+      expect(slots).toHaveLength(168);
+      expect(slots.filter((slot) => slot.tabIndex === 0)).toHaveLength(1);
+      expect(week.tabIndex).toBe(-1);
+      const appointment = week.querySelector<HTMLButtonElement>('.appointment')!;
+      expect(appointment.tabIndex).toBe(0);
+      appointment.focus();
+      expect(document.activeElement).toBe(appointment);
+
+      const active = () => document.activeElement as HTMLButtonElement;
+      const press = (key: string) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        active().dispatchEvent(event);
+        fixture.detectChanges();
+        expect(event.defaultPrevented).toBe(true);
+      };
+      slots.find((slot) => slot.tabIndex === 0)!.focus();
+      expect(active().getAttribute('aria-label')).toContain('segunda-feira');
+      expect(active().getAttribute('aria-label')).toContain('08:00');
+      press('ArrowLeft');
+      expect(active().getAttribute('aria-label')).toContain('segunda-feira');
+      press('ArrowRight');
+      press('ArrowDown');
+      expect(active().getAttribute('aria-label')).toContain('terça-feira');
+      expect(active().getAttribute('aria-label')).toContain('09:00');
+      expect(slots.filter((slot) => slot.tabIndex === 0)).toEqual([active()]);
+      press('Home');
+      press('ArrowUp');
+      expect(active().getAttribute('aria-label')).toContain('00:00');
+      press('End');
+      press('ArrowDown');
+      expect(active().getAttribute('aria-label')).toContain('23:00');
+      for (let day = 0; day < 6; day++) press('ArrowRight');
+      expect(active().getAttribute('aria-label')).toContain('domingo');
+
+      // jsdom does not synthesize the click from Enter/Space on a native button.
+      for (const key of ['Enter', ' ']) {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        active().dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      active().click();
+      fixture.detectChanges();
+      const editor = fixture.debugElement.query(By.directive(BookingEditor))
+        .componentInstance as BookingEditor;
+      expect(editor.local()).toBe('2030-01-13T23:00');
+      expect(editor.initialPractitioner()).toBe('ana');
+    } finally {
       fixture.destroy();
     }
   });
