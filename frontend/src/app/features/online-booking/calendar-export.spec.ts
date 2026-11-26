@@ -212,8 +212,8 @@ describe('buildGoogleCalendarUrl', () => {
 
 describe('calendarEventFilename', () => {
   it('sanitiza o id e termina em .ics', () => {
-    expect(calendarEventFilename('pedido 123/ç')).toBe('marcação-pedido-123.ics');
-    expect(calendarEventFilename('')).toBe('marcação-marcação.ics');
+    expect(calendarEventFilename('pedido 123/ç')).toBe('marcacao-pedido-123.ics');
+    expect(calendarEventFilename('')).toBe('marcacao-marcacao.ics');
   });
 });
 
@@ -231,7 +231,7 @@ describe('downloadIcsFile', () => {
     vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     try {
-      downloadIcsFile('marcação-x.ics', 'BEGIN:VCALENDAR\r\n');
+      downloadIcsFile('marcacao-x.ics', 'BEGIN:VCALENDAR\r\n');
       expect(createObjectURL).toHaveBeenCalledOnce();
       const blob = createObjectURL.mock.calls[0][0];
       expect(blob.type).toBe('text/calendar;charset=utf-8');
@@ -258,7 +258,7 @@ describe('downloadIcsFile', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     vi.useFakeTimers();
     try {
-      downloadIcsFile('marcação-x.ics', 'BEGIN:VCALENDAR\r\n');
+      downloadIcsFile('marcacao-x.ics', 'BEGIN:VCALENDAR\r\n');
       const blob = createObjectURL.mock.calls[0][0];
       const bytes = new Uint8Array(await blob.arrayBuffer());
       expect(bytes[0]).not.toBe(0xef);

@@ -85,7 +85,7 @@ function sanitizeUid(id: string): string {
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
-  return cleaned || 'marcação';
+  return cleaned || 'marcacao';
 }
 
 export function isValidTimeZone(timeZone?: string | null): timeZone is string {
@@ -141,8 +141,8 @@ export function calendarEventFilename(id: string): string {
       .replace(/[^\w.-]/g, '-')
       .replace(/-+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'marcação';
-  return `marcação-${safe}.ics`;
+      .slice(0, 60) || 'marcacao';
+  return `marcacao-${safe}.ics`;
 }
 
 export function downloadIcsFile(filename: string, content: string): void {
