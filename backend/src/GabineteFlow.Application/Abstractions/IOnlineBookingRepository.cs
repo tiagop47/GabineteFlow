@@ -27,6 +27,14 @@ public interface IOnlineBookingRepository
     /// <summary>Reads the enabled homepage and its publication data from a single snapshot of this address.</summary>
     Task<PublicHomeContent?> GetEnabledHomeAsync(Guid clinic, string slug, CancellationToken ct);
 
+    /// <summary>Published public pages (PagePublished ?? Enabled) of the given establishments of one
+    /// organization, with only the fields the public pages already expose.</summary>
+    Task<IReadOnlyList<PublicStoreRow>> ListPublishedStoresAsync(
+        Guid organizationId,
+        IReadOnlyCollection<Guid> clinicIds,
+        CancellationToken ct
+    );
+
     /// <summary>Saves new or changed settings; a slug already used by another clinic is a conflict.</summary>
     Task SaveSettingsAsync(
         OnlineBookingSettings settings,

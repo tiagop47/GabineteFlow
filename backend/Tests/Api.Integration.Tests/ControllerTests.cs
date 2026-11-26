@@ -561,6 +561,9 @@ public sealed class ControllerTests
                     );
                 services.RemoveAll<IEstablishmentAccessService>();
                 services.AddSingleton(rights.Object);
+                // No admin database here: the public store chooser resolves an empty installation scope.
+                services.RemoveAll<IPublicStoreDirectory>();
+                services.AddSingleton<IPublicStoreDirectory>(new EmptyPublicStoreDirectory());
                 services
                     .AddAuthentication(o =>
                     {
@@ -584,6 +587,12 @@ public sealed class ControllerTests
     }
 
     private sealed record TestClinic(Guid Id);
+
+    private sealed class EmptyPublicStoreDirectory : IPublicStoreDirectory
+    {
+        public Task<PublicStoreScope?> GetScopeAsync(CancellationToken ct) =>
+            Task.FromResult<PublicStoreScope?>(null);
+    }
 
     private sealed class TestAuthentication(
         IOptionsMonitor<AuthenticationSchemeOptions> options,

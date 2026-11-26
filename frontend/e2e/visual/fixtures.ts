@@ -38,6 +38,7 @@ import type {
   PublicHomePage,
   PublicProfile,
   PublicSlot,
+  PublicStoreList,
 } from '../../src/app/features/online-booking/online-booking-api';
 
 export const FIXED_NOW = '2026-10-15T10:30:00.000Z'; // 11:30 Europe/Lisbon (WEST, UTC+1)
@@ -1029,6 +1030,41 @@ export const PUBLIC_HOME_SPARSE_FIXTURE: PublicHomePage = {
   ],
   equipment: [],
   bookingAvailable: true,
+};
+
+export const PUBLIC_STORES_FIXTURE: PublicStoreList = {
+  stores: [
+    {
+      slug: 'clinica-tejo',
+      name: 'Clínica Tejo · Lisboa',
+      addressLine: ONLINE_BOOKING_PROFILE_FIXTURE.addressLine,
+      postalCode: ONLINE_BOOKING_PROFILE_FIXTURE.postalCode,
+      city: ONLINE_BOOKING_PROFILE_FIXTURE.city,
+      phone: ONLINE_BOOKING_PROFILE_FIXTURE.phone,
+      coverImageUrl: '/api/public/booking/clinica-tejo/cover',
+      bookingEnabled: true,
+    },
+    {
+      slug: 'clinica-tejo-porto',
+      name: 'Clínica Tejo · Porto',
+      addressLine: 'Rua de Santa Catarina, 210',
+      postalCode: '4000-452',
+      city: 'Porto',
+      phone: '+351 220 000 000',
+      coverImageUrl: null,
+      bookingEnabled: true,
+    },
+    {
+      slug: 'clinica-tejo-braga',
+      name: 'Clínica Tejo · Braga',
+      addressLine: null,
+      postalCode: null,
+      city: 'Braga',
+      phone: null,
+      coverImageUrl: null,
+      bookingEnabled: false,
+    },
+  ],
 };
 
 export const ONLINE_BOOKING_READINESS_FIXTURE: OnlineBookingReadiness = {

@@ -179,7 +179,37 @@ public sealed record PublicHomePage(
     bool BookingAvailable,
     IReadOnlyList<PublicNewsItem>? News = null,
     bool BookingPaused = false,
-    string? CoverImageUrl = null
+    string? CoverImageUrl = null,
+    /// <summary>True when at least one other published store of the same installation exists.</summary>
+    bool HasOtherStores = false
+);
+
+/// <summary>One published store of the installation chooser (/lojas). Only fields already public on
+/// /g/:slug: never prices, patients, staff contacts or internal identifiers.</summary>
+public sealed record PublicStoreItem(
+    string Slug,
+    string Name,
+    string? AddressLine,
+    string? PostalCode,
+    string? City,
+    string? Phone,
+    string? CoverImageUrl,
+    bool BookingEnabled
+);
+
+public sealed record PublicStoreList(IReadOnlyList<PublicStoreItem> Stores);
+
+/// <summary>Repository row of a published store; the service turns it into the public item.</summary>
+public sealed record PublicStoreRow(
+    Guid ClinicId,
+    string Slug,
+    string Name,
+    string? AddressLine,
+    string? PostalCode,
+    string? City,
+    string? Phone,
+    bool HasCoverImage,
+    bool BookingEnabled
 );
 
 public sealed record PublicSlot(

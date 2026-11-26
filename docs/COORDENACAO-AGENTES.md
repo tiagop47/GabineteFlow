@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (em curso)
+
+Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, a partir de `main`. Âmbito: endpoint anónimo `GET /api/public/booking/stores`, página pública `/lojas` (cartões, estados, redirect com uma loja), link «Outras lojas» em `/g/:slug` via `hasOtherStores`, metadados estáticos, testes HTTP/Vitest e `docs/MARCACAO-ONLINE.md`. Ficheiros: `PublicBookingController.cs`, `PublicBookingApplicationService.cs`, `IOnlineBookingRepository`/`OnlineBookingRepository`, novos `IPublicStoreDirectory`/`DatabasePublicStoreDirectory`, `PublicPageMetadata`, `DependencyInjection`, `app.routes.ts`, `core/public-route.ts`, `public-state.ts`, `public-stores.*`, `public-home.*`, `online-booking-api.ts`, fixtures/mock e2e. Sem push; gate integral a cargo do coordenador em árvore estável.
+
 ### 2026-11-25 — Claude Code (orquestrador) — UX prioritária de gabinete e clientes (concluído parcialmente)
 
 Integrado em `main` (`f776365`, ff de `ux/fixfinal`): hoje, caixa, vendas/artigos, equipa/gabinetes, pacientes (exceto editores), comunicações (só UI), horários/agenda inteligente, bloqueio/meu gabinete/módulos/equipamentos, shell/core (estado de falha interna, timeout só em GET/HEAD, gaveta e seletor móveis, guarda de fecho nos diálogos) e contratos atualizados. Revisão cruzada adversarial por lote (Codex como juiz final; Devin/Neon/OpenCode). Gate `Validar.ps1 -Completo` verde em `ux/fixfinal` (25/11 09:20). Por integrar: `ux/agenda`, `ux/reports`, `ux/forms` (feitos por Codex; red team interrompido por falta de memória, aguarda autorização) — conflitos esperados com `patient-editor`, `online-requests` e `appointment-detail` alterados pelo shell. Decisões pendentes do utilizador: «Os meus avisos» retirado da navegação (vazio permanente); POS sem saída self-service quando a venda é provadamente inexistente (hoje: suporte, por contrato). Worktrees em `C:/projects/gf-wt/`. Reserva libertada.

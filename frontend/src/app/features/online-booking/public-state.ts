@@ -46,12 +46,14 @@ const COPY: Record<PublicStateKind, StateCopy> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   template: `
-    <gf-public-header
-      [slug]="slug()"
-      [clinicName]="clinicName() ?? null"
-      [backToHome]="backToHome()"
-      [compact]="true"
-    />
+    @if (slug(); as clinicSlug) {
+      <gf-public-header
+        [slug]="clinicSlug"
+        [clinicName]="clinicName() ?? null"
+        [backToHome]="backToHome()"
+        [compact]="true"
+      />
+    }
     <main
       id="main"
       tabindex="-1"
@@ -147,14 +149,16 @@ const COPY: Record<PublicStateKind, StateCopy> = {
               </a>
             }
             @case ('clinic') {
-              <a
-                gfButton
-                variant="primary"
-                class="min-h-11 justify-center"
-                [routerLink]="['/g', slug()]"
-              >
-                {{ copy().actionLabel }}
-              </a>
+              @if (slug(); as clinicSlug) {
+                <a
+                  gfButton
+                  variant="primary"
+                  class="min-h-11 justify-center"
+                  [routerLink]="['/g', clinicSlug]"
+                >
+                  {{ copy().actionLabel }}
+                </a>
+              }
             }
             @case ('retry') {
               <button
@@ -180,7 +184,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
 })
 export class PublicState {
   readonly kind = input.required<PublicStateKind>();
-  readonly slug = input.required<string>();
+  readonly slug = input<string | null>(null);
   readonly clinicName = input<string | null>(null);
   readonly backToHome = input(false);
   readonly secondaryHome = input(false);
