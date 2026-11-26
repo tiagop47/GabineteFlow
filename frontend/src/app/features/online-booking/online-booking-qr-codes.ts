@@ -86,7 +86,7 @@ export class OnlineBookingQrCodes {
       },
       {
         kind: 'marcar',
-        title: 'Marcar marcação',
+        title: 'Nova marcação',
         description: 'Para o balcão: o cliente agenda a próxima sessão em segundos.',
         path: `/marcar/${encoded}`,
       },

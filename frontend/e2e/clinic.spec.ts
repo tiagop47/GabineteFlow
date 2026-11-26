@@ -60,7 +60,7 @@ test('criar cliente, configurar serviço, marcar, reagendar e cancelar através 
     .getByRole('button', { name: 'Criar cliente', exact: true })
     .click();
   await expect(page.getByRole('heading', { name: `Cliente ${suffix}` })).toBeVisible();
-  await page.getByRole('button', { name: 'Marcar marcação' }).click();
+  await page.getByRole('button', { name: 'Nova marcação' }).click();
   const dialog = page.getByRole('dialog');
   await dialog
     .getByRole('combobox', { name: 'Serviço', exact: true })

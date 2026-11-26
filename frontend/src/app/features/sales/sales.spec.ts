@@ -571,7 +571,7 @@ describe('Sales', () => {
   });
 
   it.each([408, 429])(
-    'mantém a intenção congelada e marcação /api/sales/by-key em HTTP %s',
+    'mantém a intenção congelada e consulta /api/sales/by-key em HTTP %s',
     async (status) => {
       api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
       const { page } = await start();

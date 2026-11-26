@@ -103,7 +103,7 @@ describe('Talão com formato do gabinete', () => {
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute('shape-rendering')).toBe('crispEdges');
     expect(svg?.getAttribute('aria-label')).toBe('QR Code para marcação online');
-    expect(ticket.textContent).toContain('Marque a sua próxima marcação');
+    expect(ticket.textContent).toContain('Faça a sua próxima marcação');
     expect(ticket.textContent).toContain('https://exemplo.pt/marcar/gabinete');
     expect(ticket.innerHTML).not.toContain('<script');
     fixture.destroy();
@@ -117,7 +117,7 @@ describe('Talão com formato do gabinete', () => {
       fixture.detectChanges();
       const ticket = fixture.nativeElement.querySelector('#printable-ticket') as HTMLElement;
       expect(ticket.querySelector('svg')).toBeNull();
-      expect(ticket.textContent).not.toContain('Marque a sua próxima marcação');
+      expect(ticket.textContent).not.toContain('Faça a sua próxima marcação');
       fixture.destroy();
     },
   );
@@ -128,7 +128,7 @@ describe('Talão com formato do gabinete', () => {
     expect(() => fixture.detectChanges()).not.toThrow();
     const ticket = fixture.nativeElement.querySelector('#printable-ticket') as HTMLElement;
     expect(ticket.querySelector('svg')).toBeNull();
-    expect(ticket.textContent).not.toContain('Marque a sua próxima marcação');
+    expect(ticket.textContent).not.toContain('Faça a sua próxima marcação');
     fixture.destroy();
   });
 
@@ -160,7 +160,7 @@ describe('Talão com formato do gabinete', () => {
 
     const ticket = qrOf(fixture);
     expect(ticket.querySelector('svg')).not.toBeNull();
-    expect(ticket.textContent).toContain('Marque a sua próxima marcação');
+    expect(ticket.textContent).toContain('Faça a sua próxima marcação');
     expect(ticket.textContent).toContain('/marcar/gabinete-sul');
     fixture.destroy();
   });
@@ -178,7 +178,7 @@ describe('Talão com formato do gabinete', () => {
 
       const ticket = qrOf(fixture);
       expect(ticket.querySelector('svg')).toBeNull();
-      expect(ticket.textContent).not.toContain('Marque a sua próxima marcação');
+      expect(ticket.textContent).not.toContain('Faça a sua próxima marcação');
       fixture.destroy();
     },
   );
@@ -194,7 +194,7 @@ describe('Talão com formato do gabinete', () => {
 
     const ticket = qrOf(fixture);
     expect(ticket.querySelector('svg')).toBeNull();
-    expect(ticket.textContent).not.toContain('Marque a sua próxima marcação');
+    expect(ticket.textContent).not.toContain('Faça a sua próxima marcação');
     fixture.destroy();
   });
 
@@ -209,7 +209,7 @@ describe('Talão com formato do gabinete', () => {
 
     const ticket = qrOf(fixture);
     expect(ticket.querySelector('svg')).toBeNull();
-    expect(ticket.textContent).not.toContain('Marque a sua próxima marcação');
+    expect(ticket.textContent).not.toContain('Faça a sua próxima marcação');
     fixture.destroy();
   });
 
