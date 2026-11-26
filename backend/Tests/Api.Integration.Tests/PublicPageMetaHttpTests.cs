@@ -524,6 +524,95 @@ public sealed class PublicPageMetaHttpTests
         );
     }
 
+    [Theory]
+    [InlineData("/lojas", "40P01", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("/", "40P01", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("/marcar/gabinete/conta", "40P01", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("/lojas", "22001", HttpStatusCode.InternalServerError)]
+    [InlineData("/", "22001", HttpStatusCode.InternalServerError)]
+    [InlineData("/marcar/gabinete/conta", "22001", HttpStatusCode.InternalServerError)]
+    public async Task Shell_routes_answer_html_when_the_shell_read_fails(
+        string path,
+        string sqlState,
+        HttpStatusCode expected
+    )
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        var failure = new PostgresException("synthetic shell failure", "ERROR", "ERROR", sqlState);
+        using var factory = Public(root, booking, template: new FailingTemplate(failure));
+        using var client = Client(factory);
+
+        // The failure page is not cached: every request retries the shell read.
+        foreach (var _ in new[] { 0, 1 })
+        {
+            using var response = await client.GetAsync(path);
+
+            Assert.Equal(expected, response.StatusCode);
+            Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            if (expected == HttpStatusCode.ServiceUnavailable)
+                Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+            else
+                Assert.False(response.Headers.Contains("Retry-After"));
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.Contains("Serviço temporariamente indisponível", html);
+            Assert.Contains("Tentar novamente", html);
+            Assert.Contains("lang=\"pt-PT\"", html);
+            Assert.DoesNotContain("synthetic shell failure", html);
+            Assert.DoesNotContain(sqlState, html);
+            Assert.DoesNotContain("og:title", html);
+        }
+    }
+
+    [Theory]
+    [InlineData("/lojas", "40P01", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("/", "22001", HttpStatusCode.InternalServerError)]
+    public async Task Shell_routes_answer_html_headers_on_head_when_the_read_fails(
+        string path,
+        string sqlState,
+        HttpStatusCode expected
+    )
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        var failure = new PostgresException("synthetic shell failure", "ERROR", "ERROR", sqlState);
+        using var factory = Public(root, booking, template: new FailingTemplate(failure));
+        using var client = Client(factory);
+
+        using var request = new HttpRequestMessage(HttpMethod.Head, path);
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        if (expected == HttpStatusCode.ServiceUnavailable)
+            Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("/lojas")]
+    [InlineData("/g/gabinete")]
+    [InlineData("/marcar/gabinete")]
+    public async Task Failure_before_the_endpoint_still_answers_html_on_public_routes(string path)
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var booking = Repository(root.ClinicId, null, []);
+        using var factory = Public(root, booking, withoutPageMetadata: true);
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Serviço temporariamente indisponível", html);
+        Assert.DoesNotContain("synthetic page metadata failure", html);
+        Assert.DoesNotContain("PublicPageMetadata", html);
+    }
+
     private static Mock<IOnlineBookingRepository> Repository(
         Guid clinic,
         PublicProfile? profile,
@@ -588,7 +677,8 @@ public sealed class PublicPageMetaHttpTests
         Mock<IOnlineBookingRepository> booking,
         bool licensed = true,
         IPublicPageTemplate? template = null,
-        string? webRoot = null
+        string? webRoot = null,
+        bool withoutPageMetadata = false
     )
     {
         var modules = new Mock<IOrganizationModules>();
@@ -612,12 +702,25 @@ public sealed class PublicPageMetaHttpTests
                     services.RemoveAll<IPublicPageTemplate>();
                     services.AddSingleton(template);
                 }
+                if (withoutPageMetadata)
+                {
+                    // Still a registered service, so routing accepts it; resolution fails per request.
+                    services.RemoveAll<PublicPageMetadata>();
+                    services.AddScoped<PublicPageMetadata>(_ =>
+                        throw new InvalidOperationException("synthetic page metadata failure")
+                    );
+                }
             });
         });
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory) =>
         factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+
+    private sealed class FailingTemplate(Exception failure) : IPublicPageTemplate
+    {
+        public string Read() => throw failure;
+    }
 
     private sealed class FixedTemplate : IPublicPageTemplate
     {
