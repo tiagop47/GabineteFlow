@@ -243,13 +243,21 @@ public sealed class PublicPageMetadata(
         HtmlResponse(http, StaffInstallTag.Replace(template.Read(), string.Empty), StatusCodes.Status200OK);
 
     /// <summary>Store chooser (/lojas): static link-preview tags, cached per origin like the clinic pages.</summary>
-    public IResult RenderStoresShell(HttpContext http)
+    public IResult RenderStoresShell(HttpContext http) =>
+        RenderCached(http, "public-meta:lojas", origin => StoresHtml(origin));
+
+    /// <summary>Root (/): anonymous visitors are redirected client-side to the store chooser, so the
+    /// page shares the /lojas preview tags but keeps the staff install metadata.</summary>
+    public IResult RenderRootShell(HttpContext http) =>
+        RenderCached(http, "public-meta:raiz", origin => StoresHtml(origin, keepStaffInstall: true));
+
+    private IResult RenderCached(HttpContext http, string route, Func<string, string> html)
     {
         var origin = $"{http.Request.Scheme}://{http.Request.Host}";
-        var key = (Route: "public-meta:lojas", Slug: "", Origin: origin);
+        var key = (Route: route, Slug: "", Origin: origin);
         if (cache.TryGetValue(key, out CachedPage? hit) && hit is not null)
             return Respond(http, hit);
-        var page = new CachedPage(false, StoresHtml(origin));
+        var page = new CachedPage(false, html(origin));
         cache.Set(
             key,
             page,
@@ -258,7 +266,7 @@ public sealed class PublicPageMetadata(
         return Respond(http, page);
     }
 
-    private string StoresHtml(string origin)
+    private string StoresHtml(string origin, bool keepStaffInstall = false)
     {
         const string title = "Escolha a sua loja · GabineteFlow";
         const string description = "Escolha a loja e marque a sua consulta online.";
@@ -291,7 +299,7 @@ public sealed class PublicPageMetadata(
             .Append("<meta name=\"twitter:description\" content=\"")
             .Append(Encode(description))
             .Append("\" />");
-        return Inject(template.Read(), tags.ToString());
+        return Inject(template.Read(), tags.ToString(), keepStaffInstall);
     }
 
     private static IResult Respond(HttpContext http, CachedPage page)
@@ -442,10 +450,12 @@ public sealed class PublicPageMetadata(
     };
 
     /// <summary>Replaces the SPA title and prepends the tags before &lt;/head&gt;, keeping the
-    /// published index.html shell (scripts, styles and root element) intact.</summary>
-    internal static string Inject(string html, string tags)
+    /// published index.html shell (scripts, styles and root element) intact. Staff install tags are
+    /// dropped unless the page is also the staff entry point (root).</summary>
+    internal static string Inject(string html, string tags, bool keepStaffInstall = false)
     {
-        var withoutTitle = TitleTag.Replace(StaffInstallTag.Replace(html, string.Empty), string.Empty);
+        var cleaned = keepStaffInstall ? html : StaffInstallTag.Replace(html, string.Empty);
+        var withoutTitle = TitleTag.Replace(cleaned, string.Empty);
         var index = withoutTitle.LastIndexOf("</head>", StringComparison.OrdinalIgnoreCase);
         return index < 0 ? withoutTitle + tags : withoutTitle.Insert(index, tags);
     }
