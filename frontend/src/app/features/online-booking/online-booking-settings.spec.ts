@@ -219,9 +219,7 @@ describe('Preparar a marcação online', () => {
   });
 
   it('mantém a imagem escolhida após um 412 e grava só depois de atualizar a versão', async () => {
-    // The checklist and the editor both read the cover on init; only the reload needs v4.
     coverPhoto
-      .mockReturnValueOnce(of({ pngBase64: 'AA==', version: 3 }))
       .mockReturnValueOnce(of({ pngBase64: 'AA==', version: 3 }))
       .mockReturnValueOnce(of({ pngBase64: 'Ag==', version: 4 }));
     saveCoverPhoto
@@ -843,13 +841,16 @@ describe('Preparar a marcação online', () => {
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
-    // Bookings disabled + legacy null pagePublished -> no public home link.
-    // (The quality card keeps its own «Pré-visualizar página» link to /g/teste.)
+    // Bookings disabled + legacy null pagePublished -> no public home link anywhere.
     const statusHomeLink = () =>
       Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href="/g/teste"]')).find((a) =>
         a.textContent?.includes('Ver página pública'),
       );
     expect(statusHomeLink()).toBeUndefined();
+    expect(root.querySelector('gf-online-booking-quality-card a[href="/g/teste"]')).toBeNull();
+    expect(root.querySelector('gf-online-booking-quality-card')?.textContent).toContain(
+      'Pré-visualização disponível após publicação.',
+    );
 
     // Save without changing publication mode -> omits pagePublished and preserves highlights.
     const profileForm = root.querySelectorAll('form')[1];
@@ -952,9 +953,12 @@ describe('Preparar a marcação online', () => {
     fixture.destroy();
   });
 
-  it('mostra «Pronta a publicar» quando todos os pontos essenciais estão OK', async () => {
+  it('mostra o estado concluído adequado quando todos os pontos essenciais estão OK', async () => {
     readiness.mockReturnValue(
-      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+      of({
+        bookablePractitioners: [{ id: 'ana', name: 'Ana', hasPublishedPhoto: false }],
+        unavailablePractitioners: [],
+      }),
     );
     const api = TestBed.inject(OnlineBookingApi) as unknown as {
       settings: ReturnType<typeof vi.fn>;
@@ -988,7 +992,6 @@ describe('Preparar a marcação online', () => {
       ]),
     );
     clinic.equipment = vi.fn().mockReturnValue(of([]));
-    coverPhoto.mockReturnValue(of({ pngBase64: 'AA==', version: 1 }));
     profile.mockReturnValue(
       of({
         ...defaultProfile,
@@ -999,6 +1002,7 @@ describe('Preparar a marcação online', () => {
         phone: '+351 210 000 000',
         openingHours: 'Segunda a sexta: 09:00–19:00',
         highlights: ['Estacionamento'],
+        hasCoverPhoto: true,
         version: 1,
       }),
     );
@@ -1012,11 +1016,169 @@ describe('Preparar a marcação online', () => {
       'gf-online-booking-quality-card',
     )!;
     expect(card.textContent).toContain('7 de 7 pontos essenciais');
-    expect(card.textContent).toContain('Pronta a publicar');
-    // Pontos OK mostram «Editar» discreto; «Corrigir» fica só para falta/recomendado.
-    // A equipa sem fotografia continua «Recomendado», por isso «Corrigir» ainda aparece.
+    expect(card.textContent).toContain(
+      'Página publicada com todos os pontos essenciais concluídos.',
+    );
     expect(card.textContent).toContain('Editar');
     expect(card.textContent).toContain('Corrigir');
+    // Todos os controlos «Editar» têm min-h-10 (>= 40 px).
+    const editControls = Array.from(card.querySelectorAll('a, button')).filter(
+      (el) => el.textContent?.trim() === 'Editar',
+    );
+    expect(editControls.length).toBeGreaterThan(0);
+    for (const control of editControls) {
+      expect(control.className).toContain('min-h-10');
+    }
+    // Sem chamadas N+1 de fotografias ao abrir o ecrã.
+    expect(photo).not.toHaveBeenCalled();
+    expect(equipmentPhoto).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('mostra «Pronta a publicar» quando todos os pontos estão OK mas a página ainda está oculta', async () => {
+    readiness.mockReturnValue(
+      of({
+        bookablePractitioners: [{ id: 'ana', name: 'Ana', hasPublishedPhoto: true }],
+        unavailablePractitioners: [],
+      }),
+    );
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi.fn().mockReturnValue(
+      of({
+        enabled: false,
+        slug: 'teste',
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        serviceIds: ['s1'],
+        intro: null,
+        privacyNotice: 'Aviso de privacidade do gabinete.',
+        version: 1,
+      }),
+    );
+    const clinic = TestBed.inject(ClinicApi) as unknown as {
+      services: ReturnType<typeof vi.fn>;
+      equipment: ReturnType<typeof vi.fn>;
+    };
+    clinic.services = vi.fn().mockReturnValue(
+      of([
+        {
+          id: 's1',
+          name: 'Consulta',
+          durationMinutes: 30,
+          price: 0,
+          active: true,
+          description: 'Avaliação inicial da condição.',
+        },
+      ]),
+    );
+    clinic.equipment = vi.fn().mockReturnValue(
+      of([
+        {
+          id: 'eq-1',
+          name: 'Laser',
+          active: true,
+          published: true,
+          publicDescription: 'Descrição pública.',
+          hasPublishedPhoto: true,
+          version: 1,
+        },
+      ]),
+    );
+    profile.mockReturnValue(
+      of({
+        ...defaultProfile,
+        tagline: 'Fisioterapia e reabilitação no centro de Lisboa',
+        addressLine: 'Avenida da Liberdade, 120',
+        postalCode: '1250-146',
+        city: 'Lisboa',
+        phone: '+351 210 000 000',
+        openingHours: 'Segunda a sexta: 09:00–19:00',
+        highlights: ['Estacionamento'],
+        hasCoverPhoto: true,
+        version: 1,
+      }),
+    );
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const card = (fixture.nativeElement as HTMLElement).querySelector(
+      'gf-online-booking-quality-card',
+    )!;
+    expect(card.textContent).toContain('8 de 8 pontos essenciais');
+    expect(card.textContent).toContain('Pronta a publicar.');
+    expect(card.querySelector('a[href="/g/teste"]')).toBeNull();
+    expect(photo).not.toHaveBeenCalled();
+    expect(equipmentPhoto).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('atualiza o cartão de qualidade imediatamente ao guardar ou remover a imagem de capa', async () => {
+    saveCoverPhoto.mockReturnValue(of({ pngBase64: 'AQ==', version: 1 }));
+    deleteCoverPhoto.mockReturnValue(of({ pngBase64: null, version: 2 }));
+    const { editor, button, chooseImage, render } = await openCoverEditor();
+    const card = editor.closest('.mx-auto')!.querySelector('gf-online-booking-quality-card')!;
+    const coverRow = () =>
+      Array.from(card.querySelectorAll('li')).find((li) =>
+        li.textContent?.includes('Imagem de capa'),
+      )!;
+
+    expect(coverRow().textContent).toContain('Em falta');
+    await chooseImage();
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(coverRow().textContent).toContain('OK');
+
+    button('Remover imagem de capa').click();
+    await render();
+    button('Guardar imagem de capa').click();
+    await render();
+    expect(coverRow().textContent).toContain('Em falta');
+  });
+
+  it('mostra erro explícito com «Tentar novamente» quando equipamentos ou equipa falham', async () => {
+    readiness
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(
+        of({
+          bookablePractitioners: [{ id: 'ana', name: 'Ana', hasPublishedPhoto: true }],
+          unavailablePractitioners: [],
+        }),
+      );
+    const clinic = TestBed.inject(ClinicApi) as unknown as {
+      equipment: ReturnType<typeof vi.fn>;
+    };
+    clinic.equipment = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of([]));
+
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const card = (fixture.nativeElement as HTMLElement).querySelector(
+      'gf-online-booking-quality-card',
+    )!;
+    expect(card.textContent).toContain('Não foi possível verificar os equipamentos.');
+    expect(card.textContent).not.toContain('Sem equipamentos publicados na página.');
+    expect(card.textContent).toContain('Não foi possível verificar a equipa.');
+
+    const retryButtons = Array.from(card.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Tentar novamente',
+    );
+    expect(retryButtons).toHaveLength(2);
+    for (const retry of retryButtons) retry.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(card.textContent).not.toContain('Não foi possível verificar os equipamentos.');
+    expect(card.textContent).not.toContain('Não foi possível verificar a equipa.');
     fixture.destroy();
   });
 
@@ -1113,5 +1275,31 @@ describe('Preparar a marcação online', () => {
     const { editor, chooseImage } = await openCoverEditor();
     await chooseImage(800, 450);
     expect(editor.textContent).toContain('mínimo de 1600×900 px');
+  });
+
+  it('valida tipo e tamanho da capa antes de descodificar o ficheiro', async () => {
+    const { editor, render } = await openCoverEditor();
+    const decode = vi.fn();
+    vi.stubGlobal('createImageBitmap', decode);
+    const input = editor.querySelector<HTMLInputElement>('input[type="file"]')!;
+    try {
+      Object.defineProperty(input, 'files', {
+        value: [new File(['<svg/>'], 'cover.svg', { type: 'image/svg+xml' })],
+        configurable: true,
+      });
+      input.dispatchEvent(new Event('change'));
+      await render();
+      expect(decode).not.toHaveBeenCalled();
+      expect(editor.textContent).toContain('JPEG, PNG ou WebP até 10 MiB');
+
+      const oversized = new File(['x'], 'huge.png', { type: 'image/png' });
+      Object.defineProperty(oversized, 'size', { value: 10 * 1024 * 1024 + 1 });
+      Object.defineProperty(input, 'files', { value: [oversized], configurable: true });
+      input.dispatchEvent(new Event('change'));
+      await render();
+      expect(decode).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

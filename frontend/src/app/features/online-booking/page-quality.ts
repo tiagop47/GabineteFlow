@@ -1,6 +1,8 @@
 import { OnlineBookingTab } from './online-booking-settings-types';
 
-export type QualityState = 'ok' | 'attention' | 'missing';
+export type QualityState = 'ok' | 'attention' | 'missing' | 'error';
+
+export type QualityRetryTarget = 'equipment' | 'team';
 
 export interface QualityFix {
   tab?: OnlineBookingTab;
@@ -18,6 +20,7 @@ export interface QualityItem {
   /** True while the underlying data is still loading; never counts as done nor as missing. */
   pending?: boolean;
   fix?: QualityFix;
+  retry?: QualityRetryTarget;
 }
 
 export interface QualityService {
@@ -53,13 +56,12 @@ export interface PageQualityInput {
   services: readonly QualityService[];
   selectedServiceIds: ReadonlySet<string>;
   highlights: readonly string[];
-  /** null while the cover photo request has not answered yet. */
+  /** null while the cover photo status has not loaded yet. */
   coverPresent: boolean | null;
-  /** Published machines only; null while still loading. */
-  equipment: readonly QualityEquipment[] | null;
-  team: readonly QualityMember[];
-  /** null while practitioner photos are still loading. */
-  teamPhotosLoaded: boolean;
+  /** Published machines only, or loading/error state. */
+  equipment: readonly QualityEquipment[] | 'loading' | 'error';
+  /** Bookable team members, or loading/error state. */
+  team: readonly QualityMember[] | 'loading' | 'error';
 }
 
 export interface PageQualityResult {
@@ -78,6 +80,7 @@ const STATE_LABELS: Record<QualityState, string> = {
   ok: 'OK',
   attention: 'Recomendado',
   missing: 'Em falta',
+  error: 'Erro',
 };
 
 export function qualityStateLabel(state: QualityState): string {
@@ -199,9 +202,9 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
     servicesFix = { href: '/configuracao' };
   } else {
     servicesDetail = `${described.length} de ${selected.length} serviço(s) online com descrição.`;
+    servicesFix = { href: '/configuracao' };
     if (undescribed.length > 0) {
       servicesDetail += ` Sem descrição: ${capNames(undescribed.map((s) => s.name))}.`;
-      servicesFix = { href: '/configuracao' };
     }
   }
   items.push({
@@ -220,7 +223,7 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
   });
 
   // Equipment is evaluated only over published machines; an empty list means the section adds nothing.
-  if (input.equipment === null) {
+  if (input.equipment === 'loading') {
     items.push({
       id: 'equipment',
       title: 'Equipamentos com fotografia e descrição',
@@ -230,6 +233,16 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
       pending: true,
       detail: 'A verificar os equipamentos…',
       fix: { href: '/equipamentos' },
+    });
+  } else if (input.equipment === 'error') {
+    items.push({
+      id: 'equipment',
+      title: 'Equipamentos com fotografia e descrição',
+      essential: true,
+      applies: true,
+      state: 'error',
+      detail: 'Não foi possível verificar os equipamentos.',
+      retry: 'equipment',
     });
   } else if (input.equipment.length === 0) {
     items.push({
@@ -268,20 +281,17 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
     });
   }
 
-  const teamApplies = input.showTeam && input.team.length > 0;
-  if (!teamApplies) {
+  if (!input.showTeam) {
     items.push({
       id: 'team',
       title: 'Fotografia da equipa',
       essential: false,
       applies: false,
       state: 'ok',
-      detail: !input.showTeam
-        ? 'Secção de equipa oculta na página.'
-        : 'Sem profissionais publicados na página.',
+      detail: 'Secção de equipa oculta na página.',
       fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
     });
-  } else if (!input.teamPhotosLoaded) {
+  } else if (input.team === 'loading') {
     items.push({
       id: 'team',
       title: 'Fotografia da equipa',
@@ -290,6 +300,26 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
       state: 'attention',
       pending: true,
       detail: 'A verificar as fotografias…',
+      fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
+    });
+  } else if (input.team === 'error') {
+    items.push({
+      id: 'team',
+      title: 'Fotografia da equipa',
+      essential: false,
+      applies: true,
+      state: 'error',
+      detail: 'Não foi possível verificar a equipa.',
+      retry: 'team',
+    });
+  } else if (input.team.length === 0) {
+    items.push({
+      id: 'team',
+      title: 'Fotografia da equipa',
+      essential: false,
+      applies: false,
+      state: 'ok',
+      detail: 'Sem profissionais publicados na página.',
       fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
     });
   } else {
@@ -322,8 +352,8 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
     fix: { tab: 'pagina-publica', anchor: 'quality-highlights' },
   });
 
-  // Checklist order: what needs attention first, «não se aplica» last.
-  const STATE_ORDER: Record<QualityState, number> = { missing: 0, attention: 1, ok: 2 };
+  // Checklist order: errors and missing items first, «não se aplica» last.
+  const STATE_ORDER: Record<QualityState, number> = { error: 0, missing: 1, attention: 2, ok: 3 };
   items.sort(
     (a, b) => (a.applies ? STATE_ORDER[a.state] : 3) - (b.applies ? STATE_ORDER[b.state] : 3),
   );
