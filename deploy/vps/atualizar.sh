@@ -59,18 +59,40 @@ stage=prepare
 migration_started=false
 rollout_started=false
 app_paused=false
+active_child=""
+recovered=false
 write_state() {
     printf 'revision=%s\nprevious_image=%s\nprevious_admin_image=%s\nprevious_revision=%s\nstage=%s\nmigration_started=%s\n' \
         "$DEPLOY_REVISION" "$previous_image" "$previous_admin_image" "$previous_revision" "$stage" "$migration_started" > "$state"
 }
+run_interruptible() {
+    "$@" &
+    active_child=$!
+    local status=0
+    wait "$active_child" || status=$?
+    active_child=""
+    return "$status"
+}
 recover() {
-    result=$?
-    trap - ERR
+    local result=${1:-$?}
+    local reason=${2:-error}
+    [[ $recovered == false ]] || return 0
+    recovered=true
+    trap - ERR EXIT INT TERM HUP
     set +e
+    if [[ -n ${active_child:-} ]]; then
+        kill -TERM "$active_child" 2>/dev/null || true
+        wait "$active_child" 2>/dev/null || true
+        active_child=""
+    fi
     stage=failed
     write_state
     if [[ $app_paused == true && $rollout_started == false && $migration_started == false ]]; then
-        echo 'A atualização falhou antes das migrations. A retomar os contentores existentes.' >&2
+        if [[ $reason == signal ]]; then
+            echo 'A atualização foi interrompida antes das migrations. A retomar os contentores existentes.' >&2
+        else
+            echo 'A atualização falhou antes das migrations. A retomar os contentores existentes.' >&2
+        fi
         if "${compose[@]}" start app admin backup; then
             stage=resumed
             write_state
@@ -91,7 +113,17 @@ recover() {
     printf 'Atualização falhada. Estado: %s\n' "$state" >&2
     exit "$result"
 }
-trap recover ERR
+on_exit() {
+    local result=$?
+    if [[ $recovered == false && $stage != complete ]]; then
+        recover "$result" error
+    fi
+}
+trap 'recover $? error' ERR
+trap on_exit EXIT
+trap 'recover 130 signal' INT
+trap 'recover 143 signal' TERM
+trap 'recover 129 signal' HUP
 write_state
 echo 'A preparar a nova versão com o serviço atual ligado...'
 "${compose[@]}" build app admin backup
@@ -107,26 +139,26 @@ fi
 stage=backup
 write_state
 # pg_dump creates a consistent snapshot while the old application continues serving requests.
-bash "$directory/backup.sh"
+run_interruptible bash "$directory/backup.sh"
 if [[ $schema_status == 2 ]]; then
     echo 'A aplicar migrations: pausa temporária da aplicação; PostgreSQL e proxy continuam ligados.'
     app_paused=true
-    "${compose[@]}" stop --timeout 45 app admin backup
+    run_interruptible "${compose[@]}" stop --timeout 45 app admin backup
     stage=backup-quiescent
     write_state
     # Include writes completed after the live snapshot; never restore an older snapshot automatically.
-    bash "$directory/backup.sh"
+    run_interruptible bash "$directory/backup.sh"
     stage=migrate
     migration_started=true
     write_state
-    "${compose[@]}" run --rm --no-deps migrate
-    "${compose[@]}" run --rm --no-deps admin-migrate
-    bash "$directory/permissoes-runtime.sh"
+    run_interruptible "${compose[@]}" run --rm --no-deps migrate
+    run_interruptible "${compose[@]}" run --rm --no-deps admin-migrate
+    run_interruptible bash "$directory/permissoes-runtime.sh"
 fi
 stage=rollout
 rollout_started=true
 write_state
-"${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 120 app admin
+run_interruptible "${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 120 app admin
 stage=verify
 write_state
 verified=false
