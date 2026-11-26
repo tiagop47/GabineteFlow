@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { QualityItem, QualityState, qualityStateLabel } from './page-quality';
+import { QualityItem, QualityRetryTarget, QualityState, qualityStateLabel } from './page-quality';
 
-const STATE_TONES: Record<QualityState, 'success' | 'info' | 'warning'> = {
+const STATE_TONES: Record<QualityState, 'success' | 'info' | 'warning' | 'danger'> = {
   ok: 'success',
   attention: 'info',
   missing: 'warning',
+  error: 'danger',
 };
 
 /** Read-only checklist of the public page content, computed from data already loaded by the page. */
@@ -21,9 +22,11 @@ export class OnlineBookingQualityCard {
   readonly essentialDone = input.required<number>();
   readonly essentialTotal = input.required<number>();
   readonly ready = input.required<boolean>();
+  readonly published = input(false);
   readonly previewHref = input<string | null>(null);
 
   readonly fixRequested = output<QualityItem>();
+  readonly retryRequested = output<QualityRetryTarget>();
 
   protected readonly progressPercent = computed(() =>
     this.essentialTotal() === 0
@@ -35,7 +38,7 @@ export class OnlineBookingQualityCard {
     return item.applies ? qualityStateLabel(item.state) : 'Não se aplica';
   }
 
-  protected stateTone(item: QualityItem): 'success' | 'info' | 'warning' | 'neutral' {
+  protected stateTone(item: QualityItem): 'success' | 'info' | 'warning' | 'danger' | 'neutral' {
     return item.applies ? STATE_TONES[item.state] : 'neutral';
   }
 }
