@@ -42,6 +42,17 @@ describe('Segurança HTTP', () => {
     requests.expectNone('/api/patients');
     expect(failed).toHaveBeenCalledOnce();
   });
+  it('redireciona para /assinar quando a API devolve 423 SigningModeActive', () => {
+    const session = TestBed.inject(Session);
+    const failed = vi.fn();
+    http.get('/api/patients').subscribe({ error: failed });
+    requests
+      .expectOne('/api/patients')
+      .flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
+    expect(failed).toHaveBeenCalledOnce();
+    expect(session.signingModeActive()).toBe(true);
+    expect(router.navigate).toHaveBeenCalledWith(['/assinar'], { replaceUrl: true });
+  });
   it('bloqueia o ecrã sem navegar nem repetir a escrita quando a sessão expira', () => {
     const session = TestBed.inject(Session);
     session.user.set({

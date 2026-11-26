@@ -1,0 +1,158 @@
+@if (canCollect()) {
+<section gfCard class="mt-6 flex flex-col gap-4 p-4 md:p-6" aria-label="Assinatura RGPD no tablet">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2 class="m-0 text-lg font-semibold text-ink">Consentimento RGPD e marketing</h2>
+      <p class="mt-1 mb-0 text-sm text-muted">
+        Recolha a assinatura eletrónica simples presencialmente no tablet da receção.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      @if (isLeader() && latestSigned(); as signed) {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="min-h-11"
+        (click)="openCopyDialog(signed.signedDocumentId!)"
+      >
+        Ver cópia / PDF
+      </button>
+      }
+      <button
+        gfButton
+        variant="primary"
+        type="button"
+        class="min-h-11"
+        [disabled]="!canStartNew()"
+        (click)="openCollectDialog()"
+      >
+        Recolher assinatura RGPD
+      </button>
+    </div>
+  </div>
+
+  @if (actionError()) {
+  <gf-alert tone="danger">{{ actionError() }}</gf-alert>
+  } @if (loading()) {
+  <p role="status" class="sr-only">A carregar estado da assinatura RGPD.</p>
+  <div class="flex flex-col gap-2" aria-hidden="true">
+    <gf-skeleton width="quarter" />
+    <gf-skeleton width="half" />
+  </div>
+  } @else if (error()) {
+  <gf-alert tone="danger">{{ error() }}</gf-alert>
+  <div>
+    <button gfButton variant="secondary" type="button" class="min-h-11" (click)="reload()">
+      Tentar novamente
+    </button>
+  </div>
+  } @else if (latestRequest(); as latest) {
+  <div
+    class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-subtle p-4"
+  >
+    <div class="flex flex-col gap-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <strong class="text-sm text-ink">
+          {{ latest.title || 'Consentimento RGPD e comunicações' }}
+        </strong>
+        <gf-badge [tone]="statusTone(latest.status)"> {{ statusLabel(latest.status) }} </gf-badge>
+      </div>
+      <p class="m-0 text-sm text-muted">
+        @if (latest.status === 'Signed' && latest.closedAtUtc) { Assinado em {{
+        formatDateTime(latest.closedAtUtc) }} } @else if (latest.status === 'Pending') { Pedido
+        aberto em {{ formatDateTime(latest.createdAtUtc) }} · expira em {{
+        formatDateTime(latest.expiresAtUtc) }} } @else { Último pedido registado em {{
+        formatDateTime(latest.createdAtUtc) }} }
+      </p>
+    </div>
+
+    @if (pendingRequest(); as pending) {
+    <button
+      gfButton
+      variant="danger"
+      type="button"
+      class="min-h-11"
+      [disabled]="cancelBusyId() === pending.id"
+      (click)="cancelPending(pending.id)"
+    >
+      {{ cancelBusyId() === pending.id ? 'A cancelar…' : 'Cancelar pedido' }}
+    </button>
+    }
+  </div>
+  } @else {
+  <p class="m-0 text-sm text-muted">
+    Ainda não existe nenhum documento de consentimento RGPD assinado para este cliente.
+  </p>
+  }
+</section>
+} @if (collectDialogOpen()) {
+<gf-dialog title="Recolher assinatura RGPD" [busy]="createBusy()" (closed)="closeCollectDialog()">
+  <form class="flex flex-col gap-4" (submit)="startSigning($event)">
+    <p class="m-0 text-sm text-ink">
+      Confirme a identidade de <strong>{{ patient().name }}</strong> antes de entregar o tablet. Ao
+      avançar, o ecrã entra em modo assinatura isolado e só sai com PIN de funcionário.
+    </p>
+
+    <label class="flex flex-col gap-2 text-sm font-medium text-ink">
+      <span>Testemunha da equipa</span>
+      <select
+        gfField
+        class="min-h-11"
+        [value]="selectedWitnessId()"
+        [disabled]="createBusy() || witnessLoading()"
+        (change)="selectedWitnessId.set($any($event.target).value)"
+        required
+      >
+        @for (witness of witnessOptions(); track witness.id) {
+        <option [value]="witness.id">{{ witness.name }}</option>
+        } @empty {
+        <option value="">Sem testemunha disponível</option>
+        }
+      </select>
+    </label>
+
+    @if (!witnessLoading() && witnessOptions().length === 0) {
+    <gf-alert tone="warning">
+      Não existe nenhuma testemunha ativa neste gabinete. Crie o seu perfil de colaborador em Equipa
+      ou associe um colaborador ao gabinete antes de recolher assinaturas.
+    </gf-alert>
+    } @if (createError()) {
+    <gf-alert tone="danger">{{ createError() }}</gf-alert>
+    }
+
+    <div class="flex flex-wrap justify-end gap-2 pt-2">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="min-h-11"
+        [disabled]="createBusy()"
+        (click)="closeCollectDialog()"
+      >
+        Cancelar
+      </button>
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        class="min-h-11"
+        [disabled]="createBusy() || !selectedWitnessId()"
+      >
+        {{ createBusy() ? 'A abrir modo assinatura…' : 'Iniciar no tablet' }}
+      </button>
+    </div>
+  </form>
+</gf-dialog>
+} @if (copyDialogOpen()) {
+<gf-dialog title="Cópia do documento assinado" [busy]="copyLoading()" (closed)="closeCopyDialog()">
+  @if (copyLoading()) {
+  <p role="status" class="m-0 text-sm text-muted">A carregar cópia do documento…</p>
+  <gf-skeleton class="mt-3" shape="block" />
+  } @else if (copyError()) {
+  <gf-alert tone="danger">{{ copyError() }}</gf-alert>
+  } @else if (activeCopy(); as copy) {
+  <gf-signed-document-copy [copy]="copy" [timeZone]="session.timeZone()" />
+  }
+</gf-dialog>
+}

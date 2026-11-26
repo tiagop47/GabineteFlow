@@ -1,58 +1,73 @@
 # Assinaturas no tablet da receção
 
-Contrato da v1 por implementar. Recolher assinatura eletrónica simples, desenhada no tablet, para **consentimento informado** e **consentimento RGPD/marketing**. CMD e Cartão de Cidadão ficam fora da v1.
+Assinatura eletrónica simples, desenhada no tablet, com testemunha da equipa. **Fatia A (backend implementado em `feat/assinaturas`): só consentimento RGPD/marketing** (`DocumentKind.RgpdMarketingConsent`). O consentimento informado clínico (`ClinicalInformedConsent`) existe só no enum e fica para a Fatia B. CMD e Cartão de Cidadão ficam fora da v1. Incluído no módulo `Core` (sem licença própria).
 
 ## Percurso e invariantes
 
-1. Na ficha, um funcionário autorizado confirma presencialmente a identidade do cliente, escolhe um documento publicado e identifica a testemunha da equipa. Para consentimento informado, o profissional com acesso clínico prepara o documento. A receção pode iniciar a recolha de um documento já preparado sem obter acesso ao seu conteúdo clínico.
-2. O tablet entra em **modo assinatura**, bloqueado a um único cliente e a um único documento. A sessão isolada dá acesso apenas à versão renderizada e às ações de leitura e assinatura. O operador entrega o tablet depois de entrar neste modo.
-3. O cliente lê o texto, escolhe as opções de consentimento aplicáveis, indica o nome e desenha a assinatura. Qualquer alteração às opções que integram o documento atualiza a versão renderizada antes da confirmação. O cliente confirma explicitamente o documento que viu.
-4. O servidor valida a sessão, atividade, âmbito e integridade do documento. Guarda a assinatura, consome a sessão e regista a auditoria numa transação. Quando o documento altera consentimento promocional, a mesma transação grava as escolhas confirmadas pelo cliente, separadas por canal e sem opções pré-selecionadas. A receção testemunha a assinatura. A alteração é atribuída ao cliente.
-5. Disponibilizar uma cópia exata e confirmar a gravação. Após conclusão, cancelamento ou expiração, o tablet fica no modo bloqueado sem apresentar dados da ficha. Sair exige PIN validado no servidor, com limite de tentativas, e um contexto de equipa autorizado.
+1. Na ficha, líder ou receção (`Admin`/`Reception`) confirma presencialmente a identidade do cliente e cria o pedido com a versão publicada e a testemunha (por omissão, o próprio colaborador). A resposta traz o segredo **uma única vez**. Um novo pedido para o mesmo cliente substitui o pendente (`StatusReason = Superseded`).
+2. **Mesmo dispositivo.** O frontend guarda o segredo só em memória (nunca no URL) e chama `open`, que consome o segredo e cria o cookie isolado. Recarregar antes do `open` perde o segredo e obriga a criar novo pedido.
+3. O cliente lê o texto, escolhe cada opção (SMS e email promocionais, sem pré-seleção), vê a nova renderização (`preview`), indica o nome e desenha a assinatura. O `sign` confirma o hash que viu.
+4. Numa transação: lock do paciente (`schedule-patient`, ordem global de `AvailabilityRepository`) → linha do pedido `FOR UPDATE` → prova `SignedDocument` + pedido `Signed` + auditoria + consentimento promocional por canal (`ApplyPromotionalConsentAsync`, upsert atómico que preserva transacionais e aniversário). As alterações de consentimento são atribuídas ao cliente (`patient:{id}`).
+5. A cópia fica disponível logo após assinar (`GET /api/signing/session/copy`) e para o líder. Sair do modo exige PIN de um colaborador `Admin`/`Reception` (ou líder) com acesso ao gabinete. O desbloqueio termina a sessão de assinatura (e cancela o pedido se ainda estiver pendente, `Unlocked`); **nunca autentica a API da equipa**.
 
-O modo assinatura corre num contexto de browser isolado da sessão de equipa. A rota funciona com um segredo de uso único, curto, ligado ao pedido e armazenado apenas na forma de hash. O PIN permite sair do modo. A autenticação e as permissões próprias da equipa continuam obrigatórias para voltar à ficha. Atualizar a página, usar o histórico ou chamar diretamente a API deve manter o isolamento. Sessão, pedidos e cópias pessoais usam `Cache-Control: no-store`. O tablet permanece online e mantém o traço em memória apenas durante uma tentativa recuperável.
+Isolamento: o esquema `SigningSession` (cookie `__Host-GabineteFlow-Signing`, HttpOnly, Secure, SameSite=Strict, `Path=/`, sem renovação, expira 30 min após o prazo do pedido) só autoriza `/api/signing/session/*`; o cookie da equipa não autoriza essas rotas e o cookie de assinatura não autoriza nenhuma rota da equipa. Cada chamada relê pedido, sessão (`SessionId` no cookie e `SessionEndedAtUtc`), módulo `Core` e estado do cliente. Respostas com `no-store`. **Limite conhecido:** no mesmo dispositivo o cookie da equipa continua no browser; o bloqueio da navegação é do frontend.
 
 ## Entidades e prova
 
 | Entidade | Dados e regras |
 | --- | --- |
-| `DocumentTemplateVersion` | Empresa, tipo fechado da v1, revisão publicada e texto. Cada publicação cria uma versão imutável. |
-| `SigningRequest` | Empresa, gabinete, cliente, versão e documento renderizado, funcionário que inicia, testemunha, prazo, hash do segredo e estado. Consulta associada quando aplicável. |
-| `SignedDocument` | Identidade técnica do pedido, empresa, gabinete, cliente, texto exato e versão, documento renderizado, SHA-256 dos bytes apresentados para assinatura, traços, nome do signatário, data/hora UTC do servidor e ID do funcionário testemunha. |
-| `DocumentRevocation` | Evento com referência à prova original, âmbito da revogação, ator autorizado e instante. Revogar o consentimento mantém a prova original e altera o seu estado efetivo por novo evento. |
+| `DocumentTemplateVersion` | Empresa, `TemplateKey` (`rgpd-marketing`), tipo, revisão, título, texto, opções `{key,label}` (exatamente `promotionalSms` e `promotionalEmail`), estado `Published`/`Retired`. Uma publicada por chave. A versão 1 é criada pelo serviço no primeiro uso (texto provisório, por validar juridicamente); o líder publica novas revisões. |
+| `SigningRequest` | Gabinete, empresa, cliente, versão, testemunha (`StaffMember` + utilizador), criador, prazo (30 min), hash SHA-256 do segredo, resgate, `SessionId`, estado `Pending`/`Signed`/`Cancelled`/`Expired` e motivo técnico. Um pendente por cliente e tipo. |
+| `SignedDocument` | Imutável. Texto renderizado exato, SHA-256 dos bytes UTF-8, versão do renderizador, opções, nome do signatário (texto livre obrigatório, 2–100), traços, contagens, hash da submissão, instante UTC do servidor, testemunha. |
+| `DocumentRevocation` | Imutável. Âmbito `PromotionalSms`/`PromotionalEmail`/`PromotionalAll`, ator e instante. Estado efetivo = prova menos revogações. |
+| `StaffPinCredential` | Hash (hasher do Identity) de PIN com 4–8 algarismos, 5 falhas → bloqueio de 15 min, sem texto simples. |
 
-O servidor renderiza o documento e calcula o hash. A submissão confirma o hash e a versão que o cliente viu. A prova fica imutável após assinatura durante a retenção aplicável. Publicar uma revisão, repetir uma submissão ou revogar preserva a prova original. O traço usa polilinhas com coordenadas normalizadas, contagem e tamanho limitados. Pressão, velocidade e inclinação ficam fora da recolha. Manter o teto HTTP global de 256 KiB e rejeitar vetores inválidos antes de gravar.
+Renderizador v1 determinista (sem datas): título, gabinete e revisão, nome do cliente na ficha, corpo informativo (sem caixa de seleção) e linhas `[x]`/`[ ]` por opção. Traços: `int[][][]`, pontos `[x,y]` inteiros 0..4096, ≤6 traços, ≤250 pontos por traço, ≤1200 no total; decimais ou fora do intervalo → 400 antes de gravar. Teto HTTP global de 256 KiB inalterado.
 
 ## API e autorização
 
-Rotas previstas. Validar explicitamente empresa, gabinete e permissões atuais. Nas mutações com sessão, exigir CSRF. Entregar o segredo em contexto isolado e retirá-lo do URL visível. Todos os acessos aos documentos ficam auditados.
+Equipa: política `Clinic` com papéis `Admin,Reception` (profissional → 403). CSRF de `/api/auth/csrf`. Pedidos e provas filtrados pelo gabinete atual; fora dele → 404.
 
 | Método e rota | Acesso e resposta |
 | --- | --- |
-| `POST /api/documents/signing-requests` | Líder ou profissional autorizado prepara o documento clínico. Líder ou receção prepara consentimento RGPD/marketing. A receção pode iniciar uma sessão clínica já preparada mediante autorização explícita. 201 com sessão limitada, sem conteúdo clínico na projeção da receção. |
-| `GET /api/signing/session` | Sessão de assinatura válida para este pedido. 200 com o documento e ações permitidas. |
-| `POST /api/signing/session/preview` | Mesma sessão. Recebe as opções do cliente e devolve a nova renderização e o respetivo hash (200), sem gravar consentimentos. |
-| `POST /api/signing/session/sign` | Cliente na sessão isolada. 201 na primeira gravação. Repetição da mesma submissão confirma o mesmo resultado (200); submissão diferente após consumo devolve 409. |
-| `POST /api/signing/session/unlock` | Percurso de saída no tablet, com PIN e validação no servidor. 204 ao desbloquear. O acesso à ficha requer sessão de equipa autorizada. |
-| `GET /api/documents/{id}` | Líder ou profissional com acesso clínico autorizado para documento clínico. Líder para RGPD/marketing. O cliente recebe a própria cópia por percurso limitado. |
-| `POST /api/documents/{id}/revocations` | Ator com legitimidade para a revogação e âmbito verificados. 201 para novo evento. Para consentimento promocional aplica-se o [contrato CRM](CRM.md#consentimento-sms-e-rgpd). |
+| `GET /api/documents/templates?kind=RgpdMarketingConsent` | Versões publicadas (`DocumentTemplateView`). |
+| `POST /api/documents/templates/rgpd-marketing/versions` | Só líder. `{title, bodyText, options:[{key,label}]}` → 201; retira a anterior. |
+| `POST /api/documents/signing-requests` | `{patientId, templateVersionId?, witnessStaffMemberId?}` → 201 `{requestId, accessSecret, expiresAtUtc}`. 404 cliente/versão/testemunha fora de âmbito; 409 cliente arquivado/anonimizado. |
+| `GET /api/documents/signing-requests?patientId=` · `GET …/{id}` | Estado (`SigningRequestView`), sem texto, traços nem nome. |
+| `POST /api/documents/signing-requests/{id}/cancel` | 204; 409 se já não estiver pendente. |
+| `GET /api/documents/{id}` · `GET /api/documents/{id}/copy` | Só líder (receção → 403). Metadados com revogações e estado efetivo; cópia exata. Leituras auditadas. |
+| `POST /api/documents/{id}/revocations` | Só líder. `{scope}` → 201 novo evento e preferências atualizadas na mesma transação; repetição do mesmo âmbito → 200. |
+| `PUT` · `DELETE /api/team/members/{id}/pin` | `{pin}` → 204. Líder para qualquer colaborador da empresa; os restantes só para si (outro → 403). |
 
-Erros: 400 pedido, traço ou confirmação inválidos, 401 sessão/segredo necessário, 403 papel ou capacidade insuficiente ou PIN inválido, 404 documento ou pedido fora de âmbito, 409 conflito de estado ou versão/hash diferente, 410 sessão expirada do próprio pedido, 413 corpo acima do limite e 429 limite de frequência. O acesso de profissional a documentos clínicos exige autorização individual conforme o [contrato da ficha](PACIENTES-ORGANIZACAO-API.md). O papel de testemunha, por si só, não concede leitura.
+Tablet (`[Authorize(AuthenticationSchemes = SigningSession)]`, CSRF do token devolvido pela própria sessão):
+
+| Método e rota | Acesso e resposta |
+| --- | --- |
+| `POST /api/signing/session/open` | Anónimo (CSRF de `/api/auth/csrf`). `{requestId, secret}` → 204 + cookie. 401 segredo inválido ou já usado; 409 cancelado; 410 expirado; 403 sem `Core`. |
+| `GET /api/signing/session` | 200 `{status, csrfToken, kind, title, clinicName, options, renderedText, renderedSha256, rendererVersion, expiresAtUtc, signedDocumentId, signedAtUtc}` (já assinado: sem texto). 409 cancelado, 410 expirado. |
+| `POST /api/signing/session/preview` | `{options:{promotionalSms, promotionalEmail}}` → 200 `{renderedText, renderedSha256, rendererVersion}`, sem gravar. |
+| `POST /api/signing/session/sign` | `{options, signerName, strokes, expectedRenderedSha256, rendererVersion?}` → 201 `{signedDocumentId, documentSha256, signedAtUtc}`. Repetição idêntica → 200 com o mesmo resultado; outra submissão depois de assinado ou hash diferente da renderização do servidor → 409 (`DocumentChanged`). |
+| `GET /api/signing/session/copy` | Cópia exata após assinar. |
+| `POST /api/signing/session/unlock` | `{staffMemberId?, pin}` (omissão: testemunha) → 204 e cookie removido. 403 PIN errado, bloqueado, sem PIN ou sem acesso; 400 formato. |
+
+Cópia (formato v1, JSON): `title`, `clinicName`, `documentText` exato, `documentSha256`, `options`, `signerName`, `signedAtUtc`, `strokes`, revisão, IDs técnicos e testemunha. **A versão imprimível/PDF é gerada pelo frontend a partir deste JSON**; o backend não gera PDF.
+
+Erros: 400 corpo, traço, nome ou opção inválidos; 401 sessão ou segredo; 403 papel, PIN ou módulo; 404 fora de âmbito; 409 estado ou hash; 410 pedido expirado; 413 corpo acima do limite; 429 limites `signing-open` (10/min/IP), `signing-session` (60/min/pedido), `signing-unlock` (10/min/pedido).
 
 ## RGPD e cópia
 
-- Incluir prova, documento e eventos na exportação RGPD autorizada. Disponibilizar a cópia correspondente aos bytes apresentados, com a prova da assinatura. Uma falha na entrega da cópia permite recuperá-la sem voltar a assinar.
-- Na anonimização, cancelar sessões abertas e eliminar dados de documentos sem fundamento para conservação. A prova que precise de ser conservada por obrigação aplicável permanece íntegra, com acesso restrito e prazo documentado. A anonimização revoga preferências promocionais ativas.
-- Proteger traços, nomes, documentos e cópias, incluindo em backups. Ficam fora de logs, auditoria técnica, URLs de pedido e caches. Auditoria guarda IDs técnicos, ação, ator e instante.
+- A exportação RGPD (`/api/patients/{id}/export`) inclui `signedDocuments` (cópia exata e revogações) de toda a empresa.
+- A anonimização cancela os pedidos pendentes em todos os gabinetes (`Anonymized`), termina as sessões e retira as preferências (como antes). **A prova assinada é conservada íntegra com acesso restrito ao líder, pendente de validação jurídica** do prazo e fundamento.
+- Traços, nomes, textos e cópias ficam fora de logs e da auditoria técnica (só IDs, ação, ator e instante).
 
-## Interface e regressões obrigatórias
+## Provas
 
-- Ficha do cliente para preparar, iniciar e consultar conforme o papel. Vista isolada no tablet com documento, opções, «Assine na área abaixo», «Limpar» e «Confirmar assinatura». Mostrar erros recuperáveis e estado da cópia. Respeitar rotação, foco, teclado e alvos táteis.
-- Provar que voltar atrás, atualizar, expirar, tentar sair com PIN incorreto ou chamar a API diretamente não expõe a sessão da equipa ou outra ficha. Cobrir acesso revogado, outro gabinete, profissional sem relação clínica, receção sem acesso clínico e segredo reutilizado.
-- Submeter em paralelo e repetir após perda de rede. Verificar gravação única, hash contra os bytes apresentados, rejeição de traços inválidos/corpos em excesso, imutabilidade e evento separado de revogação. Forçar falha parcial e verificar rollback de prova, preferências e auditoria.
-- Provar exportação, limpeza e retenção autorizada na anonimização, recuperação da cópia sem segunda assinatura e percurso completo no tablet em ambas as orientações.
+- Unitários (`SigningDocumentTests`): renderização determinista, hash por opção, opções explícitas, limites de traços, nome, hash da submissão e bloqueio do PIN.
+- Fronteira sem base (`RequestBoundarySweepTests`, `SigningTests.An_authenticated_team_session_is_not_a_signing_session`): 400/413 nas novas rotas; sessão da equipa → 401 na API de assinatura.
+- PostgreSQL (`SigningTests`, **por executar**): segredo único e reutilizado, isolamento dos dois cookies, preview sem escrita, assinatura atómica com consentimento e auditoria, hash adulterado, traços inválidos, concorrência (prova única), expirado 410, cancelado 409, outro gabinete 404, profissional 403, receção sem leitura da prova, PIN errado e bloqueio, revogação, exportação, anonimização e nova revisão sem alterar provas.
+- Por provar: percurso no tablet (frontend), falha parcial forçada com rollback, gate integral.
 
 ## Questões em aberto
 
-- **Validar com advogado e encarregado de proteção de dados.** Para cada ato clínico, verificar se a assinatura simples com testemunha basta, que identificação e texto são obrigatórios, como entregar cópia, que alternativas de assinatura assistida são admissíveis e que prazos e fundamentos permitem conservar ou eliminar a prova. Validar o tratamento dos traços, a capacidade para consentir, a representação e quem pode revogar cada tipo de documento.
-- **Decisão de produto.** Licença própria ou inclusão em `Core`, gestão e validade do PIN e das sessões, formato, armazenamento e entrega da cópia, e percurso assistido após validação jurídica.
+- **Validar com advogado e encarregado de proteção de dados:** texto do modelo (a versão 1 é provisória e separa a informação sobre o tratamento dos consentimentos promocionais), se a assinatura simples com testemunha basta, representação e capacidade (o nome do signatário é livre e não tem de coincidir com o da ficha), entrega da cópia, prazos e fundamento para conservar a prova e os traços após a anonimização, e quem pode revogar.
+- **Decisão de produto:** tablet separado (exige outro mecanismo de entrega do segredo), saída do modo sem cookie da equipa no mesmo browser, validade do pedido (30 min) e do PIN, percurso assistido.
