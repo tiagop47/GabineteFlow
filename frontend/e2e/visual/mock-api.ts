@@ -319,6 +319,25 @@ export async function installMockApi(
       await route.fulfill({ json: state === 'empty' ? [] : own });
       return;
     }
+    if (method === 'GET' && path === '/api/appointments/patient-options') {
+      await route.fulfill({ json: state === 'empty' ? [] : PATIENTS_FIXTURE });
+      return;
+    }
+    if (method === 'POST' && path === '/api/appointments') {
+      await route.fulfill({
+        status: 201,
+        json: { ...APPOINTMENTS_FIXTURE[0], id: 'apt-new', version: 1 },
+      });
+      return;
+    }
+    if (method === 'POST' && /^\/api\/appointments\/[^/]+\/arrival$/.test(path)) {
+      const id = path.split('/')[3];
+      const found = APPOINTMENTS_FIXTURE.find((a) => a.id === id) ?? APPOINTMENTS_FIXTURE[0];
+      await route.fulfill({
+        json: { ...found, attendance: 'Arrived', version: found.version + 1 },
+      });
+      return;
+    }
     if (method === 'GET' && /^\/api\/appointments\/[^/]+\/pre-intake$/.test(path)) {
       await route.fulfill({ status: 204 });
       return;
@@ -330,6 +349,12 @@ export async function installMockApi(
     if (method === 'GET' && path === '/api/online-booking/requests') {
       await route.fulfill({
         json: state === 'loaded' ? ONLINE_PENDING_REQUESTS_FIXTURE : [],
+      });
+      return;
+    }
+    if (method === 'POST' && /^\/api\/online-booking\/requests\/[^/]+\/approve$/.test(path)) {
+      await route.fulfill({
+        json: { ...APPOINTMENTS_FIXTURE[0], id: 'apt-approved', version: 1 },
       });
       return;
     }
