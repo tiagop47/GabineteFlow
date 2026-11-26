@@ -52,7 +52,14 @@
       @if (error()) {
       <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
       }
-      <button gfButton variant="primary" type="submit" class="w-full" [disabled]="busy()">
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        class="w-full disabled:opacity-100"
+        [disabled]="busy()"
+        [attr.aria-busy]="busy() ? 'true' : null"
+      >
         {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">→</span>
       </button>
       <p class="login-help">

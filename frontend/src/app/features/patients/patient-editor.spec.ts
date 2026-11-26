@@ -1,16 +1,21 @@
 import { TestBed } from '@angular/core/testing';
-import { Subject, of, type Observable } from 'rxjs';
+import { Subject, of, throwError, type Observable } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient } from '../../core/models';
 import { PatientEditor } from './patient-editor';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
-beforeEach(() =>
+beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
     configurable: true,
-    value: vi.fn(),
-  }),
-);
+    value(this: HTMLDialogElement) {
+      this.open = true;
+      this.close = () => {
+        this.open = false;
+      };
+    },
+  });
+});
 afterEach(() => {
   if (originalShowModal)
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
@@ -27,9 +32,9 @@ const record: Patient = {
   version: 1,
 };
 
-async function setup(patient: Patient | null = null) {
+async function setup(patient: Patient | null = null, current = of(patient!)) {
   const api = {
-    patient: vi.fn<(id: string) => Observable<Patient>>().mockReturnValue(of(patient!)),
+    patient: vi.fn<(id: string) => Observable<Patient>>().mockReturnValue(current),
     createPatient: vi.fn<(value: unknown) => Observable<Patient>>().mockReturnValue(of(record)),
     updatePatient: vi
       .fn<(patient: Patient, value: Record<string, unknown>) => Observable<Patient>>()
@@ -45,6 +50,12 @@ async function setup(patient: Patient | null = null) {
   await fixture.whenStable();
   fixture.detectChanges();
   return { fixture, api, component: fixture.componentInstance };
+}
+
+function edit(host: HTMLElement, name: string, value: string): void {
+  const input = host.querySelector<HTMLInputElement>(`[formcontrolname="${name}"]`)!;
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
 }
 
 function backdropClick(dialog: Element): void {
@@ -95,38 +106,107 @@ describe('Data de nascimento na ficha', () => {
 
   it('bloqueia a submissão enquanto a consulta inicial carrega e envia a versão atualizada do servidor', async () => {
     const pending = new Subject<Patient>();
-    const api = {
-      patient: vi.fn<(id: string) => Observable<Patient>>().mockReturnValue(pending),
-      createPatient: vi.fn<(value: unknown) => Observable<Patient>>().mockReturnValue(of(record)),
-      updatePatient: vi
-        .fn<(patient: Patient, value: Record<string, unknown>) => Observable<Patient>>()
-        .mockReturnValue(of({ ...record, version: 6 })),
-    };
-    TestBed.configureTestingModule({
-      imports: [PatientEditor],
-      providers: [{ provide: ClinicApi, useValue: api }],
-    });
-    const fixture = TestBed.createComponent(PatientEditor);
-    fixture.componentRef.setInput('patient', { ...record, version: 1 });
-    fixture.detectChanges();
+    const { fixture, api, component } = await setup(record, pending);
+    const host = fixture.nativeElement as HTMLElement;
 
-    const submitBtn = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-      'button[type="submit"]',
-    )!;
+    const submitBtn = buttonByText(host, 'A consultar a data…');
     expect(submitBtn.disabled).toBe(true);
-    await fixture.componentInstance.submit();
+    expect(submitBtn.getAttribute('aria-busy')).toBe('true');
+    const phone = host.querySelector<HTMLInputElement>('[formcontrolname="phone"]')!;
+    expect(phone.placeholder).toBe('912 345 678');
+    edit(host, 'name', 'Nome que editei');
+    await component.submit();
     expect(api.updatePatient).not.toHaveBeenCalled();
 
-    pending.next({ ...record, version: 5, birthDate: '1988-04-12', birthDateReadOnly: false });
+    pending.next({
+      ...record,
+      version: 5,
+      phone: '+447700900123',
+      email: 'outro@example.test',
+      birthDate: '1988-04-12',
+      birthDateReadOnly: false,
+    });
     pending.complete();
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(submitBtn.disabled).toBe(false);
-    await fixture.componentInstance.submit();
+    expect(phone.placeholder).toBe('7123 456789');
+    const dialCode = host.querySelector<HTMLSelectElement>('[formcontrolname="countryCode"]')!;
+    expect(dialCode.selectedOptions[0]?.textContent?.trim()).toMatch(/^\+44/);
+    await component.submit();
     expect(api.updatePatient).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'patient', version: 5 }),
-      expect.objectContaining({ birthDate: '1988-04-12' }),
+      expect.objectContaining({
+        name: 'Nome que editei',
+        phone: '+447700900123',
+        email: 'outro@example.test',
+        birthDate: '1988-04-12',
+      }),
+    );
+  });
+
+  it.each([
+    ['Usar os valores da ficha', '+447700900124'],
+    ['Manter os meus valores', '+351912000702'],
+  ])('pede decisão para o mesmo contacto editado dos dois lados: %s', async (choice, expected) => {
+    const pending = new Subject<Patient>();
+    const { fixture, api, component } = await setup(record, pending);
+    const host = fixture.nativeElement as HTMLElement;
+    edit(host, 'phone', '912000702');
+    pending.next({ ...record, version: 2, phone: '+447700900124' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(host.textContent).toContain('+447700900124');
+    expect(buttonByText(host, 'Guardar alterações').disabled).toBe(true);
+    await component.submit();
+    expect(api.updatePatient).not.toHaveBeenCalled();
+
+    buttonByText(host, choice).click();
+    fixture.detectChanges();
+    await component.submit();
+    expect(api.updatePatient).toHaveBeenCalledWith(
+      expect.objectContaining({ version: 2 }),
+      expect.objectContaining({ phone: expected }),
+    );
+  });
+
+  it('recupera da falha de leitura da data e não envia a data incerta', async () => {
+    const { fixture, api, component } = await setup(
+      { ...record, birthDate: '1990-08-15' },
+      throwError(() => new Error('offline')),
+    );
+    expect(fixture.nativeElement.textContent).toContain('Data por confirmar');
+    expect(fixture.nativeElement.querySelector('button[type="submit"]').disabled).toBe(false);
+    await component.submit();
+    expect(api.updatePatient.mock.calls[0][1]).not.toHaveProperty('birthDate');
+  });
+
+  it('mostra progresso no botão tocado, impede repetição e permite tentar de novo após falha', async () => {
+    const { fixture, api } = await setup();
+    const host = fixture.nativeElement as HTMLElement;
+    const pending = new Subject<Patient>();
+    api.createPatient.mockReturnValueOnce(pending);
+    edit(host, 'name', 'Paciente teste');
+
+    const submit = buttonByText(host, 'Criar paciente');
+    submit.click();
+    submit.click();
+    fixture.detectChanges();
+    expect(submit.disabled).toBe(true);
+    expect(submit.getAttribute('aria-busy')).toBe('true');
+    expect(submit.classList.contains('disabled:opacity-100')).toBe(true);
+    expect(submit.textContent).toContain('A guardar…');
+    expect(api.createPatient).toHaveBeenCalledTimes(1);
+
+    pending.error(new Error('offline'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(submit.disabled).toBe(false);
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(host.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe(
+      'Paciente teste',
     );
   });
 
@@ -179,5 +259,142 @@ describe('Data de nascimento na ficha', () => {
     expect(buttonByText(root, 'Descartar e fechar').disabled).toBe(true);
     component['discardAndClose']();
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe('Erros de validação no editor', () => {
+  function control(fixture: { nativeElement: HTMLElement }, name: string) {
+    return fixture.nativeElement.querySelector<HTMLElement>(`[formcontrolname="${name}"]`)!;
+  }
+
+  it('associa cada erro ao respetivo campo e foca o primeiro inválido', async () => {
+    const { fixture, component, api } = await setup();
+    component['form'].patchValue({ name: '', email: 'nao-e-email' });
+    const name = control(fixture, 'name');
+    const focus = name.focus.bind(name);
+    const focusSpy = vi.spyOn(name, 'focus').mockImplementation(() => {
+      expect(name.closest('dialog')?.open).toBe(true);
+      expect(
+        document.getElementById(name.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toContain('nome');
+      focus();
+    });
+    await component.submit();
+    fixture.detectChanges();
+
+    expect(api.createPatient).not.toHaveBeenCalled();
+    const email = control(fixture, 'email');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(control(fixture, 'taxNumber').getAttribute('aria-invalid')).toBeNull();
+
+    const nameErrorId = name.getAttribute('aria-describedby');
+    const emailErrorId = email.getAttribute('aria-describedby');
+    expect(nameErrorId).toBeTruthy();
+    expect(emailErrorId).toBeTruthy();
+    expect(nameErrorId).not.toBe(emailErrorId);
+    expect(fixture.nativeElement.querySelector(`#${nameErrorId}`)?.textContent).toContain('nome');
+    expect(fixture.nativeElement.querySelector(`#${emailErrorId}`)?.textContent).toContain('email');
+    for (const [field, label] of [
+      [name, 'Nome'],
+      [email, 'Email'],
+    ] as const) {
+      expect(
+        fixture.nativeElement.querySelector(`label[for="${field.id}"]`)?.textContent.trim(),
+      ).toBe(label);
+    }
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    // Errors are linked to fields, not re-announced live regions.
+    expect(fixture.nativeElement.querySelectorAll('.field-error[role="alert"]')).toHaveLength(0);
+    // Focus lands on the first invalid field in DOM order (name before email).
+    expect(document.activeElement).toBe(name);
+  });
+
+  it('rejeita data futura e associa a instrução e o erro ao campo', async () => {
+    const { fixture, api, component } = await setup();
+    edit(fixture.nativeElement, 'name', 'Paciente teste');
+    edit(fixture.nativeElement, 'birthDate', '2999-11-25');
+    await component.submit();
+    fixture.detectChanges();
+    const date = control(fixture, 'birthDate');
+    expect(date.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      date
+        .getAttribute('aria-describedby')
+        ?.split(' ')
+        .map((id) => document.getElementById(id)?.textContent?.trim()),
+    ).toEqual([
+      expect.stringContaining('SMS de aniversário'),
+      'Indique uma data de nascimento até hoje.',
+    ]);
+    expect(document.activeElement).toBe(date);
+    expect(api.createPatient).not.toHaveBeenCalled();
+  });
+
+  it('gera ids únicos por instância para os erros', async () => {
+    const api = {
+      patient: vi.fn<(id: string) => Observable<Patient>>().mockReturnValue(of(record)),
+      createPatient: vi.fn<(value: unknown) => Observable<Patient>>().mockReturnValue(of(record)),
+      updatePatient: vi.fn().mockReturnValue(of(record)),
+    };
+    TestBed.configureTestingModule({
+      imports: [PatientEditor],
+      providers: [{ provide: ClinicApi, useValue: api }],
+    });
+    const fixtures = [
+      TestBed.createComponent(PatientEditor),
+      TestBed.createComponent(PatientEditor),
+    ];
+    for (const fixture of fixtures) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      await fixture.componentInstance.submit();
+      fixture.detectChanges();
+    }
+
+    const ids = fixtures.map((fixture) =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[formcontrolname="name"]')
+        ?.getAttribute('aria-describedby'),
+    );
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBeTruthy();
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+});
+
+describe('Fecho da ficha', () => {
+  it.each(['X', 'Cancelar', 'Escape'])(
+    'protege alterações por guardar ao fechar com %s',
+    async (action) => {
+      const { fixture, component } = await setup();
+      const host = fixture.nativeElement as HTMLElement;
+      const closed = vi.spyOn(component.closed, 'emit');
+      edit(host, 'name', 'Rascunho');
+      if (action === 'Cancelar') buttonByText(host, action).click();
+      else if (action === 'X')
+        host.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click();
+      else host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
+      fixture.detectChanges();
+      expect(closed).not.toHaveBeenCalled();
+      expect(host.querySelectorAll('dialog[open]')).toHaveLength(2);
+      buttonByText(host, 'Continuar a editar').click();
+      fixture.detectChanges();
+      expect(host.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe(
+        'Rascunho',
+      );
+      buttonByText(host, 'Cancelar').click();
+      fixture.detectChanges();
+      buttonByText(host, 'Descartar e fechar').click();
+      expect(closed).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('fecha de imediato quando não houve edição', async () => {
+    const { fixture, component } = await setup();
+    const closed = vi.spyOn(component.closed, 'emit');
+    buttonByText(fixture.nativeElement, 'Cancelar').click();
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });
