@@ -841,6 +841,46 @@ public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<
         Assert.DoesNotContain("price", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Não deve aparecer", raw);
 
+        // Enabling ShowPrices exposes the service price on /home; disabling omits it again.
+        var withPricesVersion = (
+            await staff.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
+        )!.Version;
+        using (
+            var showPrices = await Send(
+                staff,
+                HttpMethod.Put,
+                "/api/online-booking/profile",
+                new SavePublicProfile(
+                    "Frase",
+                    null,
+                    "Rua A",
+                    null,
+                    "Faro",
+                    "289000000",
+                    null,
+                    null,
+                    ["Estacionamento"],
+                    true,
+                    true,
+                    true,
+                    true,
+                    withPricesVersion,
+                    ShowPrices: true
+                )
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, showPrices.StatusCode);
+        var withPricesProfile = (
+            await staff.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
+        )!;
+        Assert.True(withPricesProfile.ShowPrices);
+        var homeWithPrices = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{s.Slug}/home"
+        );
+        var pricedService = Assert.Single(homeWithPrices.GetProperty("services").EnumerateArray());
+        Assert.True(pricedService.TryGetProperty("price", out var priceProp));
+        Assert.True(priceProp.GetDecimal() > 0);
+
         var version = (
             await staff.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
         )!.Version;
