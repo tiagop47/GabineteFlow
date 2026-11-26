@@ -7,7 +7,7 @@ import {
   HttpErrorResponse,
   HttpInterceptorFn,
 } from '@angular/common/http';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, Router, UrlTree } from '@angular/router';
 import {
   Observable,
   catchError,
@@ -551,10 +551,15 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
     }),
   );
 };
-export const authenticated: CanActivateFn = async (_route, state) => {
-  const auth = inject(Auth);
-  const router = inject(Router);
-  const session = inject(Session);
+/** Staff entry gate shared by the root landing and `authenticated`: resolves the session once
+ * and picks the destination (signing tablet, establishment choice, login or through). Kept as a
+ * plain function so guards that already awaited can reuse it without an injection context. */
+export async function staffSessionGate(
+  auth: Auth,
+  router: Router,
+  session: Session,
+  state: { url: string },
+): Promise<boolean | UrlTree> {
   if (session.reauthenticationRequired()) return false;
   if (!(await auth.restore())) {
     if (session.signingModeActive()) return router.createUrlTree(['/assinar']);
@@ -566,7 +571,9 @@ export const authenticated: CanActivateFn = async (_route, state) => {
   return session.user()?.mustChangePassword && !state.url.startsWith('/conta')
     ? router.createUrlTree(['/conta'], { queryParams: { returnUrl: state.url } })
     : true;
-};
+}
+export const authenticated: CanActivateFn = (_route, state) =>
+  staffSessionGate(inject(Auth), inject(Router), inject(Session), state);
 
 /**
  * Destinations survive redirects only when they stay inside the app: a single leading slash and no

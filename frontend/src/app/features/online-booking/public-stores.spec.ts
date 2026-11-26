@@ -146,6 +146,15 @@ describe('Escolha de loja (/lojas)', () => {
     expect(root().querySelector('.sr-only[role="status"]')).toBeNull();
   });
 
+  it('mostra o link discreto «Área da equipa» para /entrar', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/stores').flush({ stores });
+    fixture.detectChanges();
+
+    const link = root().querySelector<HTMLAnchorElement>('footer a[href="/entrar"]');
+    expect(link?.textContent?.trim()).toBe('Área da equipa');
+  });
+
   it('mostra estado vazio quando não há lojas publicadas', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/stores').flush({ stores: [] });

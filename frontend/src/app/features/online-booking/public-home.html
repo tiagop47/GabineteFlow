@@ -1005,13 +1005,21 @@
         <p class="m-0 mt-1 text-xs text-muted">{{ timeZoneNote() }}</p>
         } @else if (heroLocality(); as city) {
         <p class="m-0 mt-1 text-xs text-muted">{{ city }}</p>
-        } @if (h.hasOtherStores) {
-        <a
-          class="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          [routerLink]="['/lojas']"
-          >Outras lojas</a
-        >
         }
+        <div class="mt-1 flex flex-wrap items-center gap-x-4">
+          @if (h.hasOtherStores) {
+          <a
+            class="inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            [routerLink]="['/lojas']"
+            >Outras lojas</a
+          >
+          }
+          <a
+            class="inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            [routerLink]="['/entrar']"
+            >Área da equipa</a
+          >
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         @if (h.bookingAvailable) {

@@ -734,6 +734,16 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('a[href="/lojas"]')).toBeNull();
   });
 
+  it('mostra o link discreto «Área da equipa» para /entrar no rodapé', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const link = root().querySelector<HTMLAnchorElement>('footer a[href="/entrar"]');
+    expect(link?.textContent?.trim()).toBe('Área da equipa');
+  });
+
   it('esconde ações de marcação (incluindo equipa) quando bookingAvailable é false e mantém contactos', () => {
     fixture.detectChanges();
     http
