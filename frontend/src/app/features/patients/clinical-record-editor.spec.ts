@@ -121,7 +121,7 @@ describe('ClinicalRecordEditor', () => {
     const savedSpy = vi.spyOn(component.saved, 'emit');
 
     fill('title', 'Primeira Avaliação');
-    fill('notes', 'Paciente refere dor na lombar.');
+    fill('notes', 'Cliente refere dor na lombar.');
     fill('diagnosis', 'Lombalgia');
     fill('prescription', 'Repouso relativo');
 
@@ -134,7 +134,7 @@ describe('ClinicalRecordEditor', () => {
         practitionerId: 'practitioner-1',
         type: 'Consultation',
         title: 'Primeira Avaliação',
-        notes: 'Paciente refere dor na lombar.',
+        notes: 'Cliente refere dor na lombar.',
         diagnosis: 'Lombalgia',
         prescription: 'Repouso relativo',
         isConfidential: false,
@@ -196,7 +196,7 @@ describe('ClinicalRecordEditor', () => {
       id: 'record-lost',
       type: 'Consultation',
       title: 'Primeira Avaliação',
-      notes: 'Paciente refere dor na lombar.',
+      notes: 'Cliente refere dor na lombar.',
       diagnosis: 'Lombalgia',
       prescription: 'Repouso relativo',
       isConfidential: false,
@@ -214,7 +214,7 @@ describe('ClinicalRecordEditor', () => {
 
     const savedSpy = vi.spyOn(component.saved, 'emit');
     fill('title', 'Primeira Avaliação');
-    fill('notes', 'Paciente refere dor na lombar.');
+    fill('notes', 'Cliente refere dor na lombar.');
     fill('diagnosis', 'Lombalgia');
     fill('prescription', 'Repouso relativo');
 
@@ -237,7 +237,7 @@ describe('ClinicalRecordEditor', () => {
     api.addClinicalRecord.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
     mount();
     await settle();
-    fill('title', 'Consulta');
+    fill('title', 'Marcação');
     fill('notes', 'Rascunho');
     submit();
     await settle();
@@ -309,7 +309,7 @@ describe('ClinicalRecordEditor', () => {
       expect(
         Array.from((input('practitionerId') as HTMLSelectElement).options, (o) => o.value),
       ).toEqual(['practitioner-2']);
-      fill('title', 'Consulta');
+      fill('title', 'Marcação');
       fill('notes', 'Rascunho');
       submit();
       await settle();
@@ -489,7 +489,7 @@ describe('ClinicalRecordEditor', () => {
   ] as const)('recusa %s acima do limite do servidor', async (field, size) => {
     mount();
     await settle();
-    fill('title', 'Consulta');
+    fill('title', 'Marcação');
     fill('notes', 'Notas');
     fill(field, 'a'.repeat(size));
     submit();
