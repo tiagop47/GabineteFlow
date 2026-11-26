@@ -28,7 +28,14 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Published,
                 x.PublicDescription,
                 x.InMaintenance,
-                x.CleanupMinutes
+                x.CleanupMinutes,
+                db.Set<OnlineBookingPhoto>()
+                    .Any(photo =>
+                        photo.ClinicId == clinic
+                        && photo.PractitionerId == x.Id
+                        && photo.Published
+                        && photo.Png != null
+                    )
             ))
             .ToListAsync(ct);
 
@@ -78,8 +85,18 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         );
         Audit(context, deactivated ? "Equipment.Deactivated" : "Equipment.Updated", id);
         await SaveAsync(ct);
+        var hasPublishedPhoto = await db.Set<OnlineBookingPhoto>()
+            .AsNoTracking()
+            .AnyAsync(
+                photo =>
+                    photo.ClinicId == context.ClinicId
+                    && photo.PractitionerId == id
+                    && photo.Published
+                    && photo.Png != null,
+                ct
+            );
         await transaction.CommitAsync(ct);
-        return View(entity);
+        return View(entity, hasPublishedPhoto);
     }
 
     public async Task<EquipmentBoardData> GetBoardAsync(
@@ -197,7 +214,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         );
     }
 
-    private static EquipmentView View(Equipment entity) =>
+    private static EquipmentView View(Equipment entity, bool hasPublishedPhoto = false) =>
         new(
             entity.Id,
             entity.Name,
@@ -206,7 +223,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             entity.Published,
             entity.PublicDescription,
             entity.InMaintenance,
-            entity.CleanupMinutes
+            entity.CleanupMinutes,
+            hasPublishedPhoto
         );
 
     public async Task<IReadOnlyList<EquipmentUtilizationItem>> GetUtilizationAsync(
