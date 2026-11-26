@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Session } from '../../core/auth';
 import { AppointmentPreIntake, ClinicalPreIntakeView } from './appointment-pre-intake';
 
-describe('Pré-ficha clínica na consulta', () => {
+describe('Pré-ficha clínica na marcação', () => {
   let http: HttpTestingController;
 
   const view: ClinicalPreIntakeView = {

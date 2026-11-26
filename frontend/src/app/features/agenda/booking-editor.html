@@ -2,7 +2,7 @@
 <gf-patient-editor
   [initialName]="newPatientName()"
   cancelLabel="Voltar à marcação"
-  contextMessage="Depois de criar o paciente, regressa à marcação com os dados que já preencheu."
+  contextMessage="Depois de criar o cliente, regressa à marcação com os dados que já preencheu."
   (closed)="creatingPatient.set(false)"
   (saved)="patientCreated($event)"
 />
@@ -57,7 +57,7 @@
       <div class="patient-select">
         @if (!selected()) {
         <label
-          >Paciente<input
+          >Cliente<input
             gfField
             #searchField
             [formControl]="search"
@@ -72,12 +72,12 @@
         /></label>
         @if (patientRequired()) {
         <p id="booking-patient-error" class="field-error m-0 mt-1">
-          Selecione um paciente nos resultados ou crie uma ficha.
+          Selecione um cliente nos resultados ou crie uma ficha.
         </p>
         } }
         <div class="patient-create">
           <button type="button" class="text-button" (click)="creatingPatient.set(true)">
-            <gf-icon name="plus" />Novo paciente
+            <gf-icon name="plus" />Novo cliente
           </button>
         </div>
         @if (selected(); as patient) {
@@ -85,11 +85,11 @@
           <span class="avatar">{{ patient.name.slice(0, 1) }}</span
           ><span
             ><strong>{{ patient.name }}</strong
-            ><small>{{ patient.phone || patient.email || 'Paciente selecionado' }}</small></span
+            ><small>{{ patient.phone || patient.email || 'Cliente selecionado' }}</small></span
           ><button type="button" class="text-button" (click)="changePatient()">Alterar</button>
         </div>
         } @else if (searching()) {
-        <p class="help" role="status">A procurar pacientes…</p>
+        <p class="help" role="status">A procurar clientes…</p>
         } @else if (searchError()) {
         <p class="field-error" role="alert">{{ searchError() }}</p>
         <button gfButton type="button" variant="secondary" (click)="retrySearch()">
@@ -105,8 +105,8 @@
           } @empty {
           <p class="help">
             {{ session.ownAgendaOnly() && (!search.value || search.value.trim().length < 2) ?
-            'Pesquise pelo menos dois caracteres ou use «Novo paciente» para criar a ficha.' :
-            'Nenhum paciente encontrado. Use «Novo paciente» para criar a ficha.' }}
+            'Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.' :
+            'Nenhum cliente encontrado. Use «Novo cliente» para criar a ficha.' }}
           </p>
           }
         </div>

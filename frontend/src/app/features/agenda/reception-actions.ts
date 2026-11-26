@@ -21,7 +21,7 @@ import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
       <a gfButton variant="quiet" [href]="url" target="_blank" rel="noopener noreferrer">
         <gf-icon name="message" /> WhatsApp
         <span class="sr-only">
-          — confirmar consulta de {{ appointment().patientName }} (abre numa nova janela)</span
+          — confirmar marcação de {{ appointment().patientName }} (abre numa nova janela)</span
         >
       </a>
     }

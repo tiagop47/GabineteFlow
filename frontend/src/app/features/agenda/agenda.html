@@ -16,7 +16,7 @@ session.user()?.roles?.includes('Reception'))) {
   />
 </section>
 } @else {
-<section gfCard class="calendar-panel overflow-hidden" aria-label="Agenda de consultas">
+<section gfCard class="calendar-panel overflow-hidden" aria-label="Agenda de marcações">
   <div class="flex flex-wrap items-center justify-between gap-3 p-4">
     <div class="flex items-center gap-2">
       <button gfButton aria-label="Período anterior" (click)="move(-1)">
@@ -138,12 +138,12 @@ session.user()?.roles?.includes('Reception'))) {
     }
   </div>
   } @else { @if (!filtered().length) {<gf-empty-state
-    title="Sem consultas neste período"
+    title="Sem marcações neste período"
     description="As horas continuam disponíveis para marcação."
   />} @if (effectiveMode() === 'day' && canReadBoard() && !resourceGrid().resources.length) {
   <gf-empty-state
     title="Nenhum profissional com agenda neste gabinete"
-    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem dá consultas aqui (pode reutilizar um perfil antigo com as suas consultas).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
+    [description]="isLeader() ? 'Em Equipa, atribua o papel Funcionário a quem dá marcações aqui (pode reutilizar um perfil antigo com as suas marcações).' : 'Peça ao líder da empresa para associar os profissionais a este gabinete.'"
   />
   } @else if (effectiveMode() === 'day') {
   <p class="sr-only">
@@ -182,7 +182,7 @@ session.user()?.roles?.includes('Reception'))) {
           >
           @switch (resourceState(person)) { @case ('active') {
           <small class="block text-xs text-muted"
-            >{{ dayLoad().get(person.id) ?? 0 }} consulta{{ (dayLoad().get(person.id) ?? 0) === 1 ?
+            >{{ dayLoad().get(person.id) ?? 0 }} marcação{{ (dayLoad().get(person.id) ?? 0) === 1 ?
             '' : 's' }}</small
           >
           } @case ('unlinked') {
@@ -444,7 +444,7 @@ session.user()?.roles?.includes('Reception'))) {
 </section>
 }
 <div gfGrid class="stats mt-4 grid-cols-2 gap-3 lg:grid-cols-4">
-  @for (stat of [{label: effectiveMode() === 'day' ? 'Consultas do dia' : 'Consultas da semana',
+  @for (stat of [{label: effectiveMode() === 'day' ? 'Marcações do dia' : 'Marcações da semana',
   value: counts().total}, {label: 'Concluídas', value: counts().completed}, {label: 'Cancelamentos',
   value: counts().cancelled}, {label: 'Faltas', value: counts().noShow}]; track stat.label) {
   <div gfCard class="p-4">

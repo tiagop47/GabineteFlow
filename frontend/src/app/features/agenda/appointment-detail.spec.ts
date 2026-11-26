@@ -13,9 +13,9 @@ describe('Autorização clínica e recebimento integral', () => {
   const appointment = {
     id: 'appointment',
     patientId: 'patient',
-    patientName: 'Paciente',
+    patientName: 'Cliente',
     serviceId: 'service',
-    serviceName: 'Consulta',
+    serviceName: 'Marcação',
     practitionerId: 'practitioner',
     practitionerName: 'Ana',
     startsAt: '2030-01-07T10:00:00Z',
@@ -140,7 +140,7 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(fixture.nativeElement.querySelector('[data-detail-skeleton]')).not.toBeNull();
   });
 
-  it('tem uma só ação principal quando a consulta já começou', async () => {
+  it('tem uma só ação principal quando a marcação já começou', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
     const fixture = await render();
     const primaries = Array.from(
@@ -349,7 +349,7 @@ describe('Autorização clínica e recebimento integral', () => {
     );
   });
 
-  it('confirma a libertação do tempo restante e atualiza a consulta sem alterar o pagamento', async () => {
+  it('confirma a libertação do tempo restante e atualiza a marcação sem alterar o pagamento', async () => {
     const now = Date.parse('2030-01-07T10:15:00Z');
     vi.spyOn(Date, 'now').mockReturnValue(now);
     const paid = { ...appointment, status: 'Confirmed' as const, paymentRecorded: true };
@@ -495,7 +495,7 @@ describe('Autorização clínica e recebimento integral', () => {
     ).find((a) => a.textContent?.includes('Confirmar por WhatsApp'));
   }
 
-  it('oferece «Confirmar por WhatsApp» com link wa.me para uma consulta futura', async () => {
+  it('oferece «Confirmar por WhatsApp» com link wa.me para uma marcação futura', async () => {
     api.appointment.mockReturnValue(
       of({
         ...details,
@@ -516,14 +516,14 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(link.getAttribute('rel')).toContain('noopener');
     expect(link.getAttribute('rel')).toContain('noreferrer');
     const message = decodeURIComponent(href.split('text=')[1]);
-    expect(message).toContain('Paciente');
+    expect(message).toContain('Cliente');
     expect(message).not.toContain('Serviço Sigiloso X');
     expect(message).not.toContain('Nota clínica confidencial');
     // O botão de confirmação substitui o atalho genérico: nunca dois WhatsApp lado a lado.
     expect(fixture.nativeElement.querySelector('gf-whatsapp-contact')).toBeNull();
   });
 
-  it('não oferece «Confirmar por WhatsApp» em consultas canceladas, concluídas, passadas ou já na receção', async () => {
+  it('não oferece «Confirmar por WhatsApp» em marcações canceladas, concluídas, passadas ou já na receção', async () => {
     const cases: [string, Partial<Appointment>][] = [
       ['Cancelled', { status: 'Cancelled' as const }],
       ['Completed', { status: 'Completed' as const }],
@@ -664,7 +664,7 @@ describe('Autorização clínica e recebimento integral', () => {
     const cases: [string, Partial<Appointment>][] = [
       ['clinicalAccessAuthorized false', { clinicalAccessAuthorized: false }],
       [
-        'consulta de colega',
+        'marcação de colega',
         { clinicalAccessAuthorized: true, practitionerId: 'other-practitioner' },
       ],
       ['Cancelled', { clinicalAccessAuthorized: true, status: 'Cancelled' as const }],
@@ -708,7 +708,7 @@ describe('Autorização clínica e recebimento integral', () => {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,
@@ -787,12 +787,12 @@ describe('Autorização clínica e recebimento integral', () => {
     await fixture.whenStable();
   });
 
-  it('consultas já liquidadas, Cancelled, NoShow ou sem pack elegível não mostram o botão', async () => {
+  it('marcações já liquidadas, Cancelled, NoShow ou sem pack elegível não mostram o botão', async () => {
     const eligiblePack = {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,
@@ -839,7 +839,7 @@ describe('Autorização clínica e recebimento integral', () => {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,
@@ -894,7 +894,7 @@ describe('Autorização clínica e recebimento integral', () => {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,
@@ -966,7 +966,7 @@ describe('Autorização clínica e recebimento integral', () => {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,
@@ -992,7 +992,7 @@ describe('Autorização clínica e recebimento integral', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain(
-      'A consulta já está liquidada ou não pode ser liquidada com pack.',
+      'A marcação já está liquidada ou não pode ser liquidada com pack.',
     );
 
     settleButton().click();
@@ -1009,7 +1009,7 @@ describe('Autorização clínica e recebimento integral', () => {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 8,
       remainingSessions: 3,
@@ -1060,7 +1060,7 @@ describe('Autorização clínica e recebimento integral', () => {
   it('exclui packs Expired, Exhausted ou de outro serviço da elegibilidade', async () => {
     const base = {
       name: 'Pack',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,
@@ -1094,7 +1094,7 @@ describe('Autorização clínica e recebimento integral', () => {
       id: 'pack-1',
       name: 'Pack Fisioterapia',
       serviceId: 'service',
-      serviceName: 'Consulta',
+      serviceName: 'Marcação',
       grantedSessions: 10,
       consumedSessions: 4,
       remainingSessions: 6,

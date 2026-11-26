@@ -90,7 +90,7 @@
       </div>
     </div>
     <p class="help">
-      O recebimento deve corresponder ao valor previsto da consulta. Pagamentos parciais não são
+      O recebimento deve corresponder ao valor previsto da marcação. Pagamentos parciais não são
       suportados.
     </p>
     <label
@@ -99,7 +99,7 @@
         type="text"
         formControlName="notes"
         [readOnly]="hasUncertainPayment()"
-        placeholder="Ex: Consulta dentária, talão…"
+        placeholder="Ex: Marcação dentária, talão…"
     /></label>
     <div class="form-actions">
       <button
@@ -136,8 +136,8 @@
     </gf-alert>
     }
     <p class="help">
-      Pode reagendar para fora do horário habitual. Os conflitos de paciente e profissional
-      continuam a ser verificados.
+      Pode reagendar para fora do horário habitual. Os conflitos de cliente e profissional continuam
+      a ser verificados.
     </p>
     <div class="form-grid">
       <div class="min-w-0">
@@ -216,7 +216,7 @@
     <p>{{ actionNames[actionName] }} para {{ details.appointment.patientName }}?</p>
     @if (actionName === 'complete' && endsEarly()) {
     <p>
-      A consulta será concluída agora e o tempo restante ficará livre na agenda. O valor e o
+      A marcação será concluída agora e o tempo restante ficará livre na agenda. O valor e o
       pagamento mantêm-se.
     </p>
     }
@@ -270,7 +270,7 @@
       [disabled]="busy()"
       (click)="settleFree()"
     >
-      Liquidar consulta gratuita (0,00 €)</button
+      Liquidar marcação gratuita (0,00 €)</button
     >} @else {<button gfButton variant="secondary" [disabled]="busy()" (click)="startPayment()">
       {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento'
       }}</button
@@ -314,7 +314,7 @@
     </button>
     @if (started()) {
     <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
-      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir consulta' }}</button
+      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}</button
     ><button
       gfButton
       variant="secondary"
@@ -329,14 +329,14 @@
     </button>
   </div>
   @if (!started()) {
-  <p class="help">Pode concluir a consulta e libertar o tempo restante depois da hora de início.</p>
+  <p class="help">Pode concluir a marcação e libertar o tempo restante depois da hora de início.</p>
   } } } @else if (details.appointment.status === 'Completed' && !details.payment &&
   !details.appointment.paymentRecorded && (session.can('Finance.Read') || (canSettleWithPack() &&
   eligiblePacks().length > 0))) {
   <div class="action-grid">
     @if (session.can('Finance.Read')) { @if (details.appointment.expectedPrice === 0) {
     <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="settleFree()">
-      Liquidar consulta gratuita (0,00 €)
+      Liquidar marcação gratuita (0,00 €)
     </button>
     } @else {
     <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="startPayment()">
@@ -377,7 +377,7 @@
   } }
   <dl class="details-grid">
     <div>
-      <dt>Contacto do paciente</dt>
+      <dt>Contacto do cliente</dt>
       <dd>
         @if (details.contact?.phone; as phone) {
         <div class="phone-actions">
@@ -430,7 +430,7 @@
   details.appointment.status !== 'Cancelled') {
   <div class="integration-note">
     <p>
-      O acesso clínico deste profissional ao paciente aguarda autorização da receção ou
+      O acesso clínico deste profissional ao cliente aguarda autorização da receção ou
       administração.
     </p>
     @if (!session.ownAgendaOnly() && session.can('Patients.Manage')) {
@@ -458,7 +458,7 @@
     role="status"
   >
     <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
-    <p class="my-2">{{ payment.notice || 'O recebimento desta consulta já está guardado.' }}</p>
+    <p class="my-2">{{ payment.notice || 'O recebimento desta marcação já está guardado.' }}</p>
     <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
       Reimprimir talão
     </button>
@@ -470,8 +470,8 @@
     role="status"
   >
     @if (details.appointment.expectedPrice === 0) {
-    <strong>Consulta liquidada · 0,00 € (isenta)</strong>
-    <p class="my-2">Esta consulta foi liquidada como gratuita/isenta de cobrança.</p>
+    <strong>Marcação liquidada · 0,00 € (isenta)</strong>
+    <p class="my-2">Esta marcação foi liquidada como gratuita/isenta de cobrança.</p>
     } @else {
     <strong>Pagamento registado</strong>
     <p class="my-2">O detalhe do recibo não está disponível. Atualize os dados para o consultar.</p>

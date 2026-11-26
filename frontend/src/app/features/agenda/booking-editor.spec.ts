@@ -8,7 +8,7 @@ import { Dialog } from '../../shared/dialog';
 import { BookingEditor } from './booking-editor';
 import { Session } from '../../core/auth';
 
-describe('Criar paciente durante uma marcação', () => {
+describe('Criar cliente durante uma marcação', () => {
   let fixture: ComponentFixture<BookingEditor>;
   let created: Subject<Patient>;
   let booked: Subject<unknown>;
@@ -33,7 +33,7 @@ describe('Criar paciente durante uma marcação', () => {
     created = new Subject<Patient>();
     booked = new Subject<unknown>();
     api.services.mockReturnValue(
-      of([{ id: 'service', name: 'Consulta', active: true, durationMinutes: 45, price: 40 }]),
+      of([{ id: 'service', name: 'Marcação', active: true, durationMinutes: 45, price: 40 }]),
     );
     api.practitioners.mockReturnValue(
       of([{ id: 'practitioner', name: 'Profissional', active: true }]),
@@ -113,20 +113,20 @@ describe('Criar paciente durante uma marcação', () => {
     expect(api.book).not.toHaveBeenCalled();
   });
 
-  it('foca a pesquisa se faltar paciente e associa a mensagem de seleção ao campo', () => {
+  it('foca a pesquisa se faltar cliente e associa a mensagem de seleção ao campo', () => {
     mount();
     click('Guardar marcação');
     const html = fixture.nativeElement as HTMLElement;
     const search = html.querySelector('input[type="search"]')!;
     expect(search.getAttribute('aria-invalid')).toBe('true');
     const message = html.querySelector('#' + search.getAttribute('aria-describedby'))!;
-    expect(message.textContent).toContain('Selecione um paciente');
+    expect(message.textContent).toContain('Selecione um cliente');
     expect(message.hasAttribute('role')).toBe(false);
     expect(document.activeElement).toBe(search);
     expect(api.book).not.toHaveBeenCalled();
   });
 
-  it('liga os erros aos campos e foca o primeiro inválido depois de escolher paciente', () => {
+  it('liga os erros aos campos e foca o primeiro inválido depois de escolher cliente', () => {
     mount(patient);
     fill('durationMinutes', '4');
     click('Guardar marcação');
@@ -169,18 +169,18 @@ describe('Criar paciente durante uma marcação', () => {
     mount();
     fixture.componentInstance['search'].setValue('Maria');
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('A procurar pacientes');
+    expect(fixture.nativeElement.textContent).toContain('A procurar clientes');
     await vi.waitFor(() => expect(api.patients).toHaveBeenCalledWith('Maria'));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).not.toContain('Nenhum paciente encontrado');
+    expect(fixture.nativeElement.textContent).not.toContain('Nenhum cliente encontrado');
     click('Tentar novamente');
     await vi.waitFor(() => expect(api.patients).toHaveBeenCalledTimes(2));
     fixture.detectChanges();
     expect(api.patients).toHaveBeenLastCalledWith('Maria');
-    expect(fixture.nativeElement.textContent).toContain('Nenhum paciente encontrado');
+    expect(fixture.nativeElement.textContent).toContain('Nenhum cliente encontrado');
   });
 
-  it('protege o rascunho e só abre a pesquisa ao alterar o paciente', () => {
+  it('protege o rascunho e só abre a pesquisa ao alterar o cliente', () => {
     mount(patient);
     expect(fixture.nativeElement.querySelector('input[type=search]')).toBeNull();
     fillBooking();
@@ -218,7 +218,7 @@ describe('Criar paciente durante uma marcação', () => {
     },
   );
 
-  it('repete só os catálogos e preserva paciente, hora e profissional iniciais', async () => {
+  it('repete só os catálogos e preserva cliente, hora e profissional iniciais', async () => {
     api.services.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
     fixture = TestBed.createComponent(BookingEditor);
     fixture.componentRef.setInput('local', '2026-11-10T14:30');
@@ -333,17 +333,17 @@ describe('Criar paciente durante uma marcação', () => {
     expect(api.book).not.toHaveBeenCalled();
   });
 
-  it('regressa com o novo paciente selecionado e conserva o rascunho antes de guardar a marcação', async () => {
+  it('regressa com o novo cliente selecionado e conserva o rascunho antes de guardar a marcação', async () => {
     mount();
     const saved = vi.spyOn(fixture.componentInstance.saved, 'emit');
     fillBooking();
     const search = fixture.nativeElement.querySelector('input[type="search"]');
     search.value = patient.name;
     search.dispatchEvent(new Event('input'));
-    click('Novo paciente');
+    click('Novo cliente');
     expect(input('name').value).toBe(patient.name);
     fill('phone', patient.phone!);
-    click('Criar paciente');
+    click('Criar cliente');
     expect(api.createPatient).toHaveBeenCalledExactlyOnceWith({
       name: patient.name,
       email: null,
@@ -381,11 +381,11 @@ describe('Criar paciente durante uma marcação', () => {
     expect(saved).toHaveBeenCalledOnce();
   });
 
-  it('permite voltar sem criar e preserva o paciente e os campos anteriores', () => {
+  it('permite voltar sem criar e preserva o cliente e os campos anteriores', () => {
     mount(patient);
     fillBooking();
     const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');
-    click('Novo paciente');
+    click('Novo cliente');
     click('Voltar à marcação');
     expect(fixture.nativeElement.querySelector('.selected-patient').textContent).toContain(
       patient.name,
@@ -397,7 +397,7 @@ describe('Criar paciente durante uma marcação', () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  it('permite ao funcionário marcar na própria agenda com pesquisa limitada de pacientes e criar nova ficha', async () => {
+  it('permite ao funcionário marcar na própria agenda com pesquisa limitada de clientes e criar nova ficha', async () => {
     TestBed.inject(Session).user.set({
       id: 'employee',
       name: 'Employee',
@@ -421,7 +421,7 @@ describe('Criar paciente durante uma marcação', () => {
     });
   });
 
-  it('permite ao funcionário criar um novo paciente diretamente na marcação', async () => {
+  it('permite ao funcionário criar um novo cliente diretamente na marcação', async () => {
     TestBed.inject(Session).user.set({
       id: 'employee',
       name: 'Employee',
@@ -433,19 +433,19 @@ describe('Criar paciente durante uma marcação', () => {
       capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
     });
     mount();
-    click('Novo paciente');
-    fill('name', 'Novo Paciente Criado Pelo Funcionario');
+    click('Novo cliente');
+    fill('name', 'Novo Cliente Criado Pelo Funcionario');
     fill('phone', '912345678');
-    click('Criar paciente');
+    click('Criar cliente');
     expect(api.createPatient).toHaveBeenCalledWith({
-      name: 'Novo Paciente Criado Pelo Funcionario',
+      name: 'Novo Cliente Criado Pelo Funcionario',
       email: null,
       phone: '+351912345678',
       taxNumber: null,
     });
     created.next({
       id: 'emp-patient',
-      name: 'Novo Paciente Criado Pelo Funcionario',
+      name: 'Novo Cliente Criado Pelo Funcionario',
       email: null,
       phone: '+351912345678',
       taxNumber: null,
@@ -454,16 +454,16 @@ describe('Criar paciente durante uma marcação', () => {
     await Promise.resolve();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.selected-patient').textContent).toContain(
-      'Novo Paciente Criado Pelo Funcionario',
+      'Novo Cliente Criado Pelo Funcionario',
     );
   });
 
   it('mantém a ficha aberta se a criação falhar, sem criar uma marcação', async () => {
     mount();
     fillBooking();
-    click('Novo paciente');
+    click('Novo cliente');
     fill('name', patient.name);
-    click('Criar paciente');
+    click('Criar cliente');
     created.error(new HttpErrorResponse({ status: 503 }));
     await Promise.resolve();
     fixture.detectChanges();
@@ -473,7 +473,7 @@ describe('Criar paciente durante uma marcação', () => {
     );
     expect(api.book).not.toHaveBeenCalled();
     click('Voltar à marcação');
-    expect(fixture.nativeElement.textContent).toContain('Descartar paciente?');
+    expect(fixture.nativeElement.textContent).toContain('Descartar cliente?');
     click('Descartar e fechar');
     expect(input('durationMinutes').value).toBe('50');
   });
