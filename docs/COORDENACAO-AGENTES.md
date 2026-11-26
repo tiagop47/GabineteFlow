@@ -13,6 +13,12 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Correções da revisão aos ecrãs internos (concluído)
+
+`integ/interno` (`gf-wt/integ4`). Corrigidos a seleção de profissional e os valores iniciais em `booking-editor`, os erros em `online-requests`, o foco em `patient-detail` e no shell, as asserções da Configuração, a terminologia clínica e de relatórios e os seletores de `clinic.spec.ts`. Reservas libertadas.
+
+Vitest final 1332/1332 (101 ficheiros), lint, lint:ui, format:check e build aprovados. Edge com API simulada 4/4, após reproduzir as três falhas de UI. O teste existente de fecho do pagamento pelo fundo falhou intermitentemente e passou na execução final. Logs em `.local/internal-review-*.log`. Gate integral e E2E com API real pendentes de stack descartável autorizada, a cargo da coordenação da integração.
+
 ### 2026-11-26 — Devin — Lote C: Configuração por separadores (concluído)
 
 Worktree `gf-wt/int-c`, branch `ux/interno-c`. `/configuracao` reorganizada em cinco separadores (`?tab=` na query, deep-link mantido) com listas primeiro e formulários de criação de tipos/máquinas atrás de «Novo tipo»/«Nova máquina»; primitivas `gf-*` e terminologia «cliente(s)»/«marcação(ões)» aplicadas nos ficheiros tocados. Ficheiros: `frontend/src/app/features/settings/*`, `frontend/e2e/visual/{loaded,states}.visual.ts` e snapshots `configuracao-*`. Sem alteração de API, autorização ou regras. Provas: Vitest 1321/1321, ESLint, lint:ui, lint:contrast, Prettier e `ng build` limpos; Edge com API simulada a 390/1024/1440 px com 0 scroll horizontal e 0 alvos <40 px; capturas em `.local/captures/configuracao/` (não commitadas). Gate integral pendente (settings.ts importa `core/`).
