@@ -186,8 +186,8 @@ export class Team {
   protected profileLabel(profile: AgendaProfile): string {
     const history =
       profile.appointments === 0
-        ? 'sem consultas'
-        : `${profile.appointments} consulta${profile.appointments === 1 ? '' : 's'}` +
+        ? 'sem marcações'
+        : `${profile.appointments} marcaç${profile.appointments === 1 ? 'ão' : 'ões'}` +
           (profile.upcomingAppointments
             ? `, ${profile.upcomingAppointments} futura${profile.upcomingAppointments === 1 ? '' : 's'}`
             : '');
@@ -519,7 +519,7 @@ export class Team {
       );
       this.toast.show(
         practitionerId
-          ? 'Perfil de agenda associado. As consultas desse perfil passam a aparecer na agenda desta pessoa.'
+          ? 'Perfil de agenda associado. As marcações desse perfil passam a aparecer na agenda desta pessoa.'
           : 'Acesso ao estabelecimento guardado.',
         { tone: 'success' },
       );

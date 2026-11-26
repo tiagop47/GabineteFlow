@@ -389,7 +389,7 @@ describe('Separadores de tipos de catálogo', () => {
   const serviceType = {
     id: 'type-svc',
     kind: 'Service' as const,
-    name: 'Consulta',
+    name: 'Marcação',
     active: true,
     version: 1,
   };
@@ -462,7 +462,7 @@ describe('Separadores de tipos de catálogo', () => {
 
   it('filtra os tipos e muda a seleção e o foco com as setas', async () => {
     const { fixture, services, specialties, panel } = await render();
-    expect(panel.textContent).toContain('Consulta');
+    expect(panel.textContent).toContain('Marcação');
     expect(panel.textContent).not.toContain('Osteopatia');
     expect(services.tabIndex).toBe(0);
     expect(specialties.tabIndex).toBe(-1);
@@ -475,12 +475,12 @@ describe('Separadores de tipos de catálogo', () => {
     expect(specialties.tabIndex).toBe(0);
     expect(services.tabIndex).toBe(-1);
     expect(panel.textContent).toContain('Osteopatia');
-    expect(panel.textContent).not.toContain('Consulta');
+    expect(panel.textContent).not.toContain('Marcação');
 
     services.click();
     fixture.detectChanges();
     expect(services.getAttribute('aria-selected')).toBe('true');
-    expect(panel.textContent).toContain('Consulta');
+    expect(panel.textContent).toContain('Marcação');
   });
 
   it('guarda novas especialidades sucessivas com o tipo do separador selecionado', async () => {
@@ -535,11 +535,11 @@ describe('Separadores de tipos de catálogo', () => {
     const { fixture, services, specialties, button, submit, input } = await render();
     button('Editar tipo').click();
     fixture.detectChanges();
-    expect(input.value).toBe('Consulta');
+    expect(input.value).toBe('Marcação');
 
     services.click();
     fixture.detectChanges();
-    expect(input.value).toBe('Consulta');
+    expect(input.value).toBe('Marcação');
     specialties.click();
     fixture.detectChanges();
     expect(input.value).toBe('');
@@ -570,7 +570,7 @@ describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
   const activeService = {
     id: 'svc-1',
     name: 'Avaliação',
-    description: 'Consulta inicial',
+    description: 'Marcação inicial',
     durationMinutes: 45,
     price: 50,
     active: true,
