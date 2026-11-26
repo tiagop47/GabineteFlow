@@ -58,6 +58,7 @@ session.user()?.roles?.includes('Reception'))) {
         gfField
         #dateInput
         type="date"
+        aria-label="Data da agenda"
         [value]="date()"
         (change)="setDate(dateInput.value)"
         min="2000-01-01"
@@ -88,6 +89,7 @@ session.user()?.roles?.includes('Reception'))) {
         <input
           gfField
           type="search"
+          aria-label="Procurar cliente na agenda"
           placeholder="Nome ou telemóvel"
           (input)="onSearchInput($event)"
         />
