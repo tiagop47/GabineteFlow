@@ -69,7 +69,84 @@ schedule_due || fail 'uma espera ilegivel nao pode impedir o backup'
 enabled=f
 schedule_due && fail 'com a automacao desligada nao corre'
 
-echo 'Agente de backup: sucesso, falha, repeticao espaçada e disco cheio verificados.'
+# SIGTERM during pg_dump removes the plaintext .work.* directory and publishes no archive.
+rm -rf -- "$BACKUP_DIR"/.work.* "$BACKUP_DIR"/gabineteflow-* "$root/dump-started"
+(
+    install_traps
+    pg_dump() {
+        touch "$root/dump-started"
+        echo 'dump paciente=Ficticio'
+        exec sleep 30
+    }
+    run_backup ""
+) &
+agent_pid=$!
+for _ in {1..100}; do [[ -f $root/dump-started ]] && break; sleep 0.05; done
+[[ -f $root/dump-started ]] || fail 'o backup interrompivel nao chegou ao pg_dump'
+active_dir=$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '.work.*' | head -n 1)
+[[ -n $active_dir ]] || fail 'pasta de trabalho nao foi criada durante o pg_dump'
+[[ $(stat -c %a "$active_dir") == 700 ]] || fail "permissoes da pasta de trabalho inesperadas: $(stat -c %a "$active_dir")"
+kill -TERM "$agent_pid"
+term_status=0
+wait "$agent_pid" || term_status=$?
+(( term_status != 0 )) || fail 'SIGTERM devia terminar com codigo nao nulo'
+[[ -z $(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -name '.work.*') ]] || fail 'SIGTERM deixou .work.* em claro'
+[[ $(archives) == 0 ]] || fail 'SIGTERM publicou arquivo incompleto'
+
+# Startup cleans stale .work.* directories after acquiring the lock, and never touches an active instance.
+mkdir -p "$root/agent-bin" "$BACKUP_DIR/.work.stale123"
+printf 'dump antigo\n' > "$BACKUP_DIR/.work.stale123/database.dump"
+printf '%s' "$today" > "$BACKUP_STATE_DIR/last-scheduled"
+cat > "$root/agent-bin/age" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+cat > "$root/agent-bin/sftp" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+cat > "$root/agent-bin/psql" <<'STUB'
+#!/usr/bin/env bash
+echo f
+STUB
+cat > "$root/agent-bin/ssh-keygen" <<'STUB'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+    if [[ $1 == -f ]]; then
+        printf 'priv\n' > "$2"
+        printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey test\n' > "$2.pub"
+        exit 0
+    fi
+    shift
+done
+STUB
+chmod +x "$root/agent-bin"/*
+PATH="$root/agent-bin:$PATH" BACKUP_POLL_SECONDS=30 bash "$(dirname "$(readlink -f "$0")")/../backup/agente.sh" >"$root/agent.log" 2>&1 &
+startup_pid=$!
+for _ in {1..100}; do [[ ! -e $BACKUP_DIR/.work.stale123 ]] && break; sleep 0.05; done
+[[ ! -e $BACKUP_DIR/.work.stale123 ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail 'o arranque nao removeu .work.* antigo'; }
+kill -TERM "$startup_pid"
+wait "$startup_pid" 2>/dev/null || true
+
+mkdir -p "$BACKUP_DIR/.work.active999"
+(
+    exec 9>"$BACKUP_STATE_DIR/.lock"
+    flock -n 9
+    touch "$root/lock-held"
+    sleep 30
+) &
+holder_pid=$!
+for _ in {1..100}; do [[ -f $root/lock-held ]] && break; sleep 0.05; done
+[[ -f $root/lock-held ]] || fail 'lock de teste nao adquirido'
+second_status=0
+PATH="$root/agent-bin:$PATH" BACKUP_POLL_SECONDS=30 bash "$(dirname "$(readlink -f "$0")")/../backup/agente.sh" >"$root/agent2.log" 2>&1 || second_status=$?
+kill -TERM "$holder_pid" 2>/dev/null || true
+wait "$holder_pid" 2>/dev/null || true
+(( second_status != 0 )) || fail 'segunda instancia devia falhar por lock'
+[[ -d $BACKUP_DIR/.work.active999 ]] || fail 'segunda instancia apagou .work.* de instancia ativa'
+rm -rf -- "$BACKUP_DIR/.work.active999"
+
+echo 'Agente de backup: sucesso, falha, repeticao espaçada, disco cheio, SIGTERM e limpeza de .work.* verificados.'
 
 # Manual backup (backup.sh) with docker replaced by a stub: age policy, safe failure and compatibility.
 [[ $EUID == 0 ]] || fail 'o backup manual exige root: execute no contentor de scripts/Validar.ps1'
@@ -87,7 +164,13 @@ case " $* " in
     *' exec -T postgres psql '*)
         [[ $STUB_PSQL == ok ]] || exit 2
         case $* in *to_regclass*) printf '%s\n' "$STUB_SCHEMA" ;; *) printf '%s\n' "$STUB_RECIPIENTS" ;; esac ;;
-    *' exec -T postgres pg_dump '*) echo 'dump paciente=Ficticio' ;;
+    *' exec -T postgres pg_dump '*)
+        if [[ ${STUB_SLOW_DUMP:-0} == 1 ]]; then
+            touch "$STUB_DUMP_READY"
+            echo 'dump paciente=Ficticio'
+            exec sleep 30
+        fi
+        echo 'dump paciente=Ficticio' ;;
     *' exec -T postgres pg_restore '*) cat > /dev/null ;;
     *' --entrypoint tar app '*) echo keys ;;
     *' --entrypoint age backup '*)
@@ -183,4 +266,23 @@ manual_backup failure
 STUB_PSQL=ok STUB_SCHEMA=''
 manual_backup failure
 
-echo 'Backup manual: cifra pela politica, falha segura, retencao e compatibilidade sem chaves verificadas.'
+# SIGTERM during manual backup removes the work folder and stale backup.* dirs without publishing an archive.
+rm -rf -- "$manual" "$root/manual-dump-ready"
+mkdir -p "$manual/backup.stale123"
+printf 'dump antigo\n' > "$manual/backup.stale123/database.dump"
+STUB_PSQL=ok STUB_SCHEMA=f STUB_RECIPIENTS='' STUB_SLOW_DUMP=1 STUB_DUMP_READY="$root/manual-dump-ready" \
+    PATH="$root/bin:$PATH" bash "$vps/backup.sh" > "$root/out" 2> "$root/err" &
+manual_pid=$!
+for _ in {1..100}; do [[ -f $root/manual-dump-ready ]] && break; sleep 0.05; done
+[[ -f $root/manual-dump-ready ]] || fail 'backup manual nao chegou ao pg_dump'
+[[ ! -e $manual/backup.stale123 ]] || fail 'backup manual nao limpou backup.* antigo no arranque'
+manual_work=$(find "$manual" -mindepth 1 -maxdepth 1 -type d -name 'backup.*' | head -n 1)
+[[ -n $manual_work && $(stat -c %a "$manual_work") == 700 ]] || fail 'pasta de trabalho do backup manual sem modo 700'
+kill -TERM "$manual_pid"
+manual_term_status=0
+wait "$manual_pid" || manual_term_status=$?
+(( manual_term_status != 0 )) || fail 'backup manual interrompido devia devolver erro'
+[[ -z $(find "$manual" -mindepth 1 -maxdepth 1 -name 'backup.*') ]] || fail 'SIGTERM deixou backup.* no backup manual'
+[[ -z $(find "$manual" -maxdepth 1 -type f -name 'gabineteflow-*') ]] || fail 'SIGTERM publicou arquivo no backup manual'
+
+echo 'Backup manual: cifra pela politica, falha segura, retencao, SIGTERM e compatibilidade sem chaves verificadas.'

@@ -7,11 +7,67 @@ if [[ ${1:-} == --plataforma ]]; then
     exec bash "$directory/gf-clientes" instalar-plataforma "$@"
 fi
 panel_credentials=$directory/secrets/painel-admin-inicial.txt
+first_install=false
+services_paused=false
+migration_started=false
+handled_failure=false
+active_child=""
 credentials_hint() {
     [[ -f $panel_credentials ]] || return 0
     printf 'Para consultar a conta inicial do painel Admin: sudo cat %s\n' "$panel_credentials" >&2
 }
-trap 'printf "A instalacao falhou na linha %s. Corrija o erro e execute novamente; os dados foram conservados.\n" "$LINENO" >&2; credentials_hint' ERR
+run_interruptible() {
+    "$@" &
+    active_child=$!
+    local status=0
+    wait "$active_child" || status=$?
+    active_child=""
+    return "$status"
+}
+restore_paused_services() {
+    if [[ $services_paused == true && $migration_started == false && $first_install != true ]]; then
+        echo 'A instalacao foi interrompida antes das migrations. A retomar os servicos parados.' >&2
+        "${compose[@]}" start proxy app admin backup || true
+        services_paused=false
+    fi
+}
+on_err() {
+    local result=$?
+    local line=$1
+    handled_failure=true
+    trap - ERR EXIT INT TERM HUP
+    set +e
+    restore_paused_services
+    printf 'A instalacao falhou na linha %s. Corrija o erro e execute novamente; os dados foram conservados.\n' "$line" >&2
+    credentials_hint
+    exit "$result"
+}
+on_signal() {
+    local code=$1
+    handled_failure=true
+    trap - ERR EXIT INT TERM HUP
+    set +e
+    if [[ -n ${active_child:-} ]]; then
+        kill -TERM "$active_child" 2>/dev/null || true
+        wait "$active_child" 2>/dev/null || true
+        active_child=""
+    fi
+    restore_paused_services
+    echo 'A instalacao foi interrompida. Os dados foram conservados.' >&2
+    credentials_hint
+    exit "$code"
+}
+on_exit() {
+    if [[ $handled_failure == false ]]; then
+        set +e
+        restore_paused_services
+    fi
+}
+trap 'on_err "$LINENO"' ERR
+trap on_exit EXIT
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
+trap 'on_signal 129' HUP
 
 test_mode=false
 check_dns=true
@@ -201,12 +257,14 @@ compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.
 "${compose[@]}" build app admin backup
 "${compose[@]}" up -d --wait --wait-timeout 120 postgres
 if [[ $first_install != true ]]; then
-    bash "$directory/backup.sh"
+    run_interruptible bash "$directory/backup.sh"
 fi
-"${compose[@]}" stop proxy app admin backup
-"${compose[@]}" run --rm --no-deps migrate
-"${compose[@]}" run --rm --no-deps admin-migrate
-bash "$directory/permissoes-runtime.sh"
+services_paused=true
+run_interruptible "${compose[@]}" stop proxy app admin backup
+migration_started=true
+run_interruptible "${compose[@]}" run --rm --no-deps migrate
+run_interruptible "${compose[@]}" run --rm --no-deps admin-migrate
+run_interruptible bash "$directory/permissoes-runtime.sh"
 if [[ -z ${PLATFORM_ADMIN_PASSWORD_HASH:-} ]]; then
     # Through stdin: neither the password nor the hash appear in a process list.
     panel_hash=$(sed -n 's/^Password: //p' "$panel_credentials" \
@@ -215,8 +273,9 @@ if [[ -z ${PLATFORM_ADMIN_PASSWORD_HASH:-} ]]; then
     printf "PLATFORM_ADMIN_PASSWORD_HASH='%s'\n" "$panel_hash" >> .env
 fi
 # Idempotent: an existing account and its current password are left unchanged.
-"${compose[@]}" run --rm --no-deps admin-provision
-"${compose[@]}" up -d --wait --wait-timeout 180 app admin proxy backup
+run_interruptible "${compose[@]}" run --rm --no-deps admin-provision
+run_interruptible "${compose[@]}" up -d --wait --wait-timeout 180 app admin proxy backup
+services_paused=false
 
 # Scheduled backups run in the backup service, configured in the Admin panel; remove the former cron entry.
 rm -f /etc/cron.d/gabineteflow /usr/local/sbin/gabineteflow-backup
