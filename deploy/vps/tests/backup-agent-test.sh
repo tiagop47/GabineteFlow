@@ -93,10 +93,16 @@ wait "$agent_pid" || term_status=$?
 [[ -z $(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -name '.work.*') ]] || fail 'SIGTERM deixou .work.* em claro'
 [[ $(archives) == 0 ]] || fail 'SIGTERM publicou arquivo incompleto'
 
-# Startup cleans stale .work.* directories after acquiring the lock, and never touches an active instance.
+# Startup cleans stale .work.*, *.partial, known.*/batch.*/sftp.*/.probe and orphan restore-check DBs after acquiring the lock, and never touches an active instance.
 mkdir -p "$root/agent-bin" "$BACKUP_DIR/.work.stale123"
 printf 'dump antigo\n' > "$BACKUP_DIR/.work.stale123/database.dump"
+printf 'parcial\n' > "$BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age.partial"
+printf 'known\n' > "$BACKUP_STATE_DIR/known.stale1"
+printf 'batch\n' > "$BACKUP_STATE_DIR/batch.stale1"
+printf 'sftp\n' > "$BACKUP_STATE_DIR/sftp.stale1"
+printf 'probe\n' > "$BACKUP_STATE_DIR/.probe"
 printf '%s' "$today" > "$BACKUP_STATE_DIR/last-scheduled"
+: > "$root/dropped-dbs.log"
 cat > "$root/agent-bin/age" <<'STUB'
 #!/usr/bin/env bash
 exit 0
@@ -107,7 +113,19 @@ exit 0
 STUB
 cat > "$root/agent-bin/psql" <<'STUB'
 #!/usr/bin/env bash
-echo f
+case "$*" in
+    *pg_database*)
+        printf 'gabineteflow_restore_check_20260101000000\n'
+        printf 'gabineteflow\n'
+        printf 'gabineteflow_restore_check_bad-name\n'
+        ;;
+    *) echo f ;;
+esac
+STUB
+cat > "$root/agent-bin/dropdb" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\${*: -1}" >> "$root/dropped-dbs.log"
+exit 0
 STUB
 cat > "$root/agent-bin/ssh-keygen" <<'STUB'
 #!/usr/bin/env bash
@@ -123,10 +141,65 @@ STUB
 chmod +x "$root/agent-bin"/*
 PATH="$root/agent-bin:$PATH" BACKUP_POLL_SECONDS=30 bash "$(dirname "$(readlink -f "$0")")/../backup/agente.sh" >"$root/agent.log" 2>&1 &
 startup_pid=$!
-for _ in {1..100}; do [[ ! -e $BACKUP_DIR/.work.stale123 ]] && break; sleep 0.05; done
+for _ in {1..100}; do [[ ! -e $BACKUP_DIR/.work.stale123 && -s $root/dropped-dbs.log ]] && break; sleep 0.05; done
 [[ ! -e $BACKUP_DIR/.work.stale123 ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail 'o arranque nao removeu .work.* antigo'; }
+[[ ! -e $BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age.partial ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail 'o arranque nao removeu *.partial orfao'; }
+[[ ! -e $BACKUP_STATE_DIR/known.stale1 && ! -e $BACKUP_STATE_DIR/batch.stale1 && ! -e $BACKUP_STATE_DIR/sftp.stale1 && ! -e $BACKUP_STATE_DIR/.probe ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail 'o arranque nao removeu temporarios SFTP orfaos'; }
+[[ $(cat "$root/dropped-dbs.log") == gabineteflow_restore_check_20260101000000 ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail "dropdb inesperado no arranque: $(cat "$root/dropped-dbs.log")"; }
 kill -TERM "$startup_pid"
 wait "$startup_pid" 2>/dev/null || true
+
+# SIGTERM during upload cleans known.*/batch.*/sftp.* and terminates the sftp process group.
+rm -f -- "$root/sftp-ready" "$root/sftp-child.pid" "$BACKUP_STATE_DIR"/known.* "$BACKUP_STATE_DIR"/batch.* "$BACKUP_STATE_DIR"/sftp.*
+printf 'archive' > "$BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age"
+printf 'sha' > "$BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age.sha256"
+(
+    install_traps
+    sftp() {
+        sleep 30 &
+        printf '%s\n' "$!" > "$root/sftp-child.pid"
+        touch "$root/sftp-ready"
+        wait
+    }
+    upload dest-1 example.invalid 22 backup /backups "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age"
+) &
+upload_pid=$!
+for _ in {1..100}; do [[ -f $root/sftp-ready ]] && break; sleep 0.05; done
+[[ -f $root/sftp-ready ]] || fail 'upload interrompivel nao chegou ao sftp'
+sftp_child_pid=$(cat "$root/sftp-child.pid")
+kill -TERM "$upload_pid"
+upload_status=0
+wait "$upload_pid" || upload_status=$?
+(( upload_status != 0 )) || fail 'SIGTERM durante upload devia devolver erro'
+! kill -0 "$sftp_child_pid" 2>/dev/null || { kill -KILL "$sftp_child_pid" 2>/dev/null || true; fail 'SIGTERM durante upload deixou processo filho sftp vivo'; }
+[[ -z $(find "$BACKUP_STATE_DIR" -mindepth 1 -maxdepth 1 \( -name 'known.*' -o -name 'batch.*' -o -name 'sftp.*' \)) ]] || fail 'SIGTERM durante upload deixou temporarios em $state'
+rm -f -- "$BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age" "$BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age.sha256"
+
+# SIGTERM during verify_restore terminates pg_restore and drops the scratch database.
+rm -f -- "$root/restore-ready" "$root/restore-child.pid" "$root/restore-dropped.log"
+: > "$root/restore-dropped.log"
+(
+    install_traps
+    createdb() { return 0; }
+    dropdb() { printf '%s\n' "${*: -1}" >> "$root/restore-dropped.log"; return 0; }
+    pg_restore() {
+        sleep 30 &
+        printf '%s\n' "$!" > "$root/restore-child.pid"
+        touch "$root/restore-ready"
+        wait
+    }
+    verify_restore "$root/fake.dump"
+) &
+restore_pid=$!
+for _ in {1..100}; do [[ -f $root/restore-ready ]] && break; sleep 0.05; done
+[[ -f $root/restore-ready ]] || fail 'verify_restore interrompivel nao chegou ao pg_restore'
+restore_child_pid=$(cat "$root/restore-child.pid")
+kill -TERM "$restore_pid"
+restore_status=0
+wait "$restore_pid" || restore_status=$?
+(( restore_status != 0 )) || fail 'SIGTERM durante verify_restore devia devolver erro'
+! kill -0 "$restore_child_pid" 2>/dev/null || { kill -KILL "$restore_child_pid" 2>/dev/null || true; fail 'SIGTERM durante verify_restore deixou pg_restore vivo'; }
+grep -q '^gabineteflow_restore_check_[0-9]\{14\}$' "$root/restore-dropped.log" || fail "SIGTERM durante verify_restore nao removeu a BD temporaria: $(cat "$root/restore-dropped.log")"
 
 mkdir -p "$BACKUP_DIR/.work.active999"
 (
@@ -174,6 +247,14 @@ case " $* " in
     *' exec -T postgres pg_restore '*) cat > /dev/null ;;
     *' --entrypoint tar app '*) echo keys ;;
     *' --entrypoint age backup '*)
+        if [[ $STUB_AGE == slow ]]; then
+            sleep 30 &
+            printf '%s\n' "$!" > "$STUB_AGE_CHILD_PID"
+            printf '%s\n' "$$" > "$STUB_AGE_PID"
+            touch "$STUB_AGE_READY"
+            wait
+            exit 0
+        fi
         cat > "$STUB_INPUT"
         case $STUB_AGE in
             fail) echo 'age: erro' >&2; exit 1 ;;
@@ -284,5 +365,25 @@ wait "$manual_pid" || manual_term_status=$?
 (( manual_term_status != 0 )) || fail 'backup manual interrompido devia devolver erro'
 [[ -z $(find "$manual" -mindepth 1 -maxdepth 1 -name 'backup.*') ]] || fail 'SIGTERM deixou backup.* no backup manual'
 [[ -z $(find "$manual" -maxdepth 1 -type f -name 'gabineteflow-*') ]] || fail 'SIGTERM publicou arquivo no backup manual'
+
+# SIGTERM during encrypt_archive kills the entire tar | age process group before removing $work.
+rm -rf -- "$manual" "$root/age-ready" "$root/age.pid" "$root/age-child.pid"
+mkdir -p "$manual"
+STUB_PSQL=ok STUB_SCHEMA=t STUB_RECIPIENTS=$key1 STUB_AGE=slow STUB_SLOW_DUMP=0 \
+    STUB_AGE_READY="$root/age-ready" STUB_AGE_PID="$root/age.pid" STUB_AGE_CHILD_PID="$root/age-child.pid" \
+    PATH="$root/bin:$PATH" bash "$vps/backup.sh" > "$root/out" 2> "$root/err" &
+encrypt_pid=$!
+for _ in {1..100}; do [[ -f $root/age-ready ]] && break; sleep 0.05; done
+[[ -f $root/age-ready ]] || fail 'backup manual nao chegou ao encrypt_archive'
+age_pid=$(cat "$root/age.pid")
+age_child_pid=$(cat "$root/age-child.pid")
+kill -TERM "$encrypt_pid"
+encrypt_term_status=0
+wait "$encrypt_pid" || encrypt_term_status=$?
+(( encrypt_term_status != 0 )) || fail 'SIGTERM durante encrypt_archive devia devolver erro'
+! kill -0 "$age_pid" 2>/dev/null || { kill -KILL "$age_pid" 2>/dev/null || true; fail 'SIGTERM durante encrypt_archive deixou o processo age vivo'; }
+! kill -0 "$age_child_pid" 2>/dev/null || { kill -KILL "$age_child_pid" 2>/dev/null || true; fail 'SIGTERM durante encrypt_archive deixou processo filho do pipeline vivo'; }
+[[ -z $(find "$manual" -mindepth 1 -maxdepth 1 -name 'backup.*') ]] || fail 'SIGTERM durante encrypt_archive deixou backup.*'
+[[ -z $(find "$manual" -maxdepth 1 -type f -name 'gabineteflow-*') ]] || fail 'SIGTERM durante encrypt_archive publicou arquivo'
 
 echo 'Backup manual: cifra pela politica, falha segura, retencao, SIGTERM e compatibilidade sem chaves verificadas.'
