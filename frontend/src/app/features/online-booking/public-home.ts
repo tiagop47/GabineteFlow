@@ -46,6 +46,7 @@ import {
 } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
+import { PublicMapCard } from './public-map-card';
 import { PublicState } from './public-state';
 
 interface ServiceGroup {
@@ -82,6 +83,7 @@ const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
     BookingPrivacy,
     PublicAvatar,
     PublicHeader,
+    PublicMapCard,
     PublicState,
     ...UI_PRIMITIVES,
   ],
@@ -332,6 +334,22 @@ export class PublicHome {
     if (count <= 1) return 'max-w-xl grid-cols-1';
     if (count === 2) return 'grid-cols-1 sm:grid-cols-2';
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+  });
+
+  protected readonly nextAvailableSlot = computed<string | null>(() => {
+    const home = this.home();
+    if (!home) return null;
+    let earliestMs = Number.POSITIVE_INFINITY;
+    let earliestIso: string | null = null;
+    for (const item of this.equipmentAvailability().values()) {
+      if (item.inMaintenance || !item.nextFreeStartsAtUtc) continue;
+      const ms = Date.parse(item.nextFreeStartsAtUtc);
+      if (Number.isFinite(ms) && ms < earliestMs) {
+        earliestMs = ms;
+        earliestIso = item.nextFreeStartsAtUtc;
+      }
+    }
+    return earliestIso ? timeLabel(earliestIso, home.timeZone) : null;
   });
 
   protected equipmentEstimate(id: string): { label: string; serviceId: string | null } | null {
