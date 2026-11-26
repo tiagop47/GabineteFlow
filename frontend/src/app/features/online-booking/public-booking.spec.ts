@@ -24,6 +24,8 @@ describe('Marcação online para o cliente', () => {
     reference: 'ABC12345',
     serviceName: 'Avaliação',
   };
+  const contact = { name: 'Maria Silva', phone: '+351912345678', email: 'maria@example.test' };
+  const portalSession = '/api/patient-portal/session/gabinete';
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
   const buttons = () =>
     Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
@@ -737,7 +739,11 @@ describe('Marcação online para o cliente', () => {
     expect(links[0].getAttribute('href')).toContain('retomar=');
     expect(text()).toContain('a conta é criada automaticamente');
     expect(text()).not.toContain('Criar conta');
-    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    for (const field of ['name', 'phone', 'email']) {
+      expect(root.querySelector<HTMLInputElement>(`[formcontrolname="${field}"]`)?.value).toBe('');
+    }
+    expect(root.querySelector('button[type="submit"]')).toBeNull();
+    TestBed.inject(HttpTestingController).expectNone(portalSession + '/requests');
   });
 
   it('mostra os contactos da sessão na revisão e permite enviar após aceitar o consentimento', async () => {
@@ -755,9 +761,19 @@ describe('Marcação online para o cliente', () => {
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain(
       'Rever pedido',
     );
-    expect(text()).toContain('Maria Silva');
+    expect(text()).toMatch(/A marcar como\s+Maria Silva/);
     expect(text()).toContain('+351912345678');
     expect(text()).toContain('maria@example.test');
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('input[formcontrolname="name"]')).toBeNull();
+    expect(
+      root.querySelector(
+        'button[aria-label="Terminar sessão"][title="Terminar sessão"] gf-icon[name="logout"]',
+      ),
+    ).not.toBeNull();
+    expect(sessionStorage.getItem('gabineteflow.booking-draft.gabinete')).not.toContain(
+      contact.email,
+    );
     const submit = buttons().find((b) => b.textContent?.includes('Enviar pedido de marcação'));
     expect(submit?.disabled).toBe(true);
     const consent = fixture.nativeElement.querySelector(
@@ -773,6 +789,86 @@ describe('Marcação online para o cliente', () => {
         ) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
+    click('Enviar pedido de marcação');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(portalSession).flush({ token: 'renewed-csrf', contact });
+    await settle();
+    const request = http.expectOne(portalSession + '/requests');
+    expect(request.request.headers.get('Idempotency-Key')).toBeTruthy();
+    expect(request.request.body).toMatchObject({ ...contact, consent: true });
+    request.flush(receipt);
+    await settle();
+    expect(text()).toContain(receipt.reference);
+  });
+
+  it('permite alterar os contactos deste pedido no formulário preenchido', async () => {
+    await openIdentification(true, contact);
+    click('Alterar dados');
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe(
+      contact.name,
+    );
+    expect(root.querySelector<HTMLInputElement>('[formcontrolname="phone"]')?.value).toBe(
+      '912345678',
+    );
+    expect(root.querySelector<HTMLInputElement>('[formcontrolname="email"]')?.value).toBe(
+      contact.email,
+    );
+  });
+
+  it('volta ao formulário vazio com o mesmo serviço e horário quando a sessão expira', async () => {
+    await openIdentification(true, contact);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    fixture.detectChanges();
+    click('Enviar pedido de marcação');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(portalSession).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    http.expectNone(portalSession + '/requests');
+    expect(text()).toContain('A sessão terminou');
+    expect(text()).not.toContain(contact.name);
+    for (const field of ['name', 'phone', 'email']) {
+      expect(root.querySelector<HTMLInputElement>(`[formcontrolname="${field}"]`)?.value).toBe('');
+    }
+    const summary = root.querySelector('aside');
+    expect(summary?.textContent).toContain('Avaliação');
+    expect(summary?.textContent).toContain('09:00');
+  });
+
+  it('termina a sessão pelo ícone da marcação e mantém a seleção', async () => {
+    await openIdentification(true, contact);
+    const root = fixture.nativeElement as HTMLElement;
+    const logout = root.querySelector<HTMLButtonElement>('button[aria-label="Terminar sessão"]')!;
+    logout.click();
+    fixture.detectChanges();
+    expect(logout.getAttribute('aria-busy')).toBe('true');
+    const http = TestBed.inject(HttpTestingController);
+    const request = http.expectOne({ method: 'POST', url: '/api/patient-portal/session/logout' });
+    expect(request.request.headers.get('X-CSRF-TOKEN')).toBe('portal-csrf');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await settle();
+    expect(root.querySelector('button[aria-label="Terminar sessão"]')).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe('');
+    expect(root.querySelector('aside')?.textContent).toContain('09:00');
+  });
+
+  it('impede o envio de contactos da conta anterior quando o cookie muda', async () => {
+    await openIdentification(true, contact);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    fixture.detectChanges();
+    click('Enviar pedido de marcação');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(portalSession).flush({
+      token: 'another-csrf',
+      contact: { name: null, phone: null, email: 'outra@example.test' },
+    });
+    await settle();
+    http.verify();
+    expect(root.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe('');
+    expect(text()).not.toContain(contact.name);
   });
 
   it.each([
