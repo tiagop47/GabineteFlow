@@ -1149,20 +1149,49 @@ describe('Página pública (/g/:slug)', () => {
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
     fixture.detectChanges();
-    http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
-      {
-        equipmentId: 'eq-1',
-        name: 'Ondas de Choque',
-        imageUrl: null,
-        inMaintenance: false,
-        nextFreeStartsAtUtc: '2026-11-07T15:25:00Z',
-        serviceId: fullHome.services[0].id,
-      },
-    ]);
-    fixture.detectChanges();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-07T10:00:00Z'));
+      http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+        {
+          equipmentId: 'eq-1',
+          name: 'Ondas de Choque',
+          imageUrl: null,
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-07T15:25:00Z',
+          serviceId: fullHome.services[0].id,
+        },
+        {
+          equipmentId: 'eq-2',
+          name: 'Solário 2',
+          imageUrl: null,
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-08T09:00:00Z',
+          serviceId: fullHome.services[0].id,
+        },
+      ]);
+      fixture.detectChanges();
 
-    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    expect(hero.textContent).toContain('Próxima vaga hoje às 15:25');
+      const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+      expect(hero.textContent).toContain('Próxima vaga hoje às 15:25');
+
+      // When only tomorrow's slot is available, shows "amanhã às HH:MM"
+      window.dispatchEvent(new Event('focus'));
+      http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+        {
+          equipmentId: 'eq-2',
+          name: 'Solário 2',
+          imageUrl: null,
+          inMaintenance: false,
+          nextFreeStartsAtUtc: '2026-11-08T09:00:00Z',
+          serviceId: fullHome.services[0].id,
+        },
+      ]);
+      fixture.detectChanges();
+      expect(hero.textContent).toContain('Próxima vaga amanhã às 09:00');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('usa linguagem neutra e sem eyebrows em maiúsculas nas secções redesenhadas', () => {
@@ -1233,6 +1262,8 @@ describe('Página pública (/g/:slug)', () => {
       unobserve() {}
     }
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-26T10:00:00Z'));
 
     try {
       fixture.detectChanges();
@@ -1268,11 +1299,12 @@ describe('Página pública (/g/:slug)', () => {
 
       const bar = root().querySelector('aside.sticky-cta-bar');
       expect(bar).not.toBeNull();
-      expect(bar?.textContent).toContain('Próxima vaga 15:25');
+      expect(bar?.textContent).toContain('Próxima vaga hoje às 15:25');
       const cta = bar?.querySelector<HTMLAnchorElement>('a[href="/marcar/gabinete-exemplo"]');
       expect(cta?.textContent?.trim()).toBe('Marcar');
       expect(cta?.classList.contains('w-full')).toBe(false);
     } finally {
+      vi.useRealTimers();
       vi.stubGlobal('IntersectionObserver', originalIo);
     }
   });
