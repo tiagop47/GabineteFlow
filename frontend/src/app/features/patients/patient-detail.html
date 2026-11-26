@@ -42,26 +42,25 @@
   @if (secondaryActions() > 1) {
   <div actions class="relative" data-more-actions>
     <button
+      #moreTrigger
       gfButton
       variant="secondary"
       type="button"
       class="max-md:w-full"
-      aria-haspopup="menu"
+      aria-controls="patient-more-actions"
       [attr.aria-expanded]="moreOpen()"
       (click)="moreOpen.update((open) => !open)"
     >
       Mais ações <gf-icon name="chevronDown" />
     </button>
-    @if (moreOpen()) {
     <div
+      id="patient-more-actions"
+      [hidden]="!moreOpen()"
       class="absolute right-0 z-20 mt-1 flex w-56 flex-col gap-0.5 rounded-md border border-line bg-surface p-1 text-left shadow-card"
-      role="menu"
-      aria-label="Mais ações"
     >
-      @if (canManageClinical()) {
+      @if (moreOpen()) { @if (canManageClinical()) {
       <button
         type="button"
-        role="menuitem"
         gfButton
         variant="quiet"
         class="w-full justify-start"
@@ -73,7 +72,6 @@
       }
       <button
         type="button"
-        role="menuitem"
         gfButton
         variant="quiet"
         class="w-full justify-start"
@@ -87,7 +85,6 @@
       @if (canArchive()) {
       <button
         type="button"
-        role="menuitem"
         gfButton
         variant="quiet"
         class="w-full justify-start"
@@ -98,7 +95,6 @@
       } @else if (canReactivate()) {
       <button
         type="button"
-        role="menuitem"
         gfButton
         variant="quiet"
         class="w-full justify-start"
@@ -108,7 +104,6 @@
       </button>
       } @if (canOpenCommunications()) {
       <a
-        role="menuitem"
         gfButton
         variant="quiet"
         class="w-full justify-start"
@@ -117,9 +112,8 @@
       >
         <gf-icon name="message" />Comunicações
       </a>
-      }
+      } }
     </div>
-    }
   </div>
   } @else {
   <button

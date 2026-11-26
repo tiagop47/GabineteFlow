@@ -95,6 +95,30 @@ function openMoreActions(element: HTMLElement, detectChanges: () => void): void 
 }
 
 describe('Ficha do paciente', () => {
+  it('fecha Mais ações com Escape e devolve o foco ao botão que abriu a lista', async () => {
+    const { fixture } = setup(['Admin']);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    openMoreActions(root, () => fixture.detectChanges());
+    const trigger = root.querySelector<HTMLButtonElement>('[data-more-actions] button')!;
+    const actions = root.querySelector('#' + trigger.getAttribute('aria-controls'))!;
+    const edit = Array.from(actions.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Editar cliente'),
+    )!;
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.hasAttribute('aria-haspopup')).toBe(false);
+    expect(actions.querySelector('[role="menuitem"]')).toBeNull();
+
+    edit.focus();
+    expect(document.activeElement).toBe(edit);
+    edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('repete a leitura da ficha, anuncia a carga e retira o alerta após recuperar', async () => {
     const recovered = new Subject<Patient>();
     const read = vi
@@ -609,11 +633,11 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.textContent).toContain('Arquivado');
     expect(element.textContent).toContain('avisos automáticos');
     expect(findButton(element, 'Marcar')?.disabled).toBe(true);
-    expect(findButton(element, 'Novo registo clínico')?.disabled).toBe(true);
-    expect(findButton(element, 'Arquivar cliente')).toBeUndefined();
-
     openMoreActions(element, () => fixture.detectChanges());
-    const reactivateBtn = findButton(element, 'Reativar cliente');
+    const actions = element.querySelector('#patient-more-actions')!;
+    expect(findButton(actions, 'Novo registo clínico')?.disabled).toBe(true);
+    expect(findButton(actions, 'Arquivar cliente')).toBeUndefined();
+    const reactivateBtn = findButton(actions, 'Reativar cliente');
     expect(reactivateBtn).toBeDefined();
     reactivateBtn!.click();
     fixture.detectChanges();
