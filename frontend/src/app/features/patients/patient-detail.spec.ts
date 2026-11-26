@@ -178,6 +178,7 @@ describe('Ficha do paciente', () => {
     expect(clinicalTimeline).toHaveBeenCalledWith('patient');
     expect(text).toContain('Registo clínico e evolução');
     expect(text).toContain('Evolução e anamnese');
+    expect(text).toContain('Registe a primeira consulta');
     fixture.destroy();
   });
 
