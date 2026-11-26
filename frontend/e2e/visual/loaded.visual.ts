@@ -100,7 +100,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
         page.getByRole('heading', { level: 1, name: 'Beatriz Almeida Costa' }),
       ).toBeVisible();
       await expect(
-        page.getByRole('heading', { level: 2, name: 'Consultas do paciente' }),
+        page.getByRole('heading', { level: 2, name: 'Marcações do cliente' }),
       ).toBeVisible();
     },
   },
