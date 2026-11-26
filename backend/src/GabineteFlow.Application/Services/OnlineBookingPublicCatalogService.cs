@@ -67,7 +67,13 @@ public sealed class OnlineBookingPublicCatalogService(
             home.Intro,
             profile.ShowContacts && hasContacts ? contacts : null,
             profile.Highlights.ToArray(),
-            profile.ShowServices ? home.Services : [],
+            profile.ShowServices
+                ? (
+                    profile.ShowPrices
+                        ? home.Services
+                        : home.Services.Select(s => s with { Price = null }).ToList()
+                )
+                : [],
             profile.ShowTeam ? home.Team : [],
             profile.ShowEquipment
                 ? home
@@ -171,8 +177,9 @@ public sealed class OnlineBookingPublicCatalogService(
             .ToList();
     }
 
-    /// <summary>Estimated next free start today per published machine, with the same published hours, notice
-    /// window and occupancy rules as the public slot search. Online requests still need confirmation.</summary>
+    /// <summary>Estimated next free start within the next 7 civil days per published machine, with the same
+    /// published hours, notice window and occupancy rules as the public slot search. Searches at most once per
+    /// machine using its shortest published service. Online requests still need confirmation.</summary>
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
         PublicBookingTarget target,
         CancellationToken ct
@@ -186,17 +193,22 @@ public sealed class OnlineBookingPublicCatalogService(
         var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
         var now = clock.GetUtcNow();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime);
-        var (dayStart, dayEnd) = OnlineBookingSlotHelper.DayBounds(today, tz);
+        var (dayStart, _) = OnlineBookingSlotHelper.DayBounds(today, tz);
+        // 7 civil days in the clinic time zone: end is local midnight of the 8th day (today + 7) in UTC.
+        var (_, weekEnd) = OnlineBookingSlotHelper.DayBounds(today.AddDays(6), tz);
         var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, now);
         var from = OnlineBookingSlotHelper
             .Align(dayStart > earliest ? dayStart : earliest, OnlineBookingService.StepMinutes)
             .ToUniversalTime();
-        var to = (dayEnd < latest ? dayEnd : latest).ToUniversalTime();
-        var services = (await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct))
+        var to = (weekEnd < latest ? weekEnd : latest).ToUniversalTime();
+        var shortestServiceByMachine = (
+            await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct)
+        )
             .Where(x => x.EquipmentId is not null)
             .OrderBy(x => x.DurationMinutes)
             .ThenBy(x => x.Id)
-            .ToList();
+            .GroupBy(x => x.EquipmentId!.Value)
+            .ToDictionary(g => g.Key, g => g.First());
         var practitioners = (await booking.ListBookablePractitionersAsync(target.ClinicId, ct))
             .Select(p => p.Id)
             .ToArray();
@@ -205,31 +217,68 @@ public sealed class OnlineBookingPublicCatalogService(
         {
             DateTimeOffset? next = null;
             Guid? serviceId = null;
-            if (!machine.InMaintenance && practitioners.Length > 0)
-                foreach (var service in services.Where(x => x.EquipmentId == machine.EquipmentId))
-                {
-                    if (from.AddMinutes(service.DurationMinutes) > to)
-                        continue;
-                    var found = await slots.SearchManyAsync(
-                        target.ClinicId,
-                        practitioners,
-                        service.Id,
-                        from,
-                        to,
-                        OnlineBookingService.StepMinutes,
-                        ct
-                    );
-                    var first = found.Values.SelectMany(x => x.Items).Min(x => (DateTimeOffset?)x.StartsAt);
-                    // Shorter services come first, so a tie keeps the shortest one.
-                    if (first is not null && (next is null || first < next))
-                    {
-                        next = first;
-                        serviceId = service.Id;
-                    }
-                }
+            if (
+                !machine.InMaintenance
+                && practitioners.Length > 0
+                && shortestServiceByMachine.TryGetValue(machine.EquipmentId, out var service)
+            )
+            {
+                next = await FindFirstSlotAsync(
+                    target.ClinicId,
+                    practitioners,
+                    service.Id,
+                    service.DurationMinutes,
+                    from,
+                    to,
+                    ct
+                );
+                if (next is not null)
+                    serviceId = service.Id;
+            }
             result.Add(machine with { NextFreeStartsAtUtc = next, ServiceId = serviceId });
         }
         return result;
+    }
+
+    private async Task<DateTimeOffset?> FindFirstSlotAsync(
+        Guid clinicId,
+        Guid[] practitioners,
+        Guid serviceId,
+        int durationMinutes,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    )
+    {
+        var cursor = from;
+        while (cursor.AddMinutes(durationMinutes) <= to)
+        {
+            var chunkEnd = cursor.AddDays(7);
+            if (chunkEnd > to)
+                chunkEnd = to;
+            var found = await slots.SearchManyAsync(
+                clinicId,
+                practitioners,
+                serviceId,
+                cursor,
+                chunkEnd,
+                OnlineBookingService.StepMinutes,
+                ct
+            );
+            var first = found.Values.SelectMany(x => x.Items).Min(x => (DateTimeOffset?)x.StartsAt);
+            if (first is not null)
+                return first;
+            if (chunkEnd >= to)
+                break;
+            var nextCursor = OnlineBookingSlotHelper.Align(
+                chunkEnd.AddMinutes(-durationMinutes),
+                OnlineBookingService.StepMinutes
+            );
+            if (nextCursor <= cursor)
+                break;
+            cursor = nextCursor;
+        }
+        return null;
     }
 
     public Task<OnlineBookingReceipt> RequestAsync(
