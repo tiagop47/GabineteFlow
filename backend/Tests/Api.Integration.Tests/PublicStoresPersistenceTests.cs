@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
-/// <summary>Real-query coverage of GET /api/public/booking/stores: only published pages of active
+/// <summary>Real-query coverage of GET /api/public/stores: only published pages of active
 /// establishments of the single installation company, with the same public fields as /g/:slug.</summary>
 public sealed class PublicStoresPersistenceTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
@@ -139,7 +139,7 @@ public sealed class PublicStoresPersistenceTests(PostgresFixture fixture) : ICla
         }
 
         using var client = fixture.Client();
-        using var response = await client.GetAsync("/api/public/booking/stores");
+        using var response = await client.GetAsync("/api/public/stores");
         var raw = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == System.Net.HttpStatusCode.OK, raw);
         Assert.True(response.Headers.CacheControl!.NoStore);

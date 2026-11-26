@@ -376,7 +376,7 @@ export class OnlineBookingApi {
     });
   }
   stores() {
-    return this.http.get<PublicStoreList>('/api/public/booking/stores', {
+    return this.http.get<PublicStoreList>('/api/public/stores', {
       context: this.anonymousContext(),
     });
   }
