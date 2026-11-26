@@ -181,6 +181,28 @@ describe('Qualidade da página pública', () => {
     expect(result.ready).toBe(true);
   });
 
+  it('ordena os itens: em falta, recomendado, OK e «não se aplica» no fim', () => {
+    const result = computePageQuality(
+      baseInput({
+        tagline: 'Curta', // missing
+        openingHours: '', // missing
+        highlights: [], // attention
+        team: [{ id: 'p1', name: 'Ana', hasPhoto: false }], // attention
+        equipment: [], // não se aplica
+      }),
+    );
+    const groups = result.items.map((entry) =>
+      !entry.applies ? 'na' : entry.state === 'missing' ? 'missing' : entry.state,
+    );
+    const rank = { missing: 0, attention: 1, ok: 2, na: 3 } as const;
+    const sorted = [...groups].sort((a, b) => rank[a] - rank[b]);
+    expect(groups).toEqual(sorted);
+    expect(groups[0]).toBe('missing');
+    expect(groups.at(-1)).toBe('na');
+    // A ordem dentro de cada grupo segue a ordem original dos itens.
+    expect(result.items.map((entry) => entry.id).slice(0, 2)).toEqual(['tagline', 'hours']);
+  });
+
   it('sinaliza a capa em falta e a verificação pendente', () => {
     const missing = computePageQuality(baseInput({ coverPresent: false }));
     expect(item(missing, 'cover').state).toBe('missing');
