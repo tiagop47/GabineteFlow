@@ -110,7 +110,7 @@ public sealed class PublicPageMetadata(
                     max-width: 32rem;
                     background: var(--surface);
                     border: 1px solid var(--line);
-                    border-radius: 14px;
+                    border-radius: 28px;
                     padding: 32px 24px;
                     text-align: center;
                     box-shadow: 0 1px 2px rgb(36 59 50 / 0.06);
@@ -140,7 +140,7 @@ public sealed class PublicPageMetadata(
                     min-height: 44px;
                     min-width: 44px;
                     padding: 10px 20px;
-                    border-radius: 10px;
+                    border-radius: 999px;
                     background: var(--brand);
                     color: #fffefa;
                     font: inherit;
