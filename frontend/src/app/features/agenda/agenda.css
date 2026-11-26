@@ -16,7 +16,7 @@
   scroll-padding-block-start: 3rem;
   scroll-padding-inline-start: 4rem;
 }
-@media screen and (max-width: 767px) {
+@media screen {
   .reception-list:not(.open) {
     display: none;
   }
