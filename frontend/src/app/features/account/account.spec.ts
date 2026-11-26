@@ -8,6 +8,35 @@ import { Session } from '../../core/auth';
 import { Account } from './account';
 
 describe('A minha conta', () => {
+  const originalShowModal = Object.getOwnPropertyDescriptor(
+    HTMLDialogElement.prototype,
+    'showModal',
+  );
+  const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+
+  beforeAll(() => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      },
+    });
+  });
+
+  afterAll(() => {
+    if (originalShowModal)
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  });
+
   const user = {
     id: 'u',
     name: 'Sofia',
@@ -314,5 +343,55 @@ describe('A minha conta', () => {
     await pending;
     expect(component['error']()).toContain('errada');
     expect(TestBed.inject(Router).url).toBe('/conta');
+  });
+
+  it('mostra a secção de PIN na própria conta quando existe staffMemberId e a mudança não é forçada', async () => {
+    TestBed.inject(Session).user.set({ ...user, staffMemberId: 'staff-self-1' });
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+
+    expect(host.textContent).toContain('PIN do tablet de assinatura');
+    const setButton = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Definir / alterar PIN'),
+    )!;
+    setButton.click();
+    fixture.detectChanges();
+
+    const [pinInput, confirmInput] = Array.from(
+      host.querySelectorAll<HTMLInputElement>('dialog input'),
+    );
+    pinInput.value = '4321';
+    pinInput.dispatchEvent(new Event('input'));
+    confirmInput.value = '4321';
+    confirmInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    host.querySelector<HTMLButtonElement>('dialog button[type="submit"]')!.click();
+    const http = TestBed.inject(HttpTestingController);
+    const req = http.expectOne('/api/team/members/staff-self-1/pin');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ pin: '4321' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(host.textContent).toContain('PIN guardado.');
+  });
+
+  it('oculta a secção de PIN sem staffMemberId ou durante mudança forçada de palavra-passe', () => {
+    const session = TestBed.inject(Session);
+    session.user.set({ ...user, staffMemberId: null });
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'PIN do tablet de assinatura',
+    );
+
+    session.user.set({ ...user, staffMemberId: 'staff-self-1', mustChangePassword: true });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'PIN do tablet de assinatura',
+    );
   });
 });

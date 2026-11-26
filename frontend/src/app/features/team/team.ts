@@ -27,6 +27,7 @@ import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
+import { StaffPinSection } from '../../shared/staff-pin-section';
 import { TeamAgendaSetup } from './team-agenda-setup';
 import { ToastService } from '../../shared/ui/toast';
 
@@ -48,7 +49,14 @@ const isConflict = (e: unknown) => e instanceof HttpErrorResponse && e.status ==
 
 @Component({
   selector: 'gf-team',
-  imports: [ReactiveFormsModule, PageHeader, TeamAgendaSetup, Dialog, UI_PRIMITIVES],
+  imports: [
+    ReactiveFormsModule,
+    PageHeader,
+    TeamAgendaSetup,
+    Dialog,
+    StaffPinSection,
+    UI_PRIMITIVES,
+  ],
   templateUrl: './team.html',
   styleUrl: './team.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -379,6 +387,11 @@ export class Team {
     });
   }
   protected readonly permissionOptions = STAFF_PERMISSIONS;
+  protected readonly canManageTeam = computed(
+    () =>
+      this.session.user()?.organizationRole === 'Leader' &&
+      (this.session.user()?.capabilities?.includes('Team.Manage') ?? false),
+  );
   protected isLeaderSelf(member: TeamMember): boolean {
     return (
       member.userId === this.session.user()?.id &&

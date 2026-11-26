@@ -432,7 +432,13 @@
     O perfil de Funcionário dá acesso apenas à própria agenda e aos dados permitidos do gabinete.
     Outros papéis devem ser atribuídos explicitamente.
   </p>
-  @if (member.userId !== session.user()?.id && member.active) {
+  @if (canManageTeam()) {
+  <gf-staff-pin-section
+    [staffMemberId]="member.id"
+    [memberName]="member.name"
+    [disabled]="busy()"
+  />
+  } @if (member.userId !== session.user()?.id && member.active) {
   <div class="danger-zone">
     <div>
       <strong>Repor palavra-passe</strong>

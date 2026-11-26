@@ -7,99 +7,108 @@
     </div>
   </section>
   <section class="login-side">
-    <form [formGroup]="form" (ngSubmit)="submit()">
-      <h2>{{ forced() ? 'Escolha a sua palavra-passe' : 'Alterar palavra-passe' }}</h2>
-      @if (forced()) {
-      <p class="subtle">
-        A sua palavra-passe foi reposta por outra pessoa. Introduza a temporária que recebeu e
-        escolha a sua.
-      </p>
-      } @let currentInvalid = form.controls.currentPassword.touched &&
-      form.controls.currentPassword.invalid; @let newInvalid = form.controls.newPassword.touched &&
-      form.controls.newPassword.invalid; @let confirmInvalid = form.controls.confirmation.touched &&
-      (form.controls.confirmation.invalid || form.hasError('mismatch'));
-      <div class="field">
-        <label for="account-current" class="text-sm font-medium text-ink"
-          >{{ forced() ? 'Palavra-passe temporária' : 'Palavra-passe atual' }}</label
-        >
-        <input
-          id="account-current"
-          gfField
-          type="password"
-          formControlName="currentPassword"
-          autocomplete="current-password"
-          required
-          maxlength="512"
-          [attr.aria-invalid]="currentInvalid || null"
-          [attr.aria-describedby]="currentInvalid ? 'account-current-error' : null"
-        />
-        @if (currentInvalid) {
-        <p id="account-current-error" class="field-error" role="alert">
-          {{ fieldError('currentPassword') }}
+    <div class="grid w-full max-w-96 gap-2">
+      <form [formGroup]="form" (ngSubmit)="submit()">
+        <h2>{{ forced() ? 'Escolha a sua palavra-passe' : 'Alterar palavra-passe' }}</h2>
+        @if (forced()) {
+        <p class="subtle">
+          A sua palavra-passe foi reposta por outra pessoa. Introduza a temporária que recebeu e
+          escolha a sua.
         </p>
-        }
-      </div>
-      <div class="field">
-        <label for="account-new" class="text-sm font-medium text-ink">Nova palavra-passe</label>
-        <input
-          id="account-new"
-          gfField
-          type="password"
-          formControlName="newPassword"
-          autocomplete="new-password"
-          required
-          minlength="15"
-          maxlength="512"
-          [attr.aria-invalid]="newInvalid || null"
-          [attr.aria-describedby]="
+        } @let currentInvalid = form.controls.currentPassword.touched &&
+        form.controls.currentPassword.invalid; @let newInvalid = form.controls.newPassword.touched
+        && form.controls.newPassword.invalid; @let confirmInvalid =
+        form.controls.confirmation.touched && (form.controls.confirmation.invalid ||
+        form.hasError('mismatch'));
+        <div class="field">
+          <label for="account-current" class="text-sm font-medium text-ink"
+            >{{ forced() ? 'Palavra-passe temporária' : 'Palavra-passe atual' }}</label
+          >
+          <input
+            id="account-current"
+            gfField
+            type="password"
+            formControlName="currentPassword"
+            autocomplete="current-password"
+            required
+            maxlength="512"
+            [attr.aria-invalid]="currentInvalid || null"
+            [attr.aria-describedby]="currentInvalid ? 'account-current-error' : null"
+          />
+          @if (currentInvalid) {
+          <p id="account-current-error" class="field-error" role="alert">
+            {{ fieldError('currentPassword') }}
+          </p>
+          }
+        </div>
+        <div class="field">
+          <label for="account-new" class="text-sm font-medium text-ink">Nova palavra-passe</label>
+          <input
+            id="account-new"
+            gfField
+            type="password"
+            formControlName="newPassword"
+            autocomplete="new-password"
+            required
+            minlength="15"
+            maxlength="512"
+            [attr.aria-invalid]="newInvalid || null"
+            [attr.aria-describedby]="
             'account-password-rules' + (newInvalid ? ' account-new-error' : '')
           "
-        />
-        <p id="account-password-rules" class="help">
-          Mínimo 15 caracteres, com uma maiúscula e 3 números.
-        </p>
-        @if (newInvalid) {
-        <p id="account-new-error" class="field-error" role="alert">
-          {{ fieldError('newPassword') }}
-        </p>
+          />
+          <p id="account-password-rules" class="help">
+            Mínimo 15 caracteres, com uma maiúscula e 3 números.
+          </p>
+          @if (newInvalid) {
+          <p id="account-new-error" class="field-error" role="alert">
+            {{ fieldError('newPassword') }}
+          </p>
+          }
+        </div>
+        <div class="field">
+          <label for="account-confirm" class="text-sm font-medium text-ink"
+            >Confirmar nova palavra-passe</label
+          >
+          <input
+            id="account-confirm"
+            gfField
+            type="password"
+            formControlName="confirmation"
+            autocomplete="new-password"
+            required
+            maxlength="512"
+            [attr.aria-invalid]="confirmInvalid || null"
+            [attr.aria-describedby]="confirmInvalid ? 'account-confirm-error' : null"
+          />
+          @if (confirmInvalid) {
+          <p id="account-confirm-error" class="field-error" role="alert">
+            {{ fieldError('confirmation') }}
+          </p>
+          }
+        </div>
+        @if (error()) {
+        <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
         }
-      </div>
-      <div class="field">
-        <label for="account-confirm" class="text-sm font-medium text-ink"
-          >Confirmar nova palavra-passe</label
+        <button
+          gfButton
+          variant="primary"
+          type="submit"
+          class="mt-2 w-full"
+          [class.disabled:opacity-100]="busy()"
+          [disabled]="busy() || loggingOut()"
+          [attr.aria-busy]="busy() ? 'true' : null"
         >
-        <input
-          id="account-confirm"
-          gfField
-          type="password"
-          formControlName="confirmation"
-          autocomplete="new-password"
-          required
-          maxlength="512"
-          [attr.aria-invalid]="confirmInvalid || null"
-          [attr.aria-describedby]="confirmInvalid ? 'account-confirm-error' : null"
-        />
-        @if (confirmInvalid) {
-        <p id="account-confirm-error" class="field-error" role="alert">
-          {{ fieldError('confirmation') }}
-        </p>
-        }
-      </div>
-      @if (error()) {
-      <gf-alert tone="danger" class="my-4">{{ error() }}</gf-alert>
-      }
-      <button
-        gfButton
-        variant="primary"
-        type="submit"
-        class="mt-2 w-full"
-        [class.disabled:opacity-100]="busy()"
+          {{ busy() ? 'A guardar…' : 'Guardar palavra-passe' }} <span aria-hidden="true">↗</span>
+        </button>
+      </form>
+      @if (!forced() && staffMemberId(); as memberId) {
+      <gf-staff-pin-section
+        [staffMemberId]="memberId"
+        [headingLevel]="2"
         [disabled]="busy() || loggingOut()"
-        [attr.aria-busy]="busy() ? 'true' : null"
-      >
-        {{ busy() ? 'A guardar…' : 'Guardar palavra-passe' }} <span aria-hidden="true">↗</span>
-      </button>
-      @if (!forced()) {
+      />
+      } @if (!forced()) {
       <p class="login-help">
         <a gfButton variant="quiet" routerLink="/agenda">Voltar ao gabinete</a>
       </p>
@@ -118,6 +127,6 @@
         </button>
       </p>
       }
-    </form>
+    </div>
   </section>
 </main>

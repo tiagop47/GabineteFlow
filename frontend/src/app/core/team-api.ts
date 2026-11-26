@@ -102,6 +102,14 @@ export class TeamApi {
       {},
     );
   }
+  /** Sets or replaces the tablet signing exit PIN (4–8 ASCII digits). */
+  setPin(staffMemberId: string, pin: string) {
+    return this.http.put<void>(`/api/team/members/${staffMemberId}/pin`, { pin });
+  }
+  /** Removes the tablet signing exit PIN (idempotent when none exists). */
+  removePin(staffMemberId: string) {
+    return this.http.delete<void>(`/api/team/members/${staffMemberId}/pin`);
+  }
   delete(id: string) {
     return this.http.delete<void>(`/api/team/members/${id}`);
   }
