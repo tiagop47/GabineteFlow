@@ -2411,34 +2411,23 @@ public sealed class ClinicRepository(
                     )
                 ).ToListAsync(ct);
 
-        // A consume counts only while its appointment is not cancelled or a no-show; Void entries never carry one.
-        var consumedPackSessions = await db
+        var netPackSessions = await db
             .SessionPackLedgerEntries.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic
                 && x.AppointmentId != null
                 && x.OccurredAtUtc >= from
                 && x.OccurredAtUtc < to
-                && x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Consume
+                && (x.Kind == SessionPackLedgerKind.Consume || x.Kind == SessionPackLedgerKind.Restore)
                 && (
                     SessionOrganization == null
                     || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
                 )
-                && !db.Appointments.Any(a =>
-                    a.ClinicId == x.ClinicId
-                    && a.Id == x.AppointmentId
-                    && (
-                        a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
-                        || a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.NoShow
-                    )
-                )
             )
-            .Select(x => x.AppointmentId)
-            .Distinct()
-            .CountAsync(ct);
+            .SumAsync(x => -x.Delta, ct);
 
         await transaction.CommitAsync(ct);
-        return new DailySummarySnapshot(movements, sales, appointments, consumedPackSessions);
+        return new DailySummarySnapshot(movements, sales, appointments, netPackSessions);
     }
 
     public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct) =>
