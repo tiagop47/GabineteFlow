@@ -304,6 +304,7 @@ public static class DependencyInjection
         );
         builder.Services.AddScoped<EquipmentService>();
         builder.Services.AddScoped<EquipmentUtilizationService>();
+        builder.Services.AddScoped<EquipmentBoardService>();
         builder.Services.AddScoped<OnlineBookingConfigurationService>();
         builder.Services.AddScoped<OnlineBookingRequestsService>();
         builder.Services.AddScoped<OnlineBookingPublicCatalogService>();

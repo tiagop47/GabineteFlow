@@ -67,7 +67,43 @@ export interface Equipment {
   inMaintenance?: boolean;
   published?: boolean;
   publicDescription?: string | null;
+  cleanupMinutes?: number;
   version: number;
+}
+export type EquipmentBoardStatus = 'Free' | 'InSession' | 'Cleaning' | 'Maintenance' | 'Inactive';
+export interface EquipmentBoardSession {
+  appointmentId: string;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  busyUntilUtc: string;
+  /** Null when the employee may not see this colleague's client. */
+  patientName: string | null;
+  serviceName: string;
+  durationMinutes: number;
+  status: 'Scheduled' | 'Confirmed' | 'Completed' | 'Cancelled' | 'NoShow';
+}
+export interface EquipmentBoardItem {
+  id: string;
+  name: string;
+  imageUrl: string | null;
+  active: boolean;
+  inMaintenance: boolean;
+  cleanupMinutes: number;
+  status: EquipmentBoardStatus;
+  currentEndsAtUtc: string | null;
+  busyUntilUtc: string | null;
+  nextFreeStartsAtUtc: string | null;
+  nextFreeServiceId: string | null;
+  nextFreeServiceName: string | null;
+  nextFreeDurationMinutes: number | null;
+  nextFreePractitionerId: string | null;
+  sessions: EquipmentBoardSession[];
+}
+export interface EquipmentBoard {
+  date: string;
+  timeZone: string;
+  nowUtc: string;
+  items: EquipmentBoardItem[];
 }
 export type EquipmentUtilizationPeriod = '7d' | '30d' | 'month';
 export interface EquipmentUtilizationItem {
@@ -85,6 +121,7 @@ export interface EquipmentUtilizationItem {
   utilizationPercent: number | null;
   nextAppointmentStartsAtUtc: string | null;
   futureScheduledCount: number;
+  cleanupMinutes?: number;
 }
 export interface EquipmentUtilizationReport {
   period: EquipmentUtilizationPeriod;
@@ -97,6 +134,7 @@ export interface Service {
   version?: number;
   typeId?: string | null;
   equipmentId?: string | null;
+  occupiesPractitioner?: boolean;
   description?: string | null;
   id: string;
   name: string;

@@ -10,5 +10,6 @@ public sealed record ServiceView(
     Guid? TypeId = null,
     int Version = 1,
     Guid? EquipmentId = null,
-    string? Description = null
+    string? Description = null,
+    bool OccupiesPractitioner = true
 );

@@ -27,7 +27,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Version,
                 x.Published,
                 x.PublicDescription,
-                x.InMaintenance
+                x.InMaintenance,
+                x.CleanupMinutes
             ))
             .ToListAsync(ct);
 
@@ -42,7 +43,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             request.Name,
             request.Published,
             request.PublicDescription,
-            request.InMaintenance
+            request.InMaintenance,
+            request.CleanupMinutes
         );
         db.Equipment.Add(entity);
         Audit(context, "Equipment.Created", entity.Id);
@@ -71,12 +73,128 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             request.Active,
             request.PublishedSpecified ? request.Published ?? false : entity.Published,
             request.PublicDescriptionSpecified ? request.PublicDescription : entity.PublicDescription,
-            request.InMaintenanceSpecified ? request.InMaintenance ?? false : entity.InMaintenance
+            request.InMaintenanceSpecified ? request.InMaintenance ?? false : entity.InMaintenance,
+            request.CleanupMinutes
         );
         Audit(context, deactivated ? "Equipment.Deactivated" : "Equipment.Updated", id);
         await SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return View(entity);
+    }
+
+    public async Task<EquipmentBoardData> GetBoardAsync(
+        Guid clinicId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        Guid? equipmentId,
+        CancellationToken ct
+    )
+    {
+        // Same occupancy filter as the machine exclusion constraint.
+        var sessions = db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && x.EquipmentId != null
+                && !x.PendingApproval
+                && (
+                    x.Status == AppointmentStatus.Scheduled
+                    || x.Status == AppointmentStatus.Confirmed
+                    || x.Status == AppointmentStatus.Completed
+                )
+                && x.StartsAt < toUtc
+                && (x.EquipmentBusyUntilUtc ?? x.EndsAt) > fromUtc
+            );
+        if (equipmentId is Guid only)
+            sessions = sessions.Where(x => x.EquipmentId == only);
+        var slug = await db
+            .OnlineBookingSettings.AsNoTracking()
+            .Where(x => x.ClinicId == clinicId)
+            .Select(x => x.Slug)
+            .SingleOrDefaultAsync(ct);
+        var machines = await db
+            .Equipment.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && (equipmentId == null || x.Id == equipmentId)
+                && (x.Active || equipmentId != null || sessions.Any(a => a.EquipmentId == x.Id))
+            )
+            .OrderByDescending(x => x.Active)
+            .ThenBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Select(x => new
+            {
+                x.Id,
+                x.Name,
+                x.Active,
+                x.InMaintenance,
+                x.CleanupMinutes,
+                // Staff cannot read the admin photo route; the public image is shown only while published.
+                PublicPhoto = x.Active
+                    && x.Published
+                    && db.Set<OnlineBookingPhoto>()
+                        .Any(photo =>
+                            photo.ClinicId == clinicId
+                            && photo.PractitionerId == x.Id
+                            && photo.Published
+                            && photo.Png != null
+                        ),
+                Shortest = db
+                    .Services.Where(s => s.ClinicId == clinicId && s.Active && s.EquipmentId == x.Id)
+                    .OrderBy(s => s.DurationMinutes)
+                    .ThenBy(s => s.Name)
+                    .ThenBy(s => s.Id)
+                    .Select(s => new
+                    {
+                        s.Id,
+                        s.Name,
+                        s.DurationMinutes,
+                    })
+                    .FirstOrDefault(),
+            })
+            .ToListAsync(ct);
+        if (equipmentId.HasValue && machines.Count == 0)
+            throw new NotFoundException();
+        var rows = await sessions
+            .OrderBy(x => x.StartsAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new EquipmentBoardSessionRow(
+                x.Id,
+                x.EquipmentId!.Value,
+                x.PractitionerId,
+                x.StartsAt,
+                x.EndsAt,
+                x.EquipmentBusyUntilUtc ?? x.EndsAt,
+                x.Patient.Name,
+                x.ServiceName,
+                x.Status
+            ))
+            .ToListAsync(ct);
+        var practitioners = await TeamPractitioners
+            .Active(db, clinicId)
+            .AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+        return new(
+            machines
+                .Select(x => new EquipmentBoardMachineRow(
+                    x.Id,
+                    x.Name,
+                    x.Active,
+                    x.InMaintenance,
+                    x.CleanupMinutes,
+                    x.PublicPhoto && slug is not null
+                        ? $"/api/public/booking/{Uri.EscapeDataString(slug)}/images/{x.Id}"
+                        : null,
+                    x.Shortest?.Id,
+                    x.Shortest?.Name,
+                    x.Shortest?.DurationMinutes
+                ))
+                .ToList(),
+            rows,
+            practitioners
+        );
     }
 
     private static EquipmentView View(Equipment entity) =>
@@ -87,7 +205,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             entity.Version,
             entity.Published,
             entity.PublicDescription,
-            entity.InMaintenance
+            entity.InMaintenance,
+            entity.CleanupMinutes
         );
 
     public async Task<IReadOnlyList<EquipmentUtilizationItem>> GetUtilizationAsync(
@@ -117,6 +236,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.InMaintenance,
                 x.Published,
                 x.PublicDescription,
+                x.CleanupMinutes,
                 x.Version,
             })
             .ToListAsync(ct);
@@ -185,7 +305,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     availableHours,
                     hasAvailability ? Math.Round(bookedMinutes / availableMinutes * 100.0, 1) : null,
                     upcoming.Count == 0 ? null : upcoming.Min(f => f.StartsAt),
-                    upcoming.Count
+                    upcoming.Count,
+                    x.CleanupMinutes
                 );
             })
             .ToList();

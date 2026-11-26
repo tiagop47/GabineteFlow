@@ -18,6 +18,7 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.ClinicalAccessAuthorized).HasDefaultValue(false);
         builder.Property(x => x.Attendance).HasMaxLength(20).HasDefaultValue("Expected");
         builder.Property(x => x.Origin).HasMaxLength(20).HasDefaultValue("Staff");
+        builder.Property(x => x.BlocksPractitioner).HasDefaultValue(true).HasSentinel(true);
         builder.Property(x => x.PendingApproval).HasDefaultValue(false);
         builder.Property(x => x.PortalRequestOwnerId).HasMaxLength(450);
         builder
@@ -94,6 +95,13 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         });
         builder.ToTable(t =>
         {
+            t.HasCheckConstraint(
+                "appointment_equipment_occupancy",
+                """("EquipmentId" IS NULL AND "EquipmentBusyUntilUtc" IS NULL AND "BlocksPractitioner") """
+                    + """OR ("EquipmentId" IS NOT NULL AND "EquipmentBusyUntilUtc" IS NOT NULL """
+                    + """AND "EquipmentBusyUntilUtc" >= "EndsAt" """
+                    + """AND "EquipmentBusyUntilUtc" <= "EndsAt" + interval '60 minutes')"""
+            );
             t.HasCheckConstraint("appointment_interval", "\"EndsAt\" > \"StartsAt\"");
             t.HasCheckConstraint("appointment_price", "\"ExpectedPrice\" >= 0");
             t.HasCheckConstraint(

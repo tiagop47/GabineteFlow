@@ -53,15 +53,28 @@ PUT exige CSRF e a versão obtida por GET, incluindo 0 para a primeira gravaçã
 
 ## Máquinas
 
-Uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um funcionário ou conta. Um serviço pode exigir **uma máquina específica** (`Service.EquipmentId`); há sempre um profissional e não existe tempo de preparação/limpeza. Máquinas equivalentes não somam vagas.
+Uma máquina é um recurso físico de **um gabinete** (`Equipment`). Um serviço pode exigir **uma máquina específica** (`Service.EquipmentId`). O profissional responsável é sempre identificado. Em serviços com a opção «Ocupa só a máquina», o mesmo profissional pode acompanhar sessões simultâneas em máquinas diferentes. Cada equipamento continua a oferecer vagas apenas para os serviços que o selecionam.
 
-- A marcação copia `EquipmentId` do serviço ao ser criada. Mudar a máquina do serviço depois não move marcações existentes; reagendar mantém a máquina da marcação.
-- A máquina tem de estar livre durante toda a duração, além do profissional. A restrição `appointment_equipment_overlap` (mesmo filtro das restrições de profissional/paciente: pedidos online pendentes, canceladas e faltas não ocupam) é a garantia final; o lock da máquina ordena criações, reagendamentos, aprovações e alterações da própria máquina.
-- Pesquisa de vagas (interna e pública) devolve só horas em que profissional **e** máquina estão livres; o JSON não muda. Serviço com máquina desativada não oferece vagas.
-- Desativar uma máquina conserva as marcações existentes e a sua proteção; bloqueia novas marcações, reagendamentos e aprovações com essa máquina (409). Um serviço novo ou alterado só pode escolher uma máquina ativa do gabinete (400); manter uma já desativada é permitido.
-- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` (política `Admin` do gabinete). Criação recebe `name` e, opcionalmente, `published` e `publicDescription`. Alteração recebe `name`, `active` e `version`, mais os campos públicos opcionais. Omiti-los conserva os valores atuais. Nome repetido devolve 409 e versão obsoleta devolve 412. A publicação segue o [contrato da página pública](MARCACAO-ONLINE.md#perfil-público-e-publicação).
-- Na criação de um serviço, `equipmentId` é opcional. Numa alteração, omitir `equipmentId` conserva a máquina atual e enviar `null` retira a associação.
-- Migration operacional `Equipment`: cria a tabela, colunas anuláveis e a restrição; não altera dados existentes.
+- Por omissão, um serviço ocupa o profissional e o colaborador associado. `occupiesPractitioner: false` exige uma máquina. As marcações copiam a regra e a máquina do serviço na criação e conservam ambas ao reagendar.
+- Cada máquina tem um tempo de limpeza de 0 a 60 minutos, com 0 por omissão. O fim de ocupação fica registado na marcação e é calculado somando a limpeza ao fim da sessão. Alterar a configuração aplica-se a novas sessões e reagendamentos. Numa conclusão antecipada, o tempo de limpeza registado conta a partir do novo fim.
+- A pesquisa de vagas interna e pública mantém os horários e as ausências do profissional. Quando o serviço ocupa o profissional, verifica também as marcações que o ocupam e os tempos de deslocação. Para a máquina, verifica o intervalo até ao fim da limpeza, tanto para a vaga proposta como para as marcações existentes. A duração, a hora de fim apresentada e o preço da sessão seguem o contrato habitual.
+- As exclusões PostgreSQL protegem o paciente, as marcações que ocupam o profissional ou colaborador e o intervalo de ocupação da máquina. As exclusões aplicam-se a marcações agendadas, confirmadas e concluídas após aceitação. A máquina volta a estar disponível no instante em que termina a limpeza. Os conflitos devolvem 409.
+- Desativar uma máquina conserva as marcações existentes e a sua proteção. Bloqueia novas vagas, marcações, reagendamentos e aprovações com essa máquina. Um serviço só pode escolher uma nova máquina ativa do gabinete. Uma associação existente pode ser conservada.
+- `GET/POST /api/equipment` e `PUT /api/equipment/{id}` exigem a política `Admin` do gabinete. A criação aceita `name`, `cleanupMinutes` e os campos públicos opcionais. A alteração recebe também `active` e `version`. Omitir o tempo de limpeza ou os campos públicos conserva os valores atuais. Nome repetido devolve 409 e versão obsoleta devolve 412. A publicação segue o [contrato da página pública](MARCACAO-ONLINE.md#perfil-público-e-publicação).
+- Na alteração de um serviço, omitir `equipmentId` ou `occupiesPractitioner` conserva o valor atual. Enviar `equipmentId: null` retira a associação e repõe o regime de ocupação do profissional. Enviar simultaneamente `occupiesPractitioner: false` devolve 400.
+- A migration `MachineOnlyScheduling` conserva o regime anterior para os dados existentes, com ocupação do profissional e zero minutos de limpeza. Reverter a migration volta a exigir exclusividade do profissional e do colaborador. Se já houver sessões incompatíveis com essas exclusões, o PostgreSQL recusa a reversão.
+
+### Quadro de máquinas («Máquinas hoje»)
+
+`GET /api/equipment/board?date=AAAA-MM-DD&equipmentId=` (política `Clinic`, `no-store`) serve a receção e o Admin. Um funcionário precisa da permissão de agenda da equipa. Com a variante «só faturadas», não recebe os nomes dos clientes dos colegas. A resposta inclui as máquinas ativas e as inativas com sessões no dia. Uma máquina desconhecida ou de outro gabinete devolve 404 e uma data inválida devolve 400. Os campos são calculados com o relógio do servidor (`nowUtc`):
+
+- `status`: `Free`, `InSession` (sessão em `[início, fim)`), `Cleaning` (em `[fim, fim da limpeza)`), `Maintenance` ou `Inactive`. Manutenção e inativa prevalecem. Inclui `currentEndsAtUtc` e `busyUntilUtc`.
+- `nextFreeStartsAtUtc`: primeira vaga de hoje, a partir de agora em passos de 5 minutos, para o serviço ativo mais curto da máquina. Usa a pesquisa interna de vagas com limpeza e regras do profissional, e inclui `nextFreeServiceId` e `nextFreePractitionerId`. Fica `null` sem vaga, em manutenção ou numa máquina inativa.
+- `sessions`: sessões do dia que ocupam a máquina, com nome do cliente, serviço, duração, estado e fim da limpeza. Pedidos online pendentes, cancelamentos e faltas ficam de fora.
+
+A página `/maquinas-hoje` mostra estes estados sem recalculá-los. As contagens decrescentes somam ao `nowUtc` o tempo monotónico decorrido. A página atualiza a cada 60 s quando está visível e conserva a última leitura numa falha. «Marcar agora» abre o editor de marcação com o serviço, a hora e o profissional da vaga.
+
+Aprovar um pedido online, com ou sem ficha existente, aplica a limpeza atual da máquina, tal como reagendar.
 
 ## Serviços e tipos de catálogo
 
@@ -73,7 +86,7 @@ Uma máquina é um recurso físico de **um gabinete** (`Equipment`), nunca um fu
 
 ## Concorrência
 
-Criações adquirem locks transacionais PostgreSQL na ordem: intenção idempotente → profissional → máquina → colaborador → paciente. Alterações de marcação adquirem profissional → máquina → colaborador → paciente. Alterações de disponibilidade adquirem o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
+Criações adquirem locks transacionais PostgreSQL pela ordem intenção idempotente → profissional → serviço → máquina → colaborador → paciente. Alterações de marcação adquirem profissional → máquina → colaborador → paciente. Alterações de disponibilidade adquirem o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
 
 Uma alteração de horário habitual e uma marcação manual podem ambas ser gravadas; o lock define a ordem e a avaliação de horas extra usa a configuração então vigente. Uma falha de gravação reverte também a auditoria. As exclusões PostgreSQL de paciente/profissional continuam a ser a garantia final contra sobreposição; não foram substituídas por uma consulta prévia de disponibilidade.
 
