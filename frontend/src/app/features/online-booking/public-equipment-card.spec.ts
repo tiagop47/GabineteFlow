@@ -100,7 +100,9 @@ describe('PublicEquipmentCard', () => {
     const badge = root().querySelector('[data-testid="equipment-status-badge"]');
     expect(badge?.textContent?.trim()).toBe('Temporariamente indisponível');
     expect(root().querySelector('a[href^="/marcar/"]')).toBeNull();
-    expect(root().querySelector('article')?.classList.contains('public-m3-card-off')).toBe(true);
+    expect(root().querySelector('article')?.classList.contains('hover:shadow-card-hover')).toBe(
+      false,
+    );
   });
 
   it('mostra Sem vagas hoje quando não há horário disponível', () => {

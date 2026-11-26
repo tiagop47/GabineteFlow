@@ -21,9 +21,7 @@
   class="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 md:py-12"
 >
   <div class="flex flex-col gap-2">
-    <h1 class="m-0 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-      Escolha o estabelecimento
-    </h1>
+    <h1 class="m-0 text-public-display font-semibold text-ink">Escolha o estabelecimento</h1>
     <p class="m-0 max-w-2xl text-base leading-relaxed text-muted">
       Consulte a página de cada espaço ou faça diretamente a sua marcação online.
     </p>
@@ -33,7 +31,9 @@
   <p class="sr-only" role="status">A carregar estabelecimentos.</p>
   <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
     @for (card of [1, 2, 3]; track card) {
-    <section class="public-m3-card flex flex-col overflow-hidden">
+    <section
+      class="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card"
+    >
       <div class="aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle p-4">
         <gf-skeleton shape="block" width="full" />
       </div>
@@ -47,7 +47,7 @@
     }
   </div>
   } @else if (!stores().length) {
-  <section class="public-m3-card p-6 sm:p-10">
+  <section class="rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-10">
     <gf-empty-state
       title="Sem estabelecimentos disponíveis"
       description="De momento não há páginas publicadas. Tente novamente mais tarde."
@@ -57,23 +57,23 @@
   <div class="grid gap-6" [class]="storesGridClass()">
     @for (store of stores(); track store.slug; let idx = $index) {
     <article
-      class="public-m3-card public-m3-card-interactive flex min-w-0 flex-col overflow-hidden"
+      class="motion-safe:duration-panel flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card hover:border-brand-200 hover:shadow-card-hover motion-safe:transition motion-safe:ease-motion motion-safe:hover:-translate-y-0.5"
     >
       <div class="relative aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle">
         @if (store.bookingEnabled) {
         <span
-          class="public-status-pill bg-success-soft text-xs font-semibold text-success"
+          class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full bg-success-soft px-3.5 py-1.5 text-xs font-semibold text-success shadow-public-pill"
           data-testid="store-status-badge"
         >
-          <span class="public-status-dot bg-success" aria-hidden="true"></span>
+          <span class="size-2 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
           <span class="truncate">Marcação online</span>
         </span>
         } @else {
         <span
-          class="public-status-pill bg-subtle text-xs font-semibold text-ink"
+          class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full bg-subtle px-3.5 py-1.5 text-xs font-semibold text-ink shadow-public-pill"
           data-testid="store-status-badge"
         >
-          <span class="public-status-dot bg-muted" aria-hidden="true"></span>
+          <span class="size-2 shrink-0 rounded-full bg-muted" aria-hidden="true"></span>
           <span class="truncate">Só informações</span>
         </span>
         } @if (coverFor(store); as cover) {
@@ -173,7 +173,7 @@
           <a
             gfButton
             variant="primary"
-            class="public-pill-btn min-h-11 px-5"
+            class="min-h-11 rounded-full! px-5"
             [routerLink]="['/marcar', store.slug]"
           >
             Marcar<span class="sr-only">: {{ store.name }}</span>
@@ -182,7 +182,7 @@
           <a
             gfButton
             variant="secondary"
-            class="public-pill-btn min-h-11 px-5"
+            class="min-h-11 rounded-full! px-5"
             [routerLink]="['/g', store.slug]"
           >
             Ver página<span class="sr-only">: {{ store.name }}</span>

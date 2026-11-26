@@ -69,7 +69,7 @@ public sealed class PublicPageMetadata(
         if (!string.IsNullOrWhiteSpace(knownSlug))
         {
             actionHref = "/g/" + Uri.EscapeDataString(knownSlug);
-            actionLabel = "Ver página do gabinete";
+            actionLabel = "Ver página inicial";
         }
 
         return $$"""
@@ -268,8 +268,8 @@ public sealed class PublicPageMetadata(
 
     private string StoresHtml(string origin, bool keepStaffInstall = false)
     {
-        const string title = "Escolha a sua loja · GabineteFlow";
-        const string description = "Escolha a loja e marque a sua consulta online.";
+        const string title = "Estabelecimentos · GabineteFlow";
+        const string description = "Escolha o estabelecimento e faça a sua marcação online.";
         var pageUrl = $"{origin}/lojas";
         var tags = new StringBuilder()
             .Append("<title>")
