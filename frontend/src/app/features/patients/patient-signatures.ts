@@ -1,0 +1,279 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/auth';
+import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import { errorMessage } from '../../core/errors';
+import { Patient } from '../../core/models';
+import { TeamApi } from '../../core/team-api';
+import { Dialog } from '../../shared/dialog';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { SignedDocumentCopyView } from '../signing/signed-document-copy';
+import {
+  SignedDocumentCopy,
+  SigningApi,
+  SigningRequestStatus,
+  SigningRequestSummary,
+} from '../signing/signing-api';
+import { SigningHandoff } from '../signing/signing-handoff';
+
+interface WitnessOption {
+  id: string;
+  name: string;
+}
+
+const STATUS_LABELS: Record<SigningRequestStatus, string> = {
+  Pending: 'Pendente',
+  Signed: 'Assinado',
+  Cancelled: 'Cancelado',
+  Expired: 'Expirado',
+};
+
+const STATUS_TONES: Record<
+  SigningRequestStatus,
+  'neutral' | 'success' | 'warning' | 'danger' | 'info'
+> = {
+  Pending: 'warning',
+  Signed: 'success',
+  Cancelled: 'neutral',
+  Expired: 'danger',
+};
+
+@Component({
+  selector: 'gf-patient-signatures',
+  imports: [Dialog, SignedDocumentCopyView, ...UI_PRIMITIVES],
+  templateUrl: './patient-signatures.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class PatientSignatures {
+  readonly patient = input.required<Patient>();
+
+  private readonly signingApi = inject(SigningApi);
+  private readonly handoff = inject(SigningHandoff);
+  private readonly teamApi = inject(TeamApi);
+  private readonly router = inject(Router);
+  protected readonly session = inject(Session);
+
+  protected readonly requests = signal<SigningRequestSummary[]>([]);
+  protected readonly loading = signal(true);
+  protected readonly error = signal('');
+  protected readonly refresh = signal(0);
+
+  protected readonly collectDialogOpen = signal(false);
+  protected readonly witnessOptions = signal<WitnessOption[]>([]);
+  protected readonly witnessLoading = signal(false);
+  protected readonly selectedWitnessId = signal('');
+  protected readonly createBusy = signal(false);
+  protected readonly createError = signal('');
+
+  protected readonly cancelBusyId = signal<string | null>(null);
+  protected readonly actionError = signal('');
+
+  protected readonly copyDialogOpen = signal(false);
+  protected readonly copyLoading = signal(false);
+  protected readonly copyError = signal('');
+  protected readonly activeCopy = signal<SignedDocumentCopy | null>(null);
+
+  protected readonly canCollect = computed(() => {
+    const roles = this.session.user()?.roles ?? [];
+    return this.session.isAdmin() || roles.includes('Reception');
+  });
+
+  protected readonly isLeader = computed(
+    () => this.session.user()?.organizationRole === 'Leader' || this.session.isAdmin(),
+  );
+
+  protected readonly latestRequest = computed<SigningRequestSummary | null>(() => {
+    const list = this.requests();
+    return list.length > 0 ? list[0] : null;
+  });
+
+  protected readonly pendingRequest = computed<SigningRequestSummary | null>(
+    () => this.requests().find((item) => item.status === 'Pending') ?? null,
+  );
+
+  protected readonly latestSigned = computed<SigningRequestSummary | null>(
+    () => this.requests().find((item) => item.status === 'Signed' && item.signedDocumentId) ?? null,
+  );
+
+  protected readonly canStartNew = computed(() => {
+    const p = this.patient();
+    return this.canCollect() && p.active && !p.isAnonymized && !this.pendingRequest();
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      const patientId = this.patient().id;
+      this.refresh();
+      if (!this.canCollect()) {
+        this.requests.set([]);
+        this.loading.set(false);
+        return;
+      }
+      this.loading.set(true);
+      this.error.set('');
+      const sub = this.signingApi.listSigningRequests(patientId).subscribe({
+        next: (items) => {
+          this.requests.set(items);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.error.set(errorMessage(err));
+          this.loading.set(false);
+        },
+      });
+      onCleanup(() => sub.unsubscribe());
+    });
+  }
+
+  protected statusLabel(status: SigningRequestStatus): string {
+    return STATUS_LABELS[status] ?? status;
+  }
+
+  protected statusTone(
+    status: SigningRequestStatus,
+  ): 'neutral' | 'success' | 'warning' | 'danger' | 'info' {
+    return STATUS_TONES[status] ?? 'neutral';
+  }
+
+  protected formatDateTime(iso: string | null | undefined): string {
+    if (!iso) return '—';
+    try {
+      const tz = this.session.timeZone();
+      return `${dateLabel(localDate(iso, tz), true)} às ${timeLabel(iso, tz)}`;
+    } catch {
+      return iso;
+    }
+  }
+
+  protected reload(): void {
+    this.refresh.update((n) => n + 1);
+  }
+
+  protected openCollectDialog(): void {
+    this.createError.set('');
+    this.actionError.set('');
+    const currentUser = this.session.user();
+    const defaultWitnessId = currentUser?.staffMemberId ?? '';
+    const defaultOptions: WitnessOption[] = defaultWitnessId
+      ? [{ id: defaultWitnessId, name: `${currentUser?.name || 'Utilizador atual'} (atual)` }]
+      : [];
+    this.witnessOptions.set(defaultOptions);
+    this.selectedWitnessId.set(defaultWitnessId);
+    this.collectDialogOpen.set(true);
+
+    if (this.session.canManageTeam()) {
+      void this.loadWitnesses(defaultWitnessId);
+    }
+  }
+
+  private async loadWitnesses(defaultWitnessId: string): Promise<void> {
+    this.witnessLoading.set(true);
+    try {
+      const result = await firstValueFrom(this.teamApi.list('', 1, true));
+      const clinicId = this.session.establishmentId() ?? this.session.user()?.clinicId ?? null;
+      const eligible = result.items
+        .filter(
+          (member) =>
+            member.active &&
+            (!clinicId ||
+              member.assignments.some((a) => a.establishmentId === clinicId && a.active)),
+        )
+        .map((member) => ({
+          id: member.id,
+          name: member.id === defaultWitnessId ? `${member.name} (atual)` : member.name,
+        }));
+
+      if (eligible.length > 0) {
+        this.witnessOptions.set(eligible);
+        if (!this.selectedWitnessId()) {
+          this.selectedWitnessId.set(eligible[0].id);
+        }
+      }
+    } catch {
+      /* Keep current user as default witness if team list cannot be loaded. */
+    } finally {
+      this.witnessLoading.set(false);
+    }
+  }
+
+  protected closeCollectDialog(): void {
+    if (this.createBusy()) return;
+    this.collectDialogOpen.set(false);
+    this.createError.set('');
+  }
+
+  protected async startSigning(event: Event): Promise<void> {
+    event.preventDefault();
+    const witnessId = this.selectedWitnessId().trim();
+    if (!witnessId || this.createBusy()) {
+      this.createError.set('Escolha a testemunha da equipa antes de iniciar a assinatura.');
+      return;
+    }
+
+    this.createBusy.set(true);
+    this.createError.set('');
+    try {
+      const created = await firstValueFrom(
+        this.signingApi.createSigningRequest({
+          patientId: this.patient().id,
+          witnessStaffMemberId: witnessId,
+        }),
+      );
+      this.handoff.stage({
+        requestId: created.requestId,
+        accessSecret: created.accessSecret,
+        returnUrl: `/pacientes/${this.patient().id}`,
+      });
+      this.collectDialogOpen.set(false);
+      await this.router.navigate(['/assinar']);
+    } catch (err) {
+      this.createError.set(errorMessage(err));
+    } finally {
+      this.createBusy.set(false);
+    }
+  }
+
+  protected async cancelPending(requestId: string): Promise<void> {
+    if (this.cancelBusyId()) return;
+    this.cancelBusyId.set(requestId);
+    this.actionError.set('');
+    try {
+      await firstValueFrom(this.signingApi.cancelSigningRequest(requestId));
+      this.reload();
+    } catch (err) {
+      this.actionError.set(errorMessage(err));
+    } finally {
+      this.cancelBusyId.set(null);
+    }
+  }
+
+  protected async openCopyDialog(signedDocumentId: string): Promise<void> {
+    this.copyDialogOpen.set(true);
+    this.copyLoading.set(true);
+    this.copyError.set('');
+    this.activeCopy.set(null);
+    try {
+      const copy = await firstValueFrom(this.signingApi.getSignedDocumentCopy(signedDocumentId));
+      this.activeCopy.set(copy);
+    } catch (err) {
+      this.copyError.set(errorMessage(err));
+    } finally {
+      this.copyLoading.set(false);
+    }
+  }
+
+  protected closeCopyDialog(): void {
+    this.copyDialogOpen.set(false);
+    this.activeCopy.set(null);
+    this.copyError.set('');
+  }
+}

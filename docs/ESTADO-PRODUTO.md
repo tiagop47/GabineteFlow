@@ -46,7 +46,7 @@ O ensaio concorrente de R14 reproduziu a falha na primeira validação MVC de `O
 ## Outras pendências
 
 - **[CRM](CRM.md).** Épico por implementar em três fases. Ativação de `ClinicalRecords` nas instalações de saúde existentes por decidir.
-- **[Assinaturas no tablet](ASSINATURAS.md).** Épico por implementar. Validar a prova por tipo de documento, retenção e entrega da cópia.
+- **[Assinaturas no tablet](ASSINATURAS.md).** Fatia A (RGPD/marketing) com backend em eat/assinaturas; testes PostgreSQL, frontend e gate por provar. Consentimento clínico (Fatia B) por implementar. Validar a prova por tipo de documento, retenção e entrega da cópia.
 - **[Fitness](MARCACAO-ONLINE.md#utilização-de-máquinas-na-área-de-cliente-fitness).** A Área de cliente apresenta a utilização agregada de máquinas calculada a partir das marcações e dos horários em vigor. Falta validar o percurso na instalação e incluir a finalidade de análise interna de utilização no aviso de privacidade.
 - **[Entrada do cliente e novidades](MARCACAO-ONLINE.md#entrada-do-cliente-e-novidades).** A homepage, o editor de novidades e o histórico autenticado com marcação em pausa passaram testes focados em PostgreSQL descartável. A aceitação numa instalação inclui a abertura por domínio e o percurso do cliente em browser e telemóvel.
 

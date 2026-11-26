@@ -1,0 +1,175 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Session } from '../../core/auth';
+import { Patient } from '../../core/models';
+import { SigningHandoff } from '../signing/signing-handoff';
+import { PatientSignatures } from './patient-signatures';
+
+describe('PatientSignatures', () => {
+  let http: HttpTestingController;
+  let session: Session;
+  let handoff: SigningHandoff;
+  let router: Router;
+
+  const patient: Patient = {
+    id: 'pat-1',
+    name: 'Beatriz Costa',
+    email: 'beatriz@example.com',
+    phone: '+351910000000',
+    taxNumber: null,
+    active: true,
+  };
+
+  let originalShowModal: PropertyDescriptor | undefined;
+  let originalClose: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+    originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      },
+    });
+    TestBed.configureTestingModule({
+      imports: [PatientSignatures],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    session = TestBed.inject(Session);
+    handoff = TestBed.inject(SigningHandoff);
+    router = TestBed.inject(Router);
+  });
+
+  afterEach(() => {
+    http.verify();
+    handoff.clearAll();
+    if (originalShowModal) {
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+    } else {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    }
+    if (originalClose) {
+      Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+    } else {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+
+  it('lets reception create a signing request with current user as default witness and stages secret in memory', async () => {
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    session.user.set({
+      id: 'u-rec',
+      name: 'Sofia Receção',
+      roles: ['Reception'],
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-rec-1',
+    });
+
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+    fixture.detectChanges();
+
+    const collectBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Recolher assinatura RGPD'))!;
+    expect(collectBtn).toBeTruthy();
+    collectBtn.click();
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    expect(select.value).toBe('staff-rec-1');
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const createReq = http.expectOne('/api/documents/signing-requests');
+    expect(createReq.request.method).toBe('POST');
+    expect(createReq.request.body).toEqual({
+      patientId: 'pat-1',
+      witnessStaffMemberId: 'staff-rec-1',
+    });
+    createReq.flush({
+      requestId: 'req-42',
+      accessSecret: 'mem-secret-42',
+      expiresAtUtc: '2026-11-25T16:00:00Z',
+    });
+
+    await fixture.whenStable();
+    expect(handoff.returnUrl()).toBe('/pacientes/pat-1');
+    expect(handoff.consume()).toEqual({
+      requestId: 'req-42',
+      accessSecret: 'mem-secret-42',
+    });
+    expect(navSpy).toHaveBeenCalledWith(['/assinar']);
+    fixture.destroy();
+  });
+
+  it('shows «Ver cópia / PDF» only for leaders and hides the section for practitioners', () => {
+    session.user.set({
+      id: 'u-admin',
+      name: 'Líder',
+      roles: ['Admin'],
+      organizationRole: 'Leader',
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-admin',
+    });
+
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([
+      {
+        id: 'req-1',
+        patientId: 'pat-1',
+        kind: 'RgpdMarketingConsent',
+        status: 'Signed',
+        statusReason: null,
+        templateRevision: 1,
+        title: 'Consentimento RGPD',
+        createdAtUtc: '2026-11-25T10:00:00Z',
+        expiresAtUtc: '2026-11-25T10:15:00Z',
+        witnessStaffMemberId: 'staff-admin',
+        signedDocumentId: 'doc-1',
+        closedAtUtc: '2026-11-25T10:05:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Assinado');
+    expect(fixture.nativeElement.textContent).toContain('Ver cópia / PDF');
+
+    // Practitioner must not see the section or trigger any HTTP request.
+    session.user.set({
+      id: 'u-prac',
+      name: 'Profissional',
+      roles: ['Practitioner'],
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+    });
+    const pracFixture = TestBed.createComponent(PatientSignatures);
+    pracFixture.componentRef.setInput('patient', patient);
+    pracFixture.detectChanges();
+    expect(pracFixture.nativeElement.textContent?.trim()).toBe('');
+  });
+});

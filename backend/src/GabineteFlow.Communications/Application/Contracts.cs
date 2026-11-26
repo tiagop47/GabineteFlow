@@ -81,6 +81,19 @@ public interface IRecipientPreferencesService
     /// <summary>Withdraws every authorization (erasure). Tracked in the shared DbContext and saved by the caller's
     /// SaveChanges, so it commits together with the anonymization.</summary>
     Task WithdrawAllAsync(Guid organizationId, Guid patientId, string actorId, CancellationToken ct);
+
+    /// <summary>Records promotional consent per channel (null keeps the channel) inside the caller's open
+    /// transaction, with an atomic upsert that preserves transactional and birthday choices. Each changed channel is
+    /// audited as Granted/Revoked with <paramref name="actorId"/>; the caller's SaveChanges commits the audit.</summary>
+    Task ApplyPromotionalConsentAsync(
+        Guid clinicId,
+        string actorId,
+        Guid organizationId,
+        Guid patientId,
+        bool? promotionalSms,
+        bool? promotionalEmail,
+        CancellationToken ct
+    );
 }
 
 /// <summary>Erases message copies in the caller's anonymization transaction, retaining delivery evidence.</summary>

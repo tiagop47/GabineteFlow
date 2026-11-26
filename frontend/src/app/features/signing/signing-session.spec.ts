@@ -1,0 +1,307 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Auth } from '../../core/auth';
+import { SigningHandoff } from './signing-handoff';
+import { SigningSession } from './signing-session';
+
+describe('SigningSession', () => {
+  let http: HttpTestingController;
+  let handoff: SigningHandoff;
+  let auth: Auth;
+  let router: Router;
+
+  let originalShowModal: PropertyDescriptor | undefined;
+  let originalClose: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+    originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close');
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      },
+    });
+    TestBed.configureTestingModule({
+      imports: [SigningSession],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    handoff = TestBed.inject(SigningHandoff);
+    auth = TestBed.inject(Auth);
+    router = TestBed.inject(Router);
+  });
+
+  afterEach(() => {
+    http.verify();
+    handoff.clearAll();
+    if (originalShowModal) {
+      Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+    } else {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    }
+    if (originalClose) {
+      Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose);
+    } else {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+    }
+  });
+
+  async function bootstrapPendingSession() {
+    handoff.stage({
+      requestId: 'req-1',
+      accessSecret: 'one-time-secret',
+      returnUrl: '/pacientes/p-1',
+    });
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+
+    // Secret is consumed immediately from memory.
+    expect(handoff.consume()).toBeNull();
+
+    http.expectOne('/api/auth/csrf').flush({ token: 'anon-csrf' });
+    const open = http.expectOne('/api/signing/session/open');
+    expect(open.request.body).toEqual({ requestId: 'req-1', secret: 'one-time-secret' });
+    open.flush(null);
+    await Promise.resolve();
+
+    http.expectOne('/api/signing/session').flush({
+      status: 'Pending',
+      csrfToken: 'session-csrf',
+      kind: 'RgpdMarketingConsent',
+      title: 'Consentimento RGPD',
+      clinicName: 'Clínica Sol',
+      renderedText: 'Texto inicial do documento.',
+      renderedSha256: 'hash-initial',
+      rendererVersion: 1,
+      expiresAtUtc: '2026-11-25T16:00:00Z',
+      signedDocumentId: null,
+      signedAtUtc: null,
+      options: [
+        { key: 'promotionalSms', label: 'SMS promocional' },
+        { key: 'promotionalEmail', label: 'Email promocional' },
+      ],
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('does not pre-select options, disables confirm with missing explanation, and submits once complete', async () => {
+    const fixture = await bootstrapPendingSession();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const radios = Array.from(
+      el.querySelectorAll('input[type="radio"]') as NodeListOf<HTMLInputElement>,
+    );
+    expect(radios.length).toBe(4);
+    expect(radios.every((r) => !r.checked)).toBe(true);
+
+    const confirmBtn = Array.from(
+      el.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Confirmar assinatura'))!;
+    expect(confirmBtn.disabled).toBe(true);
+    expect(el.querySelector('[data-testid="missing-requirements"]')?.textContent).toContain(
+      'Para confirmar, falta:',
+    );
+
+    // Select SMS = Sim -> triggers preview.
+    radios[0].click();
+    fixture.detectChanges();
+    const preview1 = http.expectOne('/api/signing/session/preview');
+    expect(preview1.request.headers.get('X-CSRF-TOKEN')).toBe('session-csrf');
+    preview1.flush({
+      renderedText: 'Texto atualizado 1',
+      renderedSha256: 'hash-1',
+      rendererVersion: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Select Email = Não -> triggers preview.
+    radios[3].click();
+    fixture.detectChanges();
+    const preview2 = http.expectOne('/api/signing/session/preview');
+    preview2.flush({
+      renderedText: 'Texto atualizado 2',
+      renderedSha256: 'hash-2',
+      rendererVersion: 1,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Still disabled: missing signer name and strokes.
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Fill signer name and provide a stroke.
+    const nameInput = el.querySelector('input[type="text"]') as HTMLInputElement;
+    nameInput.value = 'João Martins';
+    nameInput.dispatchEvent(new Event('input'));
+    (fixture.componentInstance as unknown as { updateStrokes: (s: unknown) => void }).updateStrokes(
+      [
+        [
+          [100, 100],
+          [500, 500],
+        ],
+      ],
+    );
+    fixture.detectChanges();
+
+    expect(confirmBtn.disabled).toBe(false);
+
+    // Network error preserves strokes, choices, and signer name!
+    confirmBtn.click();
+    fixture.detectChanges();
+    const failedSign = http.expectOne('/api/signing/session/sign');
+    failedSign.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('A sua assinatura e opções foram mantidas');
+    expect(radios[0].checked).toBe(true);
+    expect(radios[3].checked).toBe(true);
+    expect(nameInput.value).toBe('João Martins');
+    expect(confirmBtn.disabled).toBe(false);
+
+    // Retry succeeds -> shows confirmation and loads copy.
+    confirmBtn.click();
+    fixture.detectChanges();
+    const okSign = http.expectOne('/api/signing/session/sign');
+    expect(okSign.request.body).toEqual({
+      options: { promotionalSms: true, promotionalEmail: false },
+      signerName: 'João Martins',
+      strokes: [
+        [
+          [100, 100],
+          [500, 500],
+        ],
+      ],
+      expectedRenderedSha256: 'hash-2',
+      rendererVersion: 1,
+    });
+    okSign.flush({
+      signedDocumentId: 'doc-99',
+      documentSha256: 'hash-2',
+      signedAtUtc: '2026-11-25T15:00:00Z',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const copyReq = http.expectOne('/api/signing/session/copy');
+    copyReq.flush({
+      formatVersion: 1,
+      signedDocumentId: 'doc-99',
+      signingRequestId: 'req-1',
+      kind: 'RgpdMarketingConsent',
+      templateKey: 'rgpd-marketing',
+      templateRevision: 1,
+      rendererVersion: 1,
+      title: 'Consentimento RGPD',
+      documentText: 'Texto atualizado 2',
+      documentSha256: 'hash-2',
+      options: { promotionalSms: true, promotionalEmail: false },
+      signerName: 'João Martins',
+      strokeFormatVersion: 1,
+      signedAtUtc: '2026-11-25T15:00:00Z',
+      strokes: [
+        [
+          [100, 100],
+          [500, 500],
+        ],
+      ],
+      witnessStaffMemberId: 'staff-1',
+      clinicId: 'clinic-1',
+      clinicName: 'Clínica Sol',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Documento assinado. Entregue o tablet na receção.');
+    expect(el.textContent).toContain('Imprimir / Guardar PDF');
+  });
+
+  it('transitions to expired state on 410 and cancelled state on 409', async () => {
+    const expiredFixture = TestBed.createComponent(SigningSession);
+    expiredFixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await expiredFixture.whenStable();
+    expiredFixture.detectChanges();
+    expect(expiredFixture.nativeElement.textContent).toContain('expirou');
+
+    const cancelledFixture = TestBed.createComponent(SigningSession);
+    cancelledFixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningRequestCancelled' }, { status: 409, statusText: 'Conflict' });
+    await cancelledFixture.whenStable();
+    cancelledFixture.detectChanges();
+    expect(cancelledFixture.nativeElement.textContent).toContain('cancelado');
+  });
+
+  it('unlocks with PIN and returns to login when staff session is no longer valid', async () => {
+    const restoreSpy = vi.spyOn(auth, 'restore').mockResolvedValue(false);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
+    fixture.detectChanges();
+
+    const pinInput = fixture.nativeElement.querySelector(
+      'input[type="password"]',
+    ) as HTMLInputElement;
+    pinInput.value = '123456';
+    pinInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'session-unlock-csrf' });
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.headers.get('X-CSRF-TOKEN')).toBe('session-unlock-csrf');
+    expect(unlockReq.request.body).toEqual({ staffMemberId: null, pin: '123456' });
+    unlockReq.flush(null);
+
+    await fixture.whenStable();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(restoreSpy).toHaveBeenCalled();
+    expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    fixture.destroy();
+  });
+
+  it('keeps PIN exit available when session was closed on another device (401 on GET /session, 200 on /session/csrf)', async () => {
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionInvalid' }, { status: 401, statusText: 'Unauthorized' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'still-locked-csrf' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('cancelado');
+    expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
+    fixture.destroy();
+  });
+});
