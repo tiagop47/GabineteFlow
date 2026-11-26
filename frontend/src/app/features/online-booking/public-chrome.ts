@@ -44,19 +44,19 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
 @Component({
   selector: 'gf-public-header',
   imports: [RouterLink, ...UI_PRIMITIVES],
-  host: { class: 'sticky top-0 z-20 block border-b border-line/60 bg-canvas/85 backdrop-blur-md' },
+  host: { class: 'sticky top-0 z-20 block border-b border-line/80 bg-canvas/90 backdrop-blur-md' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
-      class="mx-auto flex min-h-14 items-center justify-between gap-2 px-4 py-2 sm:gap-4 sm:px-6"
+      class="mx-auto flex min-h-16 items-center justify-between gap-2 px-4 py-2 sm:gap-4 sm:px-6"
       [class.max-w-3xl]="compact()"
       [class.max-w-5xl]="!compact()"
     >
       @if (clinicName(); as name) {
         @if (backToHome()) {
-          <div class="flex min-h-10 min-w-0 items-center gap-2 text-ink sm:gap-3">
+          <div class="flex min-h-11 min-w-0 items-center gap-2.5 text-ink sm:gap-3">
             <span
-              class="grid size-7 shrink-0 place-items-center rounded-md bg-brand-700 text-xs font-semibold text-surface"
+              class="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-700 text-xs font-bold tracking-wide text-surface shadow-card sm:size-10 sm:text-sm"
               aria-hidden="true"
             >
               {{ monogram() }}
@@ -68,10 +68,10 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
         } @else {
           <a
             [routerLink]="['/g', slug()]"
-            class="flex min-h-10 min-w-0 items-center gap-2 text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:gap-3"
+            class="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg pr-2 text-ink no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:gap-3"
           >
             <span
-              class="grid size-7 shrink-0 place-items-center rounded-md bg-brand-700 text-xs font-semibold text-surface"
+              class="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-700 text-xs font-bold tracking-wide text-surface shadow-card sm:size-10 sm:text-sm"
               aria-hidden="true"
             >
               {{ monogram() }}
@@ -87,7 +87,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
         <a
           gfButton
           variant="quiet"
-          class="ml-auto shrink-0 whitespace-nowrap"
+          class="ml-auto min-h-11 shrink-0 rounded-full! whitespace-nowrap"
           [routerLink]="['/g', slug()]"
         >
           <span aria-hidden="true">←</span> Página inicial

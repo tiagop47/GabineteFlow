@@ -372,6 +372,13 @@ async function installPublicHomeNewsMock(
       return;
     }
 
+    const equipmentAvailabilityMatch =
+      /^\/api\/public\/booking\/([^/]+)\/equipment-availability$/.exec(path);
+    if (method === 'GET' && equipmentAvailabilityMatch) {
+      await route.fulfill({ json: [] });
+      return;
+    }
+
     const portalRequestsMatch = /^\/api\/patient-portal\/session\/([^/]+)\/requests$/.exec(path);
     if (method === 'GET' && portalRequestsMatch) {
       const slug = decodeURIComponent(portalRequestsMatch[1]);
@@ -482,7 +489,7 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
 
     const hero = page.locator('section[aria-labelledby="home-hero-title"]');
     await expect(hero.getByText('Marcação online disponível · Aveiro')).toBeVisible();
-    await expect(hero.getByRole('link', { name: 'Marcar consulta' })).toBeVisible();
+    await expect(hero.getByRole('link', { name: 'Marcar', exact: true })).toBeVisible();
     await expect(hero.getByRole('link', { name: 'Ver serviços' })).toBeVisible();
     const teamCta = page.getByRole('link', { name: /Marcar com Inês.*Dra\. Inês Peixoto/ });
     await expect(teamCta).toBeVisible();
@@ -618,7 +625,7 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
     ).toBeVisible();
     await expect(page.locator(`a[href="/marcar/${SLUG_PRIMARY}"]`)).toHaveCount(0);
     await expect(page.locator(`a[href="/marcar/${SLUG_PRIMARY}?conta=1"]`)).toHaveCount(0);
-    await expect(page.getByRole('link', { name: /Marcar consulta/i })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /^Marcar$/i })).toHaveCount(0);
 
     // Account link and authenticated historical requests remain accessible while paused.
     await expect(page.locator(`a[href="/marcar/${SLUG_PRIMARY}/conta"]`).first()).toBeVisible();
