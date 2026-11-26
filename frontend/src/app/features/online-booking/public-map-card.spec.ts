@@ -15,7 +15,7 @@ describe('PublicMapCard', () => {
     fixture.componentRef.setInput('address', 'Rua Exemplo, 42, 4050-377 Porto');
     fixture.componentRef.setInput(
       'mapUrl',
-      'https://www.google.com/maps/search/?api=1&query=Rua%20Exemplo%2C%2042%2C%204050-377%20Porto',
+      'https://www.google.com/maps/dir/?api=1&destination=Rua%20Exemplo%2C%2042%2C%204050-377%20Porto',
     );
     fixture.componentRef.setInput('locality', 'Porto');
     fixture.detectChanges();
@@ -36,7 +36,7 @@ describe('PublicMapCard', () => {
     expect(link?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'Abrir direções (abre no Google Maps)',
     );
-    expect(link?.getAttribute('href')).toContain('https://www.google.com/maps/search/?api=1');
+    expect(link?.getAttribute('href')).toContain('https://www.google.com/maps/dir/?api=1');
   });
 
   it('usa o nome do estabelecimento no rodapé do mapa quando não há localidade', () => {
@@ -45,7 +45,7 @@ describe('PublicMapCard', () => {
     fixture.componentRef.setInput('address', 'Avenida Principal, 10');
     fixture.componentRef.setInput(
       'mapUrl',
-      'https://www.google.com/maps/search/?api=1&query=Avenida%20Principal%2C%2010',
+      'https://www.google.com/maps/dir/?api=1&destination=Avenida%20Principal%2C%2010',
     );
     fixture.detectChanges();
 
