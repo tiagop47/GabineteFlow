@@ -9,11 +9,11 @@
 
 :host .booking-service {
   min-height: 5.25rem;
-  border-radius: var(--radius-public-card);
+  border-radius: var(--radius-xl);
 }
 
 :host .booking-slot-with-name {
-  border-radius: var(--radius-public-card);
+  border-radius: var(--radius-xl);
 }
 
 .booking-step[aria-current='step'],

@@ -146,7 +146,7 @@ import { UiButton } from '../../shared/ui/primitives';
       <a
         gfButton
         variant="secondary"
-        class="min-h-11 shrink-0 rounded-full border-brand-200 bg-brand-50 px-5 text-brand-700 hover:bg-brand-100"
+        class="min-h-11 shrink-0 rounded-full! border-brand-200 bg-brand-50 px-5 text-brand-700 hover:bg-brand-100"
         [href]="mapUrl()"
         target="_blank"
         rel="noopener noreferrer"

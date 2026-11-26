@@ -9,7 +9,7 @@ const equipmentServiceId = 'srv-reab';
 const ordinaryServiceId = 'srv-aval';
 
 for (const viewport of VISUAL_VIEWPORTS) {
-  test(`marcar-publico-maquinas (${viewport.width})`, async ({ page }, testInfo) => {
+  test(`marcar-publico-maquinas (${viewport.width})`, async ({ page }) => {
     const api = await installMockApi(page, { role: 'anonymous' });
     const bookingWrites: string[] = [];
     page.on('request', (request) => {
@@ -93,8 +93,7 @@ for (const viewport of VISUAL_VIEWPORTS) {
     await expectNoHorizontalOverflow(page, `marcar-publico-maquinas@${viewport.width}`);
     await stabilizePage(page);
     expect(await runAxeAudit(page)).toEqual([]);
-    await page.screenshot({
-      path: testInfo.outputPath(`marcar-publico-maquinas-${viewport.width}.png`),
+    await expect(page).toHaveScreenshot(`marcar-publico-maquinas-${viewport.width}.png`, {
       fullPage: true,
     });
 

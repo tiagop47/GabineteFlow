@@ -32,7 +32,7 @@ import { capitalizeLabel, PublicAvatar } from './public-chrome';
                 : 'Sem vagas neste dia';
           <article
             gfCard
-            class="duration-micro flex min-w-0 flex-col overflow-hidden rounded-public-card transition-shadow hover:shadow-public-card-hover"
+            class="duration-micro flex min-w-0 flex-col overflow-hidden rounded-xl! transition-shadow hover:shadow-card-hover"
           >
             @if (equipment) {
               <div

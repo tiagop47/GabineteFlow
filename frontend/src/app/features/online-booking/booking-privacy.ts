@@ -7,11 +7,11 @@ import { UiButton } from '../../shared/ui/primitives';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <details
-      class="group rounded-lg border border-line bg-surface open:shadow-card"
+      class="group rounded-xl border border-line bg-surface open:shadow-card"
       (toggle)="onToggle($any($event.target).open)"
     >
       <summary
-        class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 [&::-webkit-details-marker]:hidden"
+        class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 [&::-webkit-details-marker]:hidden"
       >
         Privacidade e cookies
         <span class="text-lg leading-none group-open:rotate-45" aria-hidden="true">+</span>

@@ -240,6 +240,38 @@ const LOADED_CASES: LoadedScreenCase[] = [
         page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
       ).toBeVisible();
       await expect(page.getByRole('link', { name: 'Marcar', exact: true }).first()).toBeVisible();
+      await expect(page.getByTestId('equipment-status-badge').first()).toBeVisible();
+    },
+    checkKeyboard: async (page) => {
+      const heroBookingLink = page
+        .locator('#main')
+        .getByRole('link', { name: 'Marcar', exact: true })
+        .first();
+      const pillRadius = await heroBookingLink.evaluate(
+        (link) => getComputedStyle(link).borderTopLeftRadius,
+      );
+      await page.getByRole('heading', { name: 'Contactos e localização' }).scrollIntoViewIfNeeded();
+      const stickyBooking = page.getByRole('complementary', { name: 'Marcação rápida' });
+      await expect(stickyBooking).toContainText('Próxima vaga');
+      await expect(stickyBooking).toHaveScreenshot('pagina-publica-barra-fixa-390.png');
+      await expect(stickyBooking.getByRole('link', { name: 'Marcar', exact: true })).toHaveCSS(
+        'border-top-left-radius',
+        pillRadius,
+      );
+      await expect(page.getByRole('link', { name: /Abrir direções/ })).toHaveAttribute(
+        'href',
+        /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/,
+      );
+    },
+  },
+  {
+    id: 'lojas-publico-carregado',
+    route: '/lojas',
+    options: { role: 'anonymous' },
+    auditAllViewports: true,
+    ready: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Escolha o estabelecimento' })).toBeVisible();
+      await expect(page.getByTestId('store-status-badge')).toHaveCount(3);
     },
   },
   {

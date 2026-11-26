@@ -570,7 +570,9 @@ describe('Página pública (/g/:slug)', () => {
       '#equipamentos [data-testid="equipment-confirmation-note"]',
     );
     expect(confirmationNotes).toHaveLength(1);
-    expect(confirmationNotes[0].textContent?.trim()).toBe('Pedido sujeito a confirmação.');
+    expect(confirmationNotes[0].textContent?.trim()).toBe(
+      'Horários estimados, sujeitos a confirmação.',
+    );
 
     // A failed refresh (on focus) keeps the previous estimate.
     window.dispatchEvent(new Event('focus'));

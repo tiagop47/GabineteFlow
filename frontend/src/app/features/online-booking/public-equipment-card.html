@@ -1,16 +1,17 @@
 <article
-  class="public-m3-card flex w-full min-w-0 flex-col overflow-hidden"
-  [class.public-m3-card-interactive]="hasInteractiveAction()"
-  [class.public-m3-card-off]="isUnavailable()"
+  class="motion-safe:duration-panel flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card motion-safe:transition motion-safe:ease-motion"
+  [class.hover:border-brand-200]="hasInteractiveAction()"
+  [class.hover:shadow-card-hover]="hasInteractiveAction()"
+  [class.motion-safe:hover:-translate-y-0.5]="hasInteractiveAction()"
 >
   <div class="relative aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle">
     @if (statusBadge(); as badge) {
     <span
-      class="public-status-pill text-xs font-semibold tabular-nums"
+      class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold tabular-nums shadow-public-pill"
       [class]="badge.pillClass"
       data-testid="equipment-status-badge"
     >
-      <span class="public-status-dot" [class]="badge.dotClass" aria-hidden="true"></span>
+      <span class="size-2 shrink-0 rounded-full" [class]="badge.dotClass" aria-hidden="true"></span>
       <span class="truncate">{{ badge.label }}</span>
     </span>
     } @if (hasImage()) {
@@ -247,11 +248,11 @@
       data-testid="equipment-estimate"
     >
       <p class="m-0 text-sm font-medium text-muted tabular-nums">{{ est.label }}</p>
-      @if (est.serviceId) {
+      @if (bookingAvailable() && !isUnavailable() && est.serviceId) {
       <a
         gfButton
         variant="primary"
-        class="public-pill-btn min-h-11 px-5"
+        class="min-h-11 rounded-full! px-5"
         [routerLink]="['/marcar', slug()]"
         [queryParams]="{ servico: est.serviceId }"
         [attr.aria-label]="'Marcar ' + equipment().name"

@@ -26,7 +26,6 @@ const TONE_COUNT = 5;
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-h-dvh flex-col bg-canvas text-ink' },
   templateUrl: './public-stores.html',
-  styleUrl: './tokens-public.css',
 })
 export class PublicStores {
   private readonly api = inject(OnlineBookingApi);

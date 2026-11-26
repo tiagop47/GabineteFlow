@@ -101,7 +101,6 @@ export class PublicHeader {
   readonly clinicName = input<string | null>(null);
   readonly backToHome = input(false);
   readonly compact = input(false);
-  readonly bookingLayout = input(false);
   protected readonly monogram = computed(() => initials(this.clinicName() ?? ''));
 }
 
@@ -133,7 +132,7 @@ export class PublicHeader {
     } @else if (size() === 'cover') {
       <div class="absolute inset-0 grid place-items-center overflow-hidden">
         <div
-          class="relative grid h-28 w-36 max-w-full place-items-center rounded-t-full rounded-b-public-card bg-surface/60"
+          class="relative grid h-28 w-36 max-w-full place-items-center rounded-t-full rounded-b-xl bg-surface/60"
         >
           <span class="size-12 rounded-full border-4 border-surface/90 bg-surface/50"></span>
           <span class="absolute -bottom-2 h-5 w-28 rounded-full bg-surface/90 shadow-card"></span>

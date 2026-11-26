@@ -521,6 +521,9 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
       await stabilizePage(page);
       const label = `novidades-visitante@${viewport.width}`;
       await expectNoHorizontalOverflow(page, label);
+      await expect(page).toHaveScreenshot(`public-home-news-visitante-${viewport.width}.png`, {
+        fullPage: true,
+      });
       if (viewport.width === 390 || viewport.width === 1440) {
         if (viewport.width === 390) {
           expect(await auditResponsiveLayout(page), `Layout responsivo em ${label}`).toEqual([]);

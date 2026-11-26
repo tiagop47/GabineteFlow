@@ -37,7 +37,6 @@ const TONE_COUNT = 5;
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0' },
   templateUrl: './public-equipment-card.html',
-  styleUrl: './tokens-public.css',
 })
 export class PublicEquipmentCard {
   readonly equipment = input.required<PublicHomeEquipment>();
@@ -121,9 +120,11 @@ export class PublicEquipmentCard {
   });
 
   protected readonly hasInteractiveAction = computed(() => {
-    if (this.isUnavailable()) return false;
-    if (this.estimate()?.serviceId) return true;
-    return this.bookingAvailable() && this.services().length > 0;
+    return (
+      this.bookingAvailable() &&
+      !this.isUnavailable() &&
+      (Boolean(this.estimate()?.serviceId) || this.services().length > 0)
+    );
   });
 
   protected readonly showFooter = computed(() => Boolean(this.estimate()));
