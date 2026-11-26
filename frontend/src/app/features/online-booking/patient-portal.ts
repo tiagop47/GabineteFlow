@@ -126,11 +126,14 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
             gfButton
             variant="secondary"
             type="button"
-            class="ml-auto shrink-0 whitespace-nowrap"
+            class="ml-auto size-11 min-h-11 shrink-0 p-0!"
+            aria-label="Terminar sessão"
+            title="Terminar sessão"
             [disabled]="busy()"
+            [attr.aria-busy]="busy() ? 'true' : null"
             (click)="logout()"
           >
-            Terminar sessão
+            <gf-icon name="logout" />
           </button>
         }
       </gf-public-header>
