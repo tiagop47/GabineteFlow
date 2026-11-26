@@ -2,6 +2,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Application.Services;
 
@@ -9,7 +10,9 @@ public sealed class PublicBookingApplicationService(
     IOnlineBookingRepository repository,
     IOrganizationModules modules,
     OnlineBookingService booking,
-    OnlineBookingPhotoService photos
+    OnlineBookingPhotoService photos,
+    IPublicStoreDirectory stores,
+    ILogger<PublicBookingApplicationService> logger
 )
 {
     public async Task<PublicBookingPage> GetPageAsync(string slug, CancellationToken ct)
@@ -22,8 +25,70 @@ public sealed class PublicBookingApplicationService(
     {
         var valid = NormalizeSlug(slug);
         var target = await ResolvePublicPageAsync(valid, ct);
-        return await booking.GetHomeAsync(target, valid, ct);
+        var home = await booking.GetHomeAsync(target, valid, ct);
+        return await HasOtherPublishedStoreAsync(target, ct) ? home with { HasOtherStores = true } : home;
     }
+
+    /// <summary>Published stores of the installation for the anonymous chooser (/lojas). Empty while the
+    /// company is not provisioned, inactive or the OnlineBooking module is not licensed; unpublished and
+    /// inactive establishments never appear.</summary>
+    public async Task<PublicStoreList> GetStoresAsync(CancellationToken ct)
+    {
+        var scope = await stores.GetScopeAsync(ct);
+        if (scope is null || scope.ClinicIds.Count == 0)
+            return new([]);
+        if (!await modules.HasModuleAsync(scope.OrganizationId, OnlineBookingModule.Code, ct))
+            return new([]);
+        var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+        return new(rows.Select(MapStore).ToList());
+    }
+
+    /// <summary>The store directory is auxiliary: a failure there must not take the clinic page down.
+    /// Only technical type names reach the log — provider and database errors may quote data.</summary>
+    private async Task<bool> HasOtherPublishedStoreAsync(PublicBookingTarget target, CancellationToken ct)
+    {
+        try
+        {
+            var scope = await stores.GetScopeAsync(ct);
+            if (scope is null || scope.OrganizationId != target.OrganizationId || scope.ClinicIds.Count < 2)
+                return false;
+            var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+            return rows.Any(row => row.ClinicId != target.ClinicId);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Public home: published-store check failed ({ErrorTypes}).", DescribeTypes(ex));
+            return false;
+        }
+    }
+
+    private static string DescribeTypes(Exception exception)
+    {
+        var types = new List<string>(4);
+        for (
+            var current = exception;
+            current is not null && types.Count < 4;
+            current = current.InnerException
+        )
+            types.Add(current.GetType().Name);
+        return string.Join('>', types);
+    }
+
+    private static PublicStoreItem MapStore(PublicStoreRow row) =>
+        new(
+            row.Slug,
+            row.Name,
+            row.AddressLine,
+            row.PostalCode,
+            row.City,
+            row.Phone,
+            row.HasCoverImage ? $"/api/public/booking/{Uri.EscapeDataString(row.Slug)}/cover" : null,
+            row.BookingEnabled
+        );
 
     public async Task<byte[]> GetCoverAsync(string slug, CancellationToken ct)
     {
