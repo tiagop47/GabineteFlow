@@ -9,9 +9,9 @@ import {
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom, of } from 'rxjs';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { RouterLink } from '@angular/router';
 import { Workspace, Service, Practitioner, CatalogType, Equipment } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
@@ -21,6 +21,24 @@ import { Icon } from '../../shared/icon';
 import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+
+type SettingsTab = 'servicos' | 'maquinas' | 'tipos' | 'equipa' | 'gabinete';
+
+const DEFAULT_SETTINGS_TAB: SettingsTab = 'servicos';
+const SETTINGS_TAB_IDS: readonly SettingsTab[] = [
+  'servicos',
+  'maquinas',
+  'tipos',
+  'equipa',
+  'gabinete',
+];
+
+function parseSettingsTab(value: string | null | undefined): SettingsTab {
+  return SETTINGS_TAB_IDS.includes(value as SettingsTab)
+    ? (value as SettingsTab)
+    : DEFAULT_SETTINGS_TAB;
+}
+
 @Component({
   selector: 'gf-settings',
   imports: [
@@ -38,8 +56,30 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 })
 export class Settings {
   protected readonly skeletonRows = [1, 2, 3];
-  protected readonly availabilityPractitioner = signal<Practitioner | null>(null);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly session = inject(Session);
+  protected readonly activeTab = signal<SettingsTab>(
+    parseSettingsTab(this.route.snapshot.queryParamMap.get('tab')),
+  );
+  protected readonly settingsTabs = computed(() =>
+    SETTINGS_TAB_IDS.map((id) => ({
+      id,
+      label:
+        id === 'servicos'
+          ? 'Serviços'
+          : id === 'maquinas'
+            ? 'Máquinas'
+            : id === 'tipos'
+              ? 'Tipos'
+              : id === 'equipa'
+                ? this.session.user()?.organizationId
+                  ? 'Funcionários'
+                  : 'Profissionais'
+                : 'Gabinete',
+    })),
+  );
+  protected readonly availabilityPractitioner = signal<Practitioner | null>(null);
   protected readonly workspace = signal<Workspace | null>(null);
   protected readonly savingWorkspace = signal(false);
   protected readonly ticketPreset = signal('80');
@@ -165,6 +205,7 @@ export class Settings {
   protected readonly typesError = signal('');
   protected readonly editingType = signal<CatalogType | null>(null);
   protected readonly savingType = signal(false);
+  protected readonly typeFormOpen = signal(false);
   protected readonly selectedKind = signal<CatalogType['kind']>('Service');
   protected readonly typeForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -255,10 +296,17 @@ export class Settings {
   protected editType(type: CatalogType): void {
     this.editingType.set(type);
     this.typeForm.reset({ name: type.name });
+    this.typeFormOpen.set(true);
+  }
+  protected newType(): void {
+    this.editingType.set(null);
+    this.typeForm.reset();
+    this.typeFormOpen.set(true);
   }
   protected cancelType(): void {
     this.editingType.set(null);
     this.typeForm.reset();
+    this.typeFormOpen.set(false);
   }
   protected async saveType(): Promise<void> {
     this.typeForm.markAllAsTouched();
@@ -283,6 +331,7 @@ export class Settings {
   protected readonly equipment = signal<Equipment[]>([]);
   protected readonly equipmentError = signal('');
   protected readonly editingEquipment = signal<Equipment | null>(null);
+  protected readonly equipmentFormOpen = signal(false);
   protected readonly savingEquipment = signal(false);
   protected readonly equipmentForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -322,6 +371,16 @@ export class Settings {
     const current = this.editingService()?.equipmentId;
     return this.equipment().filter((e) => e.active || e.id === current);
   }
+  protected newEquipment(): void {
+    this.editingEquipment.set(null);
+    this.equipmentForm.reset({
+      name: '',
+      published: false,
+      publicDescription: '',
+      cleanupMinutes: 0,
+    });
+    this.equipmentFormOpen.set(true);
+  }
   protected editEquipment(item: Equipment): void {
     this.editingEquipment.set(item);
     this.equipmentForm.reset({
@@ -330,9 +389,11 @@ export class Settings {
       publicDescription: item.publicDescription ?? '',
       cleanupMinutes: item.cleanupMinutes ?? 0,
     });
+    this.equipmentFormOpen.set(true);
   }
   protected cancelEquipment(): void {
     this.editingEquipment.set(null);
+    this.equipmentFormOpen.set(false);
     this.equipmentForm.reset({
       name: '',
       published: false,
@@ -516,6 +577,51 @@ export class Settings {
     this.load();
     this.loadTypes();
     this.loadEquipment();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.activeTab.set(parseSettingsTab(params.get('tab')));
+    });
+  }
+  protected selectTab(tab: SettingsTab, focusButton = false): void {
+    if (focusButton) this.focusTabButton(tab);
+    if (tab !== this.activeTab()) {
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { tab },
+        queryParamsHandling: 'merge',
+      });
+    }
+    this.revealTab(tab);
+  }
+  protected onTabKeydown(event: KeyboardEvent, currentIndex: number): void {
+    const tabs = this.settingsTabs();
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowRight':
+        nextIndex = (currentIndex + 1) % tabs.length;
+        break;
+      case 'ArrowLeft':
+        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextTab = tabs[nextIndex]?.id ?? DEFAULT_SETTINGS_TAB;
+    this.selectTab(nextTab, true);
+  }
+  private focusTabButton(tab: SettingsTab): void {
+    document.getElementById(`settings-tab-${tab}`)?.focus();
+  }
+  private revealTab(tab: SettingsTab): void {
+    document
+      .getElementById(`settings-tab-${tab}`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   protected load(): void {
     this.loading.set(true);
