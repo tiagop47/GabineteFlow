@@ -30,7 +30,7 @@ import {
   switchMap,
   takeUntil,
 } from 'rxjs';
-import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import { dateLabel, euros, localDate, timeLabel } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -271,6 +271,7 @@ export class PublicHome {
   );
 
   protected readonly sanitizeTelHref = sanitizeTelHref;
+  protected readonly formatPrice = euros;
 
   protected readonly mapUrl = computed(() => {
     const address = this.formattedAddress();
