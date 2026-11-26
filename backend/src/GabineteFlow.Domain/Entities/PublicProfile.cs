@@ -31,6 +31,7 @@ public sealed partial class PublicProfile
     public bool ShowTeam { get; private set; } = true;
     public bool ShowEquipment { get; private set; }
     public bool ShowContacts { get; private set; } = true;
+    public bool ShowPrices { get; private set; }
 
     /// <summary>Null preserves legacy visibility (visible iff bookings are enabled). Explicit true keeps the
     /// public homepage published while bookings are paused; explicit false hides the public homepage.</summary>
@@ -53,7 +54,8 @@ public sealed partial class PublicProfile
         bool showTeam,
         bool showEquipment,
         bool showContacts,
-        bool? pagePublished = null
+        bool? pagePublished = null,
+        bool showPrices = false
     )
     {
         var cleanTagline = Rules.PlainText(tagline, 120, "Frase de apresentação");
@@ -89,6 +91,7 @@ public sealed partial class PublicProfile
         ShowTeam = showTeam;
         ShowEquipment = showEquipment;
         ShowContacts = showContacts;
+        ShowPrices = showPrices;
         if (pagePublished.HasValue)
             PagePublished = pagePublished.Value;
         Version++;

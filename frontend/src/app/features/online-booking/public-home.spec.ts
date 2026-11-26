@@ -517,7 +517,7 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const card = root().querySelector('#equipamentos article')!;
-    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]'));
+    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]:not([gfButton])'));
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
       services.slice(0, 3).map((service) => `/marcar/gabinete-exemplo?servico=${service.id}`),
     );
@@ -1248,6 +1248,23 @@ describe('Página pública (/g/:slug)', () => {
     const url = new URL(link.href);
     expect(url.origin).toBe('https://www.google.com');
     expect(url.searchParams.get('destination')).toBe('Rua Exemplo, 42, 1100-000 Lisboa');
+  });
+
+  it('mostra "desde X €" nos cartões de serviços apenas quando o servidor envia preço', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      services: [
+        { ...fullHome.services[0], price: 35 },
+        { ...fullHome.services[1], price: null },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const priceBadges = Array.from(root().querySelectorAll('[data-testid="service-price"]'));
+    expect(priceBadges).toHaveLength(1);
+    expect(priceBadges[0].textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^desde 35,00\s*€$/);
   });
 
   it('barra fixa no telemóvel mostra a próxima vaga mais cedo e botão Marcar', () => {

@@ -53,6 +53,7 @@ export type PublicProfileForm = FormGroup<{
   showTeam: FormControl<boolean>;
   showEquipment: FormControl<boolean>;
   showContacts: FormControl<boolean>;
+  showPrices: FormControl<boolean>;
   pagePublishedMode: FormControl<PagePublishedMode>;
 }>;
 

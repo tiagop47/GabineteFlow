@@ -141,6 +141,7 @@ export class OnlineBookingSettingsPage implements OnInit {
     showTeam: [true],
     showEquipment: [false],
     showContacts: [true],
+    showPrices: [false],
     pagePublishedMode: ['auto' as PagePublishedMode],
   });
   protected readonly savedPagePublished = signal<boolean | null>(null);
@@ -579,6 +580,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       showTeam: profile.showTeam,
       showEquipment: profile.showEquipment,
       showContacts: profile.showContacts,
+      showPrices: profile.showPrices === true,
       pagePublishedMode,
     });
     const nextHighlights = [...(profile.highlights ?? [])];
@@ -661,6 +663,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       showTeam: v.showTeam,
       showEquipment: v.showEquipment,
       showContacts: v.showContacts,
+      showPrices: v.showPrices,
       version: this.profileVersion,
     };
     if (v.pagePublishedMode === 'published') payload.pagePublished = true;
