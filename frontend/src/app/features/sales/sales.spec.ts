@@ -426,7 +426,7 @@ describe('Sales', () => {
     page.add(page.tiles().articles[0]);
     fixture.detectChanges();
     const basket = fixture.nativeElement.querySelector('.sales-basket') as HTMLElement;
-    expect(basket.textContent).toContain('Selecione um paciente para vender um pack de sessões.');
+    expect(basket.textContent).toContain('Selecione um cliente para vender um pack de sessões.');
 
     await page.finish();
     expect(api.sell).not.toHaveBeenCalled();
@@ -571,7 +571,7 @@ describe('Sales', () => {
   });
 
   it.each([408, 429])(
-    'mantém a intenção congelada e consulta /api/sales/by-key em HTTP %s',
+    'mantém a intenção congelada e marcação /api/sales/by-key em HTTP %s',
     async (status) => {
       api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
       const { page } = await start();

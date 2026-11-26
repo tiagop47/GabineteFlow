@@ -461,8 +461,8 @@ export class Sales implements OnInit {
     if (!attempt.body.patientId && needsPatient) {
       this.paymentError.set(
         unknownTemplates
-          ? 'Não foi possível verificar os packs de sessões. Selecione um paciente para continuar.'
-          : 'Selecione um paciente para vender um pack de sessões.',
+          ? 'Não foi possível verificar os packs de sessões. Selecione um cliente para continuar.'
+          : 'Selecione um cliente para vender um pack de sessões.',
       );
       return;
     }
