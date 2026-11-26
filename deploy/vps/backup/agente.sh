@@ -107,7 +107,13 @@ run_interruptible() {
         set -m
         pgid_mode=1
     fi
-    "$@" &
+    # A background process group that reads an interactive terminal is stopped by SIGTTIN; when stdin is a
+    # terminal give the child /dev/null (explicit redirections such as `< file` are kept).
+    if [[ -t 0 ]]; then
+        "$@" < /dev/null &
+    else
+        "$@" &
+    fi
     active_child=$!
     if (( pgid_mode )); then
         set +m
