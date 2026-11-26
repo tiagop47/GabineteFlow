@@ -33,6 +33,7 @@ import {
   XdSyncPreview,
   XdContactIssue,
   ActivityReport,
+  DailySummaryReport,
   BlindCashCloseRequest,
   BlindCashCloseResult,
   ClinicalRecord,
@@ -404,6 +405,12 @@ export class ClinicApi {
   activityReport(from: string, to: string) {
     return this.http.get<ActivityReport>('/api/reports/activity', {
       params: { from, to },
+      context: longReadContext(),
+    });
+  }
+  dailySummary(date?: string) {
+    return this.http.get<DailySummaryReport>('/api/reports/daily-summary', {
+      params: date ? { date } : {},
       context: longReadContext(),
     });
   }

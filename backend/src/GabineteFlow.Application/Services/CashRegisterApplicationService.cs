@@ -58,6 +58,22 @@ public sealed class CashRegisterApplicationService(
         return CashRegisterCalculator.Summarize(date, movements);
     }
 
+    /// <summary>Daily close for the leader: revenue split by origin, sessions paid and per-client lines,
+    /// all on the same cash-day base as <see cref="GetDailyCashRegisterAsync"/>.</summary>
+    public async Task<DailySummaryReport> GetDailySummaryAsync(
+        Guid clinic,
+        string? dateString,
+        CancellationToken ct
+    )
+    {
+        var ws = await store.GetWorkspaceAsync(clinic, ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
+        var date = CashDate(dateString, tz);
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, tz);
+        var snapshot = await store.GetDailySummarySnapshotAsync(clinic, date, fromUtc, toUtc, ct);
+        return DailySummaryCalculator.Build(snapshot, date);
+    }
+
     public async Task<CashReconciliationReport> GetCashReconciliationAsync(
         Guid clinic,
         string? dateString,
