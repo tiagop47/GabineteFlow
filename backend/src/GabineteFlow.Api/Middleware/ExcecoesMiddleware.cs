@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Domain.Exceptions;
+using GabineteFlow.Api.Public;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.SmartScheduling;
@@ -84,6 +85,26 @@ public sealed class ExcecoesMiddleware(
                 ctx.Response.Headers.RetryAfter = "1";
             }
 
+            // Browser navigations must never receive problem+json: they get the same HTML status
+            // pages the public routes render, with no clinic data and no caching. Failures outside
+            // the page endpoints (middleware, DI, shell reads) land here too.
+            if (IsPageNavigation(ctx.Request))
+            {
+                var transient = persistence == PersistenceFailure.Transient;
+                var (html, pageStatus) =
+                    status == StatusCodes.Status404NotFound
+                        ? (PublicPageMetadata.NotFoundPage(), StatusCodes.Status404NotFound)
+                        : (
+                            PublicPageMetadata.UnavailablePage(),
+                            transient
+                                ? StatusCodes.Status503ServiceUnavailable
+                                : StatusCodes.Status500InternalServerError
+                        );
+                ctx.Response.Headers.CacheControl = "no-store";
+                await PublicPageMetadata.HtmlResponse(ctx, html, pageStatus).ExecuteAsync(ctx);
+                return;
+            }
+
             var (title, code) = ex switch
             {
                 _ when persistence == PersistenceFailure.Transient => (
@@ -124,4 +145,10 @@ public sealed class ExcecoesMiddleware(
             await HttpProblems.WriteAsync(ctx, status, title, code: code);
         }
     }
+
+    private static bool IsPageNavigation(HttpRequest request) =>
+        (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+        && !request.Path.StartsWithSegments("/api")
+        && !request.Path.StartsWithSegments("/health")
+        && !request.Path.StartsWithSegments("/webhooks");
 }
