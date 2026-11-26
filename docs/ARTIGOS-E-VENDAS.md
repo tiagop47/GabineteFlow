@@ -20,6 +20,7 @@ Catálogo e POS funcionam com ou sem importação do XD.
 - Anular exige Admin e motivo, uma só vez, e devolve o dinheiro com um movimento próprio. No resumo da caixa e no fecho, esse movimento reduz o recebido nesse método.
 - O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
 - Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
+- Cancelar uma marcação liquidada com pack devolve uma sessão ao saldo e grava um movimento `Restore` no histórico da ficha, com a marcação, o autor e o motivo, na mesma transação. A falta mantém a sessão gasta. Repor uma marcação cancelada não volta a consumir automaticamente. A devolução de uma sessão não gera um movimento de caixa.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
 - RGPD: a exportação inclui vendas associadas ao paciente. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
 

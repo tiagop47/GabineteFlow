@@ -203,6 +203,49 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
     }
 
     [PostgresFact]
+    public async Task Concurrent_and_repeated_cancellations_restore_a_pack_session_once()
+    {
+        using var client = await Login();
+        using var secondClient = await Login("reception");
+        var (patient, service, practitioner) = await Seed(client);
+        var article = await Article(client);
+        await Template(client, article, sessionCount: 4);
+        using var sold = await Sell(client, article, patient);
+        Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
+        var appointment = await Appointment(client, patient, service, practitioner);
+        using var settled = await SettlePack(client, appointment, Key());
+        Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+        var version = await AppointmentVersion(client, appointment);
+        var route = $"/api/appointments/{appointment}/cancel";
+
+        var responses = await Task.WhenAll(
+            Send(client, HttpMethod.Post, route, new { }, ifMatch: version),
+            Send(secondClient, HttpMethod.Post, route, new { }, ifMatch: version)
+        );
+        Assert.Single(responses, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, x => x.StatusCode == HttpStatusCode.PreconditionFailed);
+        foreach (var response in responses)
+            response.Dispose();
+        using var repeated = await Send(client, HttpMethod.Post, route, new { }, ifMatch: version + 1);
+        Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+
+        var pack = Assert.Single(
+            (await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}"))!
+        );
+        Assert.Equal(4, pack.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal(0, pack.GetProperty("consumedSessions").GetInt32());
+        var restored = Assert.Single(
+            pack.GetProperty("entries").EnumerateArray(),
+            x => x.GetProperty("kind").GetString() == "Restore"
+        );
+        Assert.Equal(appointment, restored.GetProperty("appointmentId").GetGuid());
+        Assert.Equal(1, restored.GetProperty("delta").GetInt32());
+        Assert.Equal(4, restored.GetProperty("balanceAfter").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(restored.GetProperty("reason").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(restored.GetProperty("actorId").GetString()));
+    }
+
+    [PostgresFact]
     public async Task Settle_pack_requires_idempotency_key_and_rejects_practitioners()
     {
         using var client = await Login();
