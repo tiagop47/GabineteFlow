@@ -570,6 +570,7 @@ describe('Separadores de tipos de catálogo', () => {
     const { fixture, services, specialties, button, submit, input, openForm } = await render();
     button('Editar tipo').click();
     fixture.detectChanges();
+    await openForm();
     expect(input()?.value).toBe('Consulta');
 
     services.click();
