@@ -10,7 +10,7 @@ import { PublicStores } from './public-stores';
 @Component({ template: '', changeDetection: ChangeDetectionStrategy.OnPush })
 class StorePageStub {}
 
-describe('Escolha de loja (/lojas)', () => {
+describe('Escolha de estabelecimento (/lojas)', () => {
   let fixture: ComponentFixture<PublicStores>;
   let http: HttpTestingController;
   let title: Title;
@@ -18,18 +18,18 @@ describe('Escolha de loja (/lojas)', () => {
 
   const stores: PublicStoreItem[] = [
     {
-      slug: 'loja-lousada',
-      name: 'Loja Lousada',
+      slug: 'espaco-lousada',
+      name: 'Espaço Lousada',
       addressLine: 'Rua Central, 10',
       postalCode: '4620-000',
       city: 'Lousada',
       phone: '+351 255 000 001',
-      coverImageUrl: '/api/public/booking/loja-lousada/cover',
+      coverImageUrl: '/api/public/booking/espaco-lousada/cover',
       bookingEnabled: true,
     },
     {
-      slug: 'loja-paredes',
-      name: 'Loja Paredes',
+      slug: 'espaco-paredes',
+      name: 'Espaço Paredes',
       addressLine: null,
       postalCode: '4590-000',
       city: 'Paredes',
@@ -38,8 +38,8 @@ describe('Escolha de loja (/lojas)', () => {
       bookingEnabled: false,
     },
     {
-      slug: 'loja-penafiel',
-      name: 'Loja Penafiel',
+      slug: 'espaco-penafiel',
+      name: 'Espaço Penafiel',
       addressLine: 'Avenida Sul, 5',
       postalCode: '4560-000',
       city: 'Penafiel',
@@ -76,42 +76,51 @@ describe('Escolha de loja (/lojas)', () => {
     fixture.destroy();
   });
 
-  it('mostra esqueleto enquanto carrega e lista as lojas com ações e contactos', () => {
+  it('mostra esqueleto enquanto carrega e lista os estabelecimentos com estado, ações e contactos', () => {
     fixture.detectChanges();
     expect(root().querySelector('.sr-only[role="status"]')?.textContent).toContain(
-      'A carregar lojas.',
+      'A carregar estabelecimentos.',
     );
     expect(root().querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
 
     http.expectOne('/api/public/stores').flush({ stores });
     fixture.detectChanges();
 
-    expect(title.getTitle()).toBe('Escolha a sua loja · GabineteFlow');
-    expect(meta.getTag('name="description"')?.getAttribute('content')).toContain('loja');
+    expect(title.getTitle()).toBe('Estabelecimentos · GabineteFlow');
+    const description = meta.getTag('name="description"')?.getAttribute('content') ?? '';
+    expect(description).toContain('estabelecimento');
+    expect(description).not.toContain('consulta');
+    expect(description).not.toContain('loja');
 
     const cards = root().querySelectorAll('article');
     expect(cards).toHaveLength(3);
-    expect(cards[0].textContent).toContain('Loja Lousada');
+    expect(cards[0].textContent).toContain('Espaço Lousada');
     expect(cards[0].textContent).toContain('Rua Central, 10, 4620-000 Lousada');
     expect(cards[0].textContent).toContain('+351 255 000 001');
+    expect(cards[0].querySelector('[data-testid="store-status-badge"]')?.textContent?.trim()).toBe(
+      'Marcação online',
+    );
     const cover = cards[0].querySelector('img');
-    expect(cover?.getAttribute('src')).toContain('/api/public/booking/loja-lousada/cover');
+    expect(cover?.getAttribute('src')).toContain('/api/public/booking/espaco-lousada/cover');
     expect(cover?.getAttribute('alt')).toBe('');
 
-    expect(root().querySelector('h1')?.textContent?.trim()).toBe('Escolha a sua loja');
+    expect(root().querySelector('h1')?.textContent?.trim()).toBe('Escolha o estabelecimento');
 
     const links = Array.from(cards[0].querySelectorAll<HTMLAnchorElement>('a[gfButton]'));
     expect(links.map((a) => a.getAttribute('href'))).toEqual([
-      '/g/loja-lousada',
-      '/marcar/loja-lousada',
+      '/marcar/espaco-lousada',
+      '/g/espaco-lousada',
     ]);
-    expect(links[0].textContent?.trim()).toBe('Ver loja: Loja Lousada');
-    expect(links[1].textContent?.trim()).toBe('Marcar: Loja Lousada');
+    expect(links[0].textContent?.trim()).toBe('Marcar: Espaço Lousada');
+    expect(links[1].textContent?.trim()).toBe('Ver página: Espaço Lousada');
 
-    // Loja sem marcação online não oferece a ação «Marcar» e mantém a área de capa neutra.
+    // Estabelecimento sem marcação online não oferece «Marcar», mostra estado e capa neutra.
     const paredes = cards[1].querySelectorAll('a[gfButton]');
     expect(paredes).toHaveLength(1);
-    expect(paredes[0].getAttribute('href')).toBe('/g/loja-paredes');
+    expect(paredes[0].getAttribute('href')).toBe('/g/espaco-paredes');
+    expect(cards[1].querySelector('[data-testid="store-status-badge"]')?.textContent?.trim()).toBe(
+      'Só informações',
+    );
     expect(cards[1].querySelector('img')).toBeNull();
     expect(cards[1].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
 
@@ -120,23 +129,23 @@ describe('Escolha de loja (/lojas)', () => {
     expect(penafiel.querySelector('a[href^="tel:"]')).toBeNull();
     expect(penafiel.textContent).toContain('---');
 
-    // Uma capa indisponível cai para o marcador neutro sem afetar o cartão.
+    // Uma capa indisponível cai para a ilustração neutra sem afetar o cartão.
     cover?.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(cards[0].querySelector('img')).toBeNull();
     expect(cards[0].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
-    expect(cards[0].textContent).toContain('Loja Lousada');
+    expect(cards[0].textContent).toContain('Espaço Lousada');
   });
 
-  it('redireciona para a página da loja quando só existe uma publicada', async () => {
+  it('redireciona para a página do estabelecimento quando só existe um publicado', async () => {
     fixture.detectChanges();
     http.expectOne('/api/public/stores').flush({ stores: [stores[0]] });
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(TestBed.inject(Router).url).toBe('/g/loja-lousada');
+    expect(TestBed.inject(Router).url).toBe('/g/espaco-lousada');
   });
 
-  it('mostra erro quando o redirecionamento de loja única falha', async () => {
+  it('mostra erro quando o redirecionamento de estabelecimento único falha', async () => {
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
     fixture.detectChanges();
     http.expectOne('/api/public/stores').flush({ stores: [stores[0]] });
@@ -155,11 +164,11 @@ describe('Escolha de loja (/lojas)', () => {
     expect(link?.textContent?.trim()).toBe('Área da equipa');
   });
 
-  it('mostra estado vazio quando não há lojas publicadas', () => {
+  it('mostra estado vazio quando não há estabelecimentos publicados', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/stores').flush({ stores: [] });
     fixture.detectChanges();
-    expect(root().textContent).toContain('Sem lojas disponíveis');
+    expect(root().textContent).toContain('Sem estabelecimentos disponíveis');
     expect(root().querySelectorAll('article')).toHaveLength(0);
   });
 
