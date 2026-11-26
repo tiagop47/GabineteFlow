@@ -43,6 +43,16 @@ API: `https://localhost:7240`; Admin: `https://localhost:7241`. Interface em des
 - `Instalar.cmd`, `scripts/Windows.ps1` e `scripts/Publicar-Windows.ps1` destinam-se ao percurso local. Configurar empresa e líder pelo Admin conforme o [procedimento](docs/AUTENTICACAO-ADMIN.md). O LEIA-ME gerado ainda aponta para credenciais num ficheiro antigo. Ver a [pendência](docs/ESTADO-PRODUTO.md#outras-pendências).
 - `Publicar-Windows.ps1 -Runtime win-x64` gera o pacote para essa arquitetura; o runtime .NET acompanha a aplicação. Não incluir dados, `.env`, credenciais ou chaves no ZIP; conservar os originais e os volumes nas atualizações.
 
+## Dados de demonstração
+
+`scripts/Popular-Demo.ps1` enche uma instalação **de demonstração** com catálogo, máquinas, um pack de sessões, clientes e marcações fictícios, usando apenas a API. É idempotente (salta pelo nome/email o que já existe; nunca altera dados) e pede a palavra-passe de forma segura. **Nunca correr em instalações com dados reais.**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Popular-Demo.ps1 `
+    -BaseUrl https://gabinete.exemplo.pt -Utilizador lider@exemplo.pt
+# -Ensaio: só mostra o que faria · -SemClientes: só catálogo · -Gabinete "Nome": escolher o gabinete
+```
+
 ## Verificar alterações
 
 ```powershell
