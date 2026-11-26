@@ -726,7 +726,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(link?.textContent?.trim()).toBe('Outros locais');
   });
 
-  it('omite «Outras lojas» quando só existe uma loja publicada', () => {
+  it('omite «Outros locais» quando só existe uma loja publicada', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
     flushAnonymousPortal();
