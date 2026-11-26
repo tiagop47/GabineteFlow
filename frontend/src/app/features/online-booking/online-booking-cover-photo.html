@@ -32,8 +32,11 @@
   </label>
   <p id="cover-photo-formats" class="m-0 text-sm text-muted">
     JPEG, PNG ou WebP até 10 MiB e 40 megapíxeis. A imagem é recortada ao centro em 16:9.
+    Recomendado: formato 16:9 com mínimo de 1600×900 px.
   </p>
-  @if (preparing()) {
+  @if (sizeWarning(); as warning) {
+  <gf-alert tone="warning">{{ warning }}</gf-alert>
+  } @if (preparing()) {
   <p class="m-0 text-sm" role="status">A preparar a imagem de capa…</p>
   } } @if (error(); as message) {
   <gf-alert tone="danger">{{ message }}</gf-alert>

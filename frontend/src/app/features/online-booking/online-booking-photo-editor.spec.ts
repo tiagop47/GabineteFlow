@@ -132,3 +132,80 @@ describe('Fotografia pública do profissional', () => {
     });
   });
 });
+
+describe('Fotografia pública de equipamento', () => {
+  const api = { equipmentPhoto: vi.fn(), saveEquipmentPhoto: vi.fn() };
+  let fixture: ComponentFixture<OnlineBookingPhotoEditor>;
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+  };
+  const chooseImage = async (width: number, height: number) => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width, height, close: vi.fn() }),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,prepared',
+    );
+    const field = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(field, 'files', {
+      value: [new File(['synthetic'], 'machine.png', { type: 'image/png' })],
+    });
+    field.dispatchEvent(new Event('change'));
+    await settle();
+  };
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    HTMLDialogElement.prototype.showModal = vi.fn();
+    HTMLDialogElement.prototype.close = vi.fn();
+    api.equipmentPhoto.mockReturnValue(
+      of({ equipmentId: 'eq-1', pngBase64: 'original', published: true, version: 1 }),
+    );
+    api.saveEquipmentPhoto.mockReturnValue(
+      of({ equipmentId: 'eq-1', pngBase64: 'prepared', published: true, version: 2 }),
+    );
+    TestBed.configureTestingModule({
+      imports: [OnlineBookingPhotoEditor],
+      providers: [{ provide: OnlineBookingApi, useValue: api }],
+    });
+    fixture = TestBed.createComponent(OnlineBookingPhotoEditor);
+    fixture.componentRef.setInput('kind', 'equipment');
+    fixture.componentRef.setInput('person', { id: 'eq-1', name: 'Laser' });
+    fixture.detectChanges();
+    await settle();
+  });
+  afterEach(() => {
+    fixture.destroy();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('mostra as dicas de conteúdo para fotografias de equipamentos', () => {
+    expect(fixture.nativeElement.textContent).toContain('4:3 ou 16:9');
+    expect(fixture.nativeElement.textContent).toContain('1200 px de largura');
+    expect(fixture.nativeElement.textContent).toContain('sem pessoas');
+  });
+
+  it('avisa quando a imagem tem menos de 1200 px de largura', async () => {
+    await chooseImage(800, 600);
+    expect(fixture.nativeElement.textContent).toContain(
+      'recomenda-se 4:3 ou 16:9 com pelo menos 1200 px de largura',
+    );
+  });
+
+  it('avisa quando a imagem não tem formato 4:3 nem 16:9', async () => {
+    await chooseImage(1600, 1000);
+    expect(fixture.nativeElement.textContent).toContain(
+      'recomenda-se 4:3 ou 16:9 com pelo menos 1200 px de largura',
+    );
+  });
+
+  it('não avisa com uma imagem 1600×900', async () => {
+    await chooseImage(1600, 900);
+    expect(fixture.nativeElement.textContent).not.toContain('recomenda-se 4:3 ou 16:9');
+  });
+});

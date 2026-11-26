@@ -20,6 +20,7 @@ import {
   OnlineBookingPhotoState,
   PublicPractitioner,
 } from './online-booking-api';
+import { imageSize } from './image-size';
 import { preparePublicPhoto } from './prepare-public-photo';
 
 @Component({
@@ -71,7 +72,14 @@ import { preparePublicPhoto } from './prepare-public-photo';
           <p id="photo-help" class="m-0 text-sm text-muted">
             JPEG, PNG ou WebP até 10 MiB. A imagem é reduzida e os metadados são removidos antes da
             publicação.
+            @if (kind() === 'equipment') {
+              Para equipamentos, recomenda-se formato 4:3 ou 16:9, mínimo de 1200 px de largura, luz
+              natural e sem pessoas.
+            }
           </p>
+          @if (sizeWarning(); as warning) {
+            <gf-alert tone="warning">{{ warning }}</gf-alert>
+          }
           @if (preparing()) {
             <p role="status">A preparar fotografia…</p>
           }
@@ -139,6 +147,7 @@ export class OnlineBookingPhotoEditor implements OnInit {
   protected readonly stale = signal(false);
   protected readonly confirmDiscard = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly sizeWarning = signal<string | null>(null);
   protected readonly equipmentUnavailable = signal(false);
   protected readonly preview = computed(() =>
     this.image() ? 'data:image/png;base64,' + this.image() : null,
@@ -185,22 +194,42 @@ export class OnlineBookingPhotoEditor implements OnInit {
     if (!file || this.preparing() || this.saving()) return;
     this.preparing.set(true);
     this.error.set(null);
+    this.sizeWarning.set(null);
     try {
+      if (this.kind() === 'equipment') await this.checkEquipmentSize(file);
       const png = await preparePublicPhoto(file);
       if (!this.destroy.destroyed) this.image.set(png);
     } catch {
-      if (!this.destroy.destroyed)
+      if (!this.destroy.destroyed) {
+        this.sizeWarning.set(null);
         this.error.set(
           'Não foi possível preparar a fotografia. Escolha um JPEG, PNG ou WebP até 10 MiB e 40 megapíxeis.',
         );
+      }
     } finally {
       field.value = '';
       if (!this.destroy.destroyed) this.preparing.set(false);
     }
   }
+  private async checkEquipmentSize(file: File): Promise<void> {
+    try {
+      const size = await imageSize(file);
+      const ratio = size.width / size.height;
+      const aspectOk = [4 / 3, 16 / 9].some((target) => Math.abs(ratio - target) / target <= 0.05);
+      if (size.width < 1200 || !aspectOk) {
+        this.sizeWarning.set(
+          `A imagem escolhida tem ${size.width}×${size.height} px. Para equipamentos, recomenda-se 4:3 ou 16:9 com pelo menos 1200 px de largura.`,
+        );
+      }
+    } catch {
+      // Undecodable files are rejected by the preparation step.
+    }
+  }
+
   protected remove(): void {
     this.image.set(null);
     this.published.set(false);
+    this.sizeWarning.set(null);
   }
   protected close(): void {
     if (this.saving() || this.preparing()) return;
