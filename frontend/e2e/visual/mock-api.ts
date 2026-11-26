@@ -38,6 +38,7 @@ import {
   PUBLIC_HOME_FIXTURE,
   PUBLIC_HOME_SPARSE_FIXTURE,
   PUBLIC_SLOTS_FIXTURE,
+  PUBLIC_STORES_FIXTURE,
   RECEPTION_USER,
   SALES_FIXTURE,
   SERVICES_FIXTURE,
@@ -603,7 +604,8 @@ export async function installMockApi(
     if (
       method === 'GET' &&
       (/^\/api\/public\/booking\/[^/]+\/practitioners\/[^/]+\/photo$/.test(path) ||
-        /^\/api\/public\/booking\/[^/]+\/images\/[^/]+$/.test(path))
+        /^\/api\/public\/booking\/[^/]+\/images\/[^/]+$/.test(path) ||
+        /^\/api\/public\/booking\/[^/]+\/cover$/.test(path))
     ) {
       await route.fulfill({
         status: 200,
@@ -639,6 +641,12 @@ export async function installMockApi(
     if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/privacy$/.test(path)) {
       await route.fulfill({
         json: { privacyNotice: ONLINE_BOOKING_SETTINGS_FIXTURE.privacyNotice ?? null },
+      });
+      return;
+    }
+    if (method === 'GET' && path === '/api/public/booking/stores') {
+      await route.fulfill({
+        json: state === 'empty' ? { stores: [] } : PUBLIC_STORES_FIXTURE,
       });
       return;
     }
