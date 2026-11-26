@@ -147,6 +147,21 @@ describe('Criar cliente durante uma marcação', () => {
     expect(api.book).not.toHaveBeenCalled();
   });
 
+  it('preenche duração e preço com o serviço inicial quando os catálogos chegam de imediato', () => {
+    api.services.mockReturnValue(
+      of([{ id: 'service', name: 'Consulta', active: true, durationMinutes: 30, price: 40 }]),
+    );
+    fixture = TestBed.createComponent(BookingEditor);
+    fixture.componentRef.setInput('local', '2026-11-10T14:30');
+    fixture.componentRef.setInput('initialPatient', patient);
+    fixture.componentRef.setInput('initialService', 'service');
+    fixture.detectChanges();
+
+    expect(input('serviceId').value).toBe('service');
+    expect(input('durationMinutes').value).toBe('30');
+    expect(input('expectedPrice').value).toBe('40');
+  });
+
   it('associa à data uma hora que não existe na mudança da hora', () => {
     mount(patient);
     fill('serviceId', 'service');

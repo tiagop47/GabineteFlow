@@ -157,7 +157,6 @@ export class BookingEditor implements OnInit {
   ngOnInit(): void {
     this.form.controls.startsAt.setValue(this.local());
     this.selected.set(this.initialPatient() ?? null);
-    this.loadCatalogs();
     this.search.valueChanges
       .pipe(
         startWith(''),
@@ -203,6 +202,7 @@ export class BookingEditor implements OnInit {
           }
         }
       });
+    this.loadCatalogs();
   }
   protected retryCatalogs(): void {
     if (this.loading() || this.busy() || this.destroyRef.destroyed) return;
