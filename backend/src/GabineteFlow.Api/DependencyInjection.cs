@@ -443,6 +443,7 @@ public static class DependencyInjection
         app.UseStaticFiles();
         app.UseRouting();
         app.UseAuthentication();
+        app.UseMiddleware<Signing.SigningModeLockMiddleware>();
         app.UseMiddleware<EstablishmentResolutionMiddleware>();
         app.UseMiddleware<PasswordChangeRequiredMiddleware>();
         app.UseAuthorization();

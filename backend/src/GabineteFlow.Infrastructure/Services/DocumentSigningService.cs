@@ -787,7 +787,18 @@ public sealed class DocumentSigningService(
     {
         if (!StaffPinCredential.IsValidFormat(request.Pin))
             throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
-        var head = await SessionRequestAsync(session, ct, tracked: false);
+        // A session already ended elsewhere (cancelled, superseded, anonymized) still needs the PIN: its cookie keeps
+        // the team API locked on this device until a team member clears it.
+        var head =
+            await db
+                .SigningRequests.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == session.ClinicId
+                    && x.Id == session.RequestId
+                    && x.SessionId == session.SessionId
+                )
+                .SingleOrDefaultAsync(ct)
+            ?? throw Session401();
         var staffId = request.StaffMemberId ?? head.WitnessStaffMemberId;
         var staff =
             await db
@@ -811,7 +822,8 @@ public sealed class DocumentSigningService(
             .SigningRequests.Where(x => x.ClinicId == session.ClinicId && x.Id == session.RequestId)
             .ForUpdate()
             .SingleAsync(ct);
-        EnsureSession(row, session);
+        if (row.SessionId != session.SessionId)
+            throw Session401();
         var credential =
             await db
                 .StaffPinCredentials.Where(x =>
@@ -836,15 +848,24 @@ public sealed class DocumentSigningService(
         }
         credential.Succeeded();
         // Leaving the mode ends this session for good; a request still open is cancelled with it.
-        if (row.Status == SigningRequestStatus.Pending && !row.IsExpired(now))
-            row.Cancel("Unlocked", staff.UserId, now);
-        else
-            row.Expire(now);
-        row.EndSession(now);
+        if (row.SessionEndedAtUtc is null)
+        {
+            if (row.Status == SigningRequestStatus.Pending && !row.IsExpired(now))
+                row.Cancel("Unlocked", staff.UserId, now);
+            else
+                row.Expire(now);
+            row.EndSession(now);
+        }
         db.AuditEntries.Add(new(row.ClinicId, staff.UserId, "SigningSession.Unlocked", row.Id, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    public Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct) =>
+        db.SigningRequests.AnyAsync(
+            x => x.ClinicId == session.ClinicId && x.Id == session.RequestId && x.SessionId == session.SessionId,
+            ct
+        );
 
     // ---------------------------------------------------------------- helpers
 

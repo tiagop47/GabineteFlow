@@ -5,34 +5,40 @@ import { PUBLIC_ANONYMOUS } from '../../core/auth';
 
 export type DocumentKind = 'RgpdMarketingConsent';
 export type SigningRequestStatus = 'Pending' | 'Signed' | 'Cancelled' | 'Expired';
-export type DocumentRevocationScope =
-  'PromotionalSms' | 'PromotionalEmail' | 'PromotionalAll' | 'Document';
+export type DocumentRevocationScope = 'PromotionalSms' | 'PromotionalEmail' | 'PromotionalAll';
 
 /** Normalized integer point [x, y] in 0..4096. */
 export type StrokePoint = readonly [number, number];
 export type StrokePolyline = readonly StrokePoint[];
 
+/** Template option as published by the backend (`DocumentTemplateOption`). */
 export interface SigningOptionDefinition {
   key: string;
   label: string;
+  /** Frontend-only helper text; the backend sends only key and label. */
   description?: string | null;
-  required?: boolean;
 }
 
+/** Both channels are mandatory in every preview/sign body (the backend rejects null or extra keys). */
+export interface SigningChoices {
+  promotionalSms: boolean;
+  promotionalEmail: boolean;
+}
+
+/** `GET /api/signing/session` (`SigningSessionView`). Already signed: no rendered text. */
 export interface SigningSessionState {
   status: SigningRequestStatus;
-  csrfToken?: string | null;
-  documentKind?: DocumentKind;
-  title?: string;
-  documentText?: string;
-  documentSha256?: string;
-  rendererVersion?: number;
-  optionsSchema?: SigningOptionDefinition[];
-  expiresAtUtc?: string;
-  actions?: string[];
-  signedDocumentId?: string | null;
-  signedAtUtc?: string | null;
-  copyPath?: string | null;
+  csrfToken: string;
+  kind: DocumentKind;
+  title: string;
+  clinicName: string;
+  options: SigningOptionDefinition[];
+  renderedText: string | null;
+  renderedSha256: string | null;
+  rendererVersion: number;
+  expiresAtUtc: string;
+  signedDocumentId: string | null;
+  signedAtUtc: string | null;
 }
 
 export interface SigningPreviewResponse {
@@ -42,7 +48,7 @@ export interface SigningPreviewResponse {
 }
 
 export interface SignDocumentRequest {
-  options: Record<string, boolean>;
+  options: SigningChoices;
   signerName: string;
   strokes: StrokePolyline[];
   expectedRenderedSha256: string;
@@ -53,24 +59,28 @@ export interface SignDocumentResponse {
   signedDocumentId: string;
   documentSha256: string;
   signedAtUtc: string;
-  copyPath?: string | null;
 }
 
+/** Exact copy, format v1 (`SignedDocumentCopy`); the printable/PDF version is rendered from it. */
 export interface SignedDocumentCopy {
-  id?: string;
-  signedDocumentId?: string;
-  documentKind?: DocumentKind;
-  documentTitle: string;
+  formatVersion: number;
+  signedDocumentId: string;
+  signingRequestId: string;
+  kind: DocumentKind;
+  templateKey: string;
+  templateRevision: number;
+  rendererVersion: number;
+  title: string;
   documentText: string;
   documentSha256: string;
-  options: Record<string, boolean>;
+  options: SigningChoices;
   signerName: string;
-  signedAtUtc: string;
+  strokeFormatVersion: number;
   strokes: StrokePolyline[];
-  witnessStaffMemberId?: string | null;
-  witnessName?: string | null;
-  templateRevision?: number | null;
-  clinicName?: string | null;
+  signedAtUtc: string;
+  witnessStaffMemberId: string;
+  clinicId: string;
+  clinicName: string;
 }
 
 export interface UnlockSessionRequest {
@@ -81,7 +91,7 @@ export interface UnlockSessionRequest {
 export interface CreateSigningRequestBody {
   patientId: string;
   templateVersionId?: string | null;
-  witnessStaffMemberId: string;
+  witnessStaffMemberId?: string | null;
 }
 
 export interface CreateSigningRequestResponse {
@@ -90,19 +100,21 @@ export interface CreateSigningRequestResponse {
   expiresAtUtc: string;
 }
 
+/** `SigningRequestView`: status only, never text, strokes or signer name. */
 export interface SigningRequestSummary {
   id: string;
   patientId: string;
-  documentKind: DocumentKind;
+  kind: DocumentKind;
   status: SigningRequestStatus;
-  statusReason?: string | null;
-  documentTitle?: string | null;
+  statusReason: string | null;
+  templateRevision: number;
+  title: string;
   createdAtUtc: string;
   expiresAtUtc: string;
-  signedAtUtc?: string | null;
-  signedDocumentId?: string | null;
-  witnessStaffMemberId?: string | null;
-  witnessName?: string | null;
+  witnessStaffMemberId: string;
+  signedDocumentId: string | null;
+  /** Signed, cancelled or expired instant. */
+  closedAtUtc: string | null;
 }
 
 export interface DocumentTemplateSummary {
@@ -111,8 +123,18 @@ export interface DocumentTemplateSummary {
   kind: DocumentKind;
   revision: number;
   title: string;
+  bodyText: string;
+  options: SigningOptionDefinition[];
   status: 'Published' | 'Retired';
   publishedAtUtc: string;
+}
+
+export interface DocumentRevocationView {
+  id: string;
+  signedDocumentId: string;
+  scope: DocumentRevocationScope;
+  revokedAtUtc: string;
+  revokedByUserId: string;
 }
 
 /**
@@ -159,10 +181,7 @@ export class SigningApi {
     });
   }
 
-  preview(
-    options: Record<string, boolean | null>,
-    csrfToken: string,
-  ): Observable<SigningPreviewResponse> {
+  preview(options: SigningChoices, csrfToken: string): Observable<SigningPreviewResponse> {
     return this.http.post<SigningPreviewResponse>(
       '/api/signing/session/preview',
       { options },
@@ -189,28 +208,24 @@ export class SigningApi {
     });
   }
 
+  /**
+   * PIN exit. Without the session token (expired/closed request), the token comes from the session's own
+   * csrf route: a /api/auth/csrf token is bound to the team identity and the server refuses it here.
+   */
   unlock(body: UnlockSessionRequest, csrfToken?: string | null): Observable<void> {
-    if (csrfToken) {
-      return this.http.post<void>('/api/signing/session/unlock', body, {
+    const post = (token: string) =>
+      this.http.post<void>('/api/signing/session/unlock', body, {
         withCredentials: true,
         context: this.isolatedContext(),
-        headers: { 'X-CSRF-TOKEN': csrfToken },
+        headers: { 'X-CSRF-TOKEN': token },
       });
-    }
+    if (csrfToken) return post(csrfToken);
     return this.http
-      .get<{ token: string }>('/api/auth/csrf', {
+      .get<{ token: string }>('/api/signing/session/csrf', {
         withCredentials: true,
         context: this.isolatedContext(),
       })
-      .pipe(
-        switchMap(({ token }) =>
-          this.http.post<void>('/api/signing/session/unlock', body, {
-            withCredentials: true,
-            context: this.isolatedContext(),
-            headers: { 'X-CSRF-TOKEN': token },
-          }),
-        ),
-      );
+      .pipe(switchMap(({ token }) => post(token)));
   }
 
   // Staff endpoints (/api/documents/*) ----------------------------------------------------------------
@@ -246,8 +261,11 @@ export class SigningApi {
     );
   }
 
-  revokeDocument(signedDocumentId: string, scope: DocumentRevocationScope): Observable<void> {
-    return this.http.post<void>(
+  revokeDocument(
+    signedDocumentId: string,
+    scope: DocumentRevocationScope,
+  ): Observable<DocumentRevocationView> {
+    return this.http.post<DocumentRevocationView>(
       `/api/documents/${encodeURIComponent(signedDocumentId)}/revocations`,
       { scope },
     );
