@@ -570,6 +570,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("Expected");
 
+                    b.Property<bool>("BlocksPractitioner")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
@@ -579,6 +584,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasDefaultValue(false);
 
                     b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("EquipmentBusyUntilUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("EquipmentId")
@@ -705,6 +713,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("Appointments", t =>
                         {
                             t.HasCheckConstraint("appointment_attendance", "\"Attendance\" IN ('Expected','Arrived','InService')");
+
+                            t.HasCheckConstraint("appointment_equipment_occupancy", "(\"EquipmentId\" IS NULL AND \"EquipmentBusyUntilUtc\" IS NULL AND \"BlocksPractitioner\") OR (\"EquipmentId\" IS NOT NULL AND \"EquipmentBusyUntilUtc\" IS NOT NULL AND \"EquipmentBusyUntilUtc\" >= \"EndsAt\" AND \"EquipmentBusyUntilUtc\" <= \"EndsAt\" + interval '60 minutes')");
 
                             t.HasCheckConstraint("appointment_interval", "\"EndsAt\" > \"StartsAt\"");
 
@@ -1462,6 +1472,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("CleanupMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
@@ -1491,7 +1506,10 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasIndex("ClinicId", "Name")
                         .IsUnique();
 
-                    b.ToTable("Equipment", (string)null);
+                    b.ToTable("Equipment", null, t =>
+                        {
+                            t.HasCheckConstraint("equipment_cleanup_minutes", " \"CleanupMinutes\" BETWEEN 0 AND 60 ");
+                        });
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.ErasedXdCustomer", b =>
@@ -2244,6 +2262,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<bool>("OccupiesPractitioner")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<decimal>("Price")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)");
@@ -2264,6 +2287,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("Services", t =>
                         {
                             t.HasCheckConstraint("service_duration", "\"DurationMinutes\" BETWEEN 5 AND 480");
+
+                            t.HasCheckConstraint("service_practitioner_or_equipment", " \"OccupiesPractitioner\" OR \"EquipmentId\" IS NOT NULL ");
 
                             t.HasCheckConstraint("service_price", "\"Price\" >= 0");
                         });
