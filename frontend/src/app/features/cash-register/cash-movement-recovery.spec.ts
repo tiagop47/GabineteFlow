@@ -63,7 +63,7 @@ describe('CashMovementRecoveryStore & Idempotency-Key headers', () => {
         {
           practitionerId: 'p1',
           type: 'Consultation',
-          title: 'Consulta',
+          title: 'Marcação',
           notes: 'Notas',
           diagnosis: null,
           prescription: null,
