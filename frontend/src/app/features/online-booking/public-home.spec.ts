@@ -161,7 +161,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('.public-home-hero img')?.getAttribute('src')).toBe(nextCover);
   });
 
-  it('divide o hero em grelha editorial com a capa e mantém Novidades após Equipamentos', () => {
+  it('divide o hero em grelha editorial com a capa, usa ilustração neutra em falha e mantém ordem das secções', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
       ...fullHome,
@@ -170,7 +170,7 @@ describe('Página pública (/g/:slug)', () => {
         {
           id: 'n-1',
           title: 'Manutenção anual',
-          body: 'O gabinete fecha no dia 25.',
+          body: 'O espaço fecha no dia 25.',
           publishedAt: '2026-11-20T12:00:00Z',
         },
       ],
@@ -185,38 +185,32 @@ describe('Página pública (/g/:slug)', () => {
       '/api/public/booking/gabinete-exemplo/cover',
     );
     expect(grid.querySelector('#home-hero-title')).not.toBeNull();
-    // Com a capa presente, a faixa e os atalhos continuam acessíveis fora do hero.
-    expect(grid.querySelector('a[href*="?servico="]')).toBeNull();
-    expect(grid.querySelector('ol')).toBeNull();
-    expect(grid.querySelector('aside')).toBeNull();
-    const access = root().querySelector('section[aria-labelledby="home-quick-access-title"]')!;
-    expect(access.querySelector('a[href="/marcar/gabinete-exemplo?servico=svc-1"]')).not.toBeNull();
-    expect(access.querySelector('aside a[href^="tel:"]')).not.toBeNull();
+    // Sem «Como funciona» nem «Acesso rápido» na página pública redesenhada.
+    expect(root().querySelector('#home-steps-title')).toBeNull();
+    expect(root().querySelector('#home-quick-access-title')).toBeNull();
 
-    // Uma falha da capa move os atalhos e contactos para a coluna lateral.
+    // Uma falha da capa mostra a ilustração neutra SVG em páginas não esparsas.
     grid.querySelector('img')!.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(hero.querySelector('img')).toBeNull();
-    const sideCard = grid.querySelector('[class*="lg:col-span-5"]')!;
-    expect(sideCard.querySelector('#home-quick-access-title')?.textContent).toContain(
-      'Acesso rápido',
-    );
-    expect(
-      sideCard.querySelector('a[href="/marcar/gabinete-exemplo?servico=svc-1"]'),
-    ).not.toBeNull();
-    expect(sideCard.querySelector('aside a[href^="tel:"]')).not.toBeNull();
-    expect(root().querySelectorAll('#home-quick-access-title')).toHaveLength(1);
+    expect(hero.querySelector('svg[viewBox="0 0 640 480"]')).not.toBeNull();
 
-    // Novidades fica depois de Serviços/Equipamentos e antes de Contactos.
+    // Ordem fixa: Serviços -> Equipamentos -> Equipa -> Sobre -> Novidades -> Contactos.
     const servicos = root().querySelector('#servicos')!;
     const equipamentos = root().querySelector('#equipamentos')!;
+    const equipa = root().querySelector('#equipa')!;
+    const sobre = root().querySelector('#sobre')!;
     const novidades = root().querySelector('#novidades')!;
     const contactos = root().querySelector('#contactos')!;
     expect(
-      servicos.compareDocumentPosition(novidades) & Node.DOCUMENT_POSITION_FOLLOWING,
+      servicos.compareDocumentPosition(equipamentos) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      equipamentos.compareDocumentPosition(novidades) & Node.DOCUMENT_POSITION_FOLLOWING,
+      equipamentos.compareDocumentPosition(equipa) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(equipa.compareDocumentPosition(sobre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      sobre.compareDocumentPosition(novidades) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
       novidades.compareDocumentPosition(contactos) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -238,20 +232,21 @@ describe('Página pública (/g/:slug)', () => {
     const headerBooking = header.querySelector<HTMLAnchorElement>(
       'a[gfButton][href="/marcar/gabinete-exemplo"]',
     );
-    expect(headerBooking?.textContent?.trim()).toBe('Marcar consulta');
+    expect(headerBooking?.textContent?.trim()).toBe('Marcar');
     expect(headerBooking?.classList.contains('bg-brand-700')).toBe(true);
-    expect(headerBooking?.classList.contains('min-h-10')).toBe(true);
+    expect(headerBooking?.classList.contains('min-h-11')).toBe(true);
 
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
     const heroPrimaries = hero.querySelectorAll('a[gfButton].bg-brand-700');
     expect(heroPrimaries).toHaveLength(1);
     expect(heroPrimaries[0].getAttribute('href')).toBe('/marcar/gabinete-exemplo');
+    expect(heroPrimaries[0].textContent?.trim()).toBe('Marcar');
     expect(hero.textContent).toContain('Marcação online disponível · Lisboa');
     expect(hero.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent).toContain(
       'Ver serviços',
     );
-    expect(hero.querySelector('aside')?.textContent).toContain('Rua Exemplo, 42, 1100-000 Lisboa');
-    expect(hero.querySelector('aside')?.textContent).toContain('Segunda a sexta: 09:00–19:00');
+    expect(hero.querySelector('ul')?.textContent).toContain('Rua Exemplo, 42, 1100-000 Lisboa');
+    expect(hero.querySelector('ul')?.textContent).toContain('Segunda a sexta: 09:00–19:00');
     expect(hero.querySelector('a[href="/marcar/gabinete-exemplo/conta"]')).toBeNull();
 
     // Header + footer client area links remain available.
@@ -274,7 +269,10 @@ describe('Página pública (/g/:slug)', () => {
     const serviceLink = root().querySelector<HTMLAnchorElement>(
       '#servicos a[href="/marcar/gabinete-exemplo?servico=svc-1"]',
     );
-    expect(serviceLink?.textContent).toContain('Marcar este serviço');
+    expect(serviceLink?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Marcar: Avaliação inicial');
+    expect(root().querySelector('#servicos')?.textContent).toContain(
+      'Pedido sujeito a confirmação.',
+    );
 
     // Plain text rendering (never innerHTML).
     expect(root().querySelector('script')).toBeNull();
@@ -631,7 +629,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(card?.classList.contains('md:grid-cols-2')).toBe(false);
   });
 
-  it('oculta o aside do hero quando só há email', () => {
+  it('omite destaques de contactos no hero quando só há email', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
       ...fullHome,
@@ -648,7 +646,7 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    expect(hero.querySelector('aside')).toBeNull();
+    expect(hero.querySelector('ul')).toBeNull();
   });
 
   it('mostra h1 no estado 404 quando a página não existe ou está desativada', () => {
@@ -760,7 +758,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('a[href="/marcar/gabinete-exemplo/conta"]')).not.toBeNull();
   });
 
-  it('não cria tel: sem algarismos nem mailto: com caracteres de query e mostra Ver contactos sem horários', () => {
+  it('não cria tel: sem algarismos nem mailto: com caracteres de query e formata fuso amigável', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
       ...fullHome,
@@ -781,7 +779,6 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('a[href^="mailto:"]')).toBeNull();
     expect(root().textContent).toContain('---');
     expect(root().textContent).toContain('teste@exemplo.pt?subject=injetado');
-    expect(root().textContent).toContain('Ver contactos');
     expect(root().textContent).not.toContain('Atlantic/Azores');
     expect(root().textContent).toContain('Horas dos Açores');
   });
@@ -1076,7 +1073,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('quick-start: mostra até 4 chips e "Ver todos (N)" acima de 4; desaparece com ≤1 serviço ou bookingAvailable false', () => {
+  it('no telemóvel oculta serviços além dos 3 primeiros até clicar «Ver todos»', () => {
     fixture.detectChanges();
     const services = Array.from({ length: 5 }, (_, i) => ({
       id: `s-${i + 1}`,
@@ -1089,65 +1086,90 @@ describe('Página pública (/g/:slug)', () => {
     flushAnonymousPortal();
     fixture.detectChanges();
 
-    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    const chips = hero.querySelectorAll('a[href*="?servico="]');
-    expect(chips).toHaveLength(4);
-    expect(hero.textContent).toContain('Ver todos (5)');
+    const cards = Array.from(root().querySelectorAll('#servicos article'));
+    expect(cards).toHaveLength(5);
+    expect(cards.slice(0, 3).every((c) => !c.classList.contains('max-sm:hidden'))).toBe(true);
+    expect(cards.slice(3).every((c) => c.classList.contains('max-sm:hidden'))).toBe(true);
+
+    const showAllBtn = root().querySelector<HTMLButtonElement>('#servicos button')!;
+    expect(showAllBtn.textContent?.trim()).toBe('Ver todos (5)');
+    showAllBtn.click();
+    fixture.detectChanges();
+
+    expect(root().querySelector('#servicos button')).toBeNull();
+    expect(
+      Array.from(root().querySelectorAll('#servicos article')).every(
+        (c) => !c.classList.contains('max-sm:hidden'),
+      ),
+    ).toBe(true);
   });
 
-  it('quick-start desaparece com ≤1 serviço', () => {
-    fixture.detectChanges();
-    http
-      .expectOne('/api/public/booking/gabinete-exemplo/home')
-      .flush({ ...fullHome, services: [fullHome.services[0]] });
-    flushAnonymousPortal();
-    fixture.detectChanges();
-    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    expect(hero.querySelectorAll('a[href*="?servico="]')).toHaveLength(0);
-  });
-
-  it('quick-start e 3 passos desaparecem com bookingAvailable false', () => {
-    fixture.detectChanges();
-    http
-      .expectOne('/api/public/booking/gabinete-exemplo/home')
-      .flush({ ...fullHome, bookingAvailable: false });
-    flushAnonymousPortal();
-    fixture.detectChanges();
-    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    expect(hero.querySelectorAll('a[href*="?servico="]')).toHaveLength(0);
-    expect(root().querySelector('#home-steps-title')).toBeNull();
-  });
-
-  it('faixa de 3 passos visível apenas com bookingAvailable e sem promessa de SMS', () => {
-    fixture.detectChanges();
-    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
-    flushAnonymousPortal();
-    fixture.detectChanges();
-    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
-    const steps = hero.nextElementSibling!;
-    expect(steps.getAttribute('aria-labelledby')).toBe('home-steps-title');
-    expect(steps.querySelectorAll('ol li')).toHaveLength(3);
-    expect(steps.textContent).toContain('Confirme o seu email');
-    expect(root().textContent).not.toContain('SMS');
-  });
-
-  it('mostra apenas contagens publicadas e usa singular e plural em PT-PT', () => {
+  it('coloca Equipamentos antes de Serviços quando há equipamentos publicados e até 2 serviços', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
       ...fullHome,
-      services: [],
-      team: [fullHome.team[0]],
+      services: fullHome.services.slice(0, 2),
       equipment: [fullHome.equipment[0], { ...fullHome.equipment[0], id: 'eq-2' }],
     });
     flushAnonymousPortal();
     fixture.detectChanges();
 
-    const counts = root().querySelectorAll('[aria-label="Oferta publicada do gabinete"] li');
-    expect(Array.from(counts, (count) => count.textContent?.trim())).toEqual([
-      '1 especialista',
-      '2 equipamentos',
+    const servicos = root().querySelector('#servicos')!;
+    const equipamentos = root().querySelector('#equipamentos')!;
+    expect(
+      equipamentos.compareDocumentPosition(servicos) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('mostra «Próxima vaga hoje às HH:mm» no Hero quando há disponibilidade de equipamentos', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+      {
+        equipmentId: 'eq-1',
+        name: 'Ondas de Choque',
+        imageUrl: null,
+        inMaintenance: false,
+        nextFreeStartsAtUtc: '2026-11-07T15:25:00Z',
+        serviceId: fullHome.services[0].id,
+      },
     ]);
-    expect(root().querySelector('.public-home-hero a[href$="/conta"]')).not.toBeNull();
+    fixture.detectChanges();
+
+    const hero = root().querySelector('section[aria-labelledby="home-hero-title"]')!;
+    expect(hero.textContent).toContain('Próxima vaga hoje às 15:25');
+  });
+
+  it('usa linguagem neutra e sem eyebrows em maiúsculas nas secções redesenhadas', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      clinicName: 'Espaço Aurora',
+      tagline: 'Marcações online simples',
+      intro: null,
+      about: 'Apresentação neutra.',
+      services: [
+        { id: 's-1', name: 'Sessão A', durationMinutes: 30, description: null, category: null },
+      ],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    for (const selector of [
+      'gf-public-header',
+      '.public-home-hero',
+      '#servicos',
+      '#equipa',
+      '#sobre',
+    ]) {
+      const el = root().querySelector(selector)!;
+      expect(el.querySelector('.uppercase')).toBeNull();
+      expect(el.textContent).not.toMatch(/\bconsultas?\b/i);
+      expect(el.textContent).not.toMatch(/\bespecialistas?\b/i);
+      expect(el.textContent).not.toMatch(/\bgabinetes?\b/i);
+    }
   });
 
   it('abre a localização no Google Maps sem incorporar iframe de terceiros', () => {
@@ -1251,7 +1273,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(own.textContent).toContain('Expirado');
   });
 
-  it('apresenta openingHours multilinhas na barra do Hero separadas por " · "', () => {
+  it('apresenta openingHours multilinhas nos destaques do Hero separadas por " · "', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
       ...fullHome,
@@ -1263,11 +1285,9 @@ describe('Página pública (/g/:slug)', () => {
     flushAnonymousPortal();
     fixture.detectChanges();
 
-    const heroAside = root().querySelector(
-      'section[aria-labelledby="home-hero-title"] aside[aria-label="Resumo de contactos"]',
-    )!;
-    expect(heroAside).not.toBeNull();
-    expect(heroAside.textContent).toContain('Seg–Sex: 09:00–18:00 · Sáb: 09:00–13:00');
+    const heroHighlights = root().querySelector('section[aria-labelledby="home-hero-title"] ul')!;
+    expect(heroHighlights).not.toBeNull();
+    expect(heroHighlights.textContent).toContain('Seg–Sex: 09:00–18:00 · Sáb: 09:00–13:00');
     expect(root().querySelector('#contactos')?.textContent).toContain(
       'Seg–Sex: 09:00–18:00\nSáb: 09:00–13:00',
     );

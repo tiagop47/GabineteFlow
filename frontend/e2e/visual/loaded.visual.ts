@@ -239,7 +239,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
       await expect(
         page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Lisboa' }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Marcar consulta' }).first()).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Marcar', exact: true }).first()).toBeVisible();
     },
   },
   {

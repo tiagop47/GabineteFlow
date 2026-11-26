@@ -51,6 +51,7 @@ import { PublicState } from './public-state';
 interface ServiceGroup {
   category: string | null;
   items: PublicHomeService[];
+  startIndex: number;
 }
 
 const PORTAL_REQUEST_STATUSES: Readonly<
@@ -125,20 +126,33 @@ export class PublicHome {
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
   protected readonly showStickyCta = signal(false);
+  protected readonly showAllMobileServices = signal(false);
   protected readonly requestStatuses = PORTAL_REQUEST_STATUSES;
   private privacyLoadedSlug: string | null = null;
 
   protected readonly newsItems = computed(() => this.home()?.news ?? []);
 
-  protected readonly quickStartServices = computed(() => {
+  /** Equipment leads above services when published alongside a small service list (≤ 2). */
+  protected readonly equipmentBeforeServices = computed(() => {
     const h = this.home();
-    if (!h?.bookingAvailable || h.services.length < 2) return [];
-    return h.services.slice(0, 4);
+    return !!h && h.equipment.length > 0 && h.services.length <= 2;
   });
 
-  protected readonly hasMoreQuickStartServices = computed(
-    () => (this.home()?.services.length ?? 0) > 4,
-  );
+  protected readonly nextAvailableSlot = computed<string | null>(() => {
+    const h = this.home();
+    if (!h?.bookingAvailable) return null;
+    let earliestMs = Number.POSITIVE_INFINITY;
+    let earliestUtc: string | null = null;
+    for (const item of this.equipmentAvailability().values()) {
+      if (item.inMaintenance || !item.nextFreeStartsAtUtc) continue;
+      const ms = Date.parse(item.nextFreeStartsAtUtc);
+      if (Number.isFinite(ms) && ms < earliestMs) {
+        earliestMs = ms;
+        earliestUtc = item.nextFreeStartsAtUtc;
+      }
+    }
+    return earliestUtc ? timeLabel(earliestUtc, h.timeZone) : null;
+  });
 
   protected readonly hasProposedRequest = computed(() =>
     this.summaryRequests().some((r) => this.isProposalActive(r)),
@@ -214,7 +228,7 @@ export class PublicHome {
     const services = this.home()?.services ?? [];
     if (!services.length) return [];
     const hasNamedCategory = services.some((s) => !!s.category?.trim());
-    if (!hasNamedCategory) return [{ category: null, items: services }];
+    if (!hasNamedCategory) return [{ category: null, items: services, startIndex: 0 }];
     const mapByCategory = new Map<string, PublicHomeService[]>();
     const uncategorized: PublicHomeService[] = [];
     for (const service of services) {
@@ -227,11 +241,15 @@ export class PublicHome {
         uncategorized.push(service);
       }
     }
-    const groups: ServiceGroup[] = [...mapByCategory.entries()].map(([category, items]) => ({
-      category,
-      items,
-    }));
-    if (uncategorized.length) groups.push({ category: 'Outros serviços', items: uncategorized });
+    const groups: ServiceGroup[] = [];
+    let offset = 0;
+    for (const [category, items] of mapByCategory.entries()) {
+      groups.push({ category, items, startIndex: offset });
+      offset += items.length;
+    }
+    if (uncategorized.length) {
+      groups.push({ category: 'Outros serviços', items: uncategorized, startIndex: offset });
+    }
     return groups;
   });
 
@@ -300,7 +318,6 @@ export class PublicHome {
     if (!h) return false;
     return (
       !(h.coverImageUrl && !this.coverFailed()) &&
-      !this.quickStartServices().length &&
       !this.hasHeroQuickInfo() &&
       !this.hasAboutSection() &&
       !this.newsItems().length &&
@@ -445,6 +462,7 @@ export class PublicHome {
               this.home.set(null);
               this.coverFailed.set(false);
               this.failedEquipmentImages.set(new Set());
+              this.showAllMobileServices.set(false);
               this.portalRequests.set(null);
               this.privacyNotice.set(undefined);
               this.privacyFailed.set(false);
