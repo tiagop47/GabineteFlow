@@ -253,6 +253,8 @@ const LOADED_CASES: LoadedScreenCase[] = [
       await page.getByRole('heading', { name: 'Contactos e localização' }).scrollIntoViewIfNeeded();
       const stickyBooking = page.getByRole('complementary', { name: 'Marcação rápida' });
       await expect(stickyBooking).toContainText('Próxima vaga');
+      await expect(page.getByRole('main')).toHaveCSS('padding-bottom', '24px');
+      await expect(page.getByRole('contentinfo')).toHaveCSS('padding-bottom', '88px');
       await expect(stickyBooking).toHaveScreenshot('pagina-publica-barra-fixa-390.png');
       await expect(stickyBooking.getByRole('link', { name: 'Marcar', exact: true })).toHaveCSS(
         'border-top-left-radius',
@@ -272,6 +274,14 @@ const LOADED_CASES: LoadedScreenCase[] = [
     ready: async (page) => {
       await expect(page.getByRole('heading', { name: 'Escolha o estabelecimento' })).toBeVisible();
       await expect(page.getByTestId('store-status-badge')).toHaveCount(3);
+    },
+    checkKeyboard: async (page) => {
+      await page.keyboard.press('Tab');
+      await expectVisibleFocus(
+        page.getByRole('link', { name: 'Saltar para o conteúdo principal' }),
+      );
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
     },
   },
   {
@@ -350,9 +360,8 @@ const LOADED_CASES: LoadedScreenCase[] = [
         '/g/clinica-tejo',
       );
       await expect(page.getByRole('heading', { name: 'Os meus pedidos' })).toBeVisible();
-      const bookingLink = page.locator('a[href^="/marcar/clinica-tejo"]');
+      const bookingLink = page.getByRole('link', { name: 'Fazer um pedido', exact: true });
       await expect(bookingLink).toHaveCount(1);
-      await expect(bookingLink).toHaveText('Fazer um pedido');
       await expect(bookingLink).toHaveAttribute('href', '/marcar/clinica-tejo?conta=1');
       const upcoming = page.getByRole('region', { name: 'Próximas' });
       await expect(upcoming.getByText('Sexta-feira, 16 de outubro às 14:00')).toBeVisible();
@@ -365,7 +374,11 @@ const LOADED_CASES: LoadedScreenCase[] = [
     checkKeyboard: async (page) => {
       await page.getByRole('main').focus();
       await page.keyboard.press('Tab');
-      await expectVisibleFocus(page.getByRole('link', { name: 'Fazer um pedido' }));
+      await expectVisibleFocus(
+        page.getByRole('button', { name: 'Atualizar pedidos', exact: true }),
+      );
+      await page.keyboard.press('Tab');
+      await expectVisibleFocus(page.getByRole('link', { name: 'Fazer um pedido', exact: true }));
     },
   },
   {
