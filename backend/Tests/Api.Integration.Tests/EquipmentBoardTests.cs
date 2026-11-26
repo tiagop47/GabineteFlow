@@ -159,7 +159,15 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
             admin,
             HttpMethod.Put,
             "/api/online-booking/settings",
-            new SaveOnlineBookingSettings(true, slug, 0, 30, [service, hiddenService], null, 0)
+            new SaveOnlineBookingSettings(
+                true,
+                slug,
+                0,
+                30,
+                [service, hiddenService],
+                null,
+                await SettingsVersion(admin)
+            )
         );
         Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
         var patient = await Patient(admin, "Carla Fictícia Pública");
@@ -224,7 +232,7 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
             admin,
             HttpMethod.Put,
             "/api/online-booking/settings",
-            new SaveOnlineBookingSettings(true, slug, 0, 30, [service], null, 0)
+            new SaveOnlineBookingSettings(true, slug, 0, 30, [service], null, await SettingsVersion(admin))
         );
         Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
 
@@ -237,11 +245,26 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
             .EnumerateArray()
             .ToList();
         var item = Assert.Single(items, x => x.GetProperty("equipmentId").GetGuid() == published);
-        Assert.Equal(
-            At(wednesday.ToString("yyyy-MM-dd"), "09:00"),
-            item.GetProperty("nextFreeStartsAtUtc").GetDateTimeOffset()
+        var nextFree = item.GetProperty("nextFreeStartsAtUtc").GetDateTimeOffset();
+        // Published hours are local: Lisbon's 09:00 in September is 08:00 UTC.
+        Assert.Equal(At(wednesday.ToString("yyyy-MM-dd"), "08:00"), nextFree);
+        var localStart = TimeZoneInfo.ConvertTime(
+            nextFree,
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon")
         );
+        Assert.Equal(wednesday, DateOnly.FromDateTime(localStart.DateTime));
+        Assert.Equal(new TimeOnly(9, 0), TimeOnly.FromDateTime(localStart.DateTime));
         Assert.Equal(service, item.GetProperty("serviceId").GetGuid());
+    }
+
+    private static async Task<int> SettingsVersion(HttpClient client)
+    {
+        // Scenarios share the fixture's clinic, so settings may already exist.
+        var response = await client.GetAsync("/api/online-booking/settings");
+        if (response.StatusCode == HttpStatusCode.NoContent)
+            return 0;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<OnlineBookingSettingsView>())!.Version;
     }
 
     private HttpClient ClockClient(DateTimeOffset now) =>
