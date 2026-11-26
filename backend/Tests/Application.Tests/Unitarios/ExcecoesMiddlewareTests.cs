@@ -27,6 +27,7 @@ public sealed class ExcecoesMiddlewareTests
     {
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services };
+        context.Request.Path = "/api/test";
         context.Response.Body = new MemoryStream();
         var logger = new CapturingLogger();
         const string detail = "synthetic-csrf-detail";
@@ -171,6 +172,7 @@ public sealed class ExcecoesMiddlewareTests
         {
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
+        context.Request.Path = "/api/test";
         context.Response.Body = new MemoryStream();
         await new ExcecoesMiddleware(
             _ => throw failure,
@@ -266,6 +268,7 @@ public sealed class ExcecoesMiddlewareTests
         {
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
+        context.Request.Path = "/api/test";
         context.Response.Body = new MemoryStream();
         await new ExcecoesMiddleware(
             _ => throw failure,
@@ -310,12 +313,99 @@ public sealed class ExcecoesMiddlewareTests
         Assert.DoesNotContain("SQL provider secret", body.RootElement.GetRawText());
     }
 
-    private static async Task<DefaultHttpContext> Run(Exception failure)
+    [Theory]
+    [InlineData("GET", "/lojas", "40P01", 503)]
+    [InlineData("HEAD", "/", "40P01", 503)]
+    [InlineData("GET", "/marcar/clinica/conta", "22001", 500)]
+    [InlineData("GET", "/entrar", "22001", 500)]
+    public async Task Page_navigations_get_the_html_status_page_never_problem_json(
+        string method,
+        string path,
+        string sqlState,
+        int expected
+    )
     {
         var context = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
+        context.Request.Method = method;
+        context.Request.Path = path;
+        context.Response.Body = new MemoryStream();
+        await new ExcecoesMiddleware(
+            _ => throw new PostgresException("synthetic failure", "ERROR", "ERROR", sqlState),
+            NullLogger<ExcecoesMiddleware>.Instance,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
+
+        Assert.Equal(expected, context.Response.StatusCode);
+        Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        if (expected == 503)
+            Assert.Equal("1", context.Response.Headers.RetryAfter.ToString());
+        else
+            Assert.Equal("", context.Response.Headers.RetryAfter.ToString());
+        context.Response.Body.Position = 0;
+        var html = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        if (method == "HEAD")
+            Assert.Empty(html);
+        else
+        {
+            Assert.Contains("Serviço temporariamente indisponível", html);
+            Assert.Contains("Tentar novamente", html);
+            Assert.Contains("lang=\"pt-PT\"", html);
+        }
+        Assert.DoesNotContain("synthetic failure", html);
+        Assert.DoesNotContain("40P01", html);
+        Assert.DoesNotContain("22001", html);
+    }
+
+    [Fact]
+    public async Task Page_navigation_not_found_gets_the_html_404_page()
+    {
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
+        context.Request.Method = "GET";
+        context.Request.Path = "/g/desconhecido";
+        context.Response.Body = new MemoryStream();
+        await new ExcecoesMiddleware(
+            _ => throw new NotFoundException(),
+            NullLogger<ExcecoesMiddleware>.Instance,
+            new PersistenceFailureClassifier()
+        ).InvokeAsync(context);
+
+        Assert.Equal(404, context.Response.StatusCode);
+        Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+        context.Response.Body.Position = 0;
+        var html = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        Assert.Contains("Página não encontrada", html);
+        Assert.Contains(">Voltar ao início</a>", html);
+    }
+
+    [Theory]
+    [InlineData("POST", "/lojas")]
+    [InlineData("GET", "/api/public/booking/x")]
+    [InlineData("GET", "/health/live")]
+    [InlineData("POST", "/webhooks/communications")]
+    public async Task Non_navigation_requests_keep_problem_json(string method, string path)
+    {
+        var context = await RunOn(method, path, new InvalidOperationException("synthetic"));
+        Assert.Equal(500, context.Response.StatusCode);
+        context.Response.Body.Position = 0;
+        using var body = await JsonDocument.ParseAsync(context.Response.Body);
+        Assert.Equal(500, body.RootElement.GetProperty("status").GetInt32());
+    }
+
+    private static async Task<DefaultHttpContext> RunOn(string method, string path, Exception failure)
+    {
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
+        context.Request.Method = method;
+        context.Request.Path = path;
         context.Response.Body = new MemoryStream();
         var middleware = new ExcecoesMiddleware(
             _ => throw failure,
@@ -325,4 +415,6 @@ public sealed class ExcecoesMiddlewareTests
         await middleware.InvokeAsync(context);
         return context;
     }
+
+    private static Task<DefaultHttpContext> Run(Exception failure) => RunOn("GET", "/api/test", failure);
 }

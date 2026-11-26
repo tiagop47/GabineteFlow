@@ -217,9 +217,8 @@ describe('Máquinas hoje', () => {
     fixture.detectChanges();
 
     const sessions = html.querySelector('[data-testid="machine-sessions"]')?.textContent ?? '';
-    expect(sessions).toContain(
-      '09:00–09:20 · Cliente de outro profissional · Ocupada · +5 min limpeza',
-    );
+    expect(sessions).toContain('09:00–09:20 · Ocupada · +5 min limpeza');
+    expect(sessions).not.toContain('Cliente de outro profissional');
   });
 
   it('acrescenta a duração entre parênteses quando o nome do serviço ainda não a inclui', async () => {
