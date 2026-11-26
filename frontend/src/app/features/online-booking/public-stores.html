@@ -1,0 +1,100 @@
+@if (crash.crashed()) {
+<gf-public-state kind="unexpected" (retry)="reloadPage()" />
+} @else if (failed()) {
+<gf-public-state kind="server-error" (retry)="retry()" />
+} @else {
+<header class="sticky top-0 z-20 border-b border-line/60 bg-canvas/85 backdrop-blur-md">
+  <div class="mx-auto flex min-h-14 max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
+    <span
+      class="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-700 text-surface"
+      aria-hidden="true"
+    >
+      <gf-icon name="building" />
+    </span>
+    <p class="m-0 text-sm font-semibold tracking-tight text-ink sm:text-base">Escolha a sua loja</p>
+  </div>
+</header>
+
+<main
+  id="main"
+  tabindex="-1"
+  class="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 md:py-12"
+>
+  @if (loading()) {
+  <p class="sr-only" role="status">A carregar lojas.</p>
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+    @for (card of [1, 2, 3]; track card) {
+    <section gfCard class="flex flex-col gap-4 p-5">
+      <gf-skeleton width="full" />
+      <gf-skeleton width="half" />
+      <gf-skeleton width="three-quarters" />
+      <gf-skeleton width="quarter" />
+    </section>
+    }
+  </div>
+  } @else if (!stores().length) {
+  <section gfCard class="p-6 sm:p-8">
+    <gf-empty-state
+      title="Sem lojas disponíveis"
+      description="De momento não há lojas com página publicada. Tente novamente mais tarde."
+    />
+  </section>
+  } @else {
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    @for (store of stores(); track store.slug) {
+    <article gfCard class="flex flex-col overflow-hidden p-0 shadow-card">
+      @if (coverFor(store); as cover) {
+      <div class="aspect-video w-full overflow-hidden bg-subtle">
+        <img
+          [src]="cover"
+          alt=""
+          width="1200"
+          height="675"
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+          (error)="markCoverFailed(store.slug)"
+          class="block size-full object-cover"
+        />
+      </div>
+      }
+      <div class="flex flex-1 flex-col gap-3 p-5">
+        <h2 class="m-0 text-lg leading-snug font-semibold wrap-anywhere text-ink">
+          {{ store.name }}
+        </h2>
+        @if (addressOf(store); as address) {
+        <p class="m-0 flex items-start gap-2 text-sm leading-relaxed text-muted">
+          <gf-icon name="mapPin" class="mt-0.5 shrink-0 text-brand-700" />
+          <span class="wrap-anywhere">{{ address }}</span>
+        </p>
+        } @if (store.phone; as phone) { @if (telHref(phone); as tel) {
+        <a
+          class="m-0 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-brand-700 underline"
+          [href]="tel"
+        >
+          <gf-icon name="phone" class="shrink-0" />
+          <span class="wrap-anywhere">{{ phone }}</span>
+        </a>
+        } @else {
+        <p class="m-0 flex items-center gap-2 text-sm text-muted">
+          <gf-icon name="phone" class="shrink-0 text-brand-700" />
+          <span class="wrap-anywhere">{{ phone }}</span>
+        </p>
+        } }
+        <div class="mt-auto flex flex-wrap gap-2 pt-3">
+          <a gfButton variant="secondary" class="min-h-11" [routerLink]="['/g', store.slug]">
+            Ver loja
+          </a>
+          @if (store.bookingEnabled) {
+          <a gfButton variant="primary" class="min-h-11" [routerLink]="['/marcar', store.slug]">
+            Marcar
+          </a>
+          }
+        </div>
+      </div>
+    </article>
+    }
+  </div>
+  }
+</main>
+}

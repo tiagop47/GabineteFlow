@@ -9,7 +9,8 @@ public sealed class PublicBookingApplicationService(
     IOnlineBookingRepository repository,
     IOrganizationModules modules,
     OnlineBookingService booking,
-    OnlineBookingPhotoService photos
+    OnlineBookingPhotoService photos,
+    IPublicStoreDirectory stores
 )
 {
     public async Task<PublicBookingPage> GetPageAsync(string slug, CancellationToken ct)
@@ -22,8 +23,44 @@ public sealed class PublicBookingApplicationService(
     {
         var valid = NormalizeSlug(slug);
         var target = await ResolvePublicPageAsync(valid, ct);
-        return await booking.GetHomeAsync(target, valid, ct);
+        var home = await booking.GetHomeAsync(target, valid, ct);
+        return await HasOtherPublishedStoreAsync(target, ct) ? home with { HasOtherStores = true } : home;
     }
+
+    /// <summary>Published stores of the installation for the anonymous chooser (/lojas). Empty while the
+    /// company is not provisioned, inactive or the OnlineBooking module is not licensed; unpublished and
+    /// inactive establishments never appear.</summary>
+    public async Task<PublicStoreList> GetStoresAsync(CancellationToken ct)
+    {
+        var scope = await stores.GetScopeAsync(ct);
+        if (scope is null || scope.ClinicIds.Count == 0)
+            return new([]);
+        if (!await modules.HasModuleAsync(scope.OrganizationId, OnlineBookingModule.Code, ct))
+            return new([]);
+        var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+        return new(rows.Select(MapStore).ToList());
+    }
+
+    private async Task<bool> HasOtherPublishedStoreAsync(PublicBookingTarget target, CancellationToken ct)
+    {
+        var scope = await stores.GetScopeAsync(ct);
+        if (scope is null || scope.OrganizationId != target.OrganizationId || scope.ClinicIds.Count < 2)
+            return false;
+        var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+        return rows.Any(row => row.ClinicId != target.ClinicId);
+    }
+
+    private static PublicStoreItem MapStore(PublicStoreRow row) =>
+        new(
+            row.Slug,
+            row.Name,
+            row.AddressLine,
+            row.PostalCode,
+            row.City,
+            row.Phone,
+            row.HasCoverImage ? $"/api/public/booking/{Uri.EscapeDataString(row.Slug)}/cover" : null,
+            row.BookingEnabled
+        );
 
     public async Task<byte[]> GetCoverAsync(string slug, CancellationToken ct)
     {

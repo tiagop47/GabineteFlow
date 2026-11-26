@@ -241,6 +241,9 @@ test('página pública /g/:slug cabe no telemóvel, preserva âncoras e cumpre a
     { name: 'sparse', route: '/g/clinica-tejo', state: 'empty' as const },
     { name: 'not-found', route: '/g/inexistente', state: 'loaded' as const },
     { name: 'error', route: '/g/clinica-tejo', state: 'error' as const },
+    { name: 'lojas', route: '/lojas', state: 'loaded' as const },
+    { name: 'lojas-vazio', route: '/lojas', state: 'empty' as const },
+    { name: 'lojas-erro', route: '/lojas', state: 'error' as const },
   ];
   const report: Record<string, Finding[]> = {};
   for (const item of cases) {

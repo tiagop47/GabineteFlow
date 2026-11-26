@@ -30,6 +30,14 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
         return Ok(await booking.GetHomeAsync(slug, ct));
     }
 
+    /// <summary>Store chooser of the installation (/lojas): only published pages of active establishments.</summary>
+    [HttpGet("~/api/public/booking/stores")]
+    public async Task<ActionResult<PublicStoreList>> Stores(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetStoresAsync(ct));
+    }
+
     /// <summary>Cover image of the public homepage; follows the same publication rule as /home
     /// (PagePublished ?? Enabled), revalidated inside the image query.</summary>
     [HttpGet("cover")]
