@@ -48,6 +48,10 @@ Provar no navegador os percursos de visitante, sessão expirada e cliente autent
 
 O servidor devolve listas vazias para secções ocultas e `contacts: null` se os contactos estiverem ocultos ou vazios. `bookingAvailable` exige marcação ativa, pelo menos um serviço público ativo e um profissional apto, mesmo com as respetivas secções ocultas. `bookingPaused` indica que a página continua publicada com a marcação desativada. A resposta exclui preços, pacientes, consultas, notas, contactos de funcionários e dados da sessão do portal. Os endpoints anónimos em `/api/public` estão isentos da exigência de alterar a palavra-passe da sessão operacional (`PasswordChangeRequired`) e mantêm as suas regras de acesso e limites.
 
+### Escolha de loja (/lojas)
+
+Numa instalação com vários gabinetes, `/lojas` apresenta os cartões das lojas com página pública publicada (`PagePublished ?? Enabled`) de estabelecimentos ativos da empresa. `GET /api/public/booking/stores` é anónimo, usa o limite `public-booking` e `Cache-Control: no-store`; devolve `{ stores: [...] }` com `slug`, `name`, `addressLine`, `postalCode`, `city`, `phone` (só com `ShowContacts`), `coverImageUrl` (quando existe capa) e `bookingEnabled`. Gabinetes despublicados, inativos, sem licença `OnlineBooking` ou sem provisionamento devolvem lista vazia — nunca dados internos. Com uma só loja publicada, `/lojas` redireciona para `/g/:slug`; com mais de uma, cada página `/g/:slug` mostra o link discreto «Outras lojas» (campo `hasOtherStores` na resposta de `/home`). O HTML de `/lojas` recebe as mesmas etiquetas de pré-visualização estáticas das páginas públicas.
+
 ## Experiência do cliente
 
 1. Serviço e duração do catálogo público, pesquisáveis por nome sem acentos quando há mais de cinco serviços.
